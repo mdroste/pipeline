@@ -6,6 +6,7 @@ import AnalyzerStepPanel from "./AnalyzerStepPanel";
 import RunPreview from "../RunPreview";
 import { analyzerStep, type AnalyzerInfo } from "../../lib/analyzers";
 import type { PipelineConfig } from "../../lib/workflowTypes";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -108,7 +109,7 @@ describe("Pipeline checks in the designer", () => {
       await screen.findByText("Checks each reference against Crossref."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("checkbox", { name: /as the Review's findings/ }),
+      screen.getByRole("checkbox", { name: /as the Review’s findings/ }),
     ).toBeDisabled();
     await user.click(
       screen.getByRole("checkbox", { name: /Look up at Crossref/ }),
@@ -120,6 +121,25 @@ describe("Pipeline checks in the designer", () => {
         options: { network: true },
       },
     });
+  });
+
+  it("names the timing choice by its visible label", async () => {
+    const onPhaseChange = vi.fn();
+    const user = userEvent.setup();
+    const step = analyzerStep(referenceCheck, "refs", false);
+    render(
+      <AnalyzerStepPanel
+        step={step}
+        config={config([step])}
+        onUpdate={vi.fn()}
+        onPhaseChange={onPhaseChange}
+        onOutputRoleChange={vi.fn()}
+      />,
+    );
+    const timing = screen.getByRole("combobox", { name: "When it runs" });
+    expect(selectValue(timing)).toBe(step.phase);
+    await chooseOption(user, timing, "After earlier steps, on its own");
+    expect(onPhaseChange).toHaveBeenCalledWith("refs", "sequential");
   });
 
   it("says when this Pipeline lacks a saved check", async () => {
@@ -170,9 +190,7 @@ describe("Pipeline checks in the run preview", () => {
       />,
     );
     expect(
-      screen.getByText(
-        /Pipeline check \(no model call\) · runs on this computer/,
-      ),
+      screen.getByText(/Runs on this computer, no model/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("region", {

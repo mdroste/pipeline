@@ -8,6 +8,7 @@ import {
 import ResizeHandle from "./ResizeHandle";
 import { MenuGroups, MenuItem, MenuLabel } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import Select from "../ui/Select";
 import "./SplitView.css";
 
 type Direction = "auto" | "horizontal" | "vertical";
@@ -130,39 +131,31 @@ export default function SplitView({
         aria-label={`${firstLabel} and ${secondLabel} layout`}
         onContextMenu={menu.onContextMenu("toolbar")}
       >
-        <label>
-          Layout{" "}
-          <select
-            aria-label="Pane arrangement"
+        <div className="split-view-field">
+          Layout
+          <Select
+            label="Pane arrangement"
+            size="sm"
             value={preference.direction}
-            onChange={(e) =>
-              update({ ...preference, direction: e.target.value as Direction })
-            }
-          >
-            {ARRANGEMENTS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(direction) => update({ ...preference, direction })}
+            options={ARRANGEMENTS}
+          />
+        </div>
         <button
           type="button"
           aria-controls={`${id}-first`}
           aria-pressed={shown === "first"}
-          title={firstLabel}
           onClick={() => setFocus("first")}
         >
-          First pane
+          {firstLabel}
         </button>
         <button
           type="button"
           aria-controls={`${id}-second`}
           aria-pressed={shown === "second"}
-          title={secondLabel}
           onClick={() => setFocus("second")}
         >
-          Second pane
+          {secondLabel}
         </button>
         {fits && (
           <button

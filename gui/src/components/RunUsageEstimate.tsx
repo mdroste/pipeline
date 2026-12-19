@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
+import { limitSummary, type UsageEstimate } from "../lib/usageEstimate";
+import type { RosterEntry } from "../lib/reviewModelTypes";
+import Notice from "../ui/Notice";
 import {
-  formatTokens,
-  formatUsd,
-  limitSummary,
-  type UsageEstimate,
-} from "../lib/usageEstimate";
+  estimateCaveats,
+  estimateHeadline,
+  overLimit,
+  tokenLine,
+  unpricedStopped,
+} from "./review-setup/estimateSummary";
 
-export const SUMMARY_NOTE =
-  "mt-0.5 text-xs leading-5 text-gray-500 dark:text-gray-400";
+export const SUMMARY_NOTE = "mt-0.5 text-xs leading-5 text-ink-muted";
 
-/** One labelled line in the run preview's summary list. */
+/** One labelled line in the review details' summary list. */
 export function SummaryRow({
   label,
   children,
@@ -25,63 +28,63 @@ export function SummaryRow({
   );
 }
 
-function range(low: number, high: number, format: (value: number) => string) {
-  return low === high ? format(low) : `${format(low)}–${format(high)}`;
+/** The caveats behind an estimate, closed until asked for. */
+export function EstimateCaveats({ notes }: { notes: string[] }) {
+  return (
+    <details className="mt-1 text-xs leading-5 text-ink-muted">
+      <summary className="cursor-pointer">How this is estimated</summary>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4">
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
+/** Warnings that must stay visible next to an estimate. */
+export function EstimateWarnings({ estimate }: { estimate: UsageEstimate }) {
+  return (
+    <>
+      {unpricedStopped(estimate) && (
+        <Notice tone="warning" className="mt-2">
+          Your cost limit will stop unpriced API calls before they start. Choose
+          a priced API connection or remove the cost limit to run them.
+        </Notice>
+      )}
+      {overLimit(estimate) && (
+        <Notice tone="warning" role="status" className="mt-2">
+          This estimate may exceed your limit. At the limit, Pipeline skips
+          steps that have not started and saves completed results as a partial
+          report.
+        </Notice>
+      )}
+    </>
+  );
+}
+
+/** One review's estimate: a headline figure, one line of tokens, and the
+ *  caveats behind "How this is estimated". */
 export default function RunUsageEstimate({
   estimate,
+  roster,
   batchCount = 1,
 }: {
   estimate?: UsageEstimate;
+  roster?: RosterEntry[];
   batchCount?: number;
 }) {
   if (!estimate) return null;
   const limits = limitSummary(estimate);
-  const hasApiCost =
-    estimate.apiCostLow != null &&
-    estimate.apiCostHigh != null &&
-    (estimate.unpricedCalls === 0 || estimate.apiCostHigh > 0);
-  const overLimit = estimate.exceedsCostLimit || estimate.exceedsCallLimit;
   return (
     <>
       <SummaryRow label="Estimated use">
-        {range(estimate.callsLow, estimate.callsHigh, String)} model{" "}
-        {estimate.callsHigh === 1 ? "call" : "calls"}
-        {batchCount > 1 ? " per document" : ""}
-        {hasApiCost &&
-          ` · ${range(estimate.apiCostLow!, estimate.apiCostHigh!, formatUsd)} at API list price`}
-        <p className={SUMMARY_NOTE}>
-          {range(
-            estimate.inputTokensLow,
-            estimate.inputTokensHigh,
-            formatTokens,
-          )}{" "}
-          tokens in ·{" "}
-          {range(
-            estimate.outputTokensLow,
-            estimate.outputTokensHigh,
-            formatTokens,
-          )}{" "}
-          out. Retries, tool reads, and the specialists chosen change actual
-          use.
-          {estimate.subscriptionCallsHigh > 0 &&
-            " Subscription calls count against your plan's limits and are not billed per token."}
-          {Boolean(estimate.localCallsHigh) &&
-            ` Up to ${estimate.localCallsHigh} local calls use the configured local model.`}
-          {estimate.unpricedCalls > 0 &&
-            ` ${estimate.unpricedCalls} API call${estimate.unpricedCalls === 1 ? " has" : "s have"} no bounded price estimate, including native API calls whose internal usage cannot be predicted.`}
-          {estimate.unpricedCalls > 0 &&
-            estimate.maxCostUsd !== null &&
-            " Your cost limit will stop unpriced API calls before they start. Choose a priced API connection or remove the cost limit to run them."}
+        <p className="font-medium">
+          {estimateHeadline(estimate, roster, { perDocument: batchCount > 1 })}
         </p>
-        {overLimit && (
-          <p role="status" className="ui-notice ui-notice--warning mt-2">
-            This estimate may exceed your limit. At the limit, Pipeline skips
-            steps that have not started and saves completed results as a partial
-            report.
-          </p>
-        )}
+        <p className={SUMMARY_NOTE}>{tokenLine(estimate)}</p>
+        <EstimateCaveats notes={estimateCaveats(estimate)} />
+        <EstimateWarnings estimate={estimate} />
       </SummaryRow>
       {limits && <SummaryRow label="Limits">{limits}</SummaryRow>}
     </>

@@ -1,11 +1,123 @@
 //! Store-free ownership of one native App Server connection.
 
-use super::compatibility::{detected_version, MINIMUM_CODEX_VERSION};
+use super::compatibility::{detected_version, DetectedCodexVersion, MINIMUM_CODEX_VERSION};
 use super::process::{capture_stderr, prepare_isolated_command, OwnedProcess};
 use super::{AppServerClient, InitializeResult};
+use crate::deps::ResolvedCommand;
+use std::ffi::OsString;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::sync::Mutex;
+
+/// Supported version reports, keyed by the identity of the files a launch
+/// runs. Each App Server launch used to start `codex --version` first, about a
+/// quarter second of waiting for every new or idle-restarted connection. An
+/// edited, replaced or retargeted binary gets a new key, and only supported
+/// versions are kept, so an old or failing binary is still probed every time.
+static VERSIONS: std::sync::Mutex<Vec<(Vec<FileKey>, DetectedCodexVersion)>> =
+    std::sync::Mutex::new(Vec::new());
+const VERSION_CACHE_LIMIT: usize = 8;
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileKey {
+    path: OsString,
+    stamp: Option<FileStamp>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: Option<SystemTime>,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    #[cfg(unix)]
+    let unix = {
+        use std::os::unix::fs::MetadataExt;
+        (
+            metadata.dev(),
+            metadata.ino(),
+            metadata.ctime(),
+            metadata.ctime_nsec(),
+        )
+    };
+    Some(FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+        #[cfg(unix)]
+        unix,
+        #[cfg(not(unix))]
+        created: metadata.created().ok(),
+    })
+}
+
+/// The executable, the program the OS runs (`node` for an npm shim) and any
+/// script arguments. `None` when the executable or program cannot be stated.
+fn version_key(resolved: &ResolvedCommand) -> Option<Vec<FileKey>> {
+    let mut key = Vec::new();
+    for path in [resolved.discovered_path(), resolved.program()] {
+        key.push(FileKey {
+            path: path.as_os_str().to_owned(),
+            stamp: Some(file_stamp(path)?),
+        });
+    }
+    for argument in resolved.prefix_args() {
+        key.push(FileKey {
+            path: argument.clone(),
+            stamp: file_stamp(Path::new(argument)),
+        });
+    }
+    Some(key)
+}
+
+/// The installed Codex version, probed with `--version` unless the same files
+/// reported a supported version earlier in this process.
+async fn codex_version(resolved: &ResolvedCommand) -> Result<DetectedCodexVersion, String> {
+    let mut version_command = resolved.command(["--version"]);
+    version_command.current_dir(std::env::temp_dir());
+    let resolved = resolved.clone();
+    tokio::task::spawn_blocking(move || {
+        let key = version_key(&resolved);
+        if let Some(key) = &key {
+            let cached = VERSIONS.lock().ok().and_then(|versions| {
+                versions
+                    .iter()
+                    .find(|(known, _)| known == key)
+                    .map(|(_, version)| version.clone())
+            });
+            if let Some(version) = cached {
+                return Ok(version);
+            }
+        }
+        let output =
+            crate::process::run_bounded(&mut version_command, Duration::from_secs(15), 64 * 1024)?;
+        if !output.status.success() || output.stdout_truncated {
+            return Err("Cannot identify installed Codex version".to_string());
+        }
+        let version = detected_version(&String::from_utf8_lossy(&output.stdout))?;
+        // Stat again after the probe, so a binary replaced while it ran is not
+        // remembered under the old identity.
+        if let (true, Some(key)) = (version.meets_minimum, key) {
+            if version_key(&resolved).as_ref() == Some(&key) {
+                if let Ok(mut versions) = VERSIONS.lock() {
+                    versions.retain(|(known, _)| known != &key);
+                    if versions.len() >= VERSION_CACHE_LIMIT {
+                        versions.remove(0);
+                    }
+                    versions.push((key, version.clone()));
+                }
+            }
+        }
+        Ok(version)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 pub(crate) struct NativeSession {
     pub client: AppServerClient,
@@ -28,21 +140,7 @@ impl NativeSession {
         title: &str,
         quiet: &[&str],
     ) -> Result<Self, String> {
-        let mut version_command = resolved.command(["--version"]);
-        version_command.current_dir(std::env::temp_dir());
-        let version = tokio::task::spawn_blocking(move || {
-            let output = crate::process::run_bounded(
-                &mut version_command,
-                Duration::from_secs(15),
-                64 * 1024,
-            )?;
-            if !output.status.success() || output.stdout_truncated {
-                return Err("Cannot identify installed Codex version".to_string());
-            }
-            detected_version(&String::from_utf8_lossy(&output.stdout))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let version = codex_version(resolved).await?;
         if !version.meets_minimum {
             return Err(format!(
                 "Codex {} is too old; install {MINIMUM_CODEX_VERSION} or newer",
@@ -221,5 +319,51 @@ mod tests {
         };
         assert_eq!(error, "Codex 0.147.0 is too old; install 0.165.0 or newer");
         assert!(!root.path().join("app-server-started").exists());
+    }
+
+    fn version_stub(root: &Path, reported: &str) -> crate::deps::ResolvedCommand {
+        let executable = root.join("codex");
+        let probes = root.join("probes");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\necho probe >> '{}'\necho '{reported}'\n",
+                probes.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        crate::deps::ResolvedCommand::direct(executable)
+    }
+
+    fn probe_count(root: &Path) -> usize {
+        std::fs::read_to_string(root.join("probes"))
+            .map(|text| text.lines().count())
+            .unwrap_or(0)
+    }
+
+    #[tokio::test]
+    async fn a_supported_version_is_probed_once_per_binary() {
+        let root = tempfile::tempdir().unwrap();
+        let resolved = version_stub(root.path(), "codex-cli 0.177.4");
+        assert_eq!(codex_version(&resolved).await.unwrap().version, "0.177.4");
+        assert_eq!(codex_version(&resolved).await.unwrap().version, "0.177.4");
+        assert_eq!(probe_count(root.path()), 1);
+
+        // A replaced binary is a different file and is probed again.
+        std::fs::remove_file(root.path().join("codex")).unwrap();
+        let replaced = version_stub(root.path(), "codex-cli 0.178.10");
+        assert_eq!(codex_version(&replaced).await.unwrap().version, "0.178.10");
+        assert_eq!(probe_count(root.path()), 2);
+    }
+
+    #[tokio::test]
+    async fn an_unsupported_version_is_probed_every_time() {
+        let root = tempfile::tempdir().unwrap();
+        let resolved = version_stub(root.path(), "codex-cli 0.147.0");
+        for _ in 0..2 {
+            assert!(!codex_version(&resolved).await.unwrap().meets_minimum);
+        }
+        assert_eq!(probe_count(root.path()), 2);
     }
 }

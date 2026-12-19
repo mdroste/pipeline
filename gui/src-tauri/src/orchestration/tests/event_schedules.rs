@@ -481,3 +481,66 @@ fn deletion_during_own_run_does_not_trigger_another_run() {
     assert_eq!(taken, 0);
     assert_eq!(runs_of(&s, "outputs").len(), 1);
 }
+
+/// The next run can start within a second of the previous one ending, so a
+/// folder check first sees the previous run's last writes after its successor
+/// has started. Those writes and deletions are still the schedule's own.
+#[test]
+fn an_earlier_run_s_last_writes_do_not_start_the_schedule_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open(temp.path()).unwrap();
+    s.save_schedule(
+        event_schedule(
+            "outputs",
+            EventMatch::Files {
+                pattern: "output/**".into(),
+            },
+        ),
+        None,
+    )
+    .unwrap();
+    // Every check here follows one made after the store opened, so no
+    // first-scan rule applies. Times are seconds after `t`.
+    let t = chrono::Utc::now().timestamp() + 100;
+    let ms = |seconds: i64| ((t + seconds) * 1000) as u64;
+    let changed = |path: &str, modified: Option<u64>, scan_from: u64, at: i64| ProjectNotice {
+        paths: vec![path.into()],
+        modified_ms: modified
+            .map(|ms| BTreeMap::from([(path.to_string(), ms)]))
+            .unwrap_or_default(),
+        scan_from_ms: Some(scan_from),
+        ..notice(EventKind::Files, "", t + at)
+    };
+    let take = |notice: &ProjectNotice, at: i64| s.take_project_event(notice, t + at).unwrap();
+    assert_eq!(
+        take(&changed("output/a.tex", Some(ms(0)), ms(-10), 0), 0),
+        1
+    );
+    s.fire_schedules(t + 60).unwrap();
+    let first = runs_of(&s, "outputs").remove(0);
+    // The researcher saved a file just before the first run started. A check
+    // during that run sees it, and it waits for the next run.
+    let notes = changed("output/notes.tex", Some(ms(59)), ms(50), 70);
+    assert_eq!(take(&notes, 70), 1);
+    end(&s, &first, t + 90);
+    s.fire_schedules(t + 131).unwrap();
+    assert_eq!(runs_of(&s, "outputs").len(), 2);
+    assert!(saved(&s, "outputs").pending_event.is_none());
+    // The first run's last write, first seen while the second run works.
+    let last_write = changed("output/r1.tex", Some(ms(85)), ms(70), 140);
+    assert_eq!(take(&last_write, 140), 0);
+    // A deletion seen just after the first run ended, reported once the
+    // second had started.
+    let deleted = changed("output/old.tex", None, ms(70), 95);
+    assert_eq!(take(&deleted, 140), 0);
+    assert!(saved(&s, "outputs").pending_event.is_none());
+    // Between the two runs, a change is the researcher's.
+    let between = changed("output/between.tex", Some(ms(110)), ms(70), 140);
+    assert_eq!(take(&between, 140), 1);
+    assert_eq!(
+        saved(&s, "outputs").pending_event.unwrap().paths,
+        ["output/between.tex"]
+    );
+    s.fire_schedules(t + 300).unwrap();
+    assert_eq!(runs_of(&s, "outputs").len(), 2);
+}

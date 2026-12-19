@@ -7,7 +7,8 @@ import {
 } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { displayPath } from "../../lib/displayPath";
-import { Card, button, muted } from "./shared";
+import { Card, muted } from "./shared";
+import Button from "../../ui/Button";
 
 const records = (n: number) => (n === 1 ? "1 record" : `${n} records`);
 
@@ -64,7 +65,9 @@ export default function EarlierRecords({
       setDone(exported);
       if (exported.notesCreated > 0) onChanged?.();
     } catch (cause) {
-      reportError(workbenchErrorMessage(cause));
+      reportError(
+        `Couldn't export earlier research records. ${workbenchErrorMessage(cause)}`,
+      );
     } finally {
       setBusy(false);
     }
@@ -73,13 +76,9 @@ export default function EarlierRecords({
     <Card
       title="Earlier research records"
       action={
-        <button
-          className={button}
-          disabled={busy}
-          onClick={() => void exportRecords()}
-        >
+        <Button disabled={busy} onClick={() => void exportRecords()}>
           {busy ? "Exporting…" : "Export as Markdown…"}
-        </button>
+        </Button>
       }
     >
       <p className={muted}>

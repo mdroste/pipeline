@@ -217,6 +217,20 @@ pub(super) fn validate_id(id: &str) -> Result<(), String> {
     }
 }
 
+/// The saved receipt for `id`, for showing in the file manager. Only an
+/// identity is accepted, so the path can't leave the receipts folder, and the
+/// receipt must be a regular file rather than a link to somewhere else.
+pub(super) fn record_path(directory: &Path, id: &str) -> Result<std::path::PathBuf, String> {
+    validate_id(id)?;
+    let path = directory.join(format!("{id}.json"));
+    let metadata = std::fs::symlink_metadata(&path)
+        .map_err(|_| "The saved record for this review call no longer exists".to_string())?;
+    if !metadata.file_type().is_file() {
+        return Err("The saved record for this review call is not a regular file".into());
+    }
+    Ok(path)
+}
+
 pub(super) fn acknowledge(directory: &Path, id: &str) -> Result<(), String> {
     validate_id(id)?;
     let path = directory.join(format!("{id}.json"));
@@ -233,6 +247,29 @@ pub(super) fn acknowledge(directory: &Path, id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn record_path_accepts_only_an_existing_receipt_by_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        let path = directory.path().join(format!("{id}.json"));
+        assert!(record_path(directory.path(), id).is_err());
+        std::fs::write(&path, b"{}").unwrap();
+        assert_eq!(record_path(directory.path(), id).unwrap(), path);
+        assert!(record_path(directory.path(), "../outside").is_err());
+        assert!(record_path(directory.path(), &id[..31]).is_err());
+        std::fs::create_dir(directory.path().join(format!("{}.json", "f".repeat(32)))).unwrap();
+        assert!(record_path(directory.path(), &"f".repeat(32)).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn record_path_refuses_a_linked_receipt() {
+        let directory = tempfile::tempdir().unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        std::os::unix::fs::symlink(outside.path(), directory.path().join(format!("{id}.json")))
+            .unwrap();
+        assert!(record_path(directory.path(), id).is_err());
+    }
     #[test]
     fn restart_requires_acknowledgement_only_for_uncertain_submissions() {
         let directory = tempfile::tempdir().unwrap();

@@ -137,10 +137,193 @@ pub(in crate::pipeline::extract) fn pdftotext_page_baseline(
         .map(|pages| pages.into_iter().map(|page| page.total_chars).collect())
 }
 
+/// The parser sidecar's thresholds for a blank page: a pixel is ink when it
+/// differs from the page's background by more than this level, and a page
+/// with less than this share of ink pixels is blank.
+const BLANK_PAGE_INK_LEVEL: u8 = 48;
+const BLANK_PAGE_INK_SHARE: f64 = 0.001;
+/// Small gray renders are enough to see whether a page carries marks.
+const INK_CHECK_DPI: &str = "36";
+/// A gray letter page at the check's resolution is about 120 KB.
+const MAX_INK_RENDER_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The pages among `pages` (sorted) that carry visible marks, from small gray
+/// pdftoppm renders compared with their background as the parser sidecar
+/// does. A page without a text layer can still hold a scan or a drawing;
+/// this tells it apart from a blank page. Err when the renderer cannot run.
+pub(in crate::pipeline::extract) fn inked_pages(
+    path: &Path,
+    pages: &[u32],
+) -> Result<std::collections::BTreeSet<u32>, String> {
+    let bin = find_command("pdftoppm").ok_or("pdftoppm is not available on PATH")?;
+    let path_str = path
+        .to_str()
+        .ok_or_else(|| format!("Path contains invalid UTF-8: {}", path.display()))?;
+    let renders = tempfile::Builder::new()
+        .prefix("pipeline_ink_check_")
+        .tempdir()
+        .map_err(|error| format!("Failed to create the page check directory: {error}"))?;
+    let mut inked = std::collections::BTreeSet::new();
+    for (first, last) in super::page_quality::group_into_ranges(pages) {
+        let prefix = renders.path().join(format!("r{first}"));
+        let (first_arg, last_arg) = (first.to_string(), last.to_string());
+        let mut command = bin.command([
+            "-gray",
+            "-r",
+            INK_CHECK_DPI,
+            "-f",
+            first_arg.as_str(),
+            "-l",
+            last_arg.as_str(),
+            path_str,
+            prefix.to_str().unwrap_or_default(),
+        ]);
+        command.env("PATH", env::full_path());
+        let output = run_bounded_output(
+            command,
+            "pdftoppm page check",
+            std::time::Duration::from_secs(120),
+            64 * 1024,
+            None,
+        )?;
+        if !output.status.success() {
+            return Err(format!(
+                "pdftoppm could not render pages {first}-{last}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        let entries = std::fs::read_dir(renders.path())
+            .map_err(|error| format!("Failed to list page renders: {error}"))?;
+        for entry in entries.flatten() {
+            let file = entry.path();
+            let Some(page) = file
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.rsplit_once('-'))
+                .and_then(|(_, number)| number.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let size = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            let bytes = if size <= MAX_INK_RENDER_BYTES {
+                std::fs::read(&file).ok()
+            } else {
+                None
+            };
+            let _ = std::fs::remove_file(&file);
+            // A render that cannot be read counts as ink: never call a page
+            // blank without seeing it.
+            if bytes.as_deref().and_then(gray_page_is_blank) != Some(true) {
+                inked.insert(page);
+            }
+        }
+    }
+    Ok(inked)
+}
+
+/// Whether a binary PGM (P5) page render is blank. None when it cannot be
+/// read.
+fn gray_page_is_blank(bytes: &[u8]) -> Option<bool> {
+    let mut fields = Vec::new();
+    let mut position = 0;
+    while fields.len() < 4 {
+        while bytes.get(position)?.is_ascii_whitespace() {
+            position += 1;
+        }
+        if bytes[position] == b'#' {
+            while *bytes.get(position)? != b'\n' {
+                position += 1;
+            }
+            continue;
+        }
+        let start = position;
+        while !bytes.get(position)?.is_ascii_whitespace() {
+            position += 1;
+        }
+        fields.push(std::str::from_utf8(&bytes[start..position]).ok()?);
+    }
+    let [magic, width, height, max] = fields[..] else {
+        return None;
+    };
+    let (width, height, max): (usize, usize, u32) =
+        (width.parse().ok()?, height.parse().ok()?, max.parse().ok()?);
+    if magic != "P5" || max == 0 || max > 255 {
+        return None;
+    }
+    let pixels = bytes.get(position + 1..position + 1 + width.checked_mul(height)?)?;
+    if pixels.is_empty() {
+        return None;
+    }
+    let mut histogram = [0usize; 256];
+    for &pixel in pixels {
+        histogram[usize::from(pixel)] += 1;
+    }
+    let mut seen = 0;
+    let background = histogram
+        .iter()
+        .position(|&count| {
+            seen += count;
+            seen * 2 >= pixels.len()
+        })
+        .unwrap_or(255) as u8;
+    let ink = pixels
+        .iter()
+        .filter(|pixel| pixel.abs_diff(background) > BLANK_PAGE_INK_LEVEL)
+        .count();
+    Some((ink as f64) < BLANK_PAGE_INK_SHARE * pixels.len() as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::models::ExtractionResult;
+
+    #[test]
+    fn the_page_check_sees_a_drawing_without_text_and_passes_a_blank_page() {
+        if find_command("pdftoppm").is_none() {
+            return;
+        }
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut document = Document::with_version("1.5");
+        let pages_id = document.new_object_id();
+        let kids = ["0 0 0 rg 100 100 300 400 re f", ""]
+            .into_iter()
+            .map(|content| {
+                let contents =
+                    document.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+                Object::Reference(document.add_object(dictionary! {
+                    "Type" => "Page",
+                    "Parent" => pages_id,
+                    "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                    "Contents" => contents,
+                }))
+            })
+            .collect::<Vec<_>>();
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 2 }),
+        );
+        let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        document.trailer.set("Root", catalog);
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("scan.pdf");
+        document.save(&pdf).unwrap();
+
+        assert_eq!(pdftotext_page_baseline(&pdf).unwrap(), [0, 0]);
+        assert_eq!(
+            inked_pages(&pdf, &[1, 2])
+                .unwrap()
+                .into_iter()
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(gray_page_is_blank(b"P5\n2 1\n255\n\xff\xff"), Some(true));
+        assert_eq!(
+            gray_page_is_blank(b"P5\n# note\n2 1\n255\n\x00\xff"),
+            Some(false)
+        );
+        assert_eq!(gray_page_is_blank(b"P6\n1 1\n255\n\x00"), None);
+    }
 
     #[test]
     fn poppler_counts_terminators_and_preserves_layout() {

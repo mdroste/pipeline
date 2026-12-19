@@ -3,6 +3,15 @@
 //! A ledger occurrence is provenance from one immutable run. Project-level
 //! status and notes live separately from run annotations so a decision can
 //! survive subsequent document, source-tree, or no-input reviews.
+//!
+//! An addressed issue reopens as regressed only when a later review of a
+//! different document reports it again. A re-run of the same document content
+//! (same `document_hash`, the run's input content hash) never reopens it.
+//!
+//! An issue is archived when no report read in the last refresh contains it
+//! and none of its reports is in Trash. A finding whose reports were all
+//! moved to Trash stays active, so the Revision list and the Overview keep it
+//! until Trash deletes them permanently. Only runs/ decides what is in Trash.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,9 +20,12 @@ use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 
+mod absorb;
 mod limits;
 mod matching;
 mod report_cache;
+
+pub(super) use absorb::absorb_ledgers;
 
 const LEDGER_SCHEMA_VERSION: u32 = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
@@ -67,6 +79,9 @@ pub struct ProjectIssueOccurrence {
     pub issue_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source_key: String,
+    /// Content hash of the reviewed input; a re-run inherits its parent's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub document_hash: String,
     pub observed_at: String,
     pub profile_id: String,
     pub profile_name: String,
@@ -104,9 +119,10 @@ pub struct ProjectIssue {
     #[serde(default)]
     pub decision_updated: String,
     /// True when the issue was not observed in any readable run during the
-    /// last refresh (its runs were purged, unreadable, or removed from the
-    /// project). The last-known occurrences are retained as history so the
-    /// user's decision and notes survive run retention.
+    /// last refresh and none of its runs is in Trash (its runs were deleted
+    /// permanently, are unreadable, or were removed from the project). The
+    /// last-known occurrences are retained as history so the user's decision
+    /// and notes survive run retention.
     #[serde(default)]
     pub archived: bool,
     #[serde(default)]
@@ -263,6 +279,7 @@ fn validate_ledger(ledger: &ProjectIssueLedger, project_id: &str) -> Result<(), 
             crate::runs::validate_run_id(&occurrence.run_id)?;
             if occurrence.title.len() > MAX_TITLE_BYTES
                 || occurrence.source_key.len() > MAX_REFERENCE_BYTES
+                || occurrence.document_hash.len() > MAX_REFERENCE_BYTES
                 || occurrence.section.len() > MAX_SECTION_BYTES
                 || occurrence.body.len() > MAX_BODY_BYTES
                 || occurrence.annotation_note.len() > MAX_NOTE_BYTES
@@ -343,20 +360,28 @@ fn read_run_report(run_id: &str) -> Result<crate::models::PipelineReport, String
     Ok(report)
 }
 
-fn scan_project(
-    project: &super::Project,
-) -> (Vec<ProjectIssueOccurrence>, Vec<String>, HashSet<String>) {
+/// Runs a refresh did not re-scan. Their prior ledger occurrences are
+/// retained rather than treated as no-longer-observed.
+#[derive(Debug, Default)]
+struct Unscanned {
+    /// Purged, unreadable, in Trash, or beyond the scan caps.
+    runs: HashSet<String>,
+    /// The ones in Trash. They can be restored, so their issues stay active.
+    trashed: HashSet<String>,
+}
+
+fn scan_project(project: &super::Project) -> (Vec<ProjectIssueOccurrence>, Vec<String>, Unscanned) {
     let mut warnings = Vec::new();
-    // Runs that were not actually re-scanned (purged, unreadable, or beyond
-    // the scan caps). Their prior ledger occurrences are retained rather than
-    // treated as no-longer-observed.
-    let mut skipped_runs = HashSet::new();
+    let mut unscanned = Unscanned::default();
     let mut manifests = Vec::new();
     for run_id in &project.run_ids {
         match crate::runs::load_manifest(run_id) {
             Ok(manifest) => manifests.push(manifest),
             Err(error) => {
-                skipped_runs.insert(run_id.clone());
+                unscanned.runs.insert(run_id.clone());
+                if crate::runs::is_in_trash(run_id) {
+                    unscanned.trashed.insert(run_id.clone());
+                }
                 push_warning(
                     &mut warnings,
                     format!("Run {run_id} was skipped while refreshing the ledger: {error}"),
@@ -367,7 +392,9 @@ fn scan_project(
     manifests.sort_by(|left, right| left.created.cmp(&right.created));
     if manifests.len() > MAX_SCANNED_RUNS {
         let skipped = manifests.len() - MAX_SCANNED_RUNS;
-        skipped_runs.extend(manifests.drain(..skipped).map(|manifest| manifest.run_id));
+        unscanned
+            .runs
+            .extend(manifests.drain(..skipped).map(|manifest| manifest.run_id));
         push_warning(
             &mut warnings,
             format!(
@@ -384,8 +411,10 @@ fn scan_project(
                 &mut warnings,
                 format!("Ledger refresh stopped at {MAX_LEDGER_OCCURRENCES} issue occurrences."),
             );
-            skipped_runs.insert(manifest.run_id);
-            skipped_runs.extend(manifests.drain(..).map(|manifest| manifest.run_id));
+            unscanned.runs.insert(manifest.run_id);
+            unscanned
+                .runs
+                .extend(manifests.drain(..).map(|manifest| manifest.run_id));
             break;
         }
         let product = match report_cache::canonical_findings(&manifest.run_id) {
@@ -398,7 +427,7 @@ fn scan_project(
                         manifest.run_id
                     ),
                 );
-                skipped_runs.insert(manifest.run_id.clone());
+                unscanned.runs.insert(manifest.run_id.clone());
                 continue;
             }
         };
@@ -412,7 +441,7 @@ fn scan_project(
             );
         }
     }
-    (occurrences, warnings, skipped_runs)
+    (occurrences, warnings, unscanned)
 }
 
 type AnnotationMap = HashMap<String, (String, String)>;
@@ -515,6 +544,10 @@ fn extract_occurrences(
                 run_id: manifest.run_id.clone(),
                 issue_id: bounded_text(&finding.id, MAX_REFERENCE_BYTES),
                 source_key: bounded_text(&finding.source_key, MAX_REFERENCE_BYTES),
+                document_hash: bounded_text(
+                    &manifest.input_identity.content_hash,
+                    MAX_REFERENCE_BYTES,
+                ),
                 observed_at: manifest.created.clone(),
                 profile_id: bounded_text(&manifest.profile_id, MAX_REFERENCE_BYTES),
                 profile_name: bounded_text(&manifest.profile_name, MAX_TITLE_BYTES),
@@ -617,6 +650,18 @@ fn hex_prefix(bytes: &[u8], characters: usize) -> String {
     output
 }
 
+impl ProjectIssue {
+    fn planned(&self) -> bool {
+        self.status == "regressed"
+            || (self.status == "open"
+                && (!self.decision_updated.is_empty()
+                    || self
+                        .occurrences
+                        .last()
+                        .is_some_and(|o| o.annotation_status == "accept")))
+    }
+}
+
 fn derived_status(occurrences: &[ProjectIssueOccurrence]) -> String {
     let latest = occurrences.last();
     match latest.map(|occurrence| occurrence.annotation_status.as_str()) {
@@ -657,7 +702,7 @@ fn sync_ledger(
     project_id: &str,
     occurrences: Vec<ProjectIssueOccurrence>,
     mut warnings: Vec<String>,
-    skipped_runs: &HashSet<String>,
+    unscanned: &Unscanned,
 ) -> ProjectIssueLedger {
     let mut available = occurrences
         .into_iter()
@@ -677,17 +722,22 @@ fn sync_ledger(
                 // A run that was not actually re-scanned keeps its last-known
                 // occurrences: absence of evidence from an unread run is not a
                 // re-scan result.
-                None if skipped_runs.contains(&occurrence.run_id) => Some(occurrence.clone()),
+                None if unscanned.runs.contains(&occurrence.run_id) => Some(occurrence.clone()),
                 None => None,
             })
             .collect();
+        // A report in Trash can still be restored, so its finding stays active.
+        let restorable = issue
+            .occurrences
+            .iter()
+            .any(|occurrence| unscanned.trashed.contains(&occurrence.run_id));
         if issue.occurrences.is_empty() {
             // Every occurrence run is gone (purged or removed from the
             // project). Retain the last-known history instead of silently
             // dropping the user's status, decision, and note.
             issue.occurrences = previous.clone();
         }
-        let archived = !observed;
+        let archived = !observed && !restorable;
         let changed = issue.occurrences != previous || issue.archived != archived;
         issue.archived = archived;
         refresh_issue(&mut issue, changed);
@@ -715,6 +765,13 @@ fn sync_ledger(
     for occurrence in pending {
         let existing = matches.assign(&occurrence, issues.len());
         if let Some(index) = existing {
+            let issue = &mut issues[index];
+            if issue.status == "addressed"
+                && !issue.decision_updated.is_empty()
+                && reopens(issue, &occurrence)
+            {
+                issue.status = "regressed".into();
+            }
             issues[index].occurrences.push(occurrence);
             // A fresh observation reactivates an archived issue.
             issues[index].archived = false;
@@ -763,6 +820,23 @@ fn sync_ledger(
     ledger
 }
 
+/// Only a genuinely later review of other document content can reopen a
+/// completed revision. Importing an old report, re-reading the same run, or
+/// re-running a review of the same document cannot. Without a known hash on
+/// either side, the time rule alone decides.
+fn reopens(issue: &ProjectIssue, occurrence: &ProjectIssueOccurrence) -> bool {
+    let later = chrono::DateTime::parse_from_rfc3339(&occurrence.observed_at)
+        .ok()
+        .zip(chrono::DateTime::parse_from_rfc3339(&issue.decision_updated).ok())
+        .is_some_and(|(review, decision)| review > decision);
+    let same_document = !occurrence.document_hash.is_empty()
+        && issue
+            .occurrences
+            .iter()
+            .any(|seen| seen.document_hash == occurrence.document_hash);
+    later && !same_document
+}
+
 fn push_warning(warnings: &mut Vec<String>, warning: String) {
     if warnings.len() < MAX_WARNINGS {
         warnings.push(bounded_text(&warning, MAX_WARNING_BYTES));
@@ -774,7 +848,7 @@ fn sync_project_issue_ledger_in(
     project_id: &str,
 ) -> Result<ProjectIssueLedger, String> {
     let snapshot = super::load_project_from(projects_dir, project_id)?;
-    let (occurrences, warnings, skipped_runs) = scan_project(&snapshot);
+    let (occurrences, warnings, unscanned) = scan_project(&snapshot);
     let _lock = super::lock_projects(projects_dir)?;
     let current = super::load_project_from(projects_dir, project_id)?;
     if current.run_ids != snapshot.run_ids {
@@ -788,7 +862,7 @@ fn sync_project_issue_ledger_in(
         project_id,
         occurrences,
         warnings,
-        &skipped_runs,
+        &unscanned,
     );
     // Opening project home refreshes every linked collection; only a real
     // change is worth a rewrite and fsync.
@@ -812,11 +886,32 @@ fn ledger_changed(
 
 /// The Overview totals active decisions and selects the most severe title.
 /// Keep occurrence histories, evidence, and private notes at the ledger owner.
+/// Occurrence keys, the decision time, and whether a note exists let the
+/// Overview count a finding held in two lists once, as the Revision list does.
 #[derive(Serialize)]
 pub struct OverviewIssue {
+    planned: bool,
     title: String,
     status: String,
     severity: String,
+    occurrence_keys: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    decision_updated: String,
+    has_note: bool,
+}
+
+impl OverviewIssue {
+    fn from_issue(issue: ProjectIssue) -> Self {
+        Self {
+            planned: issue.planned(),
+            occurrence_keys: issue.occurrences.into_iter().map(|o| o.key).collect(),
+            has_note: !issue.note.is_empty(),
+            decision_updated: issue.decision_updated,
+            title: issue.title,
+            status: issue.status,
+            severity: issue.severity,
+        }
+    }
 }
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -844,11 +939,7 @@ pub async fn sync_project_issue_ledger(
             .issues
             .into_iter()
             .filter(|i| !i.archived)
-            .map(|issue| OverviewIssue {
-                title: issue.title,
-                status: issue.status,
-                severity: issue.severity,
-            })
+            .map(OverviewIssue::from_issue)
             .collect();
         Ok(LedgerRead::Overview {
             project_id,
@@ -866,10 +957,11 @@ pub async fn update_project_issue(
     issue_id: String,
     status: String,
     note: String,
+    expected_updated: Option<String>,
 ) -> Result<ProjectIssueLedger, String> {
     tokio::task::spawn_blocking(move || {
         let dir = super::projects_dir()?;
-        update_project_issue_in(&dir, &project_id, &issue_id, status, note)
+        update_project_issue_in(&dir, &project_id, &issue_id, status, note, expected_updated)
     })
     .await
     .map_err(|error| format!("Project issue-ledger task failed: {error}"))?
@@ -881,6 +973,7 @@ fn update_project_issue_in(
     issue_id: &str,
     status: String,
     note: String,
+    expected_updated: Option<String>,
 ) -> Result<ProjectIssueLedger, String> {
     let _lock = super::lock_projects(dir)?;
     let _ = super::load_project_from(dir, project_id)?;
@@ -895,6 +988,7 @@ fn update_project_issue_in(
         .iter_mut()
         .find(|issue| issue.id == issue_id)
         .ok_or("Project issue no longer exists")?;
+    ensure_unchanged(issue, expected_updated.as_deref())?;
     issue.note = note.trim().to_string();
     if status == "automatic" {
         issue.decision_updated.clear();
@@ -911,15 +1005,35 @@ fn update_project_issue_in(
     Ok(ledger)
 }
 
+/// A caller that read the issue passes its `updated` token, so a decision or
+/// note saved elsewhere since then is never overwritten.
+fn ensure_unchanged(issue: &ProjectIssue, expected_updated: Option<&str>) -> Result<(), String> {
+    if expected_updated.is_some_and(|previous| previous != issue.updated) {
+        return Err(
+            "This finding changed elsewhere. Reload reviews before editing it again.".into(),
+        );
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn merge_project_issues(
     project_id: String,
     source_issue_id: String,
     target_issue_id: String,
+    expected_source_updated: Option<String>,
+    expected_target_updated: Option<String>,
 ) -> Result<ProjectIssueLedger, String> {
     tokio::task::spawn_blocking(move || {
         let dir = super::projects_dir()?;
-        merge_project_issues_in(&dir, &project_id, &source_issue_id, &target_issue_id)
+        let expected = [expected_source_updated, expected_target_updated];
+        merge_project_issues_in(
+            &dir,
+            &project_id,
+            &source_issue_id,
+            &target_issue_id,
+            expected,
+        )
     })
     .await
     .map_err(|error| format!("Project issue-ledger task failed: {error}"))?
@@ -930,6 +1044,7 @@ fn merge_project_issues_in(
     project_id: &str,
     source_issue_id: &str,
     target_issue_id: &str,
+    [expected_source, expected_target]: [Option<String>; 2],
 ) -> Result<ProjectIssueLedger, String> {
     if source_issue_id == target_issue_id {
         return Err("Choose two different project issues to combine".to_string());
@@ -943,11 +1058,13 @@ fn merge_project_issues_in(
         .position(|issue| issue.id == source_issue_id)
         .ok_or("Source project issue no longer exists")?;
     let source = ledger.issues.remove(source_index);
+    ensure_unchanged(&source, expected_source.as_deref())?;
     let target = ledger
         .issues
         .iter_mut()
         .find(|issue| issue.id == target_issue_id)
         .ok_or("Target project issue no longer exists")?;
+    ensure_unchanged(target, expected_target.as_deref())?;
     let mut keys = target
         .occurrences
         .iter()

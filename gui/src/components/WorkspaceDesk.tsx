@@ -33,7 +33,6 @@ import {
   type AssistantDock,
   type DeskDock,
 } from "./deskDock";
-import { Icon } from "../ui/icons";
 import { isMac } from "../lib/platform";
 import "./WorkspaceDesk.css";
 
@@ -101,7 +100,6 @@ export default function WorkspaceDesk({
   assistantRequest = 0,
   projectRequest = 0,
   resetRequest = 0,
-  conversationFirstRequest = 0,
   attentionCount = 0,
   active = false,
   onStop,
@@ -110,8 +108,6 @@ export default function WorkspaceDesk({
   assistantFeedback,
   workspaceId,
   projectName,
-  toolLabel,
-  onTools,
   toolsDisabled = false,
 }: {
   project: ReactNode;
@@ -122,9 +118,6 @@ export default function WorkspaceDesk({
   assistantRequest?: number;
   projectRequest?: number;
   resetRequest?: number;
-  /** Bumped for a project with nothing but conversations: show the chat alone
-      unless the researcher already chose a layout for this project. */
-  conversationFirstRequest?: number;
   attentionCount?: number;
   active?: boolean;
   onStop?: () => void;
@@ -134,8 +127,7 @@ export default function WorkspaceDesk({
   assistantFeedback?: ReactNode;
   workspaceId?: string | null;
   projectName?: string;
-  toolLabel?: string;
-  onTools?: () => void;
+  /** True while the project may not change view or project. */
   toolsDisabled?: boolean;
 }) {
   const visible = useSyncExternalStore(subscribeVisibility, windowVisible);
@@ -144,13 +136,7 @@ export default function WorkspaceDesk({
   const [preferred, setPreferred] = useState<DeskView>(
     () => loadView(preferenceKey) ?? "split",
   );
-  // A layout counts as chosen once one was saved for this project or the
-  // researcher changed it here. Only an unchosen layout follows the
-  // conversation-first default, and that default is never saved, so a project
-  // that later gains a paper opens on the split view again.
-  const [hadPreference] = useState(() => loadView(preferenceKey) !== null);
-  const chosen = useRef(hadPreference);
-  const automatic = useRef(false);
+  const previousView = useRef(preferred);
   const [assistantWidth, setAssistantWidth] = usePersistentPanelWidth(
     `pipeline.workspace.assistantWidth.${workspaceId ?? "unfiled"}`,
     ASSISTANT.width,
@@ -197,7 +183,6 @@ export default function WorkspaceDesk({
     assistantRequest,
     projectRequest,
     resetRequest,
-    conversationFirstRequest,
   });
   const projectRef = useRef<HTMLDivElement>(null);
   const assistantRef = useRef<HTMLDivElement>(null);
@@ -219,30 +204,14 @@ export default function WorkspaceDesk({
         ? lastPane
         : preferred;
   useEffect(() => {
-    if (automatic.current) {
-      automatic.current = false;
-      return;
-    }
-    if (!chosen.current && preferred === "split") return;
-    chosen.current = true;
+    if (previousView.current === preferred) return;
+    previousView.current = preferred;
     try {
       localStorage.setItem(preferenceKey, preferred);
     } catch {
       /* Optional preference. */
     }
   }, [preferenceKey, preferred]);
-  useEffect(() => {
-    if (
-      conversationFirstRequest !== requests.current.conversationFirstRequest &&
-      !chosen.current &&
-      preferred === "split"
-    ) {
-      automatic.current = true;
-      setLastPane("assistant");
-      setPreferred("assistant");
-    }
-    requests.current.conversationFirstRequest = conversationFirstRequest;
-  }, [conversationFirstRequest]);
   useLayoutEffect(() => {
     if (
       effective === "project" &&
@@ -277,13 +246,6 @@ export default function WorkspaceDesk({
   }, [projectRequest]);
   const split = () => {
     artifacts?.onCollapse();
-    // Choosing the default explicitly still counts as a choice.
-    chosen.current = true;
-    try {
-      localStorage.setItem(preferenceKey, "split");
-    } catch {
-      /* Optional preference. */
-    }
     setPreferred("split");
   };
   const reset = () => {
@@ -325,8 +287,7 @@ export default function WorkspaceDesk({
     if (resetRequest !== requests.current.resetRequest) reset();
     requests.current.resetRequest = resetRequest;
   }, [resetRequest]);
-  // A hidden project pane keeps its tabs to itself, so the bar names the view
-  // in words again.
+  // A hidden project pane keeps its section name and tabs to itself.
   const [tabSlot, setTabSlot] = useState<HTMLDivElement | null>(null);
   const deskToolbar = useMemo(
     () => ({
@@ -358,22 +319,9 @@ export default function WorkspaceDesk({
         ) : (
           <span className="workspace-desk-title">Unfiled conversations</span>
         )}
-        {/* The open section's tabs land here from the project pane. While
-            they show, the button after them is only its arrow. */}
+        {/* The open section's name and its views' tabs land here from the
+            project pane. Sections themselves are chosen in the sidebar. */}
         {project && <div ref={setTabSlot} className="workspace-desk-tabs" />}
-        {project && onTools && (
-          <button
-            type="button"
-            disabled={toolsDisabled}
-            onClick={onTools}
-            aria-label="Find a project view"
-            title="Go to a project view"
-            className="workspace-desk-button workspace-tool-trigger"
-          >
-            <span>{toolLabel ?? "Project views"}</span>
-            <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-          </button>
-        )}
         <span className="flex-1" />
         {project && !assistantOnly && (
           <>

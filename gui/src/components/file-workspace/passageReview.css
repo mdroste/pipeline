@@ -1,8 +1,8 @@
 .passage-review {
   display: grid;
-  gap: 1.2rem;
-  padding: 1rem;
-  font-size: 0.86rem;
+  gap: var(--ui-space-5);
+  padding: var(--ui-space-4);
+  font-size: var(--ui-text-body);
   min-width: 0;
 }
 .passage-review section,
@@ -10,25 +10,25 @@
 .review-match,
 .review-comment {
   display: grid;
-  gap: 0.6rem;
+  gap: var(--ui-space-2-5);
   min-width: 0;
 }
 .passage-review h3 {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.passage-review label {
+.passage-review label:not(.ui-choice-label),
+.passage-review .review-field {
   display: grid;
-  gap: 0.25rem;
+  gap: var(--ui-space-1);
   font-weight: 500;
 }
 .passage-review input[list],
-.passage-review textarea,
-.passage-review select {
+.passage-review textarea {
   width: 100%;
-  padding: 0.45rem;
-  border: 1px solid var(--ui-border);
-  border-radius: 0.35rem;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-radius-sm);
   background: var(--ui-surface);
   color: inherit;
   font: inherit;
@@ -43,39 +43,34 @@
   overflow-wrap: anywhere;
   max-height: 10rem;
   overflow: auto;
-  padding: 0.4rem 0.65rem;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5);
   margin: 0;
   border-inline-start: 2px solid var(--ui-border);
 }
 .review-path,
 .review-comment strong,
 .review-match small {
-  font-size: 0.78rem;
+  font-size: var(--ui-text-label);
   opacity: 0.78;
   overflow-wrap: anywhere;
 }
 .review-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: var(--ui-space-1-5);
 }
 .review-revision > button {
   justify-self: start;
 }
 .review-comment {
   border-top: 1px solid var(--ui-border);
-  padding: 0.7rem 0;
+  padding: var(--ui-space-3) 0;
 }
 .review-comment p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.passage-review .review-check {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-.passage-review [role="alert"] {
+.passage-review p[role="alert"] {
   color: var(--ui-danger);
 }
 /* Portal into the owning reader. A resize only changes layout, so pending
@@ -87,7 +82,7 @@
 .passage-host {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--ui-z-pane-overlay);
 }
 .passage-review .review-path {
   font-size: var(--ui-text-label);
@@ -106,7 +101,7 @@
   position: sticky;
   bottom: 0;
   background: var(--ui-surface);
-  padding-block: 0.75rem;
+  padding-block: var(--ui-space-3);
   border-top: 1px solid var(--ui-border);
 }
 @container (min-width:58rem) {

@@ -3,7 +3,16 @@ import { useMemo, useState } from "react";
 import { createTwoFilesPatch } from "diff";
 import FrameRefresh from "./FrameRefresh";
 import { deckParent, recordOrigins } from "../../lib/deckOrigins";
-import { Sheet } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Notice,
+  Select,
+  Sheet,
+  TextField,
+} from "../../ui";
+import { Icon } from "../../ui/icons";
 import { assembleDeck, deckFrames } from "../../lib/deckVariant";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -27,7 +36,10 @@ export default function DeckVariant({
     try {
       return { frames: deckFrames(source.content), error: "" };
     } catch (e) {
-      return { frames: [], error: workbenchErrorMessage(e) };
+      return {
+        frames: [],
+        error: `Couldn't read the frames in this source. ${workbenchErrorMessage(e)}`,
+      };
     }
   }, [source]);
   const [promptFrame, setPromptFrame] = useState(0);
@@ -44,6 +56,7 @@ export default function DeckVariant({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const path = source.path.slice(0, source.path.lastIndexOf("/") + 1) + name;
+  const validName = /^[\p{L}\p{N} _-][\p{L}\p{N} ._-]*\.tex$/iu.test(name);
   const content = useMemo(
     () =>
       included.size
@@ -88,7 +101,7 @@ export default function DeckVariant({
       });
       onCreated(path);
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't create the variant. ${workbenchErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }
@@ -113,7 +126,9 @@ export default function DeckVariant({
           />
         )}
         {outline.error ? (
-          <p role="alert">{outline.error}</p>
+          <Notice tone="error" role="alert">
+            {outline.error}
+          </Notice>
         ) : (
           <fieldset disabled={busy} className="space-y-3">
             <legend>Frames in this source</legend>
@@ -127,35 +142,33 @@ export default function DeckVariant({
                   key={id}
                   className="flex items-center gap-2 border-b border-line py-1"
                 >
-                  <label className="flex min-w-0 flex-1 items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={included.has(id)}
-                      onChange={(e) => {
-                        const next = new Set(included);
-                        if (e.target.checked) next.add(id);
-                        else next.delete(id);
-                        setIncluded(next);
-                      }}
-                    />
-                    {frames[id].title}
-                  </label>
-                  <button
-                    className="ui-button ui-button--quiet"
-                    aria-label={"Move " + frames[id].title + " earlier"}
+                  <Checkbox
+                    className="flex-1"
+                    label={frames[id].title}
+                    checked={included.has(id)}
+                    onChange={(checked) => {
+                      const next = new Set(included);
+                      if (checked) next.add(id);
+                      else next.delete(id);
+                      setIncluded(next);
+                    }}
+                  />
+                  <IconButton
+                    size="sm"
+                    label={"Move " + frames[id].title + " earlier"}
                     disabled={!cleanGap(i - 1)}
                     onClick={() => move(i, i - 1)}
                   >
-                    ↑
-                  </button>
-                  <button
-                    className="ui-button ui-button--quiet"
-                    aria-label={"Move " + frames[id].title + " later"}
+                    <Icon name="arrow-up" className="h-4 w-4" />
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    label={"Move " + frames[id].title + " later"}
                     disabled={!cleanGap(i)}
                     onClick={() => move(i, i + 1)}
                   >
-                    ↓
-                  </button>
+                    <Icon name="arrow-down" className="h-4 w-4" />
+                  </IconButton>
                 </li>
               ))}
             </ol>
@@ -163,20 +176,16 @@ export default function DeckVariant({
               <details>
                 <summary>Draft a shorter frame</summary>
                 <div className="flex flex-wrap items-center gap-2 py-2">
-                  <select
-                    className="ui-input"
-                    aria-label="Frame to shorten"
-                    value={promptFrame}
-                    onChange={(e) => setPromptFrame(Number(e.target.value))}
-                  >
-                    {frames.map((f, i) => (
-                      <option key={f.start} value={i}>
-                        {f.title} · line {f.line}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="ui-button"
+                  <Select
+                    label="Frame to shorten"
+                    value={String(promptFrame)}
+                    onChange={(value) => setPromptFrame(Number(value))}
+                    options={frames.map((f, i) => ({
+                      value: String(i),
+                      label: `${f.title} · line ${f.line}`,
+                    }))}
+                  />
+                  <Button
                     onClick={() => {
                       const frame = frames[promptFrame];
                       const encoder = new TextEncoder();
@@ -199,18 +208,20 @@ export default function DeckVariant({
                     }}
                   >
                     Ask about this frame
-                  </button>
+                  </Button>
                 </div>
               </details>
             )}
-            <label className="block">
-              New file name
-              <input
-                className="ui-input w-full"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
+            <TextField
+              label="New file name"
+              error={
+                validName
+                  ? undefined
+                  : "Use letters, numbers, spaces, dots, dashes or underscores, and end with .tex."
+              }
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
             <details onToggle={(e) => setShowDiff(e.currentTarget.open)}>
               <summary>Preview source changes</summary>
               {showDiff && content && (
@@ -224,20 +235,24 @@ export default function DeckVariant({
                 </pre>
               )}
             </details>
-            <button
-              className="ui-button"
+            <Button
+              variant="primary"
               disabled={
                 !included.size ||
-                !/^[\p{L}\p{N} _-][\p{L}\p{N} ._-]*\.tex$/iu.test(name) ||
+                !validName ||
                 path.toLowerCase() === source.path.toLowerCase()
               }
               onClick={() => void create()}
             >
               {busy ? "Creating…" : "Create variant"}
-            </button>
+            </Button>
           </fieldset>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <Notice tone="error" role="alert">
+            {error}
+          </Notice>
+        )}
       </div>
     </Sheet>
   );

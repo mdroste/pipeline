@@ -7,6 +7,9 @@
 //! termination. Only an item marked `final_answer` becomes the report. Cumulative
 //! usage replaces earlier totals instead of being summed. An oversized prompt,
 //! result or output fails the call; nothing falls back to the legacy CLI adapter.
+//! A `thread/start` that fails for a transient reason (a lingering Guardian
+//! rejection, a timeout or a dropped connection) submitted nothing, so it stays
+//! retryable; only a contract refusal carries the capability marker.
 
 use super::connection::{connect, Connection, PROFILE};
 use super::tools::HostTools;
@@ -24,6 +27,8 @@ use tokio::sync::{broadcast, OwnedRwLockReadGuard};
 
 const MAX_OUTPUT: usize = 50 * 1024 * 1024;
 const UNKNOWN: &str = "[codex-outcome-unknown]";
+const GUARDIAN_START_REJECTION: &str =
+    "Guardian policy changed during startup; retry starting the thread";
 
 struct Attempt {
     connection: Arc<Connection>,
@@ -381,21 +386,41 @@ pub(super) async fn run_connected(
     };
     attempt.save()?;
     let mut events = c.native.client.subscribe();
-    let start = c.native.client.start_native_thread(NativeThreadStart {
-        cwd: &c.cwd,
-        runtime_workspace_roots: &[],
-        permissions: PROFILE,
-        approval_policy: "never",
-        approvals_reviewer: "user",
-        developer_instructions: instructions,
-        base_instructions: None,
-        dynamic_tools: &tools.declarations(),
-        model,
-        reasoning_effort: effort,
-        ephemeral: false,
-        service_name: "pipeline_workflows",
-        config: Some(json!({"web_search":if allowed_tools.contains(&"WebSearch") {"live"} else {"disabled"}})),
-    }).await.map_err(|e| format!("[codex-capability] Cannot start Workflow thread: {e}"))?;
+    let declarations = tools.declarations();
+    let start_thread = || {
+        c.native.client.start_native_thread(NativeThreadStart {
+            cwd: &c.cwd,
+            runtime_workspace_roots: &[],
+            permissions: PROFILE,
+            approval_policy: "never",
+            approvals_reviewer: "user",
+            developer_instructions: instructions,
+            base_instructions: None,
+            dynamic_tools: &declarations,
+            model,
+            reasoning_effort: effort,
+            ephemeral: false,
+            service_name: "pipeline_workflows",
+            config: Some(json!({"web_search":if allowed_tools.contains(&"WebSearch") {"live"} else {"disabled"}})),
+        })
+    };
+    // Only an explicit rejection of thread/start is safe to retry here.
+    // Stagger parallel reviewers using the random attempt ID, before turn/start.
+    let mut start = start_thread().await;
+    for (base_ms, jitter) in [100, 400].into_iter().zip(bytes) {
+        let Err(error) = &start else { break };
+        if error.rpc_code.is_none() || error.message != GUARDIAN_START_REJECTION {
+            break;
+        }
+        let delay_ms = base_ms + u64::from(jitter);
+        crate::pipeline::cli_process::verbose_log(
+            app,
+            format!("[App Server] {label}: Guardian policy changed, retrying thread/start in {delay_ms} ms"),
+        );
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        start = start_thread().await;
+    }
+    let start = start.map_err(|error| thread_start_error(&error))?;
     let thread = start["thread"]["id"]
         .as_str()
         .ok_or("[codex-capability] Missing thread identity")?
@@ -418,7 +443,9 @@ pub(super) async fn run_connected(
     attempt.record["state_before_drop"] = json!("submitting");
     attempt.save()?;
     logging::record_reported_model(effective_model);
-    logging::emit(app, format!("[App Server] {label}: {effective_model}; attempt {id}; selected context supplied in a fresh thread"));
+    // The request line already names the step and model, and validate_thread
+    // has refused a different model. Keep the attempt identity for diagnosis.
+    crate::pipeline::cli_process::verbose_log(app, format!("[App Server] {label}: {effective_model}; attempt {id}; selected context supplied in a fresh thread"));
     let turn = match c
         .native
         .client
@@ -574,7 +601,9 @@ pub(super) async fn run_connected(
                     && params["threadId"] == thread
                     && params["turnId"] == turn =>
             {
-                usage = parse_usage(&params["tokenUsage"]["total"]);
+                if let Some(last) = update_usage(&mut usage, &params["tokenUsage"]) {
+                    crate::pipeline::cli_process::verbose_log(app, format!("[App Server] {label}: tokens in={} out={} cached={}",last.input_tokens,last.output_tokens,last.cached_input_tokens));
+                }
                 usage_available = true;
             }
             Ok(NormalizedEvent::TurnCompleted {
@@ -750,18 +779,72 @@ fn native_error(error: Option<&Value>, status: &str) -> String {
     }
 }
 
+// The server sends cumulative snapshots. Only a fresh last-request
+// measurement can establish an observed peak or another generation.
+fn update_usage(usage: &mut logging::CallUsage, snapshot: &Value) -> Option<logging::CallUsage> {
+    let mut total = parse_usage(&snapshot["total"]);
+    if total.input_tokens < usage.input_tokens || total.output_tokens < usage.output_tokens {
+        return None;
+    }
+    let fresh =
+        (total.input_tokens, total.output_tokens) != (usage.input_tokens, usage.output_tokens);
+    let last = snapshot["last"]["inputTokens"]
+        .as_u64()
+        .filter(|&n| fresh && n > 0 && n <= total.input_tokens);
+    total.peak_input_tokens = usage.peak_input_tokens.max(last);
+    total.model_round_trips = usage
+        .model_round_trips
+        .saturating_add(u64::from(last.is_some()));
+    *usage = total;
+    last.map(|_| parse_usage(&snapshot["last"]))
+}
+
 fn parse_usage(value: &Value) -> logging::CallUsage {
     logging::CallUsage {
         input_tokens: value["inputTokens"].as_u64().unwrap_or(0),
         output_tokens: value["outputTokens"].as_u64().unwrap_or(0),
         cached_input_tokens: value["cachedInputTokens"].as_u64().unwrap_or(0),
+        cache_write_input_tokens: value["cacheWriteInputTokens"].as_u64().unwrap_or(0),
         ..Default::default()
+    }
+}
+
+/// Nothing is submitted before `turn/start`, so a step retry is safe. A
+/// Guardian rejection that outlasted the local retries, a timeout, a dropped
+/// connection or an overloaded server can succeed on the next attempt and
+/// stay retryable. Any other refusal of `thread/start` is a contract problem
+/// that the same request would hit again.
+fn thread_start_error(error: &crate::agent_runtime::codex::RequestError) -> String {
+    let guardian = error.rpc_code.is_some() && error.message == GUARDIAN_START_REJECTION;
+    if guardian || error.retryable {
+        format!("Cannot start Workflow thread: {error}")
+    } else {
+        format!("[codex-capability] Cannot start Workflow thread: {error}")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn request_peaks_ignore_repeated_snapshots_and_missing_last() {
+        let mut usage = logging::CallUsage::default();
+        for (total, last) in [(125, 125), (125, 125), (200, 75)] {
+            update_usage(
+                &mut usage,
+                &json!({"total":{"inputTokens":total},"last":{"inputTokens":last}}),
+            );
+        }
+        update_usage(&mut usage, &json!({"total":{"inputTokens":250}}));
+        assert_eq!(
+            (
+                usage.input_tokens,
+                usage.peak_input_tokens,
+                usage.model_round_trips
+            ),
+            (250, Some(125), 2)
+        );
+    }
     #[test]
     fn typed_provider_failures_preserve_retry_and_fallback_policy() {
         let quota = native_error(
@@ -804,10 +887,17 @@ mod tests {
         );
         assert!(final_answer(items[..1].iter()).is_err());
         assert!(final_answer([json!({"type":"agentMessage","text":"Unmarked"})].iter()).is_err());
-        let usage =
-            parse_usage(&json!({"inputTokens":120,"cachedInputTokens":100,"outputTokens":20}));
+        let usage = parse_usage(
+            &json!({"inputTokens":120,"cachedInputTokens":100,"cacheWriteInputTokens":15,"outputTokens":20}),
+        );
         assert_eq!(usage.input_tokens, 120);
         assert_eq!(usage.cached_input_tokens, 100);
+        assert_eq!(usage.cache_write_input_tokens, 15);
+        // The field is optional in the protocol and defaults to zero.
+        assert_eq!(
+            parse_usage(&json!({"inputTokens":1})).cache_write_input_tokens,
+            0
+        );
     }
 }
 

@@ -42,7 +42,10 @@ export interface SyncStatus {
   conflicts: SyncConflict[];
   conflictCount: number;
   devices: SyncDevice[];
+  /** Records that couldn't sync or are waiting on something from Dropbox. */
   pending: string[];
+  /** Routine catching up left for the next passes of a large sync. */
+  progress?: string[];
   unpublished: number;
   received: number;
   published: number;

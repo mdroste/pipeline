@@ -16,6 +16,10 @@ import {
 } from "../../../lib/project-map/flow";
 import { exhibitList } from "../../../lib/project-map/catchup";
 import type { ProjectMap } from "../../../lib/project-map/types";
+import Button from "../../../ui/Button";
+import Notice from "../../../ui/Notice";
+import TextField from "../../../ui/TextField";
+import Tooltip from "../../../ui/Tooltip";
 
 interface Curve {
   key: string;
@@ -108,8 +112,8 @@ export default function ProjectFlow({
   if (!flow.nodes.length)
     return (
       <p className="exhibits-note">
-        The map found no script that reads or writes the paper’s files, so there
-        is no flow to draw.
+        Pipeline found no script that reads or writes the paper’s files, so
+        there is no flow to draw.
       </p>
     );
 
@@ -140,28 +144,24 @@ export default function ProjectFlow({
   return (
     <div className="map-flow">
       <div className="flow-search">
-        <input
-          className="ui-input"
+        <TextField
           type="search"
           ref={find}
-          aria-label="Find a flow record"
+          label="Find a flow record"
+          hideLabel
           placeholder="Find a file, table or section…"
           value={query}
           onChange={(e) => setQuery(e.currentTarget.value)}
         />
         {laneFilter && (
-          <button
-            type="button"
-            className="ui-button"
-            onClick={() => filterLane(null)}
-          >
+          <Button onClick={() => filterLane(null)}>
             Clear {FLOW_LANES.find((l) => l.id === laneFilter)?.label} filter
-          </button>
+          </Button>
         )}
         {!map.coverage.complete && (
-          <p className="text-warning">
-            Partial scan · Some project files could not be mapped.
-          </p>
+          <Notice tone="warning">
+            Some project files couldn’t be read, so the flow may be incomplete.
+          </Notice>
         )}
         {(laneFilter || queryText) && (
           <div>
@@ -197,20 +197,21 @@ export default function ProjectFlow({
                 .filter((node) => node.lane === lane.id)
                 .map((node) => (
                   <li key={node.id}>
-                    <button
-                      type="button"
-                      data-node={node.id}
-                      data-tone={node.tone}
-                      data-dim={lit && !lit.has(node.id) ? "" : undefined}
-                      aria-pressed={selected === node.id}
-                      title={node.path ?? node.detail ?? node.label}
-                      onClick={() =>
-                        setSelected(selected === node.id ? null : node.id)
-                      }
-                    >
-                      <span>{node.label}</span>
-                      {node.detail && <small>{node.detail}</small>}
-                    </button>
+                    <Tooltip label={node.path ?? node.detail ?? node.label}>
+                      <button
+                        type="button"
+                        data-node={node.id}
+                        data-tone={node.tone}
+                        data-dim={lit && !lit.has(node.id) ? "" : undefined}
+                        aria-pressed={selected === node.id}
+                        onClick={() =>
+                          setSelected(selected === node.id ? null : node.id)
+                        }
+                      >
+                        <span>{node.label}</span>
+                        {node.detail && <small>{node.detail}</small>}
+                      </button>
+                    </Tooltip>
                   </li>
                 ))}
             </ul>
@@ -321,22 +322,14 @@ function NodeActions({
 }) {
   if (node.lane === "exhibits" && node.targetId)
     return (
-      <button
-        type="button"
-        className="ui-button"
-        onClick={() => onShowExhibit(node.targetId!)}
-      >
+      <Button onClick={() => onShowExhibit(node.targetId!)}>
         Show details
-      </button>
+      </Button>
     );
   if (!node.path) return null;
   return (
-    <button
-      type="button"
-      className="ui-button"
-      onClick={() => onOpenFile({ path: node.path!, line: node.line })}
-    >
+    <Button onClick={() => onOpenFile({ path: node.path!, line: node.line })}>
       Open {node.lane === "paper" ? "section" : "file"}
-    </button>
+    </Button>
   );
 }

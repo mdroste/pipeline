@@ -4,6 +4,11 @@ import { moduleName, moduleDescription } from "./harnessCopy";
 // ArtifactContextEditor: preset chips first, then an exact allowlist.
 
 import { memo, useMemo } from "react";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Switch from "../../ui/Switch";
+import Tag from "../../ui/Tag";
+import Tooltip from "../../ui/Tooltip";
 import type {
   HarnessModule,
   ModuleAvailability,
@@ -29,44 +34,14 @@ interface Props {
   conversationMode: "inspect" | "edit";
 }
 
+// A capability group is a choice among chips: the chosen one takes the
+// selection fill and indicator border (ui/foundations.css, "selected").
 const chipClass = (active: boolean) =>
   `rounded-full border px-2.5 py-1 text-ui-meta font-medium transition-colors disabled:opacity-50 ${
     active
-      ? "ui-selected"
-      : "border-gray-300 bg-white text-gray-700 hover:border-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+      ? "border-selection-indicator bg-selection-soft text-ink"
+      : "border-line-strong bg-raised text-ink hover:border-ink-muted"
   }`;
-
-function Switch({
-  checked,
-  disabled,
-  label,
-  onToggle,
-}: {
-  checked: boolean;
-  disabled: boolean;
-  label: string;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`relative h-5 w-8 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-        checked
-          ? "bg-inverse dark:bg-neutral-200"
-          : "bg-gray-300 dark:bg-gray-600"
-      }`}
-    >
-      <span
-        className={`absolute left-0 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform dark:bg-neutral-900 ${checked ? "translate-x-3.5" : "translate-x-0.5"}`}
-      />
-    </button>
-  );
-}
 
 function HarnessModulesEditor({
   catalog,
@@ -87,30 +62,28 @@ function HarnessModulesEditor({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-ink-muted">
         Choose the sources and tools this profile can use.
       </p>
 
       <div>
-        <div className="mb-1.5 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          Capabilities
-        </div>
+        <div className="ui-section-label mb-1.5">Capabilities</div>
         <div className="flex flex-wrap gap-1.5">
           {bundles.map((bundle) => (
-            <button
-              key={bundle.id}
-              type="button"
-              aria-pressed={active === bundle.id}
-              disabled={readOnly || busy}
-              title={bundle.description}
-              onClick={() => onChange(applyBundle(bundle, catalog))}
-              className={chipClass(active === bundle.id)}
-            >
-              {bundle.label}
-            </button>
+            <Tooltip key={bundle.id} label={bundle.description}>
+              <button
+                type="button"
+                aria-pressed={active === bundle.id}
+                disabled={readOnly || busy}
+                onClick={() => onChange(applyBundle(bundle, catalog))}
+                className={chipClass(active === bundle.id)}
+              >
+                {bundle.label}
+              </button>
+            </Tooltip>
           ))}
         </div>
-        <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-ui-meta text-ink-muted">
           Choose a group of sources, tools, and research panels, or switch them
           individually below.
         </p>
@@ -119,17 +92,13 @@ function HarnessModulesEditor({
       {groups.map((group) => (
         <section
           key={group.kind}
-          className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+          className="rounded-xl border border-line bg-surface"
         >
-          <header className="border-b border-gray-100 px-3 py-2 dark:border-gray-800">
-            <h4 className="text-xs font-semibold text-gray-800 dark:text-gray-200">
-              {group.label}
-            </h4>
-            <p className="text-ui-meta text-gray-500 dark:text-gray-400">
-              {group.hint}
-            </p>
+          <header className="border-b border-line px-3 py-2">
+            <h4 className="text-xs font-semibold text-ink">{group.label}</h4>
+            <p className="text-ui-meta text-ink-muted">{group.hint}</p>
           </header>
-          <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+          <ul className="divide-y divide-line">
             {group.modules.map((module) => {
               const enabled = selected.includes(module.id);
               const automatic = module.automatic === true;
@@ -142,52 +111,48 @@ function HarnessModulesEditor({
                   className="flex items-start gap-3 px-3 py-2.5"
                 >
                   <Switch
+                    hideLabel
+                    className="shrink-0"
                     checked={enabled || automatic}
                     disabled={readOnly || busy || automatic}
                     label={moduleName(module)}
-                    onToggle={() =>
+                    onChange={() =>
                       onChange(toggleModule(selected, module.id, catalog))
                     }
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                      <span className="text-sm font-medium text-ink">
                         {moduleName(module)}
                       </span>
-                      <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-ui-meta text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                        {module.capability}
-                      </span>
-                      {module.requiresWorkspace && (
-                        <span className="rounded bg-blue-50 px-1.5 py-0.5 text-ui-meta font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-                          Project
-                        </span>
-                      )}
-                      {automatic && (
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-ui-meta font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                          Always on
-                        </span>
-                      )}
+                      <Tag className="font-mono">{module.capability}</Tag>
+                      {module.requiresWorkspace && <Tag>Project</Tag>}
+                      {automatic && <Tag>Always on</Tag>}
                     </div>
-                    <p className="text-ui-meta text-gray-500 dark:text-gray-400">
+                    <p className="text-ui-meta text-ink-muted">
                       {moduleDescription(module)}
                     </p>
                     {enabled && !state.available && (
-                      <div className="mt-1.5 rounded border border-warning bg-warning-soft px-2 py-1.5 text-ui-meta text-warning">
+                      <Notice
+                        tone="warning"
+                        className="mt-1.5"
+                        action={
+                          needsEdit && onSwitchToEdit ? (
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              onClick={onSwitchToEdit}
+                            >
+                              Allow edits in this conversation
+                            </Button>
+                          ) : undefined
+                        }
+                      >
                         <span className="font-medium">
                           In this conversation:
                         </span>{" "}
                         {state.reasons.join(" ")}
-                        {needsEdit && onSwitchToEdit && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={onSwitchToEdit}
-                            className="ml-2 rounded border border-warning bg-white px-2 py-0.5 text-ui-label font-medium text-warning hover:bg-warning-soft dark:bg-transparent"
-                          >
-                            Allow edits in this conversation
-                          </button>
-                        )}
-                      </div>
+                      </Notice>
                     )}
                   </div>
                 </li>

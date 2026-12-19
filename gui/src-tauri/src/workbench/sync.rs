@@ -1,4 +1,7 @@
 //! Local-first Dropbox folder synchronization. No shared live database or last-writer wins.
+//! A pass reports records that couldn't sync in `Status::pending` and routine
+//! catching up during a large sync in `Status::progress`; only the first asks
+//! for the researcher's attention.
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -97,7 +100,11 @@ pub struct Status {
     pub conflicts: Vec<Conflict>,
     pub conflict_count: usize,
     pub devices: Vec<DeviceLayout>,
+    /// Records that couldn't sync or are waiting on something from Dropbox.
     pub pending: Vec<String>,
+    /// Routine catching up after a pass: work left for the next passes of a
+    /// large sync. Never a problem by itself.
+    pub progress: Vec<String>,
     pub unpublished: usize,
     pub received: usize,
     pub published: usize,
@@ -187,8 +194,9 @@ pub fn status(store: &Store) -> WorkbenchResult<Status> {
     )
 }
 /// Copies the files records refer to into the sync folder before a pass, so
-/// the pass, which holds the database and every turn, finds them copied.
-/// Each is remembered as it lands. Paused or unset sync copies nothing.
+/// the pass, which holds the database and every turn, finds them copied: the
+/// pass reads no file itself. Each is remembered as it lands, and a file that
+/// can't be copied is reported by the pass. Paused or unset sync copies nothing.
 pub fn export_files(store: &Store) -> WorkbenchResult<()> {
     let connection = store.connection()?;
     let Some(config) = config(&connection)?.filter(|c| c.enabled) else {

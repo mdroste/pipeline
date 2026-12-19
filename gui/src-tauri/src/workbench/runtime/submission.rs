@@ -24,6 +24,10 @@ fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
             "task_busy: The conversation is running another turn",
         ),
         (true, Busy::Hold) => ("task_busy", "task_busy: The conversation is being changed"),
+        (true, Busy::Maintenance) => (
+            "task_busy",
+            "task_busy: Dropbox sync or storage maintenance is running",
+        ),
         (false, Busy::Turn) => (
             TURN_BUSY,
             "A response is still running in this conversation",
@@ -31,6 +35,10 @@ fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
         (false, Busy::Hold) => (
             TURN_BUSY,
             "A change to this conversation or its project is still in progress",
+        ),
+        (false, Busy::Maintenance) => (
+            TURN_BUSY,
+            "Pipeline is syncing with Dropbox or updating its storage. Try again in a moment.",
         ),
     };
     RuntimeCommandError {
@@ -130,61 +138,79 @@ pub(crate) async fn submit_turn(
     let mut dispatched_supervisor = None;
     let mut result: Result<SendTurnResult, RuntimeCommandError> = async {
         if !automated && !keeps_draft {
-        let draft_operation = format!("send-draft-{}", request.client_submission_id);
-        let session_id = request.session_id.clone();
-        let text = request.text.clone();
-        run_store(move |store| {
-            for attempt in 0..2 {
-                let snapshot = store.session_snapshot(&session_id)?;
-                if snapshot.session.draft == text {
-                    return Ok(());
+            let draft_operation = format!("send-draft-{}", request.client_submission_id);
+            let session_id = request.session_id.clone();
+            let text = request.text.clone();
+            run_store(move |store| {
+                for attempt in 0..2 {
+                    let snapshot = store.session_snapshot(&session_id)?;
+                    if snapshot.session.draft == text {
+                        return Ok(());
+                    }
+                    match store.update_session(UpdateSessionRequest {
+                        session_id: session_id.clone(),
+                        expected_revision: snapshot.session.revision,
+                        operation_id: draft_operation.clone(),
+                        title: None,
+                        draft: Some(text.clone()),
+                        overrides: None,
+                        archived: None,
+                        preset_id: None,
+                        paper_id: None,
+                        clear_paper: None,
+                    }) {
+                        Ok(_) => return Ok(()),
+                        Err(error) if error.code == "storage_conflict" && attempt == 0 => continue,
+                        Err(error) => return Err(error),
+                    }
                 }
-                match store.update_session(UpdateSessionRequest {
-                    session_id: session_id.clone(),
-                    expected_revision: snapshot.session.revision,
-                    operation_id: draft_operation.clone(),
-                    title: None,
-                    draft: Some(text.clone()),
-                    overrides: None,
-                    archived: None,
-                    preset_id: None,
-                    paper_id: None,
-                    clear_paper: None,
-                }) {
-                    Ok(_) => return Ok(()),
-                    Err(error) if error.code == "storage_conflict" && attempt == 0 => continue,
-                    Err(error) => return Err(error),
-                }
-            }
-            Err(WorkbenchError::worker(
-                "Workspace draft changed repeatedly while starting the turn",
-                true,
-            ))
-        })
-        .await?;
-
+                Err(WorkbenchError::worker(
+                    "Workspace draft changed repeatedly while starting the turn",
+                    true,
+                ))
+            })
+            .await?;
         }
 
         let session_id = request.session_id.clone();
         let mut second = request.second.take();
-        let (second_submission, second_text) = (request.client_submission_id.clone(), request.text.clone());
+        let (second_submission, second_text) =
+            (request.client_submission_id.clone(), request.text.clone());
         let (binding, runtime_root, prepared, runtime, second, locked) = run_store(move |store| {
-            if store.session_snapshot(&session_id)?.session.workspace_id.as_deref().is_some_and(crate::workbench::research::jobs::workspace_active) {return Err(WorkbenchError::conflict("This project has a local job holding its write resources. Finish or stop it before starting a research turn."));}
+            if let Some(ws) = store.session_snapshot(&session_id)?.session.workspace_id {
+                crate::workbench::research::jobs::ensure_project_idle(
+                    &ws,
+                    "starting a new response",
+                )?;
+            }
             // The second model reads the folder the conversation already works
             // in. It never prepares a working copy of its own.
             if let Some(turn) = second.as_mut() {
-                crate::workbench::second::prepare(&store, &session_id, &second_submission, &second_text, turn)?;
-            } else if !automated { crate::workbench::project::conversation_copy::prepare(&store, &session_id)?; }
+                crate::workbench::second::prepare(
+                    &store,
+                    &session_id,
+                    &second_submission,
+                    &second_text,
+                    turn,
+                )?;
+            } else if !automated {
+                crate::workbench::project::conversation_copy::prepare(&store, &session_id)?;
+            }
             let seen = second.as_ref().map(|turn| &turn.overrides);
             Ok::<_, WorkbenchError>((
                 store.active_binding(&session_id)?,
                 store.runtime_root(&session_id)?,
                 crate::workbench::research::prepare_turn_as(&store, &session_id, seen)?,
-                match seen { Some(seen) => seen.clone(), None => store.session_snapshot(&session_id)?.session.overrides },
+                match seen {
+                    Some(seen) => seen.clone(),
+                    None => store.session_snapshot(&session_id)?.session.overrides,
+                },
                 second,
                 match store.session_snapshot(&session_id)?.session.workspace_id {
-                    Some(ws)=>!crate::workbench::project::agent_locks::list(&store,&ws)?.is_empty(),
-                    None=>false,
+                    Some(ws) => {
+                        !crate::workbench::project::agent_locks::list(&store, &ws)?.is_empty()
+                    }
+                    None => false,
                 },
             ))
         })
@@ -205,48 +231,96 @@ pub(crate) async fn submit_turn(
                 WorkbenchError::invalid("Workspace execution requires the desktop runtime")
             })
         };
-        let approval_mode = if locked {Some(Mode::Sandbox)} else {(!automated).then(|| Mode::parse(&runtime["approvalMode"])).flatten()};
+        let saved_mode = Mode::parse(&runtime["approvalMode"]);
+        let approval_mode = if locked {
+            Some(Mode::Sandbox)
+        } else {
+            (!automated).then_some(saved_mode).flatten()
+        };
         if let Some(provider) = crate::workbench::api::selected(&runtime)? {
-            return crate::workbench::api::submit(desktop(app)?, request, binding, prepared, automated, provider, control).await;
+            return crate::workbench::api::submit(
+                desktop(app)?,
+                request,
+                binding,
+                prepared,
+                automated,
+                provider,
+                control,
+            )
+            .await;
         }
         if crate::workbench::claude::selected(&runtime)? {
-            let auth_mode = crate::agent_runtime::claude::AuthMode::from_runtime(runtime["runtime"].as_str().unwrap_or("claude")).map_err(WorkbenchError::invalid)?;
+            let auth_mode = crate::agent_runtime::claude::AuthMode::from_runtime(
+                runtime["runtime"].as_str().unwrap_or("claude"),
+            )
+            .map_err(WorkbenchError::invalid)?;
             crate::usage_allowance::claude_dispatch(auth_mode).map_err(WorkbenchError::invalid)?;
-            return crate::workbench::claude::submit(desktop(app)?, request, binding, prepared, automated, approval_mode.unwrap_or(Mode::Sandbox), auth_mode, control).await;
+            return crate::workbench::claude::submit(
+                desktop(app)?,
+                request,
+                binding,
+                prepared,
+                automated,
+                approval_mode.unwrap_or(Mode::Sandbox),
+                auth_mode,
+                control,
+            )
+            .await;
         }
         let app = desktop(app)?;
-        let lease_session = request.session_id.clone();
-        let lease = run_store(move |store| {
-            crate::workbench::submission::session_lease(&store, &lease_session)?.ok_or_else(|| {
-                WorkbenchError::conflict("Another Pipeline instance owns this conversation's turn")
-            })
-        }).await?;
+        let lease = super::local_submission::turn_lease(&request.session_id).await?;
         // The slot outlives setup and is released by this turn's own ending.
         with_turn(&owner_session, |state| state.session_lease = Some(lease));
         let history_session = request.session_id.clone();
         let history_binding = binding.clone();
-        let approval_mode = approval_mode.unwrap_or_default();
+        let approval_mode = codex_approval_mode(saved_mode, automated, locked);
         let fingerprint = approval_mode.codex_fingerprint(&prepared.effective.fingerprint);
         let history_fingerprint = fingerprint.clone();
         let history_second = request.second.clone();
         // The second model always starts its own thread: it must not continue
         // one that holds another turn's instructions.
         let transferred_history = run_store(move |store| match history_second {
-            Some(second) => crate::workbench::history::turn_context(&store, &history_session, Some(&second)).map(Some),
-            None => crate::workbench::history::codex_context(&store, &history_session, history_binding.as_ref(), &history_fingerprint),
-        }).await?;
+            Some(second) => {
+                crate::workbench::history::turn_context(&store, &history_session, Some(&second))
+                    .map(Some)
+            }
+            None => crate::workbench::history::codex_context(
+                &store,
+                &history_session,
+                history_binding.as_ref(),
+                &history_fingerprint,
+            ),
+        })
+        .await?;
         // Codex runs the model's commands in this folder; a verbatim `\\?\` path
         // would put cmd.exe in C:\Windows. Path checks canonicalize both sides.
-        let root = crate::file_viewer::system_path(&runtime_root).to_string_lossy().into_owned();
+        let root = crate::file_viewer::system_path(&runtime_root)
+            .to_string_lossy()
+            .into_owned();
         // Each conversation has its own App Server, so another conversation's
         // lost connection or restart cannot end this turn.
-        let supervisor = crate::workbench::codex::supervisor_manager().connect_for(&owner_session).await?;
+        let supervisor = crate::workbench::codex::supervisor_manager()
+            .connect_for(&owner_session)
+            .await?;
         let account_lease = supervisor.account_lease().await?;
         with_turn(&owner_session, |state| state.account_lease = account_lease);
-        with_turn(&owner_session, |state| state.epoch = Some(supervisor.status().epoch));
+        with_turn(&owner_session, |state| {
+            state.epoch = Some(supervisor.status().epoch)
+        });
         ensure_event_bridge(app, supervisor.clone());
-        let connection = open_thread(&supervisor, &request, binding, transferred_history, &prepared, root, approval_mode).await?;
-        with_turn(&owner_session, |state| state.thread_id = Some(connection.thread_id.clone()));
+        let connection = open_thread(
+            &supervisor,
+            &request,
+            binding,
+            transferred_history,
+            &prepared,
+            root,
+            approval_mode,
+        )
+        .await?;
+        with_turn(&owner_session, |state| {
+            state.thread_id = Some(connection.thread_id.clone())
+        });
         let binding_id =
             connection
                 .workbench_binding_id
@@ -259,6 +333,8 @@ pub(crate) async fn submit_turn(
                     recovery: None,
                 })?;
         let sent_text = request.text.clone();
+        // The thread opened with the chosen model, or the automatic one.
+        let answer_model = connection.model.clone();
         let turn_request = StartTurnRequest {
             workbench_binding_id: binding_id.clone(),
             thread_id: connection.thread_id.clone(),
@@ -275,27 +351,41 @@ pub(crate) async fn submit_turn(
             fingerprint,
             connection.instruction_sources,
             &mut dispatched_supervisor,
-        ).await?;
+        )
+        .await?;
         let snapshot_binding = binding_id.clone();
         let snapshot_submission = request.client_submission_id.clone();
         let config_snapshot = prepared.config_snapshot_id;
         let context_snapshot = prepared.context_snapshot_id;
+        let model_turn = turn_id.clone();
         run_store(move |store| {
             store.attach_turn_snapshots(
                 &snapshot_binding,
                 &snapshot_submission,
                 &config_snapshot,
                 &context_snapshot,
-            )
+            )?;
+            // Only names the answers' model: a sent message never fails on it.
+            if let Err(error) =
+                store.record_turn_model(&snapshot_binding, &model_turn, &answer_model)
+            {
+                eprintln!(
+                    "Couldn't record the conversation turn's model: {}",
+                    error.message
+                );
+            }
+            Ok(())
         })
         .await?;
 
-        let draft_cleared = if automated || keeps_draft { false } else {
-        let session_id = request.session_id;
-        let submission = request.client_submission_id;
-        run_store(move |store| clear_sent_draft(&store, &session_id, &sent_text, &submission))
-            .await
-            .unwrap_or(false)
+        let draft_cleared = if automated || keeps_draft {
+            false
+        } else {
+            let session_id = request.session_id;
+            let submission = request.client_submission_id;
+            run_store(move |store| clear_sent_draft(&store, &session_id, &sent_text, &submission))
+                .await
+                .unwrap_or(false)
         };
         Ok(SendTurnResult {
             epoch: supervisor.status().epoch,
@@ -361,6 +451,20 @@ pub(crate) async fn dispatch_codex_turn(
             with_turn(session, |state| state.turn_id = Some(turn.to_owned()));
         })
         .await?)
+}
+
+/// The approval mode of a ChatGPT turn. A project with files locked for
+/// assistants runs it in the sandbox. An automation's turn keeps the
+/// conversation's saved mode, so it continues the conversation's own thread,
+/// except that Auto becomes Sandbox only: an automation never gains automatic
+/// approval review. Nobody can answer a request during a step, so a request
+/// under Ask stops the step for the researcher.
+pub(crate) fn codex_approval_mode(saved: Option<Mode>, automated: bool, locked: bool) -> Mode {
+    match saved.unwrap_or_default() {
+        _ if locked => Mode::Sandbox,
+        Mode::Auto if automated => Mode::Sandbox,
+        mode => mode,
+    }
 }
 
 /// Continues the bound thread, or starts a successor seeded with the app's own

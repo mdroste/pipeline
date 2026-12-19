@@ -10,6 +10,7 @@ import { appEvents } from "../lib/appEvents";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import useContainerWidth from "../hooks/useContainerWidth";
 import { asContextItems } from "../lib/workspaceAttachments";
+import { dateTimeLabel } from "../lib/time";
 import Popover from "../ui/Popover";
 import Tooltip from "../ui/Tooltip";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
@@ -102,12 +103,12 @@ function SourceChip({
       </Tooltip>
       <button
         type="button"
-        aria-label={`Remove ${name} from context`}
+        aria-label={`Remove source ${name}`}
         disabled={disabled}
         onClick={onRemove}
         className="workspace-source-chip-remove"
       >
-        <Icon name="close" className="h-3 w-3" />
+        <Icon name="close" className="h-3.5 w-3.5" />
       </button>
       <Menu
         open={open}
@@ -124,7 +125,7 @@ function SourceChip({
         <MenuItem
           onSelect={() =>
             void confirmDialog(
-              `${name} · ${role}${capture ? `\n${capture}` : ""}\nVersion ${item.object.revision}${item.object.start != null ? `\nBytes ${item.object.start}–${item.object.end ?? "…"}` : ""}`,
+              `${name} · ${role}${capture ? `\n${capture}` : ""}\nVersion ${item.object.revision}${item.object.start != null ? "\nAn excerpt of this source" : ""}`,
               {
                 title: "Source details",
                 acknowledgeOnly: true,
@@ -135,11 +136,7 @@ function SourceChip({
         >
           Details…
         </MenuItem>
-        {item.object.start != null && (
-          <MenuLabel>
-            Bytes {item.object.start}–{item.object.end ?? "…"}
-          </MenuLabel>
-        )}
+        {item.object.start != null && <MenuLabel>Excerpt</MenuLabel>}
         {capture && <MenuLabel>{capture}</MenuLabel>}
         <MenuLabel>Use as</MenuLabel>
         {roles.map((value) => (
@@ -154,7 +151,7 @@ function SourceChip({
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem onSelect={onRemove}>Remove from context</MenuItem>
+        <MenuItem onSelect={onRemove}>Remove source</MenuItem>
       </Menu>
     </span>
   );
@@ -165,11 +162,17 @@ export default function WorkspaceContextTray({
   sessionId,
   disabled,
   onError,
+  onSources,
 }: {
   workspaceId: string;
   sessionId: string;
   disabled: boolean;
   onError: (message: string) => void;
+  /** Told the sources by name and saved role once they are known. */
+  onSources?: (
+    sessionId: string,
+    sources: { name: string; role: ContextItem["role"] }[],
+  ) => void;
 }) {
   const [selection, setSelection] = useState<ContextSelection>({
     revision: 0,
@@ -243,14 +246,13 @@ export default function WorkspaceContextTray({
         if (result.status === "fulfilled" && result.value.capturedAt) {
           const date = new Date(result.value.capturedAt);
           if (!Number.isNaN(date.getTime()))
-            readCaptures[key(object)] =
-              `Captured ${date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+            readCaptures[key(object)] = `Captured ${dateTimeLabel(date)}`;
         }
         titles.current.set(
           key(object),
           result.status === "fulfilled"
             ? result.value.title
-            : `${object.kind} (could not be read)`,
+            : `${object.kind} (couldn't be read)`,
         );
       });
       setNames(Object.fromEntries(titles.current));
@@ -332,6 +334,19 @@ export default function WorkspaceContextTray({
     add(pending);
   }, [ready, pending, add]);
 
+  const reportSources = useRef(onSources);
+  reportSources.current = onSources;
+  useEffect(() => {
+    if (loadedSession !== sessionId) return;
+    reportSources.current?.(
+      sessionId,
+      selection.items.map((item) => ({
+        name: names[key(item.object)] ?? sourceRoleLabels[item.role],
+        role: item.role,
+      })),
+    );
+  }, [loadedSession, sessionId, selection, names]);
+
   // Show every source when all fit; otherwise leave room for "+N more".
   const fits = compact ? 0 : visibleFor(rowWidth);
   const visible =
@@ -369,13 +384,11 @@ export default function WorkspaceContextTray({
       ref={row}
       hidden={empty}
       role="group"
-      aria-label="Selected sources"
+      aria-label="Sources"
       className="workspace-source-row"
       data-compact={compact || undefined}
     >
-      {!compact && (
-        <span className="workspace-source-heading">Selected sources</span>
-      )}
+      {!compact && <span className="workspace-source-heading">Sources</span>}
       {selection.items.slice(0, visible).map(chip)}
       {hidden > 0 && (
         <>

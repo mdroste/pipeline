@@ -33,7 +33,7 @@ export default function Sheet({
   }, [open]);
   if (!open) return null;
   return (
-    <div className="absolute inset-0 z-40 flex justify-end">
+    <div className="absolute inset-0 z-ui-pane-overlay flex justify-end">
       <div
         data-testid="sheet-scrim"
         className="ui-sheet-scrim absolute inset-0 bg-scrim"

@@ -5,6 +5,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { confirmDialog, notify } from "./DialogService";
+import { Button, Notice, Spinner } from "../ui";
 import WorkspaceRestoreRootsDialog, {
   type RootMappings,
 } from "./WorkspaceRestoreRootsDialog";
@@ -99,7 +100,7 @@ export default function WorkspaceReleasePanel({
     )
       return;
     const path = await save({
-      defaultPath: "workspace-research.pwrx",
+      defaultPath: "research-backup.pwrx",
       filters: [{ name: "Research backup", extensions: ["pwrx"] }],
     });
     if (!path) return;
@@ -113,7 +114,7 @@ export default function WorkspaceReleasePanel({
         `${summary}\n\nLeft out because their files were missing:\n${fileList(report.omittedFiles)}\n\n${report.portabilityNote}`,
         {
           title: "Backup saved without some files",
-          confirmLabel: "OK",
+          confirmLabel: "Close",
           acknowledgeOnly: true,
         },
       );
@@ -139,8 +140,11 @@ export default function WorkspaceReleasePanel({
       : "";
     if (
       !(await confirmDialog(
-        `You can restore only if Pipeline has no saved projects or conversations. Conversations restart from saved context. Test your command profiles again after restoring.\n\nProject folders in this backup:\n${roots}\n\n${leftOut}${inspection.portabilityNote}`,
-        { title: "Restore research backup", confirmLabel: "Continue" },
+        `You can restore only into an empty research data folder: one with no projects, conversations (including deleted ones), or saved settings. To get one, open Settings → Data & Storage → Research data folder, choose an empty folder, and restart Pipeline. Conversations restart from saved context. Test your command profiles again after restoring.\n\nProject folders in this backup:\n${roots}\n\n${leftOut}${inspection.portabilityNote}`,
+        {
+          title: "Restore this research backup?",
+          confirmLabel: "Restore backup",
+        },
       ))
     )
       return;
@@ -156,7 +160,7 @@ export default function WorkspaceReleasePanel({
       `Restored ${plural(report.workspaceCount, "project")} and ${plural(report.sessionCount, "conversation")}.\n\n${unavailable}${report.portabilityNote}`,
       {
         title: "Research backup restored",
-        confirmLabel: "OK",
+        confirmLabel: "Done",
         acknowledgeOnly: true,
       },
     );
@@ -188,10 +192,8 @@ export default function WorkspaceReleasePanel({
       )}
       {(view === "all" || view === "backup") && (
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Research backup
-          </h3>
-          <div className="mt-1 space-y-1 text-xs text-gray-500">
+          <h3 className="ui-section-label">Research backup</h3>
+          <div className="mt-1 space-y-1 text-xs text-ink-muted">
             <p>Back up projects, research files, and conversations.</p>
             <p>
               <strong>Excluded:</strong> Attached project folders, reviews,
@@ -200,31 +202,19 @@ export default function WorkspaceReleasePanel({
             <p>Back up attached folders separately.</p>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onAction(exportArchive)}
-              className="rounded border px-3 py-2 text-ui-label"
-            >
+            <Button disabled={busy} onClick={() => onAction(exportArchive)}>
               Export research backup
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onAction(restoreArchive)}
-              className="rounded border px-3 py-2 text-ui-label"
-            >
+            </Button>
+            <Button disabled={busy} onClick={() => onAction(restoreArchive)}>
               Restore research backup
-            </button>
+            </Button>
           </div>
         </section>
       )}
 
       {(view === "all" || view === "share") && workspaceId && (
         <Suspense
-          fallback={
-            <p className="text-xs text-gray-500">Loading project exchange…</p>
-          }
+          fallback={<Spinner inline label="Loading project exchange…" />}
         >
           <ExchangePanel
             showStorage={view === "all"}
@@ -239,15 +229,15 @@ export default function WorkspaceReleasePanel({
 
       {(view === "all" || view === "review") && (
         <section>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Paper review
-          </h3>
-          <p className="mt-1 text-xs text-gray-500">
+          <h3 className="ui-section-label">Paper review</h3>
+          <p className="mt-1 text-xs text-ink-muted">
             Review a saved copy of this paper. Choose the review and models in
             the preview before starting.
           </p>
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="primary"
+            className="mt-3"
             disabled={
               busy ||
               !workspaceId ||
@@ -255,11 +245,10 @@ export default function WorkspaceReleasePanel({
               !onReviewHandoff
             }
             onClick={() => onAction(handoffToReview)}
-            className="ui-button ui-button--primary ui-button--sm mt-3"
           >
             Review this revision…
-          </button>
-          <p className="mt-2 text-ui-meta text-gray-500">
+          </Button>
+          <p className="mt-2 text-ui-meta text-ink-muted">
             Send the paper and selected document details using your Reviews
             settings and account. Project notes stay out of the review.
           </p>
@@ -275,13 +264,13 @@ export default function WorkspaceReleasePanel({
             {budgets.map((budget) => (
               <div
                 key={budget.metric}
-                className="rounded border bg-white p-2 text-ui-meta dark:bg-neutral-950"
+                className="rounded border bg-surface p-2 text-ui-meta"
               >
                 <span className="font-medium">
                   {budget.metric.replaceAll("_", " ")}: {budget.budgetValue}{" "}
                   {budget.unit}
                 </span>
-                <span className="block text-gray-500">{budget.rationale}</span>
+                <span className="block text-ink-muted">{budget.rationale}</span>
               </div>
             ))}
           </div>
@@ -289,10 +278,10 @@ export default function WorkspaceReleasePanel({
       )}
 
       {(view === "all" || view === "backup") && (
-        <p className="rounded border border-blue-200 bg-blue-50 p-2 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+        <Notice>
           After restoring, sign in to ChatGPT. Conversations restart from your
           notes and evidence. You can still read earlier messages.
-        </p>
+        </Notice>
       )}
     </div>
   );

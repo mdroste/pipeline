@@ -1,6 +1,12 @@
-/** One manager for Settings and Dashboard. Saved URLs never populate inputs. */
-import { useState } from "react";
+/** One manager for Settings and Dashboard. Saved URLs never populate inputs.
+ * Settings → Dashboard sources draws it as a Settings card; Dashboard draws it
+ * as one of its own cards. */
+import Checkbox from "../../ui/Checkbox";
+import Notice from "../../ui/Notice";
+import { useState, type ReactNode } from "react";
 import { useSettingsOperation } from "../settings/SaveState";
+import { SectionHeader, SettingsCard } from "../settings/controls";
+import ConnectionPill from "../settings/ConnectionPill";
 import AccountPicker from "./AccountPicker";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
@@ -19,11 +25,15 @@ export function ConnectionSettings() {
   return (
     <>
       {error && (
-        <p role="alert" className="dash-error">
+        <Notice tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
-      <Sources connections={connections} projects={projects} />
+      <Sources
+        connections={connections}
+        projects={projects}
+        variant="settings"
+      />
     </>
   );
 }
@@ -193,25 +203,17 @@ function Editor({
         </div>
       </div>
       <div className="dash-tools">
-        <label>
-          <input
-            className="dash-check"
-            name="remember"
-            type="checkbox"
-            defaultChecked={feed?.remember ?? true}
-          />
-          Remember on this computer
-        </label>
+        <Checkbox
+          name="remember"
+          defaultChecked={feed?.remember ?? true}
+          label="Remember on this computer"
+        />
         {!github && (
-          <label>
-            <input
-              className="dash-check"
-              name="busy"
-              type="checkbox"
-              defaultChecked={feed?.busy}
-            />
-            Busy only for calendars
-          </label>
+          <Checkbox
+            name="busy"
+            defaultChecked={feed?.busy}
+            label="Busy only for calendars"
+          />
         )}
       </div>
       <p className="dash-meta">
@@ -273,60 +275,77 @@ function Editor({
   );
 }
 
+const INTRO =
+  "Connect Google Calendar or a Trello calendar to Schedule. Add GitHub issues from public or private repositories to Action items. Access is read-only across all Dashboard views in this research folder.";
+
 export default function Sources({
   connections,
   projects,
   close,
-}: Props & { close?: () => void }) {
+  variant = "dashboard",
+}: Props & { close?: () => void; variant?: "dashboard" | "settings" }) {
   const [editing, edit] = useState<string | null>(null);
   const { feeds, ready, error, saving } = connections;
   const finish = () => {
     connections.clearError();
     edit(null);
   };
-  return (
-    <section
-      aria-label="Dashboard connections"
-      className="dash-card dash-sources"
-    >
-      <div className="dash-tools">
-        <h2>Calendars and issues</h2>
-        {!!feeds.length && !editing && (
-          <button className={small} onClick={() => edit("new")}>
-            <Icon name="plus" />
-            Add connection
-          </button>
-        )}
-        {close && (
-          <button
-            className={quiet}
-            onClick={() => {
-              finish();
-              close();
-            }}
-          >
-            Done
-          </button>
-        )}
-      </div>
-      <p className="dash-meta">
-        Connect Google Calendar or a Trello calendar to Schedule. Add GitHub
-        issues from public or private repositories to Action items. Access is
-        read-only across all Dashboard views in this research folder.
-      </p>
-      {!ready && !error && <span role="status">Loading connections…</span>}
+  const add = !!feeds.length && !editing && (
+    <button className={small} onClick={() => edit("new")}>
+      <Icon name="plus" />
+      Add source
+    </button>
+  );
+  const frame = (body: ReactNode) =>
+    variant === "settings" ? (
+      <SettingsCard id="dashboard-sources">
+        <div className="settings-provider-header">
+          <div className="min-w-0 flex-1">
+            <SectionHeader title="Calendars and issues" description={INTRO} />
+          </div>
+          {add}
+        </div>
+        <div className="dash-sources">{body}</div>
+      </SettingsCard>
+    ) : (
+      <section
+        aria-label="Dashboard sources"
+        className="dash-card dash-sources"
+      >
+        <div className="dash-tools">
+          <h2>Calendars and issues</h2>
+          {add}
+          {close && (
+            <button
+              className={quiet}
+              onClick={() => {
+                finish();
+                close();
+              }}
+            >
+              Done
+            </button>
+          )}
+        </div>
+        <p className="dash-meta">{INTRO}</p>
+        {body}
+      </section>
+    );
+  return frame(
+    <>
+      {!ready && !error && <span role="status">Loading sources…</span>}
       {error && (
         <div className="dash-tools">
-          <span role="alert" className="dash-error">
+          <Notice tone="error" role="alert">
             {error}
-          </span>
+          </Notice>
           {!ready && (
             <button
               className={small}
               disabled={saving}
               onClick={() => void connections.change({ action: "list" })}
             >
-              Try again
+              Retry
             </button>
           )}
         </div>
@@ -344,9 +363,6 @@ export default function Sources({
         return (
           <div className="dash-connection" key={f.id}>
             <div className="dash-tools">
-              <span className="dash-symbol">
-                <Icon name={github ? "code" : "clock"} />
-              </span>
               <div className="dash-connection-info">
                 <strong>{f.label}</strong>
                 <span className="dash-meta">
@@ -372,24 +388,17 @@ export default function Sources({
                   </span>
                 )}
               </div>
-              <span
-                className={
-                  "dash-meta" +
-                  (f.error
-                    ? " dash-error"
-                    : f.updated && !f.refreshing
-                      ? " dash-connected"
-                      : "")
+              <ConnectionPill
+                state={
+                  f.refreshing
+                    ? "checking"
+                    : f.error
+                      ? "problem"
+                      : f.updated
+                        ? "connected"
+                        : "not-checked"
                 }
-              >
-                {f.refreshing
-                  ? "Refreshing…"
-                  : f.error
-                    ? "Check connection"
-                    : f.updated
-                      ? "Connected"
-                      : "Ready"}
-              </span>
+              />
               <button
                 className={quiet}
                 disabled={f.refreshing || saving}
@@ -408,9 +417,9 @@ export default function Sources({
               </button>
             </div>
             {f.error && (
-              <span role="alert" className="dash-error">
+              <Notice tone="error" role="alert">
                 {f.error}
-              </span>
+              </Notice>
             )}
             {editing === f.id && (
               <Editor
@@ -423,6 +432,6 @@ export default function Sources({
           </div>
         );
       })}
-    </section>
+    </>,
   );
 }

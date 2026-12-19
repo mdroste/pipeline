@@ -1,0 +1,107 @@
+/* Findings: a quiet list of dense rows. On a wide report the list sits beside
+   the selected finding; on a narrow one a row opens in place. The only accent
+   is the selection indicator. */
+.finding-list {
+  display: flex;
+  flex-direction: column;
+}
+.finding-row {
+  border-bottom: 1px solid var(--ui-border);
+}
+.finding-row:focus {
+  outline: none;
+}
+.finding-row-line {
+  display: grid;
+  grid-template-columns: 2.25rem 4.25rem minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--ui-space-1);
+  padding: var(--ui-space-2-5) var(--ui-space-3);
+}
+.finding-row[data-selected="true"] > .finding-row-line {
+  background: var(--ui-selection-soft);
+  box-shadow: inset 3px 0 var(--ui-selection-indicator);
+}
+.finding-row-line:hover {
+  background: var(--ui-sunken);
+}
+.finding-row-number {
+  padding-top: 0.0625rem;
+  font-size: var(--ui-text-label);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+.finding-row-severity {
+  padding-top: var(--ui-space-0-5);
+}
+.finding-row-toggle {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  border-radius: var(--ui-radius-sm);
+}
+.finding-row-toggle:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.finding-row-title {
+  display: block;
+  font-size: var(--ui-text-body);
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.finding-row-meta {
+  display: block;
+  margin-top: var(--ui-space-0-5);
+  font-size: var(--ui-text-meta);
+  color: var(--ui-muted);
+}
+.finding-row-detail {
+  padding: 0.25rem 0.75rem 1rem 2.75rem;
+}
+/* Beside the detail the rows are narrower: severity sits above the title. */
+.finding-split .finding-row-line {
+  grid-template-columns: 2rem minmax(0, 1fr);
+  row-gap: var(--ui-space-0-5);
+  cursor: default;
+}
+.finding-split .finding-row-number {
+  grid-column: 1;
+  grid-row: 1;
+}
+.finding-split .finding-row-severity {
+  grid-column: 2;
+  grid-row: 1;
+  padding-top: 0;
+}
+.finding-split .finding-row-toggle {
+  grid-column: 2;
+  grid-row: 2;
+}
+.finding-detail-pane:focus {
+  outline: none;
+}
+.finding-detail .reader-title {
+  font-size: var(--ui-text-display);
+}
+.finding-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  font-size: var(--ui-text-meta);
+  color: var(--ui-muted);
+}
+.finding-keys kbd {
+  display: inline-block;
+  min-width: 1.25rem;
+  margin-inline-end: 0.2rem;
+  padding: 0 var(--ui-space-1);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-xs);
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ui-text);
+}

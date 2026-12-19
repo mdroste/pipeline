@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
 import ResizeHandle from "../ResizeHandle";
-import { IconButton } from "../../ui";
+import { Button, EmptyState, IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
 
 export default function FileWorkspaceLayout({
@@ -76,6 +76,31 @@ export default function FileWorkspaceLayout({
         )}
       </div>
       {children}
+    </div>
+  );
+}
+
+/** The editor with no file open, and where to find one. */
+export function NoFileOpen({
+  listShown,
+  onShowList,
+}: {
+  /** Whether the file list is showing; undefined when there is none. */
+  listShown?: boolean;
+  onShowList: () => void;
+}) {
+  return (
+    <div className="file-empty">
+      <EmptyState
+        icon={<Icon name="file" className="h-8 w-8" />}
+        title="No file open."
+        description={listShown ? "Choose a file from the list." : undefined}
+        action={
+          listShown === false && (
+            <Button onClick={onShowList}>Show file list</Button>
+          )
+        }
+      />
     </div>
   );
 }

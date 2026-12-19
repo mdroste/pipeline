@@ -87,10 +87,8 @@ describe("ProjectsPage", () => {
     render(<ProjectsPage onOpenRun={onOpenRun} />);
 
     expect(await screen.findByText("Paper revision")).toBeVisible();
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Report to add" }),
-      run.run_id,
-    );
+    await user.click(screen.getByRole("combobox", { name: "Report to add" }));
+    await user.click(screen.getByRole("option", { name: /^Revision 2 · / }));
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("set_project_run", {
@@ -216,7 +214,7 @@ describe("ProjectsPage", () => {
       "Keep this description",
     );
     expect(
-      screen.getByRole("button", { name: /Paper revision.*run/ }),
+      screen.getByRole("button", { name: /Paper revision.*report/ }),
     ).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: /Other collection/ }));
     await screen.findByDisplayValue("Other collection");
@@ -331,6 +329,32 @@ describe("ProjectsPage", () => {
     });
   });
 
+  it("leaves a project's Revision list out of the collections", async () => {
+    const single = invoke.getMockImplementation()!;
+    invoke.mockImplementation((command: string, args?: never) =>
+      command === "list_projects"
+        ? Promise.resolve({
+            projects: [
+              {
+                ...project,
+                id: "kept",
+                name: "Draft findings",
+                revision_list: { workspace_id: "ws" },
+              },
+              project,
+            ],
+            warnings: [],
+          })
+        : single(command, args),
+    );
+    router.init({ page: "projects", collectionId: "kept" });
+    render(<ProjectsPage onOpenRun={vi.fn()} />);
+    expect(
+      await screen.findByDisplayValue("Paper revision"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Draft findings")).toBeNull();
+  });
+
   it("keeps a long Trash list from crushing the collection list", async () => {
     render(<ProjectsPage onOpenRun={vi.fn()} />);
     await screen.findByDisplayValue("Paper revision");
@@ -375,4 +399,50 @@ it("lists the reports added before 'Add reports for same input' failed", async (
   await waitFor(() =>
     expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2),
   );
+});
+
+it("names a failed load and retries it", async () => {
+  const single = invoke.getMockImplementation()!;
+  let failed = false;
+  invoke.mockImplementation((command: string, args?: never) => {
+    if (command === "list_projects" && !failed) {
+      failed = true;
+      return Promise.reject(new Error("Disk offline"));
+    }
+    return single(command, args);
+  });
+  const user = userEvent.setup();
+  render(<ProjectsPage onOpenRun={vi.fn()} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Couldn't load review collections.");
+  expect(alert).toHaveTextContent("Disk offline");
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByDisplayValue("Paper revision")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("creates a collection from the page header's one action", async () => {
+  const single = invoke.getMockImplementation()!;
+  invoke.mockImplementation((command: string, args?: never) =>
+    command === "create_project"
+      ? Promise.resolve({ ...project, id: "new", name: "Second paper" })
+      : single(command, args),
+  );
+  const user = userEvent.setup();
+  render(<ProjectsPage onOpenRun={vi.fn()} />);
+  await screen.findByDisplayValue("Paper revision");
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Review collections" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "New collection" }));
+  await user.type(
+    screen.getByRole("textbox", { name: "Name" }),
+    "Second paper",
+  );
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  expect(invoke).toHaveBeenCalledWith("create_project", {
+    name: "Second paper",
+    description: null,
+  });
+  expect(await screen.findByDisplayValue("Second paper")).toBeVisible();
 });

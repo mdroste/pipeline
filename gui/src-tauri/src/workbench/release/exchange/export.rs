@@ -212,7 +212,7 @@ pub fn export_exchange(
     let target = validate_path(&request.path, "pwex")?;
     if target.starts_with(store.root_path()) {
         return Err(WorkbenchError::invalid(
-            "Choose a package destination outside Workspace private storage",
+            "Choose a destination outside Pipeline's private storage",
         ));
     }
     let ws = &request.workspace_id;

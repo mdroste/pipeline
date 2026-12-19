@@ -1,4 +1,6 @@
 import { displayPath } from "../../lib/displayPath";
+import Checkbox from "../../ui/Checkbox";
+import SelectField from "../tasks/SelectField";
 import { AllowanceField, ReviewEstimate } from "../tasks/Budget";
 /** Form fields stay owned by the builder; changing sections never resets a draft. */
 import type {
@@ -37,9 +39,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             patch({ budget: { ...d.budget, maxApiCostCents } })
           }
         />
-        <label>
+        <label className="task-field">
           Investigation rounds
           <input
+            className="ui-input"
             type="number"
             min={1}
             max={32}
@@ -51,9 +54,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             }
           />
         </label>
-        <label>
+        <label className="task-field">
           Maximum actions
           <input
+            className="ui-input"
             type="number"
             min={3}
             max={256}
@@ -65,9 +69,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             }
           />
         </label>
-        <label>
+        <label className="task-field">
           Active hours
           <input
+            className="ui-input"
             type="number"
             min={0.1}
             max={168}
@@ -83,9 +88,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             }
           />
         </label>
-        <label>
+        <label className="task-field">
           Minutes per action
           <input
+            className="ui-input"
             type="number"
             min={0.5}
             max={120}
@@ -101,9 +107,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             }
           />
         </label>
-        <label>
+        <label className="task-field">
           Deadline in hours
           <input
+            className="ui-input"
             type="number"
             min={1}
             max={720}
@@ -118,9 +125,10 @@ export function BudgetFields({ definition: d, onChange: patch }: FieldsProps) {
             }
           />
         </label>
-        <label>
+        <label className="task-field">
           Stop after this many rounds without progress
           <input
+            className="ui-input"
             type="number"
             min={1}
             max={8}
@@ -165,52 +173,39 @@ export function ToolFields({
             <p className="task-muted mission-builder-path">
               Project folder: {displayPath(choices.root)}
             </p>
-            <label className="mission-check">
-              <input
-                type="checkbox"
-                disabled={!choices.canEdit}
-                checked={d.policy.allowEdits}
-                onChange={(e) => policy({ allowEdits: e.target.checked })}
-              />
-              Allow edits in the working copy
-            </label>
+            <Checkbox
+              disabled={!choices.canEdit}
+              checked={d.policy.allowEdits}
+              onChange={(checked) => policy({ allowEdits: checked })}
+              label="Allow edits in the working copy"
+            />
             {!choices.canEdit && (
               <p className="task-muted">
                 To allow edits, choose a conversation with a working copy and
                 Edit access.
               </p>
             )}
-            <label className="mission-check">
-              <input
-                type="checkbox"
-                disabled={!choices.commandNetwork}
-                checked={d.policy.commandNetwork}
-                onChange={(e) => policy({ commandNetwork: e.target.checked })}
-              />
-              Use the conversation’s existing command network access
-            </label>
+            <Checkbox
+              disabled={!choices.commandNetwork}
+              checked={d.policy.commandNetwork}
+              onChange={(checked) => policy({ commandNetwork: checked })}
+              label="Allow internet access for commands (as in the conversation)"
+            />
           </>
         ) : (
           <p className="task-muted">
             Choose a source conversation to see its project permissions.
           </p>
         )}
-        <label>
-          Additional review
-          <select
-            value={d.policy.reviewProfileId ?? ""}
-            onChange={(e) =>
-              policy({ reviewProfileId: e.target.value || null })
-            }
-          >
-            <option value="">Separate project challenge only</option>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          label="Additional review"
+          value={d.policy.reviewProfileId ?? ""}
+          onChange={(id) => policy({ reviewProfileId: id || null })}
+          options={[
+            { value: "", label: "Built-in critical review only" },
+            ...profiles.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+        />
       </section>
       <section className="mission-builder-card mission-builder-stack">
         <h3>Computation and project changes</h3>
@@ -222,34 +217,29 @@ export function ToolFields({
           <>
             {!choices.canHostCompute && (
               <p className="task-muted">
-                This conversation runs code in its task’s restricted working
-                area. To use configured local checks, choose a project
-                conversation that is not linked to a task.
+                This conversation runs code in a working copy of the project. To
+                use configured local checks, choose a project conversation
+                without a working copy.
               </p>
             )}
-            <details>
+            <details className="task-disclosure">
               <summary>
                 Configured local checks{" "}
                 <span>{d.policy.checkProfileIds.length} selected</span>
               </summary>
               {choices.checks.length ? (
                 choices.checks.map((c) => (
-                  <label className="mission-check" key={c.id}>
-                    <input
-                      type="checkbox"
-                      disabled={!choices.canHostCompute}
-                      checked={d.policy.checkProfileIds.includes(c.id)}
-                      onChange={() =>
-                        policy({
-                          checkProfileIds: toggle(
-                            d.policy.checkProfileIds,
-                            c.id,
-                          ),
-                        })
-                      }
-                    />
-                    {c.name}
-                  </label>
+                  <Checkbox
+                    key={c.id}
+                    disabled={!choices.canHostCompute}
+                    checked={d.policy.checkProfileIds.includes(c.id)}
+                    onChange={() =>
+                      policy({
+                        checkProfileIds: toggle(d.policy.checkProfileIds, c.id),
+                      })
+                    }
+                    label={<>{c.name}</>}
+                  />
                 ))
               ) : (
                 <p className="task-muted">
@@ -257,33 +247,31 @@ export function ToolFields({
                 </p>
               )}
             </details>
-            <details>
+            <details className="task-disclosure">
               <summary>
                 Captured plans and experiment grids{" "}
                 <span>{d.policy.experimentIds.length} selected</span>
               </summary>
               {choices.experiments.length ? (
                 choices.experiments.map((c) => (
-                  <label className="mission-check" key={c.id}>
-                    <input
-                      type="checkbox"
-                      disabled={!choices.canHostCompute}
-                      checked={d.policy.experimentIds.includes(c.id)}
-                      onChange={() =>
-                        policy({
-                          experimentIds: toggle(d.policy.experimentIds, c.id),
-                        })
-                      }
-                    />
-                    <span>
-                      {c.title}{" "}
-                      <small>
+                  <Checkbox
+                    key={c.id}
+                    disabled={!choices.canHostCompute}
+                    checked={d.policy.experimentIds.includes(c.id)}
+                    onChange={() =>
+                      policy({
+                        experimentIds: toggle(d.policy.experimentIds, c.id),
+                      })
+                    }
+                    label={<>{c.title} </>}
+                    description={
+                      <>
                         {c.kind === "experiment_plan"
                           ? "parameter grid"
                           : "captured plan"}
-                      </small>
-                    </span>
-                  </label>
+                      </>
+                    }
+                  />
                 ))
               ) : (
                 <p className="task-muted">
@@ -291,25 +279,23 @@ export function ToolFields({
                 </p>
               )}
             </details>
-            <details>
+            <details className="task-disclosure">
               <summary>
                 Wake on changes from these monitors{" "}
                 <span>{d.policy.monitorIds.length} selected</span>
               </summary>
               {choices.monitors.length ? (
                 choices.monitors.map((c) => (
-                  <label className="mission-check" key={c.id}>
-                    <input
-                      type="checkbox"
-                      checked={d.policy.monitorIds.includes(c.id)}
-                      onChange={() =>
-                        policy({
-                          monitorIds: toggle(d.policy.monitorIds, c.id),
-                        })
-                      }
-                    />
-                    {c.title}
-                  </label>
+                  <Checkbox
+                    key={c.id}
+                    checked={d.policy.monitorIds.includes(c.id)}
+                    onChange={() =>
+                      policy({
+                        monitorIds: toggle(d.policy.monitorIds, c.id),
+                      })
+                    }
+                    label={<>{c.title}</>}
+                  />
                 ))
               ) : (
                 <p className="task-muted">
@@ -325,7 +311,7 @@ export function ToolFields({
           </p>
         )}
         {!!methods.length && (
-          <details>
+          <details className="task-disclosure">
             <summary>
               Saved research methods <span>{d.methodIds.length} selected</span>
             </summary>
@@ -334,19 +320,15 @@ export function ToolFields({
               included.
             </p>
             {methods.map((method) => (
-              <label className="mission-check" key={method.id}>
-                <input
-                  type="checkbox"
-                  checked={d.methodIds.includes(method.id)}
-                  onChange={() =>
-                    patch({ methodIds: toggle(d.methodIds, method.id) })
-                  }
-                />
-                <span>
-                  {method.name}
-                  <small>{method.whenToUse}</small>
-                </span>
-              </label>
+              <Checkbox
+                key={method.id}
+                checked={d.methodIds.includes(method.id)}
+                onChange={() =>
+                  patch({ methodIds: toggle(d.methodIds, method.id) })
+                }
+                label={<>{method.name}</>}
+                description={<>{method.whenToUse}</>}
+              />
             ))}
           </details>
         )}

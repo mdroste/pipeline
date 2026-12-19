@@ -22,9 +22,7 @@ fn base_step(id: &str, label: &str, prompt: String, tools: &[&str]) -> StepConfi
     }
 }
 
-/// The saved Full profile is deliberately only a stable five-step skeleton.
-/// Selected specialist steps are materialized from the allowlist after the
-/// orientation call, so a profile never contains the whole catalog.
+/// Slide Review and earlier saved designs use the original category-based steps.
 pub fn steps() -> Vec<StepConfig> {
     let mut steps = vec![
         base_step(
@@ -85,9 +83,84 @@ pub fn steps() -> Vec<StepConfig> {
     steps
 }
 
-/// Only Paper Review uses a ranked report and accounts for every reviewer
-/// comment. Slide Review and older saved designs keep the category contract.
+fn paper_reader(id: &str, label: &str, prompt: &str, mode: &str, tools: &[&str]) -> StepConfig {
+    use crate::findings::review;
+    use crate::pipeline::structured::SCHEMA_REFERENCE_KEY;
+    let mut step = base_step(id, label, prompt.into(), tools);
+    step.output_schema = Some(serde_json::json!({
+        "type": "object", SCHEMA_REFERENCE_KEY: review::COMMENTS, review::MODE: mode
+    }));
+    step
+}
+
 pub fn paper_steps() -> Vec<StepConfig> {
+    use crate::findings::review;
+    let [mut check, rank] = paper_editors();
+    check.output_schema.as_mut().unwrap()[review::MODE] = serde_json::json!("selective");
+    vec![
+        // Specialists inherit the first reader's compact context and tool access.
+        paper_reader(
+            "auto_consistency",
+            "Claims & Consistency",
+            include_str!("../../prompts/auto_review/core/claims_exposition.md"),
+            "compact",
+            &[],
+        ),
+        paper_reader(
+            "independent_read",
+            "Independent Challenge",
+            include_str!("../../prompts/auto_review/challenge.md"),
+            "challenge",
+            &[],
+        ),
+        paper_reader(
+            "auto_contribution",
+            "Contribution & Literature",
+            include_str!("../../prompts/auto_review/source_evidence.md"),
+            "sources",
+            &["WebSearch"],
+        ),
+        check,
+        rank,
+    ]
+}
+
+// Earlier stock design. Keep its serialized shape for backup recognition.
+pub(crate) fn grouped_paper_steps() -> Vec<StepConfig> {
+    let mut steps = steps();
+    steps.retain(|step| step.phase == Phase::Parallel);
+    steps.extend(paper_editors());
+    steps
+}
+
+fn paper_editors() -> [StepConfig; 2] {
+    use crate::findings::review;
+    use crate::pipeline::structured::SCHEMA_REFERENCE_KEY;
+    let mut check = base_step(
+        "auto_synthesis",
+        "Check Related Comments",
+        include_str!("../../prompts/auto_review/check_comments.md").into(),
+        &["WebSearch"],
+    );
+    check.phase = Phase::Sequential;
+    check.output_schema = Some(serde_json::json!({
+        "type": "object", SCHEMA_REFERENCE_KEY: review::CHECK, review::SIZE: 14
+    }));
+    let mut rank = base_step(
+        "auto_validate",
+        "Rank Findings",
+        include_str!("../../prompts/auto_review/rank_findings.md").into(),
+        &[],
+    );
+    rank.phase = Phase::Sequential;
+    rank.output_schema = Some(serde_json::json!({
+        "type": "object", SCHEMA_REFERENCE_KEY: review::RANK
+    }));
+    [check, rank]
+}
+
+/// Recognize unedited stock copies in backups without replacing user designs.
+pub(crate) fn legacy_paper_steps() -> Vec<StepConfig> {
     let mut steps = steps();
     for step in &mut steps {
         let validation = match step.id.as_str() {
@@ -294,6 +367,9 @@ pub fn materialize_config(
             step.prompt = with_routing_context(&step.prompt, reason);
         }
         step.context = donor.context.clone();
+        if crate::findings::review::mode(donor) == Some("compact") {
+            step.output_schema = donor.output_schema.clone();
+        }
         // The catalog describes possible tools; the editable donor authorizes them.
         step.tools.retain(|tool| donor.tools.contains(tool));
         // Specialists mirror the core reviewers' agent/model configuration, so
@@ -318,28 +394,58 @@ pub fn materialize_config(
         .steps
         .splice(insertion..insertion, selected_steps);
 
-    let synthesis = materialized
+    use crate::findings::review;
+    if materialized
         .steps
-        .iter_mut()
-        .find(|step| step.id == "auto_synthesis")
-        .ok_or_else(|| "Auto Review needs the 'auto_synthesis' step".to_string())?;
-    synthesis.dependency_policy.required = core_ids;
-    synthesis.dependency_policy.quorum = selected_ids.iter().map(|id| (*id).to_string()).collect();
-    synthesis.dependency_policy.minimum_successes =
-        std::cmp::min(2, synthesis.dependency_policy.quorum.len()) as u32;
-    for id in &selected_ids {
-        synthesis.context.include.push(ArtifactSelector::Step {
-            step: (*id).to_string(),
-            parts: vec![StepArtifactPart::Report],
-            glob: String::new(),
-        });
+        .iter()
+        .any(|s| review::stage(s) == Some(review::CHECK))
+    {
+        for step in &mut materialized.steps {
+            if review::stage(step) == Some(review::CHECK) {
+                if step.dependency_policy.required.is_empty()
+                    && step.dependency_policy.quorum.is_empty()
+                {
+                    step.dependency_policy.required = review::reports(step)
+                        .filter(|id| core_ids.iter().any(|core| core == id))
+                        .map(str::to_string)
+                        .collect();
+                }
+                for id in &selected_ids {
+                    step.context.include.push(ArtifactSelector::Step {
+                        step: id.to_string(),
+                        parts: vec![StepArtifactPart::Report],
+                        glob: String::new(),
+                    });
+                    step.dependency_policy.quorum.push(id.to_string());
+                }
+                step.dependency_policy.minimum_successes += selected_ids.len().min(2) as u32;
+            }
+        }
+    } else {
+        let synthesis = materialized
+            .steps
+            .iter_mut()
+            .find(|step| step.id == "auto_synthesis")
+            .ok_or_else(|| "Auto Review needs the 'auto_synthesis' step".to_string())?;
+        synthesis.dependency_policy.required = core_ids;
+        synthesis.dependency_policy.quorum =
+            selected_ids.iter().map(|id| (*id).to_string()).collect();
+        synthesis.dependency_policy.minimum_successes =
+            std::cmp::min(2, synthesis.dependency_policy.quorum.len()) as u32;
+        for id in &selected_ids {
+            synthesis.context.include.push(ArtifactSelector::Step {
+                step: (*id).to_string(),
+                parts: vec![StepArtifactPart::Report],
+                glob: String::new(),
+            });
+        }
+        let validate = materialized
+            .steps
+            .iter_mut()
+            .find(|step| step.id == "auto_validate")
+            .ok_or_else(|| "Auto Review needs the 'auto_validate' step".to_string())?;
+        validate.dependency_policy.required = vec!["auto_synthesis".to_string()];
     }
-    let validate = materialized
-        .steps
-        .iter_mut()
-        .find(|step| step.id == "auto_validate")
-        .ok_or_else(|| "Auto Review needs the 'auto_validate' step".to_string())?;
-    validate.dependency_policy.required = vec!["auto_synthesis".to_string()];
 
     // A validated non-article genre classification becomes shared context:
     // the host-owned genre paragraph is injected into every enabled step —

@@ -4,7 +4,11 @@ import Jobs from "./Jobs";
 import type { JobStatus } from "../../lib/studioClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 
-const mocks = vi.hoisted(() => ({ jobs: vi.fn(), log: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  jobs: vi.fn(),
+  log: vi.fn(),
+  dismiss: vi.fn(),
+}));
 vi.mock("../../lib/studioClient", async (original) => ({
   ...(await original<typeof import("../../lib/studioClient")>()),
   studioClient: mocks,
@@ -215,6 +219,54 @@ it("says nothing about outputs when a run left none stale", async () => {
   await flush();
   screen.getByText(/Local jobs/);
   expect(screen.queryByText(/without rewriting/)).not.toBeInTheDocument();
+});
+
+it("says why a run that exited normally still failed", async () => {
+  mocks.jobs.mockResolvedValue([
+    job("failed", {
+      failureReasons: [
+        "The Stata log main.log reports r(601): file survey.dta not found",
+        "The command finished without rewriting old.csv, so Pipeline can't confirm it matches the current inputs. Delete the old output and run this again.",
+      ],
+      unchangedPreexistingOutputs: ["old.csv"],
+    }),
+  ]);
+  render(<Jobs workspaceId="workspace" onCompleted={vi.fn()} />);
+  await flush();
+  const reasons = screen.getByRole("list", { name: "Why this run failed" });
+  expect(reasons).toHaveTextContent(
+    "reports r(601): file survey.dta not found",
+  );
+  // The stale output is named once, among the reasons.
+  expect(screen.getAllByText(/without rewriting old\.csv/)).toHaveLength(1);
+});
+
+it("dismisses an unknown outcome, which then stops asking for a look", async () => {
+  const unknown = job("unknown", { recovery: "ended" });
+  mocks.jobs.mockResolvedValue([unknown]);
+  mocks.dismiss.mockResolvedValue({
+    ...unknown.execution,
+    validation: { recovery: "ended", dismissedAt: "2026-12-16T10:00:00Z" },
+  });
+  const view = render(<Jobs workspaceId="ws" onCompleted={vi.fn()} />);
+  await flush();
+  expect(screen.getByText(/its result is unknown/)).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Dismiss unknown outcome of python run.py",
+    }),
+  );
+  await flush();
+  expect(mocks.dismiss).toHaveBeenCalledExactlyOnceWith("ws", "exec-1");
+  expect(screen.getByText(/Outcome unknown \(dismissed\)/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Dismiss/ })).toBeNull();
+  // Out of the way once nothing else needs attention.
+  mocks.jobs.mockResolvedValue([
+    job("unknown", { dismissedAt: "2026-12-16T10:00:00Z" }),
+  ]);
+  view.rerender(<Jobs workspaceId="ws" onCompleted={vi.fn()} quiet />);
+  await flush();
+  expect(view.container.querySelector("details")).toBeNull();
 });
 
 it("shows the message of a structured failure", async () => {

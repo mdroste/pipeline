@@ -6,8 +6,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
-import useModalDialog from "../hooks/useModalDialog";
+import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
+import TextField from "../ui/TextField";
+import Tooltip from "../ui/Tooltip";
 import { MenuItem } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 
@@ -45,7 +47,6 @@ function SizeDialog({
   onApply: (value: number) => void;
   onClose: () => void;
 }) {
-  const title = useId();
   const [draft, setDraft] = useState(String(Math.round(value)));
   const number = Number(draft);
   const valid =
@@ -53,100 +54,66 @@ function SizeDialog({
     Number.isFinite(number) &&
     number >= min &&
     number <= max;
-  const ref = useModalDialog<HTMLDivElement>(onClose, true, true);
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/30 p-4"
-      onPointerDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      inertBackground
+      closeOnBackdrop
+      size="sm"
+      title={label}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) {
+          onApply(number);
+          onClose();
+        }
       }}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={!valid}>
+            Apply size
+          </Button>
+        </>
+      }
     >
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={title}
-        tabIndex={-1}
-        className="w-full max-w-sm rounded-xl border border-gray-300 bg-white p-5 text-gray-900 shadow-xl dark:border-gray-700 dark:bg-neutral-900 dark:text-gray-100"
-      >
-        <h2 id={title} className="text-base font-semibold">
-          {label}
-        </h2>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (valid) {
-              onApply(number);
-              onClose();
-            }
-          }}
+      <TextField
+        label={`${vertical ? "Height" : "Width"} in pixels`}
+        data-autofocus
+        type="number"
+        min={min}
+        max={max}
+        step="any"
+        value={draft}
+        aria-invalid={!valid}
+        help={`Available range: ${Math.ceil(min)}–${Math.floor(max)} pixels.`}
+        onChange={(event) => setDraft(event.target.value)}
+        inputClassName="w-full"
+      />
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          onClick={() => setDraft(String(bound(number - 8, min, max)))}
         >
-          <label className="mt-4 block text-sm">
-            {vertical ? "Height" : "Width"} in pixels
-            <input
-              data-autofocus
-              type="number"
-              min={min}
-              max={max}
-              step="any"
-              value={draft}
-              aria-invalid={!valid}
-              aria-describedby={`${title}-range`}
-              onChange={(event) => setDraft(event.target.value)}
-              className="mt-1 w-full rounded border border-gray-300 bg-transparent px-3 py-2 dark:border-gray-600"
-            />
-          </label>
-          <p
-            id={`${title}-range`}
-            className="mt-1 text-xs text-gray-600 dark:text-gray-300"
+          Decrease
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => setDraft(String(bound(number + 8, min, max)))}
+        >
+          Increase
+        </Button>
+        {defaultValue !== undefined && (
+          <Button
+            size="sm"
+            onClick={() => setDraft(String(bound(defaultValue, min, max)))}
           >
-            Available range: {Math.ceil(min)}–{Math.floor(max)} pixels.
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              className="rounded border px-3 py-2 text-sm"
-              onClick={() => setDraft(String(bound(number - 8, min, max)))}
-            >
-              Decrease
-            </button>
-            <button
-              type="button"
-              className="rounded border px-3 py-2 text-sm"
-              onClick={() => setDraft(String(bound(number + 8, min, max)))}
-            >
-              Increase
-            </button>
-            {defaultValue !== undefined && (
-              <button
-                type="button"
-                className="rounded border px-3 py-2 text-sm"
-                onClick={() => setDraft(String(bound(defaultValue, min, max)))}
-              >
-                Reset
-              </button>
-            )}
-          </div>
-          <div className="mt-5 flex justify-end gap-2">
-            <button
-              type="button"
-              className="rounded border px-3 py-2 text-sm"
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!valid}
-              className="ui-button ui-button--primary"
-            >
-              Apply size
-            </button>
-          </div>
-        </form>
+            Reset
+          </Button>
+        )}
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -365,31 +332,32 @@ export default function ResizeHandle({
     : `${edge === "right" ? "-right-1" : "-left-1"} top-0 h-full w-2 cursor-col-resize`;
   return (
     <>
-      <div
-        ref={handleRef}
-        role="separator"
-        aria-label={label}
-        aria-orientation={vertical ? "horizontal" : "vertical"}
-        aria-controls={targetId}
-        aria-valuemin={limits.min}
-        aria-valuemax={limits.max}
-        aria-valuenow={value}
-        aria-valuetext={`${Math.round(value)} pixels`}
-        tabIndex={0}
-        onPointerDown={begin}
-        onDoubleClick={() =>
-          defaultWidth !== undefined && onResize(clamp(defaultWidth))
-        }
-        onContextMenu={menu.onContextMenu("handle")}
-        onKeyDown={keyDown}
-        title="Drag or use arrow keys to resize · Enter for size options · Double-click to reset"
-        className={`group absolute z-20 touch-none focus-visible:outline-none ${position}`}
-      >
-        <span
-          aria-hidden="true"
-          className={`absolute bg-[var(--ui-muted)] opacity-40 group-hover:opacity-100 group-focus-visible:bg-[var(--ui-focus)] group-focus-visible:opacity-100 ${vertical ? "inset-x-0 top-1/2 h-px" : "inset-y-0 left-1/2 w-px"}`}
-        />
-      </div>
+      <Tooltip label="Drag or use arrow keys to resize · Enter for size options · Double-click to reset">
+        <div
+          ref={handleRef}
+          role="separator"
+          aria-label={label}
+          aria-orientation={vertical ? "horizontal" : "vertical"}
+          aria-controls={targetId}
+          aria-valuemin={limits.min}
+          aria-valuemax={limits.max}
+          aria-valuenow={value}
+          aria-valuetext={`${Math.round(value)} pixels`}
+          tabIndex={0}
+          onPointerDown={begin}
+          onDoubleClick={() =>
+            defaultWidth !== undefined && onResize(clamp(defaultWidth))
+          }
+          onContextMenu={menu.onContextMenu("handle")}
+          onKeyDown={keyDown}
+          className={`group absolute z-20 touch-none focus-visible:outline-none ${position}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute bg-[var(--ui-muted)] opacity-40 group-hover:opacity-100 group-focus-visible:bg-[var(--ui-focus)] group-focus-visible:opacity-100 ${vertical ? "inset-x-0 top-1/2 h-px" : "inset-y-0 left-1/2 w-px"}`}
+          />
+        </div>
+      </Tooltip>
       <ContextMenu menu={menu} label={label}>
         {defaultWidth !== undefined && (
           <MenuItem onSelect={() => onResize(clamp(defaultWidth))}>

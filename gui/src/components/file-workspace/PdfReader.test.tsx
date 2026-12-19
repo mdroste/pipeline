@@ -217,7 +217,7 @@ it("reveals tools on demand and restores focus after closing search", async () =
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Fit page" }));
   expect(viewer().scaleValue).toBe("page-fit");
   fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
-  fireEvent.click(screen.getByRole("button", { name: "Outline" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Outline" }));
   expect(screen.getByRole("button", { name: "Introduction" })).toBeVisible();
 });
 

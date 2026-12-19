@@ -8,14 +8,15 @@ const labels = () =>
 
 it("shows every view in the section as a tab, with no menu", () => {
   const onSelect = vi.fn();
-  render(<ProjectSubnav tab="edits" onSelect={onSelect} />);
-  expect(labels()).toEqual(["Review edits", "Version control"]);
-  expect(screen.getByRole("button", { name: "Review edits" })).toHaveAttribute(
+  render(<ProjectSubnav tab="memory" onSelect={onSelect} />);
+  expect(screen.getByRole("navigation", { name: "Notes views" })).toBeVisible();
+  expect(labels()).toEqual(["Notes", "Action items"]);
+  expect(screen.getByRole("button", { name: "Notes" })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Version control" }));
-  expect(onSelect).toHaveBeenCalledWith("version-control");
+  fireEvent.click(screen.getByRole("button", { name: "Action items" }));
+  expect(onSelect).toHaveBeenCalledWith("tasks");
 });
 
 it("lists Responses among the review views and keeps the open view's tab", () => {
@@ -34,16 +35,37 @@ it("lists Responses among the review views and keeps the open view's tab", () =>
   );
 });
 
-it("groups project setup pages apart from the overview", () => {
+it("groups project settings apart from the overview, as one page's tabs", () => {
   render(<ProjectSubnav tab="exchange" onSelect={vi.fn()} />);
-  expect(labels()).toEqual([
-    "Project settings",
-    "Command settings",
-    "Share project",
-  ]);
+  expect(labels()).toEqual(["General", "Commands", "Sharing"]);
+  expect(
+    screen.getByRole("navigation", { name: "Project settings views" }),
+  ).toBeVisible();
 });
 
-it("sits in the desk's top bar when the desk offers a place", () => {
+it("draws views that are not destinations, as Changes does", () => {
+  const show = vi.fn();
+  render(
+    <ProjectSubnav
+      tab="version-control"
+      onSelect={vi.fn()}
+      views={[
+        { id: "a", label: "Assistant edits", current: false, onSelect: show },
+        { id: "b", label: "Your changes (3)", current: true, onSelect: show },
+      ]}
+    />,
+  );
+  expect(
+    screen.getByRole("navigation", { name: "Changes views" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Your changes (3)" }),
+  ).toHaveAttribute("aria-current", "page");
+  fireEvent.click(screen.getByRole("button", { name: "Assistant edits" }));
+  expect(show).toHaveBeenCalledTimes(1);
+});
+
+it("sits in the desk's top bar after the section's name", () => {
   const slot = document.createElement("div");
   document.body.append(slot);
   const { container, rerender } = render(
@@ -52,14 +74,24 @@ it("sits in the desk's top bar when the desk offers a place", () => {
     </DeskToolbarContext.Provider>,
   );
   expect(container).toBeEmptyDOMElement();
+  // The section's name leads, so its first tab doesn't repeat it.
+  expect(slot.firstElementChild).toHaveTextContent("Overview");
   const tabs = within(slot).getAllByRole("button");
   expect(tabs.map((tab) => tab.textContent)).toEqual([
-    "Overview",
+    "Summary",
     "Checks",
     "Journal",
   ]);
   // The desk stops view changes while the project is busy.
   for (const tab of tabs) expect(tab).toBeDisabled();
+  // A section with one view shows only its name.
+  rerender(
+    <DeskToolbarContext.Provider value={{ slot, disabled: false }}>
+      <ProjectSubnav tab="files" onSelect={vi.fn()} />
+    </DeskToolbarContext.Provider>,
+  );
+  expect(slot).toHaveTextContent(/^Files$/);
+  expect(within(slot).queryByRole("navigation")).toBeNull();
   // A hidden project pane takes its tabs back.
   rerender(
     <DeskToolbarContext.Provider value={{ slot: null, disabled: false }}>

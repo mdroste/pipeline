@@ -9,8 +9,9 @@ import {
   workspaceSections,
   type WorkspaceDestination,
 } from "../lib/workspaceNavigation";
-import { MenuGroups, MenuItem, MenuLabel } from "../ui";
+import { MenuGroups, MenuItem, Submenu } from "../ui/Menu";
 import { notify } from "./DialogService";
+import { renameProject } from "./projectActions";
 
 export interface ProjectMenuActions {
   open?: () => void;
@@ -21,17 +22,18 @@ export interface ProjectMenuActions {
   root?: string | null;
   /** Pins the project at the top of the Projects page. */
   pin?: { pinned: boolean; toggle: () => void };
+  rename?: () => void;
+  delete?: () => void;
   settings?: () => void;
 }
 
 /**
- * Go to, Pin and Project settings for a project, through the router and the
- * saved pins. For places other than the Projects page, which keeps its pins
+ * Shared actions for places other than the Projects page, which keeps its pins
  * in state. Call it when the menu renders, so Pin reads the current pins.
  */
 export function projectRouteActions(
   projectId: string,
-): Required<Pick<ProjectMenuActions, "goTo" | "pin" | "settings">> {
+): Required<Pick<ProjectMenuActions, "goTo" | "pin" | "rename" | "settings">> {
   const goTo = (destination: WorkspaceDestination) =>
     void router.navigate({
       page: "workspace",
@@ -43,6 +45,7 @@ export function projectRouteActions(
   const pinned = pins.includes(projectId);
   return {
     goTo,
+    rename: () => void renameProject(projectId),
     pin: {
       pinned,
       toggle: () => {
@@ -53,7 +56,7 @@ export function projectRouteActions(
               : [...pins, projectId],
           );
         } catch {
-          notify("The project pin could not be saved. Please try again.");
+          notify("Couldn't save the project pin.");
         }
       },
     },
@@ -66,23 +69,24 @@ export default function ProjectMenuItems({
 }: {
   actions: ProjectMenuActions;
 }) {
-  const { open, goTo, newConversation, root, pin, settings } = actions;
+  const { open, goTo, newConversation, root, pin, rename, settings } = actions;
   return (
     <MenuGroups
       groups={[
         [
           open && <MenuItem onSelect={open}>Open</MenuItem>,
-          goTo && <MenuLabel>Go to</MenuLabel>,
-          ...(goTo
-            ? workspaceSections.map((section) => (
+          goTo && (
+            <Submenu label="Go to…">
+              {workspaceSections.map((section) => (
                 <MenuItem
                   key={section.id}
                   onSelect={() => goTo(section.destination)}
                 >
                   {section.label}
                 </MenuItem>
-              ))
-            : []),
+              ))}
+            </Submenu>
+          ),
         ],
         [
           newConversation && (
@@ -97,14 +101,20 @@ export default function ProjectMenuItems({
               Copy folder path
             </MenuItem>
           ),
-        ],
-        [
+          rename && <MenuItem onSelect={rename}>Rename project…</MenuItem>,
           pin && (
             <MenuItem onSelect={pin.toggle}>
               {pin.pinned ? "Unpin" : "Pin"}
             </MenuItem>
           ),
           settings && <MenuItem onSelect={settings}>Project settings</MenuItem>,
+        ],
+        [
+          actions.delete && (
+            <MenuItem danger onSelect={actions.delete}>
+              Delete project…
+            </MenuItem>
+          ),
         ],
       ]}
     />

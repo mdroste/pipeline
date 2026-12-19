@@ -5,6 +5,9 @@ export interface UsageEstimate {
   callsHigh: number;
   inputTokensLow: number;
   inputTokensHigh: number;
+  /** Input that repeats earlier requests of an agent turn. */
+  cachedInputTokensLow: number;
+  cachedInputTokensHigh: number;
   outputTokensLow: number;
   outputTokensHigh: number;
   apiCostLow?: number | null;

@@ -540,6 +540,13 @@ pub fn workflow_json_schema() -> serde_json::Value {
                         }
                     },
                     {
+                        "if":{"required":["x-pipeline-review-mode"]},
+                        "then":{"required":["x-pipeline-schema"],"oneOf":[
+                          {"properties":{"x-pipeline-schema":{"const":"review-comments"},"x-pipeline-review-mode":{"enum":["compact","challenge","sources"]}}},
+                          {"properties":{"x-pipeline-schema":{"const":"checked-findings"},"x-pipeline-review-mode":{"enum":["focused","selective"]}}}
+                        ]}
+                    },
+                    {
                         "if": { "required": [crate::pipeline::structured::SCHEMA_REFERENCE_KEY] },
                         "then": {
                             "not": {
@@ -577,7 +584,9 @@ pub fn workflow_json_schema() -> serde_json::Value {
                     "x-pipeline-findings-taxonomy": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
                     "x-pipeline-validation-ledger": { "type": "string", "minLength": 1 },
                     "x-pipeline-preserve-findings-from": { "type": "string", "minLength": 1 },
-                    "x-pipeline-schema": { "enum": ["findings-v1", "findings-v2", "findings-v2-validation"] }
+                    "x-pipeline-schema": { "enum": ["findings-v1", "findings-v2", "findings-v2-validation","review-comments","checked-findings","ranked-findings"] },
+                    "x-pipeline-review-mode":{"enum":["compact","challenge","sources","focused","selective"]},
+                    "x-pipeline-group-size": {"type":"integer","minimum":1,"maximum":24}
                 }
             },
             "artifactSchema": {
@@ -678,6 +687,32 @@ mod tests {
             "steps": steps,
         })
         .to_string()
+    }
+
+    #[test]
+    fn grouped_review_round_trips_with_custom_selectors() {
+        let source = portable_workflow(serde_json::json!([
+            {"id":"reader","label":"Reader","enabled":true,"phase":"parallel","prompt":"Read the paper.",
+                "context":{"include":[{"kind":"primary","parts":["text"]}]},
+                "output_schema":{"type":"object","x-pipeline-schema":"review-comments"}},
+            {"id":"check","label":"Check","enabled":true,"phase":"sequential","prompt":"Check {prior_outputs}",
+                "context":{"include":[{"kind":"step","step":"reader","parts":["report"]}]},
+                "output_schema":{"type":"object","x-pipeline-schema":"checked-findings","x-pipeline-group-size":6}},
+            {"id":"choose","label":"Choose","enabled":true,"phase":"sequential","prompt":"Choose {prior_outputs}",
+                "context":{"include":[{"kind":"step","step":"check","parts":["report"]}]},
+                "output_schema":{"type":"object","x-pipeline-schema":"ranked-findings"}}
+        ]));
+        let parsed = parse_workflow_document_strict(&source).unwrap();
+        let saved = parse_workflow_document_strict(&parsed.canonical_json).unwrap();
+        assert_eq!(saved.fingerprint, parsed.fingerprint);
+        assert_eq!(
+            saved.config.steps[1].output_schema.as_ref().unwrap()["x-pipeline-group-size"],
+            6
+        );
+        assert_eq!(
+            crate::findings::review::reports(&saved.config.steps[2]).collect::<Vec<_>>(),
+            ["check"]
+        );
     }
 
     #[test]
@@ -825,7 +860,10 @@ mod tests {
             Some(&serde_json::json!([
                 "findings-v1",
                 "findings-v2",
-                "findings-v2-validation"
+                "findings-v2-validation",
+                "review-comments",
+                "checked-findings",
+                "ranked-findings"
             ]))
         );
 

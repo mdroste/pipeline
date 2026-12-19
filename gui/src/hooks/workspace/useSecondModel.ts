@@ -11,7 +11,10 @@ import {
   type SecondChoice,
   type SecondKind,
 } from "../../lib/secondModel";
-import type { ConversationProvider } from "../../lib/workspaceProviders";
+import {
+  providerName,
+  type ConversationProvider,
+} from "../../lib/workspaceProviders";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { SecondModelView } from "../../components/workspace/SecondModelControls";
 import type { SendOptions } from "./submissionIntents";
@@ -103,8 +106,14 @@ export default function useSecondModel({
       address.expected.model !== target?.model ||
       address.expected.effort !== target?.effort ||
       (address.to === "both" && address.primary !== runtime));
-  const name = second && !needsChoice ? assistantLabel(second) : null;
   const first = assistantLabel(runtime);
+  // Two connections of one family keep apart by the second's connection.
+  const secondName =
+    second &&
+    (assistantLabel(second) === first
+      ? providerName(second)
+      : assistantLabel(second));
+  const name = second && !needsChoice ? secondName : null;
   const view: SecondModelView | undefined = loaded
     ? {
         name,

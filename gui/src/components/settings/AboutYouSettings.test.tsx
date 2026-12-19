@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import AboutYouSettings from "./AboutYouSettings";
+import { chooseOption } from "../../test/selectHelpers";
 import type {
   ResearcherProfile,
   WritingSample,
@@ -151,7 +153,7 @@ describe("AboutYouSettings", () => {
     fireEvent.change(field, { target: { value: "Sociologist." } });
     fireEvent.click(saveButton());
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not save Background: The folder is read-only",
+      "Couldn’t save Background: The folder is read-only",
     );
     expect(field).toHaveValue("Sociologist.");
     expect(saveButton()).toBeEnabled();
@@ -229,9 +231,10 @@ describe("AboutYouSettings", () => {
         },
       }),
     );
-    fireEvent.change(
+    await chooseOption(
+      userEvent.setup(),
       await screen.findByRole("combobox", { name: "Kind of Minimum wages" }),
-      { target: { value: "grant" } },
+      "Grant proposal",
     );
     await waitFor(() =>
       expect(update).toHaveBeenLastCalledWith({
@@ -443,7 +446,7 @@ describe("AboutYouSettings", () => {
     fail = true;
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not draft style notes: Sign in to ChatGPT first.",
+      "Couldn’t draft style notes: Sign in to ChatGPT first.",
     );
   });
 
@@ -451,7 +454,7 @@ describe("AboutYouSettings", () => {
     invoke.mockRejectedValue(new Error("Research data folder is unavailable"));
     render(<AboutYouSettings />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "About you could not be loaded: Research data folder is unavailable",
+      "Couldn’t load About you. Research data folder is unavailable",
     );
   });
 });

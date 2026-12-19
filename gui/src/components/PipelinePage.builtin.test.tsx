@@ -44,7 +44,8 @@ function mockBuiltin(extra: Record<string, (args: never) => unknown> = {}) {
       copy = args.config as PipelineConfig;
       return Promise.resolve();
     }
-    if (cmd === "switch_profile") return Promise.resolve(copy ?? makeConfig());
+    if (cmd === "switch_profile" || cmd === "get_profile_config")
+      return Promise.resolve(copy ?? makeConfig());
     if (cmd === "get_settings") return Promise.reject(new Error("not needed"));
     return Promise.reject(new Error(`unexpected command: ${cmd}`));
   });
@@ -61,14 +62,16 @@ describe("PipelinePage built-in designs", () => {
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent("Paper Review is built in, so it stays");
     expect(
-      screen.getByRole("combobox", { name: "Active review design" }),
+      screen.getByRole("combobox", { name: "Review design" }),
     ).toHaveTextContent("Built-in");
     expect(
       screen.getByRole("button", { name: "Duplicate to edit" }),
     ).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     expect(
       screen.getByRole("menuitem", { name: "Duplicate to edit…" }),
     ).toBeEnabled();
@@ -104,10 +107,13 @@ describe("PipelinePage built-in designs", () => {
     await user.type(name, "Referee 2 checks{Enter}");
 
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith("switch_profile", {
+      expect(invoke).toHaveBeenCalledWith("get_profile_config", {
         id: "my-paper-review-2",
       }),
     );
+    expect(
+      invoke.mock.calls.some(([command]) => command === "switch_profile"),
+    ).toBe(false);
     expect(invoke).toHaveBeenCalledWith("duplicate_profile", {
       sourceId: "auto-paper-review",
       newName: "Referee 2 checks",

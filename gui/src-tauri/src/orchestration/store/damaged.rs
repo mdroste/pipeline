@@ -1,4 +1,6 @@
 //! Preserve unreadable records verbatim and take them out of the dispatch queue.
+//! An unreadable run is kept for diagnosis, not running, so it never holds back
+//! its schedule's next run.
 use super::{err, Result, Store};
 use rusqlite::params;
 use serde_json::{json, Value};

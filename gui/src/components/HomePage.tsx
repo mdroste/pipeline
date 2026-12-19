@@ -1,8 +1,12 @@
+import { useState } from "react";
 import ProjectFolderAction from "./ProjectFolderAction";
 import { preloadReviewSetup } from "./reviewPreload";
 import type { AppPage, RecentProject } from "./NavRail";
 import { Badge, Button } from "../ui";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
 import PageHeader from "../ui/PageHeader";
+import Skeleton from "../ui/Skeleton";
 import { Icon, type IconName } from "../ui/icons";
 import {
   pickUpTime,
@@ -35,18 +39,12 @@ function RowTime({ at }: { at: string }) {
 }
 
 /** "Saturday, December 5" in the reader's locale. */
-function Today() {
-  const now = new Date();
-  return (
-    <time dateTime={now.toISOString().slice(0, 10)}>
-      {now.toLocaleDateString(undefined, {
-        weekday: "long",
-        month: "long",
-        day: "numeric",
-      })}
-    </time>
-  );
-}
+const today = () =>
+  new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
 
 export default function HomePage({
   projects,
@@ -59,7 +57,11 @@ export default function HomePage({
   onOpenFolder,
   onOpenProject,
   onNewReview,
+  onNewConversation,
+  onNewAutomation,
   onNavigate,
+  setupNeeded = false,
+  hasSavedReviews = false,
   onSetUp,
   onExampleReview,
   onExampleProject,
@@ -76,7 +78,14 @@ export default function HomePage({
   onOpenFolder?: (id: string) => Promise<unknown>;
   onOpenProject: (projectId: string) => void;
   onNewReview: () => void;
+  onNewConversation?: () => void;
+  /** Open the new-automation starting points; without it, Automations. */
+  onNewAutomation?: () => void;
   onNavigate: (page: AppPage) => void;
+  /** Tools reviews need are missing, as the sidebar's Setup needed says. */
+  setupNeeded?: boolean;
+  /** Saved reviews exist, so this is not a first visit. */
+  hasSavedReviews?: boolean;
   /** Reopen the Get started guide. */
   onSetUp?: () => void;
   /** Open the bundled Example Review (no model call). */
@@ -84,17 +93,20 @@ export default function HomePage({
   /** Open the disposable Projects walkthrough. */
   onExampleProject?: () => void;
 }) {
+  const [folderError, setFolderError] = useState<string | null>(null);
+  // Four parallel starting points, one per product noun. The colour splash
+  // is Home's own; the third and fourth tones are decorative, not status.
   const actions = [
     {
-      title: "Projects",
-      description: "Open or start a project",
-      icon: "project" as const,
-      tone: "bg-blue-50 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
-      onClick: () => onNavigate("project-index"),
+      title: "Start a conversation",
+      description: "Ask about your paper or data",
+      icon: "assistant" as const,
+      tone: "home-tone-conversation",
+      onClick: () => onNewConversation?.(),
     },
     {
-      title: "Review",
-      description: "Feedback on a document",
+      title: "Review a document",
+      description: "Structured feedback on a draft",
       icon: "review" as const,
       tone: "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
       tour: "new-review",
@@ -102,52 +114,99 @@ export default function HomePage({
       preload: preloadReviewSetup,
     },
     {
-      title: "Automate",
-      description: "Sequences and schedules",
+      title: "Open a project",
+      description: "Papers, files, and decisions together",
+      icon: "project" as const,
+      tone: "bg-blue-50 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
+      onClick: () => onNavigate("project-index"),
+    },
+    {
+      title: "Automate work",
+      description: "Schedules and repeated work",
       icon: "tasks" as const,
-      tone: "bg-success-soft text-success dark:bg-neutral-400/15 dark:text-neutral-300",
-      onClick: () => onNavigate("tasks"),
+      tone: "home-tone-automate",
+      onClick: onNewAutomation ?? (() => onNavigate("tasks")),
     },
   ];
   // The walkthrough points at the first live review.
   const resumeTarget = pickUp.find(
     (entry) => entry.live && entry.target.kind === "run",
   );
+  // Returning researchers see what they left off first, with the starting
+  // points folded to one compact row beneath it.
+  const returning = pickUp.length > 0;
+  // Onboarding stays until a project, a conversation, or a review exists.
+  const firstVisit =
+    !returning &&
+    !hasSavedReviews &&
+    !projectsLoading &&
+    !projectsError &&
+    projects.length === 0;
+  const showSetUp = onSetUp && !setupNeeded;
+
+  const start = (
+    <section
+      key="start"
+      aria-labelledby="start-heading"
+      className={returning ? "home-section" : undefined}
+    >
+      <div className="home-label-row">
+        <h2 id="start-heading" className="home-label">
+          What would you like to do?
+        </h2>
+      </div>
+      <div
+        className={`home-actions ${returning ? "home-actions--compact" : ""}`}
+      >
+        {actions.map((action) => (
+          <button
+            key={action.title}
+            type="button"
+            onClick={action.onClick}
+            onPointerEnter={action.preload}
+            onFocus={action.preload}
+            data-review-tour={action.tour}
+            className="home-action"
+          >
+            <span className={`home-action-well ${action.tone}`}>
+              <Icon name={action.icon} className="home-action-icon" />
+            </span>
+            <span className="home-action-text">
+              <span className="home-action-title">{action.title}</span>{" "}
+              <span className="home-action-hint">{action.description}</span>
+            </span>
+            <Icon name="chevron-right" className="home-action-arrow" />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
 
   return (
     <div className="home-page min-h-full">
       <div className="ui-page ui-page--index">
         <div className="home-column">
-          <PageHeader
-            id="start-heading"
-            title="What would you like to do?"
-            context={<Today />}
-          />
-          <section aria-labelledby="start-heading" className="home-actions">
-            {actions.map((action) => (
-              <button
-                key={action.title}
-                type="button"
-                onClick={action.onClick}
-                onPointerEnter={action.preload}
-                onFocus={action.preload}
-                data-review-tour={action.tour}
-                className="home-action"
-              >
-                <span className={`home-action-well ${action.tone}`}>
-                  <Icon name={action.icon} className="home-action-icon" />
-                </span>
-                <span className="home-action-text">
-                  <span className="home-action-title">{action.title}</span>{" "}
-                  <span className="home-action-hint">{action.description}</span>
-                </span>
-                <Icon name="chevron-right" className="home-action-arrow" />
-              </button>
-            ))}
-          </section>
+          <PageHeader title="Home" description={today()} />
+          {setupNeeded && (
+            <Notice
+              tone="warning"
+              title="Finish setting up Pipeline."
+              className="home-setup"
+              action={
+                onSetUp && (
+                  <Button size="sm" onClick={onSetUp}>
+                    Set up Pipeline
+                  </Button>
+                )
+              }
+            >
+              <p>Some tools that reviews need are missing.</p>
+            </Notice>
+          )}
+          {!returning && start}
 
           {pickUp.length > 0 && (
-            <section aria-labelledby="pick-up-heading" className="home-section">
+            <section aria-labelledby="pick-up-heading">
               <div className="home-label-row">
                 <h2 id="pick-up-heading" className="home-label">
                   Pick up where you left off
@@ -203,38 +262,55 @@ export default function HomePage({
             </section>
           )}
 
+          {returning && start}
+
           <section aria-labelledby="projects-heading" className="home-section">
             <div className="home-label-row">
               <h2 id="projects-heading" className="home-label">
                 Recent projects
               </h2>
-              {onOpenFolder && (
-                <ProjectFolderAction
-                  onOpenProject={onOpenFolder}
-                  refresh={retryProjects}
-                />
-              )}
-              <Button
-                size="sm"
-                onClick={onNewProject}
-                data-project-tour="new-project"
-                className="home-button"
-              >
-                <Icon name="plus" className="home-button-icon" />
-                New project
-              </Button>
-            </div>
-            {projectsError && (
-              <p role="alert">
-                Couldn’t load recent projects.{" "}
-                <button
-                  className="ui-button"
-                  disabled={projectsLoading}
-                  onClick={retryProjects}
+              <div className="home-label-actions">
+                {onOpenFolder && (
+                  <ProjectFolderAction
+                    onOpenProject={onOpenFolder}
+                    size="sm"
+                    className="home-button"
+                    onErrorChange={setFolderError}
+                  />
+                )}
+                <Button
+                  size="sm"
+                  onClick={onNewProject}
+                  data-project-tour="new-project"
+                  className="home-button"
                 >
-                  Retry
-                </button>
+                  <Icon name="plus" className="home-button-icon" />
+                  New project
+                </Button>
+              </div>
+            </div>
+            {folderError && (
+              <p className="home-label-error" role="alert">
+                {folderError}
               </p>
+            )}
+            {projectsError && (
+              <Notice
+                tone="error"
+                role="alert"
+                className="mb-2"
+                action={
+                  <Button
+                    size="sm"
+                    disabled={projectsLoading}
+                    onClick={retryProjects}
+                  >
+                    Retry
+                  </Button>
+                }
+              >
+                <p>Couldn’t load recent projects.</p>
+              </Notice>
             )}
             {projects.length > 0 ? (
               <ul className="home-panel">
@@ -273,20 +349,28 @@ export default function HomePage({
                   </li>
                 ))}
               </ul>
-            ) : projectsError ? null : (
-              <p className="home-empty">
-                {projectsLoading
-                  ? "Loading projects…"
-                  : "No projects yet. A project keeps a paper's conversations, files, and research decisions together."}
-              </p>
+            ) : projectsError ? null : projectsLoading ? (
+              <Skeleton
+                label="Loading projects…"
+                lines={2}
+                className="home-empty"
+              />
+            ) : (
+              <div className="home-empty">
+                <EmptyState
+                  compact
+                  title="No projects yet."
+                  description="A project keeps a paper's conversations, files, and research decisions together."
+                />
+              </div>
             )}
           </section>
 
-          {(onSetUp || onExampleReview || onExampleProject) && (
+          {firstVisit && (showSetUp || onExampleReview || onExampleProject) && (
             <div className="home-onboarding">
               <p className="home-onboarding-label">New to Pipeline?</p>
               <div className="home-onboarding-actions">
-                {onSetUp && (
+                {showSetUp && (
                   <Button size="sm" onClick={onSetUp} className="home-button">
                     <Icon name="settings" className="home-button-icon" />
                     Set up Pipeline

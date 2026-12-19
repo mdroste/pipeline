@@ -157,6 +157,11 @@ pub struct ExchangeInspection {
     /// Projects here that already imported a package from the same sender
     /// project. Importing into one of them merges rather than duplicating.
     pub imported_into: Vec<String>,
+    /// Projects here that imported the same sender project from another of the
+    /// sender's computers (or from before a restore). Merging into one still
+    /// matches its records; with no shared version known for this computer,
+    /// every item changed on either side becomes a question.
+    pub same_project_into: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -226,4 +231,14 @@ pub struct ExchangeConflict {
     pub imported: Value,
     pub state: String,
     pub recorded_at: String,
+    /// How the imported copy relates to the version this project last received
+    /// from the same sender: `sender_older` (not newer than that version, so
+    /// taking it would undo later changes), `no_shared_version`, or
+    /// `both_changed`. Derived from the shared version kept with the question.
+    pub relation: String,
+    /// The object's title as the package listed it.
+    pub title: String,
+    /// Whether **Take imported** can replace the local copy. Papers, sources,
+    /// runs, claims and evidence always keep the local version.
+    pub can_take: bool,
 }

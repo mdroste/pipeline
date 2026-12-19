@@ -6,11 +6,14 @@ import {
   projectIntegrations,
   type GitHubSnapshot,
 } from "../../lib/projectIntegrations";
+import ReportIssueLink from "../ReportIssueLink";
+import { plainLabel } from "../research-panel/format";
+import { dateTimeLabel } from "../../lib/time";
+import { Button, Notice, TextField } from "../../ui";
 import {
-  ErrorNotice,
-  Field,
   Inspect,
   useAction,
+  useRevealOnError,
 } from "../research-studio/shared";
 
 export default function GitHubCollaboration({
@@ -33,6 +36,7 @@ export default function GitHubCollaboration({
   const [created, setCreated] = useState("");
   const [imported, setImported] = useState<string[]>([]);
   const { run, busy, error } = useAction();
+  const errorRef = useRevealOnError(error);
   const stale = snapshot?.body.head !== head;
   const append = (text: string) =>
     setBody((old) => `${old}${old ? "\n\n" : ""}${text}`);
@@ -41,8 +45,7 @@ export default function GitHubCollaboration({
       <summary>GitHub collaboration</summary>
       <div className="mt-3 space-y-3">
         <p className="text-xs text-ink-muted">Uses your GitHub CLI sign-in.</p>
-        <button
-          className="ui-button"
+        <Button
           disabled={busy}
           onClick={() =>
             void run(async () => {
@@ -51,33 +54,38 @@ export default function GitHubCollaboration({
           }
         >
           Check pull requests and CI
-        </button>
-        <ErrorNotice error={error} />
+        </Button>
+        {error && (
+          <Notice ref={errorRef} tone="error" role="alert">
+            {error}
+            <ReportIssueLink />
+          </Notice>
+        )}
         {snapshot && (
           <>
             {snapshot.body.issuesError && (
-              <p role="status">
-                Issues could not be read: {snapshot.body.issuesError}
-              </p>
+              <Notice tone="warning" role="status">
+                Couldn't read issues. {snapshot.body.issuesError}
+              </Notice>
             )}
             <p className="text-xs">
               {snapshot.body.repository} · {snapshot.body.head.slice(0, 12)} ·{" "}
-              {new Date(snapshot.body.checkedAt).toLocaleString()}
+              {dateTimeLabel(snapshot.body.checkedAt)}
               {stale ? " · Local commit changed; check again" : ""}
             </p>
             <p className="text-xs text-ink-muted">{snapshot.body.scope}</p>
             {snapshot.body.checksError && (
-              <p role="status">
-                CI could not be read: {snapshot.body.checksError}
-              </p>
+              <Notice tone="warning" role="status">
+                Couldn't read CI results. {snapshot.body.checksError}
+              </Notice>
             )}
             {snapshot.body.pullRequests.map((pr) => (
               <article key={pr.number} className="rounded border p-2 space-y-2">
-                <button className="underline" onClick={() => void open(pr.url)}>
+                <Button variant="link" onClick={() => void open(pr.url)}>
                   #{pr.number} {pr.title}
-                </button>
+                </Button>
                 <p>
-                  {pr.isDraft ? "Draft" : pr.state} ·{" "}
+                  {pr.isDraft ? "Draft" : plainLabel(pr.state.toLowerCase())} ·{" "}
                   {pr.headRefOid === head
                     ? "Matches local commit"
                     : `Different commit ${pr.headRefOid.slice(0, 12)}`}
@@ -92,8 +100,7 @@ export default function GitHubCollaboration({
                       Comment from {comment.author?.login ?? "GitHub"}
                     </summary>
                     <p className="whitespace-pre-wrap">{comment.body}</p>
-                    <button
-                      className="ui-button"
+                    <Button
                       disabled={busy || imported.includes(comment.id)}
                       onClick={() =>
                         void run(async () => {
@@ -110,27 +117,27 @@ export default function GitHubCollaboration({
                       {imported.includes(comment.id)
                         ? "Linked to local task"
                         : "Create local task"}
-                    </button>
+                    </Button>
                   </details>
                 ))}
               </article>
             ))}
             {snapshot.body.runs.map((check) => (
               <p key={check.id}>
-                <button
-                  className="underline"
+                <Button
+                  variant="link"
                   onClick={() => void open(check.html_url)}
                 >
                   {check.name}
-                </button>{" "}
-                · {check.conclusion ?? check.status} ·{" "}
+                </Button>{" "}
+                · {plainLabel(check.conclusion ?? check.status)} ·{" "}
                 {check.head_sha === head
                   ? "exact local commit"
                   : `commit ${check.head_sha.slice(0, 12)}`}
               </p>
             ))}
             {!snapshot.body.runs.length && !snapshot.body.checksError && (
-              <p>No workflow runs found for this commit.</p>
+              <p className="text-ink-muted">No checks ran on this commit.</p>
             )}
             {(snapshot.body.issues ?? []).map((issue) => (
               <details key={issue.id}>
@@ -138,14 +145,10 @@ export default function GitHubCollaboration({
                   Issue #{issue.number}: {issue.title}
                 </summary>
                 <p className="whitespace-pre-wrap">{issue.body}</p>
-                <button
-                  className="ui-button"
-                  onClick={() => void open(issue.url)}
-                >
+                <Button onClick={() => void open(issue.url)}>
                   Open issue
-                </button>{" "}
-                <button
-                  className="ui-button"
+                </Button>{" "}
+                <Button
                   disabled={busy || imported.includes(issue.id)}
                   onClick={() =>
                     void run(async () => {
@@ -162,7 +165,7 @@ export default function GitHubCollaboration({
                   {imported.includes(issue.id)
                     ? "Linked to local task"
                     : "Create local task"}
-                </button>
+                </Button>
               </details>
             ))}
             <details>
@@ -173,27 +176,23 @@ export default function GitHubCollaboration({
                   description below; creating the draft sends it to{" "}
                   {snapshot.body.repository}.
                 </p>
-                <Field label="Pull request title">
-                  <input
-                    className="ui-input"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </Field>
-                <Field label="Destination branch">
-                  <input
-                    className="ui-input"
-                    value={base}
-                    onChange={(e) => setBase(e.target.value)}
-                  />
-                </Field>
+                <TextField
+                  label="Pull request title"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+                <TextField
+                  label="Destination branch"
+                  value={base}
+                  onChange={(e) => setBase(e.target.value)}
+                />
                 {data && (
                   <details>
                     <summary>Add local evidence to the description</summary>
                     {data.executions.slice(0, 20).map((execution) => (
                       <p key={execution.id}>
-                        <button
-                          className="ui-button"
+                        <Button
+                          size="sm"
                           onClick={() =>
                             append(
                               `Local check ${execution.id}: ${execution.outcome}.\nCommand: ${execution.command.join(" ")}\nInput identity: ${execution.dependencyHash}\nReceipt recorded ${execution.createdAt}. Covers declared inputs only; CI and scientific validity are separate.`,
@@ -201,21 +200,19 @@ export default function GitHubCollaboration({
                           }
                         >
                           Add {execution.command[0]} receipt
-                        </button>
+                        </Button>
                       </p>
                     ))}
                   </details>
                 )}
-                <Field label="Pull request description">
-                  <textarea
-                    className="ui-input w-full"
-                    rows={7}
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                  />
-                </Field>
-                <button
-                  className="ui-button"
+                <TextField
+                  multiline
+                  label="Pull request description"
+                  rows={7}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                />
+                <Button
                   disabled={busy || stale || !title.trim() || !base.trim()}
                   onClick={() =>
                     void run(async () => {
@@ -235,15 +232,12 @@ export default function GitHubCollaboration({
                   }
                 >
                   Create draft on GitHub
-                </button>
+                </Button>
                 {created && (
                   <p>
-                    <button
-                      className="underline"
-                      onClick={() => void open(created)}
-                    >
+                    <Button variant="link" onClick={() => void open(created)}>
                       Open created draft
-                    </button>
+                    </Button>
                   </p>
                 )}
               </div>

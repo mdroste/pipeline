@@ -1,0 +1,144 @@
+/* The shared automation setup: labelled sections in a column of names beside
+   their fields, then a sticky footer. Review uses the same heading and
+   footer. Sizes, radii and colors are the shared tokens. */
+.automation-shell,
+.automation-review {
+  min-width: 0;
+  container-type: inline-size;
+}
+.automation-shell-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+}
+.automation-shell-heading h2 {
+  margin: 0;
+  font-size: var(--ui-text-display);
+  font-weight: 600;
+  letter-spacing: var(--ui-tracking-title);
+}
+.automation-shell-heading h2:focus {
+  outline: none;
+}
+.automation-shell-heading p {
+  margin: 0;
+}
+.automation-heading-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.automation-draft-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.automation-builder-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.automation-step {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--ui-space-2) var(--ui-space-6);
+  padding-block: var(--ui-space-4);
+  border-top: 1px solid var(--ui-border);
+}
+.automation-step-title {
+  margin: 0;
+  padding-top: var(--ui-space-2);
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+}
+.automation-step-body {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+.automation-step-body > * {
+  min-width: 0;
+}
+.automation-step-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: var(--ui-space-3);
+  align-items: end;
+}
+.automation-advanced {
+  padding-block: var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
+}
+.automation-advanced > :not(summary) {
+  margin-top: var(--ui-space-3);
+}
+.automation-builder-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-4);
+  margin-top: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+}
+.automation-builder-status {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+}
+.automation-builder-status p {
+  margin: 0;
+}
+.automation-builder-footer > .ui-button {
+  flex-shrink: 0;
+}
+.automation-review-facts {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0 0 var(--ui-space-4);
+  font-size: var(--ui-text-label);
+}
+.automation-review-facts > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--ui-space-6);
+}
+.automation-review-facts dt {
+  color: var(--ui-muted);
+}
+.automation-review-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 42rem) {
+  .automation-step,
+  .automation-review-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-1);
+  }
+  .automation-step-title {
+    padding-top: 0;
+  }
+  .automation-builder-footer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--ui-space-3);
+  }
+}

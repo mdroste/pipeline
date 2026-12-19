@@ -46,7 +46,7 @@ fn every_independent_pass_needs_a_disposition_even_when_comments_overlap() {
 #[test]
 fn topics_annotate_survivors_without_reordering_or_requiring_consensus() {
     let mut config = crate::pipeline_config::workflow_template().unwrap().config;
-    config.steps = crate::auto_review::paper_steps();
+    config.steps = crate::auto_review::legacy_paper_steps();
     config.outputs.findings_step = "auto_validate".into();
     config.outputs.primary_step = "auto_validate".into();
     let mut specialist = crate::auto_review::copyable_specialist_step("formal_proofs").unwrap();

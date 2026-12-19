@@ -32,7 +32,7 @@ pub(crate) struct ActiveTurnState {
     pub(crate) connection_closed_during_setup: bool,
     pub(crate) account_lease: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
     /// Other processes must leave this native turn open until it ends.
-    pub(crate) session_lease: Option<std::fs::File>,
+    pub(crate) session_lease: Option<crate::workbench::submission::SessionLease>,
     pub(crate) owner: Option<TurnOwner>,
     pub(crate) project: TurnProject,
     /// Admission order. It tells one admission of a conversation from the next,
@@ -152,8 +152,10 @@ pub(crate) fn with_turn<R>(
 pub(crate) enum Busy {
     /// It already has a turn running or being set up.
     Turn,
-    /// A change to it, to its project or to the whole app is in progress.
+    /// A change to it or to its project is in progress.
     Hold,
+    /// Dropbox sync or other storage maintenance holds every conversation.
+    Maintenance,
 }
 
 /// A conversation's slot between admission and the start of setup. Dropping it
@@ -194,7 +196,10 @@ pub(crate) fn admit_turn(session_id: &str) -> Result<TurnAdmission, Busy> {
     if turns.slots.contains_key(session_id) {
         return Err(Busy::Turn);
     }
-    if turns.app_hold || turns.conversation_holds.contains(session_id) {
+    if turns.app_hold {
+        return Err(Busy::Maintenance);
+    }
+    if turns.conversation_holds.contains(session_id) {
         return Err(Busy::Hold);
     }
     turns.admitted += 1;
@@ -336,6 +341,28 @@ pub(crate) fn thread_in_setup(thread_id: &str) -> bool {
         .slots
         .values()
         .any(|state| state.setup_in_progress && state.thread_id.as_deref() == Some(thread_id))
+}
+
+/// How long a native tool request waits for its turn's setup, and how often
+/// it looks.
+const SETUP_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+const SETUP_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Waits until the turn on this thread has finished setup. A native tool
+/// request can race the turn/start acknowledgement, and the turn's row and
+/// snapshots exist only once setup records them; only this thread's setup
+/// counts. Never wait inside a store worker: setup needs one to record the
+/// turn.
+pub(crate) async fn wait_for_thread_setup(thread_id: &str) -> WorkbenchResult<()> {
+    tokio::time::timeout(SETUP_WAIT, async {
+        while thread_in_setup(thread_id) {
+            tokio::time::sleep(SETUP_POLL).await;
+        }
+    })
+    .await
+    .map_err(|_| {
+        WorkbenchError::invalid("Conversation setup has not finished; this tool did not run")
+    })
 }
 
 /// Puts a running turn in a conversation's slot, as a finished setup leaves it.

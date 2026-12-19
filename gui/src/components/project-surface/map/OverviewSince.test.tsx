@@ -5,7 +5,7 @@ import {
   projectMapFixture,
 } from "../../../../e2e/projectMapFixture";
 import { catchUp } from "../../../lib/project-map/catchup";
-import OverviewSince, { CatchUpPane } from "./OverviewSince";
+import { CatchUpPane } from "./OverviewSince";
 
 const now = Date.now();
 const since = new Date(now - 24 * 3_600_000).toISOString();
@@ -14,35 +14,6 @@ const result = catchUp({
   now,
   map: projectMapFixture().map,
   history: historyFixture(since).since,
-});
-
-it("says on the Overview who changed what, the waiting commits first", () => {
-  const onAction = vi.fn();
-  const onOpen = vi.fn();
-  const onSeen = vi.fn();
-  render(
-    <OverviewSince
-      catchUp={result}
-      onAction={onAction}
-      onOpen={onOpen}
-      onSeen={onSeen}
-    />,
-  );
-  const card = screen.getByRole("region", { name: "Since your last visit" });
-  expect(card).toHaveTextContent("Since yesterday");
-  const people = within(card).getAllByRole("listitem");
-  expect(people[0]).toHaveTextContent("A. RiveraNot merged");
-  expect(people[1]).toHaveTextContent(
-    "Changed 5 Mechanisms, 1 other file and 05_event_study.R",
-  );
-  fireEvent.click(within(people[0]).getByRole("button", { name: "Compare" }));
-  expect(onAction).toHaveBeenLastCalledWith(
-    expect.objectContaining({ kind: "tab", tab: "version-control" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "File by file →" }));
-  expect(onOpen).toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Mark as seen" }));
-  expect(onSeen).toHaveBeenCalled();
 });
 
 it("lists each change with a way to it, and drafts a question on request", () => {

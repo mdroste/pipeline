@@ -1,7 +1,9 @@
 // The Builds side panel: past builds, the chosen build's errors, and the tools
 // that connect a build's PDF to its source. A chosen build is read-only history.
 import { lazy, Suspense, useState } from "react";
-import { Fold } from "../../ui";
+import { Button, EmptyState, Fold, Spinner, TextField } from "../../ui";
+import { plainLabel } from "../research-panel/format";
+import { relativeTime } from "../../lib/time";
 import {
   studioClient,
   type BuildReceipt,
@@ -10,7 +12,7 @@ import {
 } from "../../lib/studioClient";
 import type { ProjectRecord } from "../../lib/projectClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
-import { button, input, Field, Select, Inspect } from "./shared";
+import { Select, Inspect } from "./shared";
 
 const PdfComparison = lazy(() => import("../file-workspace/PdfComparison"));
 
@@ -89,9 +91,11 @@ export default function ManuscriptBuilds({
   return (
     <div className="manuscript-builds">
       {!builds.length && !receipts.length && (
-        <p className="text-xs text-ink-muted">
-          No builds yet. Choose Build to make the first one.
-        </p>
+        <EmptyState
+          compact
+          title="No builds yet."
+          description="Choose Build to make the first one."
+        />
       )}
       {receipt && (
         <>
@@ -106,7 +110,7 @@ export default function ManuscriptBuilds({
                 })
                 .map((d, i) => (
                   <li key={i} data-severity={d.severity}>
-                    <strong>{d.severity}</strong>
+                    <strong>{plainLabel(d.severity)}</strong>
                     {d.path && d.line ? (
                       <button onClick={() => onNavigate(d.path!, d.line!)}>
                         {prefix}
@@ -142,8 +146,10 @@ export default function ManuscriptBuilds({
                   })
                 }
               >
-                <span>{e.outcome}</span>
-                <span>{e.id.slice(-8)}</span>
+                <span>{plainLabel(e.outcome)}</span>
+                <span>
+                  {relativeTime(e.endedAt ?? e.startedAt ?? e.createdAt)}
+                </span>
               </button>
             </li>
           );
@@ -158,8 +164,8 @@ export default function ManuscriptBuilds({
                   aria-current={r.id === shownBuild ? "true" : undefined}
                   onClick={() => onSelect(r.id)}
                 >
-                  <span>{body.outcome}</span>
-                  <span>{body.executionId.slice(-8)}</span>
+                  <span>{plainLabel(body.outcome)}</span>
+                  <span>{relativeTime(r.updatedAt)}</span>
                 </button>
               </li>
             );
@@ -169,39 +175,34 @@ export default function ManuscriptBuilds({
         <>
           {receipt.pdf?.revision ? (
             <>
-              <button
-                className={button}
-                onClick={() => onDocument(receipt.pdf!.revision!.id)}
-              >
+              <Button onClick={() => onDocument(receipt.pdf!.revision!.id)}>
                 Open this build’s PDF in Documents
-              </button>
+              </Button>
               <Fold title="Find between source and PDF">
                 <div className="flex flex-wrap items-end gap-2">
-                  <Field label="Source line">
-                    <input
-                      className={input}
-                      type="number"
-                      min={1}
-                      value={sourceLine}
-                      onChange={(e) => setSourceLine(e.target.value)}
-                    />
-                  </Field>
-                  <button
-                    className={button}
+                  <TextField
+                    label="Source line"
+                    type="number"
+                    min={1}
+                    value={sourceLine}
+                    onChange={(e) => setSourceLine(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
                     disabled={!fileOpen || !validLine}
                     onClick={() => onJumpLine(lineNumber)}
                   >
                     Go to line
-                  </button>
-                  <button
-                    className={button}
+                  </Button>
+                  <Button
+                    size="sm"
                     disabled={busy || !receipt.mappingArtifactId || !validLine}
                     onClick={() =>
                       void run(() => onSync({ sourcePath, line: lineNumber }))
                     }
                   >
                     Find line in PDF
-                  </button>
+                  </Button>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   {(
@@ -211,17 +212,16 @@ export default function ManuscriptBuilds({
                       ["Y (PDF points)", pdfY, setPdfY],
                     ] as const
                   ).map(([label, value, set]) => (
-                    <Field key={label} label={label}>
-                      <input
-                        className={input}
-                        type="number"
-                        value={value}
-                        onChange={(e) => set(Number(e.target.value))}
-                      />
-                    </Field>
+                    <TextField
+                      key={label}
+                      label={label}
+                      type="number"
+                      value={value}
+                      onChange={(e) => set(Number(e.target.value))}
+                    />
                   ))}
-                  <button
-                    className={button}
+                  <Button
+                    size="sm"
                     disabled={busy || !receipt.mappingArtifactId}
                     onClick={() =>
                       void run(() =>
@@ -230,26 +230,23 @@ export default function ManuscriptBuilds({
                     }
                   >
                     Find source
-                  </button>
+                  </Button>
                 </div>
                 {syncCandidates.map((c, i) => (
                   <div className="flex gap-2 text-xs" key={i}>
                     {c.page && (
-                      <button
-                        className={button}
-                        onClick={() => setPdfPage(c.page!)}
-                      >
+                      <Button size="sm" onClick={() => setPdfPage(c.page!)}>
                         Open build page {c.page}
-                      </button>
+                      </Button>
                     )}
                     {c.sourcePath && c.line && (
-                      <button
-                        className={button}
+                      <Button
+                        size="sm"
                         onClick={() => onCandidate(c.sourcePath!, c.line!)}
                       >
                         Source {prefix}
                         {c.sourcePath}:{c.line}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 ))}
@@ -272,12 +269,14 @@ export default function ManuscriptBuilds({
                     )
                     .map((r) => ({
                       value: r.id,
-                      label: (r.body as BuildReceipt).executionId,
+                      label: `${plainLabel((r.body as BuildReceipt).outcome)} · ${relativeTime(r.updatedAt)}`,
                     }))}
                 />
                 {comparison?.pdf?.revision && (
                   <div className="h-[36rem]">
-                    <Suspense fallback={<p>Loading PDF comparison…</p>}>
+                    <Suspense
+                      fallback={<Spinner label="Loading PDF comparison…" />}
+                    >
                       <PdfComparison
                         workspaceId={workspaceId}
                         primary={{
@@ -299,8 +298,8 @@ export default function ManuscriptBuilds({
                 <p className="text-xs text-ink-muted">
                   Mark the pages you checked in this PDF.
                 </p>
-                <button
-                  className={button}
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
@@ -315,7 +314,7 @@ export default function ManuscriptBuilds({
                   }
                 >
                   Record inspection of build page {pdfPage}
-                </button>
+                </Button>
                 {receipt.inspectedPages?.length ? (
                   <p className="text-xs">
                     Pages marked as inspected:{" "}

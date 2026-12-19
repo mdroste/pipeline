@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { open as openExternal } from "@tauri-apps/plugin-shell";
-import { Button, EmptyState } from "../../ui";
+import { Button, Checkbox, EmptyState, TextField } from "../../ui";
 import type { RepositoryRemote } from "../../lib/repositoryClient";
 import type {
   VersionControlAction,
@@ -72,20 +72,21 @@ export function RepositorySetup({
             </Button>
             <details>
               <summary>Clone from GitHub or Overleaf</summary>
-              <label className="block text-ui-label">
-                Clone address
-                <input
-                  className="vc-input"
-                  value={cloneUrl}
-                  onChange={(event) => setCloneUrl(event.target.value)}
-                  placeholder="https://github.com/owner/repository.git"
-                />
-              </label>
+              <TextField
+                label="Clone address"
+                className="text-left"
+                value={cloneUrl}
+                onChange={(event) => setCloneUrl(event.target.value)}
+                placeholder="https://github.com/owner/repository.git"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
               <p className="text-xs">
-                The attached folder must be empty. Use your native Git
-                credential manager. For Overleaf, use username “git” and an
-                authentication token from Overleaf settings; keep the token out
-                of this address.
+                The attached folder must be empty. Pipeline uses your
+                computer&rsquo;s Git sign-in. For Overleaf, sign in with the
+                username “git” and a token from your Overleaf settings; keep the
+                token out of this address.
               </p>
               <Button
                 disabled={busy || !cloneUrl.trim()}
@@ -138,24 +139,21 @@ export function ConnectRemote({
   return (
     <form className="vc-connect" onSubmit={(event) => void submit(event)}>
       {remote && (
-        <label>
-          <input
-            type="checkbox"
-            checked={replace}
-            onChange={(event) => setReplace(event.target.checked)}
-          />
-          Replace the address of {remote.name}
-        </label>
+        <Checkbox
+          label={`Replace the address of ${remote.name}`}
+          checked={replace}
+          onChange={setReplace}
+        />
       )}
       {!replace && (
-        <label>
-          <span>Remote name</span>
-          <input
-            className="vc-input"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
+        <TextField
+          label="Remote name"
+          value={name}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(event) => setName(event.target.value)}
+        />
       )}
       <p>
         Create an empty remote repository, without a README or license, and
@@ -171,18 +169,15 @@ export function ConnectRemote({
           </Button>
         ))}
       </div>
-      <label>
-        <span>Repository address</span>
-        <input
-          className="vc-input"
-          placeholder="https://github.com/owner/repository.git"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-      </label>
+      <TextField
+        label="Repository address"
+        placeholder="https://github.com/owner/repository.git"
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        value={url}
+        onChange={(event) => setUrl(event.target.value)}
+      />
       <p className="vc-connect-note">
         Pipeline uses your computer&rsquo;s Git sign-in and never sees your
         password or token.

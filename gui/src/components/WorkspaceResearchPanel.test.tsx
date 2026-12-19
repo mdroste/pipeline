@@ -135,18 +135,22 @@ it("shows a read-only harness summary and hands editing to the harness editor", 
   expect(
     screen.getByText("Put this conversation in a Workspace to read papers."),
   ).toBeInTheDocument();
-  expect(screen.getByLabelText("Access mode")).toHaveValue("");
+  expect(
+    screen.getByText(
+      "Access: Read only. Change it with Access below the message box.",
+    ),
+  ).toBeInTheDocument();
   expect(
     screen.queryByText("Clone as editable preset"),
   ).not.toBeInTheDocument();
   expect(screen.queryByText("Workspace defaults")).not.toBeInTheDocument();
   fireEvent.click(
-    screen.getByRole("button", { name: "Manage agent profiles…" }),
+    screen.getByRole("button", { name: "Manage assistant profiles…" }),
   );
   expect(onEditHarness).toHaveBeenCalledTimes(1);
 });
 
-it("applies the agent profile and access mode the user picks", async () => {
+it("applies the assistant profile the user picks and names the access set below the message box", async () => {
   const writing = { ...preset, id: "writing", name: "Writing" };
   mocks.harnessCatalog.mockResolvedValue({
     schemaVersion: 1,
@@ -169,26 +173,20 @@ it("applies the agent profile and access mode the user picks", async () => {
       onError={vi.fn()}
     />,
   );
-  const profile = await screen.findByDisplayValue("Research");
-  fireEvent.change(profile, { target: { value: "writing" } });
+  fireEvent.click(
+    await screen.findByRole("combobox", {
+      name: "Assistant profile · This conversation",
+    }),
+  );
+  fireEvent.click(screen.getByRole("option", { name: /Writing/ }));
   await vi.waitFor(() =>
     expect(conversationMocks.updateSession).toHaveBeenCalledWith(
       expect.objectContaining({ presetId: "writing" }),
     ),
   );
-  await vi.waitFor(() =>
-    expect(screen.getByLabelText("Access mode")).toBeEnabled(),
-  );
-  fireEvent.change(screen.getByLabelText("Access mode"), {
-    target: { value: "inspect" },
-  });
-  await vi.waitFor(() =>
-    expect(conversationMocks.updateSession).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        overrides: { runtime: "codex", mode: "inspect" },
-      }),
-    ),
-  );
+  expect(
+    screen.getByText(/^Access: Read only\. Change it with Access/),
+  ).toBeInTheDocument();
 });
 
 it("requires an explicit paper choice for a project review without a conversation", async () => {
@@ -221,14 +219,15 @@ it("requires an explicit paper choice for a project review without a conversatio
       onError={vi.fn()}
     />,
   );
-  await screen.findByRole("option", { name: "Chosen paper" });
+  const picker = await screen.findByRole("combobox", {
+    name: "Document to review",
+  });
   expect(
     screen.getByRole("button", { name: "Review this revision…" }),
   ).toBeDisabled();
   expect(screen.queryByRole("separator")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Document to review"), {
-    target: { value: "paper-2" },
-  });
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("option", { name: "Chosen paper" }));
   fireEvent.click(
     screen.getByRole("button", { name: "Review this revision…" }),
   );
@@ -242,7 +241,7 @@ it("requires an explicit paper choice for a project review without a conversatio
   );
 });
 
-function projectPanel(initialTab: "memory" | "results") {
+function projectPanel(initialTab: "release" | "results") {
   return (
     <WorkspaceResearchPanel
       workspace={
@@ -263,28 +262,21 @@ function projectPanel(initialTab: "memory" | "results") {
 
 async function selectTab(name: string) {
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("tab", { name }));
   });
 }
 
 it("loads only the selected research tab and retains its drafts across tabs", async () => {
-  render(projectPanel("memory"));
-  await vi.waitFor(() => expect(mocks.listNotes).toHaveBeenCalledTimes(1));
-  expect(mocks.listExecutions).not.toHaveBeenCalled();
+  render(projectPanel("results"));
+  await vi.waitFor(() => expect(mocks.listExecutions).toHaveBeenCalledTimes(1));
+  expect(mocks.listNotes).not.toHaveBeenCalled();
   expect(mocks.listPapers).not.toHaveBeenCalled();
   expect(mocks.harnessCatalog).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByPlaceholderText(/Question, assumption/), {
-    target: { value: "An unsaved note" },
-  });
-  await selectTab("Results");
-  await vi.waitFor(() => expect(mocks.listExecutions).toHaveBeenCalledTimes(1));
   fireEvent.change(screen.getByLabelText("Argument vector JSON"), {
     target: { value: '["custom", "argument"]' },
   });
-  await selectTab("Notes");
-  expect(screen.getByPlaceholderText(/Question, assumption/)).toHaveValue(
-    "An unsaved note",
-  );
+  await selectTab("Guided tasks");
+  expect(screen.queryByLabelText("Argument vector JSON")).toBeNull();
   await selectTab("Results");
   expect(screen.getByLabelText("Argument vector JSON")).toHaveValue(
     '["custom", "argument"]',
@@ -330,7 +322,7 @@ it("polls visible running results every 500 ms without overlapping requests", as
   await act(async () => {
     finish([running]);
   });
-  await selectTab("Notes");
+  await selectTab("Guided tasks");
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
@@ -354,7 +346,7 @@ it("retains a pending host execution preview when leaving and returning to Resul
   render(projectPanel("results"));
   fireEvent.click(await screen.findByRole("button", { name: "Test" }));
   await screen.findByText("Fixture boundary");
-  await selectTab("Notes");
+  await selectTab("Guided tasks");
   expect(screen.queryByText("Fixture boundary")).not.toBeInTheDocument();
   await selectTab("Results");
   expect(screen.getByText("Fixture boundary")).toBeInTheDocument();
@@ -365,9 +357,13 @@ it("retains a pending host execution preview when leaving and returning to Resul
 
 it("switches execution adapters with batch templates while keeping typed arguments", async () => {
   render(projectPanel("results"));
-  const adapter = await screen.findByLabelText("Execution adapter");
+  const adapter = await screen.findByRole("combobox", { name: "Run with" });
   const argv = screen.getByLabelText("Argument vector JSON");
-  fireEvent.change(adapter, { target: { value: "stata" } });
+  const choose = (name: string) => {
+    fireEvent.click(adapter);
+    fireEvent.click(screen.getByRole("option", { name }));
+  };
+  choose("Stata do-file");
   expect(argv).toHaveValue(JSON.stringify(["stata-mp", "-b", "do", "main.do"]));
   expect(
     screen.getByPlaceholderText("Expected output paths, one per line"),
@@ -378,28 +374,28 @@ it("switches execution adapters with batch templates while keeping typed argumen
   expect(
     screen.getByRole("button", { name: "Detect installed tools" }),
   ).toBeInTheDocument();
-  fireEvent.change(adapter, { target: { value: "notebook" } });
+  choose("Jupyter notebook");
   expect(JSON.parse((argv as HTMLTextAreaElement).value)[1]).toBe("nbconvert");
   expect(
     screen.getByPlaceholderText("Expected output paths, one per line"),
   ).toHaveValue("analysis.executed.ipynb");
   fireEvent.change(argv, { target: { value: '["jupyter", "custom"]' } });
-  fireEvent.change(adapter, { target: { value: "python" } });
+  choose("Python script");
   expect(argv).toHaveValue('["jupyter", "custom"]');
   expect(
     screen.getByPlaceholderText("Expected output paths, one per line"),
   ).toHaveValue("");
 });
 
-const notesPanel = (embedded: boolean, onClose: () => void) => (
+const resultsPanel = (embedded: boolean, onClose: () => void) => (
   <WorkspaceResearchPanel
     embedded={embedded}
     workspace={
       { id: "project", name: "Project" } as ConversationSnapshot["workspace"]
     }
     snapshot={null}
-    initialTab="memory"
-    allowedTabs={["memory"]}
+    initialTab="results"
+    allowedTabs={["results"]}
     onSnapshot={vi.fn()}
     onClose={onClose}
     onError={vi.fn()}
@@ -408,8 +404,8 @@ const notesPanel = (embedded: boolean, onClose: () => void) => (
 
 it("leaves Escape to the field on a project page", async () => {
   const onClose = vi.fn();
-  render(notesPanel(true, onClose));
-  fireEvent.keyDown(await screen.findByLabelText("Note text"), {
+  render(resultsPanel(true, onClose));
+  fireEvent.keyDown(await screen.findByLabelText("Argument vector JSON"), {
     key: "Escape",
   });
   expect(onClose).not.toHaveBeenCalled();
@@ -417,8 +413,8 @@ it("leaves Escape to the field on a project page", async () => {
 
 it("still closes the side panel on Escape", async () => {
   const onClose = vi.fn();
-  render(notesPanel(false, onClose));
-  fireEvent.keyDown(await screen.findByLabelText("Note text"), {
+  render(resultsPanel(false, onClose));
+  fireEvent.keyDown(await screen.findByLabelText("Argument vector JSON"), {
     key: "Escape",
   });
   expect(onClose).toHaveBeenCalledOnce();

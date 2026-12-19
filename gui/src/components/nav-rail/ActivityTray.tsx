@@ -4,11 +4,10 @@ import Badge from "../../ui/Badge";
 import { Icon } from "../../ui/icons";
 import Popover from "../../ui/Popover";
 import ReviewRunList from "../ReviewRunList";
+import { useWaitingBanners } from "../app/bannerSlot";
 import { NavIcon } from "./NavRows";
 
 export interface ActivityTrayProps {
-  /** The app's current page is the Activity page. */
-  current: boolean;
   runs: QueuedRun[];
   runLimit: number;
   activeRunKey: string | null;
@@ -38,14 +37,15 @@ const NO_CONVERSATIONS: readonly RunningConversation[] = [];
 
 /**
  * Everything live in one place: running and queued reviews, finished reviews
- * not yet opened, conversations waiting for approval, and automation updates.
+ * not yet opened, conversations waiting for approval, automation updates, and
+ * app-wide notices waiting behind the banner on screen. It is a popover, not a
+ * page; "See all activity" opens the Activity page under Dashboard.
  */
 export default function ActivityTray({
   compact = false,
   ...props
 }: ActivityTrayProps & { compact?: boolean }) {
   const {
-    current,
     runs,
     runLimit,
     activeRunKey,
@@ -65,12 +65,20 @@ export default function ActivityTray({
   } = props;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  // The approval banner is already "For you" below.
+  const banners = useWaitingBanners();
+  const notices = banners.waiting.filter(
+    (banner) => banner.id !== "approval-waiting",
+  );
   const responding = workspaceTurns.length || (workspaceActive ? 1 : 0);
   const running =
     runs.filter((run) => run.status === "running").length + responding;
   const queued = runs.filter((run) => run.status === "queued").length;
   const forYou =
-    unseenRuns.size + (workspaceAttention ? 1 : 0) + (tasksAttention ? 1 : 0);
+    unseenRuns.size +
+    (workspaceAttention ? 1 : 0) +
+    (tasksAttention ? 1 : 0) +
+    notices.length;
   const total = running + queued + forYou;
   const live = total > 0;
   const summary =
@@ -99,8 +107,7 @@ export default function ActivityTray({
         <NavIcon
           ref={anchor}
           icon="activity"
-          label={summary ? `All activity: ${summary}` : "All activity"}
-          current={current}
+          label={summary ? `Activity: ${summary}` : "Activity"}
           active={live}
           aria-haspopup="dialog"
           aria-expanded={open}
@@ -120,11 +127,10 @@ export default function ActivityTray({
           ref={anchor}
           type="button"
           className="nav-row nav-activity"
-          aria-current={current ? "page" : undefined}
+          aria-label={summary ? `Activity: ${summary}` : "Activity"}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-live={live || undefined}
-          title={summary ? `All activity: ${summary}` : "All activity"}
           onClick={() => setOpen((value) => !value)}
         >
           {running > 0 ? (
@@ -134,7 +140,7 @@ export default function ActivityTray({
           ) : (
             <Icon name="activity" />
           )}
-          <span className="nav-row-label">All activity</span>
+          <span className="nav-row-label">Activity</span>
           {summary && <span className="nav-activity-summary">{summary}</span>}
         </button>
       )}
@@ -142,7 +148,7 @@ export default function ActivityTray({
         open={open}
         onClose={close}
         anchorRef={anchor}
-        label="All activity"
+        label="Activity"
         side={compact ? "right" : "top"}
         align={compact ? "end" : "start"}
         width={304}
@@ -172,6 +178,22 @@ export default function ActivityTray({
                   An automation has an update
                 </button>
               )}
+            </>
+          )}
+          {notices.length > 0 && (
+            <>
+              <div className="nav-activity-label">Notices</div>
+              {notices.map((notice) => (
+                <button
+                  key={notice.id}
+                  type="button"
+                  className="nav-activity-item"
+                  onClick={choose(() => banners.show(notice.id))}
+                >
+                  <Icon name="info" className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 truncate">{notice.label}</span>
+                </button>
+              ))}
             </>
           )}
           {responding > 0 && (

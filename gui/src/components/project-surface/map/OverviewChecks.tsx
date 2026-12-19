@@ -10,6 +10,11 @@ import type {
   ProjectMap,
 } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import {
+  OverviewLine,
+  OverviewSection,
+  SECTION_ROWS,
+} from "../overview/OverviewSection";
 
 /** The mark before a check: a tick when it holds, a dot when it needs a look. */
 export function CheckMark({ status }: { status: MapCheck["status"] }) {
@@ -32,7 +37,11 @@ export const CHECK_STATUS_LABEL: Record<MapCheck["status"], string> = {
   unknown: "Could not be checked",
 };
 
-/** The checks in short: what needs a look first, each a link to its evidence. */
+/**
+ * Overview's short summary of the checks: the few that need a look first,
+ * each a way to its evidence. The full list is the Checks view; there is no
+ * second one.
+ */
 export default function OverviewChecks({
   checks,
   loading,
@@ -44,46 +53,38 @@ export default function OverviewChecks({
 }) {
   if (!checks?.checks.length) return null;
   const rows = attentionFirst(checks.checks);
-  const shown = rows.slice(0, 7);
+  const needs = rows.filter((check) => check.status === "attention").length;
   const open = (id?: string) =>
     onAction({ kind: "tab", label: "Checks", tab: "checks", targetId: id });
   return (
-    <section className="overview-card map-checks" aria-label="Checks">
-      <div className="overview-card-heading">
-        <h2>
-          Checks
-          <span className="map-heading-meta">
-            {loading ? "reading the folder…" : "of the files as they are now"}
-          </span>
-        </h2>
-        <button
-          type="button"
-          className="project-home-link"
-          onClick={() => open()}
-        >
-          All checks →
-        </button>
-      </div>
-      <ul className="map-check-list">
-        {shown.map((check) => (
-          <li key={check.id}>
-            <button type="button" onClick={() => open(check.id)}>
+    <OverviewSection
+      title="Checks"
+      meta={
+        loading
+          ? "Reading the folder…"
+          : needs
+            ? `${needs} ${needs === 1 ? "needs" : "need"} a look`
+            : `${rows.length} ${rows.length === 1 ? "check" : "checks"}`
+      }
+      seeAll={{ onClick: () => open() }}
+      className="map-checks"
+    >
+      {rows.slice(0, SECTION_ROWS).map((check) => (
+        <OverviewLine
+          key={check.id}
+          text={
+            <>
               <CheckMark status={check.status} />
-              <span className="map-check-title">{check.title}</span>
-              <span className="map-check-detail">{check.detail}</span>
-              <span className="sr-only">
-                {CHECK_STATUS_LABEL[check.status]}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {rows.length > shown.length && (
-        <p className="overview-meta">
-          {rows.length - shown.length} more on the Checks tab.
-        </p>
-      )}
-    </section>
+              <span>{check.title}</span>
+            </>
+          }
+          title={check.detail}
+          meta={CHECK_STATUS_LABEL[check.status]}
+          tone={check.status === "attention" ? "attention" : undefined}
+          onClick={() => open(check.id)}
+        />
+      ))}
+    </OverviewSection>
   );
 }
 

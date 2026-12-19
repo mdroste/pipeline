@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import SidebarPanel, { SidebarHeader } from "./SidebarPanel";
 import WorkspaceIcon from "./WorkspaceIcon";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import IconButton from "../ui/IconButton";
+import Select from "../ui/Select";
 import usePersistentPanelWidth from "../hooks/usePersistentPanelWidth";
 
 export interface ConversationEntry {
@@ -9,6 +13,11 @@ export interface ConversationEntry {
   role: string;
 }
 const PAGE_SIZE = 100;
+const MESSAGE_TYPES = [
+  { value: "all", label: "Prompts and responses" },
+  { value: "You", label: "Prompts only" },
+  { value: "assistant", label: "Responses only" },
+];
 
 export default function WorkspaceConversationOutline({
   entries,
@@ -78,14 +87,13 @@ export default function WorkspaceConversationOutline({
         <SidebarHeader
           title="Outline"
           actions={
-            <button
-              type="button"
-              aria-label="Close conversation outline"
+            <IconButton
+              label="Close conversation outline"
+              size="sm"
               onClick={onClose}
-              className="workspace-sidebar-icon-button"
             >
               <WorkspaceIcon name="close" />
-            </button>
+            </IconButton>
           }
         />
       )}
@@ -102,28 +110,27 @@ export default function WorkspaceConversationOutline({
           }}
           className="ui-input w-full"
         />
-        <select
-          aria-label="Outline message type"
+        <Select
+          label="Outline message type"
           value={role}
-          onChange={(event) => {
-            setRole(event.target.value);
+          onChange={(next) => {
+            setRole(next);
             setPage(0);
           }}
           className="w-full"
-        >
-          <option value="all">Prompts and responses</option>
-          <option value="You">Prompts only</option>
-          <option value="assistant">Responses only</option>
-        </select>
+          options={MESSAGE_TYPES}
+        />
         <p role="status" className="text-ui-meta text-ink-muted">
           {matches.length} {matches.length === 1 ? "message" : "messages"}
           {query ? " found" : ""}
           {onOlder ? " in loaded history" : ""}
         </p>
         {onOlder && (
-          <button disabled={loadingOlder} onClick={onOlder}>
-            Search older messages
-          </button>
+          <Button size="sm" disabled={loadingOlder} onClick={onOlder}>
+            {loadingOlder
+              ? "Searching older messages…"
+              : "Search older messages"}
+          </Button>
         )}
       </div>
       <nav
@@ -139,9 +146,9 @@ export default function WorkspaceConversationOutline({
               aria-current={selectedId === entry.id ? "location" : undefined}
               title={entry.text.slice(0, 400)}
               onClick={() => onJump(entry.id)}
-              className={`mb-1 block w-full rounded-lg px-2 py-3 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/60 ${selectedId === entry.id ? "bg-gray-100 dark:bg-gray-800" : ""}`}
+              className={`mb-1 block w-full rounded-lg px-2 py-3 text-left transition-colors hover:bg-sunken ${selectedId === entry.id ? "bg-sunken" : ""}`}
             >
-              <span className="mb-1 block text-ui-meta font-semibold uppercase tracking-wide text-gray-500">
+              <span className="mb-1 block ui-section-label">
                 {entry.number} · {entry.role === "You" ? "Prompt" : "Response"}
               </span>
               <span className="line-clamp-2 break-words text-xs">
@@ -150,36 +157,58 @@ export default function WorkspaceConversationOutline({
             </button>
           ))}
         {!matches.length && (
-          <p className="p-3 text-xs text-gray-500">
-            {onOlder
-              ? "No matches in loaded history."
-              : entries.length
-                ? "No matching messages."
-                : "Prompts and responses will appear here."}
-          </p>
+          <div className="p-2">
+            {query || role !== "all" ? (
+              <EmptyState
+                compact
+                title={
+                  onOlder ? "No matches in loaded history." : "No matches."
+                }
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setQuery("");
+                      setRole("all");
+                      setPage(0);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                compact
+                title={
+                  onOlder
+                    ? "No messages in loaded history."
+                    : "No messages yet."
+                }
+              />
+            )}
+          </div>
         )}
       </nav>
       {lastPage > 0 && (
-        <div className="flex items-center justify-between border-t p-3 text-xs dark:border-neutral-800">
-          <button
-            type="button"
+        <div className="flex items-center justify-between border-t p-3 text-xs">
+          <Button
+            size="sm"
             disabled={currentPage === 0}
             onClick={() => setPage(currentPage - 1)}
-            className="rounded border px-2 py-1 disabled:opacity-40"
           >
             Previous
-          </button>
+          </Button>
           <span>
             {currentPage + 1} / {lastPage + 1}
           </span>
-          <button
-            type="button"
+          <Button
+            size="sm"
             disabled={currentPage === lastPage}
             onClick={() => setPage(currentPage + 1)}
-            className="rounded border px-2 py-1 disabled:opacity-40"
           >
             Next
-          </button>
+          </Button>
         </div>
       )}
     </SidebarPanel>

@@ -344,6 +344,7 @@ fn report_with(outputs: Vec<crate::models::StepOutput>) -> PipelineReport {
     PipelineReport {
         orientation: serde_json::json!({}),
         step_outputs: outputs,
+        stage_usage: Vec::new(),
         failed_steps: vec![],
         products: Default::default(),
         quality: Default::default(),
@@ -364,6 +365,7 @@ fn failed_synthesis_is_not_replaced_by_a_parallel_analysis() {
         step_label: "Consolidate issues".to_string(),
         phase: "sequential".to_string(),
         error: "response contained an apparent refusal".to_string(),
+        ..Default::default()
     });
 
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
@@ -534,6 +536,7 @@ fn undeclared_primary_never_promotes_a_parallel_reviewer_over_a_failed_final_ste
         step_label: "Consolidate issues".to_string(),
         phase: "sequential".to_string(),
         error: "failed".to_string(),
+        ..Default::default()
     });
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
     assert!(markdown.contains("Final report unavailable"), "{markdown}");
@@ -625,4 +628,38 @@ fn only_a_refusal_that_opens_the_report_is_rejected() {
             "{content}"
         );
     }
+}
+
+#[test]
+fn run_summary_lists_planning_calls_before_the_steps_and_in_the_total() {
+    let mut report = report_with(vec![metric_output(
+        "Technical",
+        "gpt-6.3-astra",
+        "codex",
+        90,
+        500_000,
+        1_000,
+    )]);
+    report.stage_usage = vec![crate::models::StageUsage {
+        stage: "orienting".into(),
+        label: "Choosing reviewers".into(),
+        duration_secs: 73,
+        calls: vec![crate::models::StepCallRecord {
+            provider: "codex".into(),
+            model: "gpt-6.3-astra".into(),
+            model_transport: "cli".into(),
+            input_tokens: 200_000,
+            output_tokens: 7_000,
+            ..Default::default()
+        }],
+    }];
+    let summary = render_run_summary(&report, &Settings::default()).unwrap();
+    let planning = summary.find("| Choosing reviewers | Codex · gpt-6.3-astra | 1m 13s |");
+    let step = summary.find("| Technical |");
+    assert!(planning.is_some(), "{summary}");
+    assert!(planning < step, "{summary}");
+    assert!(
+        summary.contains("**700.0k logical in = 700.0k fresh · 8.0k out**"),
+        "{summary}"
+    );
 }

@@ -61,6 +61,11 @@ pub(in crate::orchestration) fn failure_message(value: &Value) -> String {
     if oversized_reply(value) {
         return "The assistant's reply is over 512 KiB, too long for this step to use. The complete reply stays in its conversation.".into();
     }
+    if value["outputTooLarge"] == true {
+        if let Some(reason) = value["error"].as_str() {
+            return reason.to_string();
+        }
+    }
     let ending = match value["state"].as_str() {
         Some("interrupted") => "was interrupted",
         Some("cancelled") => "was cancelled",

@@ -2,6 +2,8 @@
 // types, required markers, bounds, enums, and descriptions as an indented
 // tree instead of raw JSON. Read-only — editing stays in the JSON draft.
 
+import Tag from "../../ui/Tag";
+
 const MAX_ENUM_CHIPS = 8;
 const MAX_DEPTH = 16;
 
@@ -36,13 +38,13 @@ function EnumChips({ values }: { values: unknown[] }) {
       {shown.map((value, index) => (
         <span
           key={`${String(value)}-${index}`}
-          className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-ui-meta text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+          className="rounded bg-sunken px-1.5 py-0.5 font-mono text-ui-meta text-ink"
         >
           {typeof value === "string" ? value : JSON.stringify(value)}
         </span>
       ))}
       {values.length > shown.length && (
-        <span className="px-1 text-ui-meta text-gray-500 dark:text-gray-400">
+        <span className="px-1 text-ui-meta text-ink-muted">
           +{values.length - shown.length} more
         </span>
       )}
@@ -88,39 +90,26 @@ function SchemaNode({
   );
 
   return (
-    <div
-      className={
-        depth > 0 ? "border-l border-gray-200 pl-3 dark:border-gray-700" : ""
-      }
-    >
+    <div className={depth > 0 ? "border-l border-line pl-3" : ""}>
       <div className="flex flex-wrap items-baseline gap-x-2 py-0.5">
         {name !== null && (
-          <span className="font-mono text-xs font-medium text-gray-900 dark:text-gray-100">
-            {name}
-          </span>
+          <span className="font-mono text-xs font-medium text-ink">{name}</span>
         )}
-        <span className="rounded bg-violet-50 px-1.5 py-0.5 text-ui-meta font-medium text-violet-700 dark:bg-violet-950/50 dark:text-violet-300">
-          {typeLabel(object)}
-        </span>
+        <Tag>{typeLabel(object)}</Tag>
         {required && (
-          <span
-            className="text-ui-meta font-medium text-warning"
-            title="required"
-          >
+          <span className="text-ui-meta font-medium text-warning">
             required
           </span>
         )}
         {bounds && (
-          <span className="text-ui-meta text-gray-500 dark:text-gray-400">
-            {bounds}
-          </span>
+          <span className="text-ui-meta text-ink-muted">{bounds}</span>
         )}
         {Array.isArray(object.enum) && (
           <EnumChips values={object.enum as unknown[]} />
         )}
       </div>
       {description && (
-        <p className="max-w-2xl pb-0.5 text-ui-meta leading-snug text-gray-500 dark:text-gray-400">
+        <p className="max-w-2xl pb-0.5 text-ui-meta leading-snug text-ink-muted">
           {description}
         </p>
       )}
@@ -159,7 +148,7 @@ export default function SchemaTreeView({
   return (
     <div
       aria-label="Schema structure"
-      className="max-h-80 overflow-auto rounded-xl border border-gray-200 bg-white p-4 text-sm dark:border-gray-700 dark:bg-gray-900"
+      className="max-h-80 overflow-auto rounded-xl border border-line bg-surface p-4 text-sm"
     >
       <SchemaNode name={null} schema={schema} required={false} depth={0} />
     </div>

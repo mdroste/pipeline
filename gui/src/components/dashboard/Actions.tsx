@@ -1,5 +1,7 @@
 /** Mutations use the same operations and optimistic revisions as Notes.
  * Due dates and work blocks are separate local planning choices. */
+import Checkbox from "../../ui/Checkbox";
+import Notice from "../../ui/Notice";
 import { useState } from "react";
 import {
   projectClient,
@@ -98,9 +100,9 @@ export default function Actions({
     <>
       {tile.query && <p className="dash-meta">{tile.query}</p>}
       {error && (
-        <p role="alert" className="dash-error">
+        <Notice tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
       {creating && (
         <form
@@ -176,11 +178,10 @@ export default function Actions({
                   .join(" · ")}
                 onClick={() => project(p.id, "tasks")}
                 lead={
-                  <input
-                    type="checkbox"
-                    className="dash-check"
+                  <Checkbox
+                    hideLabel
                     checked={false}
-                    aria-label={"Complete " + t.body.objective}
+                    label={"Complete " + t.body.objective}
                     disabled={busy || data.rows.get(p.id)?.pending}
                     onChange={() => void mutate(t)}
                   />

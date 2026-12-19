@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import Button from "../../ui/Button";
+import Switch from "../../ui/Switch";
 import { Menu, MenuGroups, MenuItem } from "../../ui/Menu";
 import type { StepConfig } from "../../lib/workflowTypes";
 import type { StepActions } from "./useStepActions";
@@ -76,19 +77,11 @@ export default function StepControls({
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        role="switch"
-        aria-label={"Enable " + step.label}
-        aria-checked={step.enabled}
-        onClick={() => actions.updateStepEnabled(step.id, !step.enabled)}
-        className="ui-toggle gap-2 text-ui-label"
-      >
-        <span aria-hidden="true" className="ui-toggle-track">
-          <span className="ui-toggle-thumb" />
-        </span>
-        Enabled
-      </button>
+      <Switch
+        label="Enabled"
+        checked={step.enabled}
+        onChange={(enabled) => void actions.updateStepEnabled(step.id, enabled)}
+      />
       <Button
         size="sm"
         ref={trigger}

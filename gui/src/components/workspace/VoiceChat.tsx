@@ -122,7 +122,7 @@ export default function VoiceChat({
 
   const submit = useEffectEvent((text: string) => {
     if (document.hidden || busy || phase.kind !== "listen") return close();
-    if (!text.trim()) return fail("No speech detected. Try again.");
+    if (!text.trim()) return fail("No speech detected.");
     const id = newOperation("submission");
     setPhase({ kind: "waiting", id, accepted: false });
     const settle = (accepted: boolean) =>
@@ -167,7 +167,7 @@ export default function VoiceChat({
     if (reply === null) {
       // The terminal event precedes the refreshed transcript.
       const timer = window.setTimeout(
-        () => fail("Could not load the reply. Check the conversation."),
+        () => fail("Couldn't load the reply. Check the conversation."),
         15000,
       );
       return () => window.clearTimeout(timer);
@@ -184,7 +184,7 @@ export default function VoiceChat({
         else close();
       },
       () => {
-        if (!cancelled) fail("Could not read this reply aloud.");
+        if (!cancelled) fail("Couldn't read this reply aloud.");
       },
     );
     return () => {
@@ -244,7 +244,7 @@ export default function VoiceChat({
         )}
         {phase.kind === "error" && (
           <Button size="sm" onClick={listen}>
-            Try again
+            Retry
           </Button>
         )}
         {phase.kind === "speaking" && (

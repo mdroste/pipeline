@@ -5,8 +5,10 @@ import type {
   PrimaryInputSelection,
 } from "../lib/workflowTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import Button from "../ui/Button";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem } from "../ui/Menu";
+import Tooltip from "../ui/Tooltip";
 
 const DOCUMENT_EXTENSIONS = ["pdf", "tex", "docx", "pptx"];
 
@@ -87,7 +89,7 @@ export default function PaperSelector({
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      setPickerError(`Could not open the file picker: ${message}`);
+      setPickerError(`Couldn't open the file picker. ${message}`);
     } finally {
       setPicking(false);
     }
@@ -112,7 +114,7 @@ export default function PaperSelector({
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      setPickerError(`Could not open the folder picker: ${message}`);
+      setPickerError(`Couldn't open the folder picker. ${message}`);
     } finally {
       setPicking(false);
     }
@@ -136,7 +138,7 @@ export default function PaperSelector({
     if (inputMode === "folder") {
       const folder = paths.length === 1 ? paths[0] : null;
       if (!folder || !(await isFolder(folder))) {
-        setPickerError("Drop one folder, or use Select folder.");
+        setPickerError("Drop one folder, or choose one.");
         return;
       }
       applySelection({
@@ -193,11 +195,11 @@ export default function PaperSelector({
     <div ref={rootRef} className="review-input-picker">
       <div className="flex gap-2">
         {inputMode !== "folder" && (
-          <button
-            type="button"
+          <Button
             onClick={handleFile}
             disabled={disabled || picking}
-            className="review-file-button flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm border border-line px-2.5 py-2 text-left text-ui-label text-ink transition-colors hover:bg-sunken disabled:opacity-50"
+            align="start"
+            className="review-file-button min-w-0 flex-1"
           >
             <span className="review-file-icon">
               <Icon name="file" className="h-5 w-5" />
@@ -207,7 +209,7 @@ export default function PaperSelector({
                 ? selection.paths.length === 1
                   ? selectedName
                   : `${selection.paths.length} files selected`
-                : "Select files..."}
+                : "Choose files…"}
             </span>
             {selection?.selectionKind === "file" && (
               <span
@@ -217,24 +219,35 @@ export default function PaperSelector({
                 Change
               </span>
             )}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          onClick={handleDir}
-          disabled={disabled || picking}
-          className={`ui-button shrink-0 ${inputMode === "folder" ? "flex-1 justify-start" : ""}`}
-          title="Select folder"
-        >
-          <Icon name="folder-open" className="inline w-4 h-4" />
-          {inputMode === "folder" && (
+        {inputMode === "folder" ? (
+          <button
+            type="button"
+            onClick={handleDir}
+            disabled={disabled || picking}
+            className="ui-button shrink-0 flex-1 justify-start"
+          >
+            <Icon name="folder-open" className="inline w-4 h-4" />
             <span className="ml-2">
               {selectedPath
                 ? selectedPath.split(/[/\\]/).pop()
-                : "Select folder..."}
+                : "Choose folder…"}
             </span>
-          )}
-        </button>
+          </button>
+        ) : (
+          <Tooltip label="Choose folder…">
+            <button
+              type="button"
+              onClick={handleDir}
+              disabled={disabled || picking}
+              aria-label="Choose folder…"
+              className="ui-button shrink-0"
+            >
+              <Icon name="folder-open" className="inline w-4 h-4" />
+            </button>
+          </Tooltip>
+        )}
       </div>
       <p hidden={!!selectedPath} className="mt-2 text-ui-meta text-ink-muted">
         {inputMode === "folder"
@@ -243,20 +256,14 @@ export default function PaperSelector({
       </p>
       {selectedPath && (
         <div className="review-selection-details mt-2 space-y-1.5">
-          <div
-            className={`review-selected-path flex min-w-0 items-center gap-3 text-ui-meta ${selection?.selectionKind === "file" && selection.paths.length === 1 ? "review-selected-path--single" : ""}`}
-          >
+          <div className="review-selected-path flex min-w-0 items-center gap-3 text-ui-meta">
             <p
               className="min-w-0 flex-1 truncate text-ink-muted"
               title={selection?.paths.join(", ") ?? selectedPath}
             >
-              {selection?.selectionKind === "file" &&
-                selection.paths.length === 1 &&
-                selection.interpretation === "batch" &&
-                "One-item batch · "}
               {selection?.paths.length === 1
                 ? selectedPath
-                : `Batch · ${selection?.paths.length} independent reviews`}
+                : `${selection?.paths.length} documents · each gets its own review`}
             </p>
             {selection && selection.paths.length > 1 && (
               <details>
@@ -291,12 +298,8 @@ export default function PaperSelector({
               </button>
             </div>
           </div>
-          {!(
-            selection?.selectionKind === "file" && selection.paths.length > 1
-          ) && (
-            <div
-              className={`review-input-options ${selection?.selectionKind === "file" ? "review-input-options--single" : ""}`}
-            >
+          {selection?.selectionKind === "folder" && (
+            <div className="review-input-options">
               <button
                 type="button"
                 ref={optionsRef}
@@ -306,20 +309,12 @@ export default function PaperSelector({
                 aria-expanded={inputOptionsOpen}
                 onClick={() => setInputOptionsOpen(!inputOptionsOpen)}
               >
-                {selection?.selectionKind === "folder" ? (
-                  selection.interpretation === "latex_project" ? (
-                    "LaTeX project"
-                  ) : selection.interpretation === "source_tree" ? (
-                    "Source folder"
-                  ) : (
-                    "Batch of documents"
-                  )
-                ) : (
-                  <Icon name="more" className="h-4 w-4" />
-                )}
-                {selection?.selectionKind === "folder" && (
-                  <Icon name="chevron-down" className="h-3 w-3" />
-                )}
+                {selection.interpretation === "latex_project"
+                  ? "LaTeX project"
+                  : selection.interpretation === "source_tree"
+                    ? "Source folder"
+                    : "Several documents"}
+                <Icon name="chevron-down" className="h-3.5 w-3.5" />
               </button>
               <Menu
                 open={inputOptionsOpen && !disabled && !picking}
@@ -327,33 +322,27 @@ export default function PaperSelector({
                 anchorRef={optionsRef}
                 label="Input options"
               >
-                {(selection?.selectionKind === "folder"
-                  ? [
-                      [
-                        "latex_project",
-                        "One LaTeX document",
-                        "Finds the main TeX file and reads its local includes.",
-                      ],
-                      [
-                        "source_tree",
-                        "Browsable source folder",
-                        "Reviewers can browse and read files in this folder.",
-                      ],
-                      [
-                        "batch",
-                        "Batch of documents",
-                        "Each supported document directly inside the folder gets its own report.",
-                      ],
-                    ]
-                  : [
-                      ["document", "One document"],
-                      ["batch", "One-item batch"],
-                    ]
-                ).map(([mode, label, description]) => (
+                {[
+                  [
+                    "latex_project",
+                    "One LaTeX document",
+                    "Finds the main TeX file and reads its local includes.",
+                  ],
+                  [
+                    "source_tree",
+                    "Browsable source folder",
+                    "Reviewers can browse and read files in this folder.",
+                  ],
+                  [
+                    "batch",
+                    "Several documents",
+                    "Each supported document directly inside the folder gets its own review.",
+                  ],
+                ].map(([mode, label, description]) => (
                   <MenuItem
                     key={mode}
                     description={description}
-                    checked={selection?.interpretation === mode}
+                    checked={selection.interpretation === mode}
                     onSelect={() =>
                       setInterpretation(mode as InputInterpretation)
                     }

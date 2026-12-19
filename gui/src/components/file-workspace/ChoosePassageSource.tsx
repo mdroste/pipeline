@@ -3,6 +3,7 @@ import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { studioClient } from "../../lib/studioClient";
 import { quoteRanges, type MappedPassage } from "../../lib/passageReview";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { Button, Notice, TextField } from "../../ui";
 
 export default function ChoosePassageSource({
   ws,
@@ -66,38 +67,41 @@ export default function ChoosePassageSource({
         })),
       );
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't search the source. ${workbenchErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="review-match">
-      <label>
-        Search a source file
-        <input
-          list={list}
-          placeholder="paper/main.qmd"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && path.trim() && !busy) void search();
-          }}
-        />
-      </label>
+      <TextField
+        label="Search a source file"
+        list={list}
+        placeholder="paper/main.qmd"
+        value={path}
+        onChange={(e) => setPath(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && path.trim() && !busy) void search();
+        }}
+      />
       <datalist id={list}>
         {paths.map((p) => (
           <option key={p} value={p} />
         ))}
       </datalist>
-      <button
-        className="file-action"
+      <Button
+        size="sm"
+        className="justify-self-start"
         disabled={!path.trim() || busy}
         onClick={() => void search()}
       >
         {busy ? "Searching…" : "Find selected text"}
-      </button>
-      {error && <p role="alert">{error}</p>}
+      </Button>
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
     </div>
   );
 }

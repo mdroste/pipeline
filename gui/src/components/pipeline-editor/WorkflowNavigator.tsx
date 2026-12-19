@@ -3,6 +3,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { stageOptions } from "./stageOptions";
 import Select from "../../ui/Select";
 import Button from "../../ui/Button";
+import IconButton from "../../ui/IconButton";
+import Notice from "../../ui/Notice";
+import PageHeader from "../../ui/PageHeader";
 import { Menu, MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { Icon } from "../../ui/icons";
@@ -16,8 +19,8 @@ import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 import type { ProfileOperations } from "./useProfileOperations";
 import type { WorkflowView } from "./useWorkflowView";
-/** The one action list for the active review design: the Design menu and a
- * right-click on the design's name show these items, in this order. */
+/** The one action list for the open review design: the header's "⋯" menu
+ * and a right-click on the design's name show these items, in this order. */
 function DesignMenuItems({
   operations,
   activeProfile,
@@ -52,7 +55,7 @@ function DesignMenuItems({
       groups={[
         [
           onOpenGallery && (
-            <MenuItem onSelect={onOpenGallery}>Gallery</MenuItem>
+            <MenuItem onSelect={onOpenGallery}>Design gallery</MenuItem>
           ),
         ],
         [
@@ -139,6 +142,9 @@ export function WorkflowNavigator({
     saving,
     saved,
     profileMutationPending,
+    reviewProfile,
+    usingForReview,
+    handleUseForReview,
     handleSwitchProfile,
     handleSave,
     handleDuplicateProfile,
@@ -202,103 +208,152 @@ export function WorkflowNavigator({
     />
   );
 
+  const inReview = reviewProfile === activeProfile;
+  const reviewName = reviewProfile
+    ? (profiles.find((p) => p.id === reviewProfile)?.name ?? reviewProfile)
+    : null;
+  const leave = () =>
+    void (async () => {
+      if (leaveGuardedByShell) {
+        onClose();
+        return;
+      }
+      if (
+        dirty &&
+        !(await confirmDialog(
+          "You have unsaved changes. Leave and discard them?",
+          {
+            title: "Discard unsaved changes?",
+            confirmLabel: "Discard and leave",
+            destructive: true,
+          },
+        ))
+      )
+        return;
+      forgetWorkflowDraft(activeProfile);
+      onClose();
+    })();
+
   return (
     <div className="ui-layout-workspace designer-layout" ref={surface}>
       <header className="designer-page-head">
-        <div className="designer-title-row">
-          <div
-            className="designer-review-name"
-            aria-busy={profileMutationPending}
-            onContextMenu={designMenu.onContextMenu(activeProfile)}
-          >
-            <h1 className="ui-workspace-title mb-2">Review designer</h1>
-            <Select
-              label="Active review design"
-              value={activeProfile}
-              onChange={handleSwitchProfile}
-              disabled={profileMutationPending}
-              className="designer-profile"
-              options={profiles.map((p) => ({
-                value: p.id,
-                label: p.invalid ? p.name + " (needs repair)" : p.name,
-                badge: p.builtin ? "Built-in" : undefined,
-              }))}
-            />
-            <p className="text-ui-label text-ink-muted">
-              {config.steps.length}{" "}
-              {config.steps.length === 1 ? "step" : "steps"} ·{" "}
-              {config.steps.filter((step) => step.enabled).length} enabled
-            </p>
-          </div>
-          <div className="designer-save">
-            {showBack && (
+        <PageHeader
+          variant="workspace"
+          title="Review designer"
+          context={
+            <div
+              className="designer-review-name"
+              aria-busy={profileMutationPending}
+              onContextMenu={designMenu.onContextMenu(activeProfile)}
+            >
+              <Select
+                label="Review design"
+                value={activeProfile}
+                onChange={handleSwitchProfile}
+                disabled={profileMutationPending}
+                className="designer-profile"
+                options={profiles.map((p) => ({
+                  value: p.id,
+                  label: p.invalid ? p.name + " (needs repair)" : p.name,
+                  badge: p.builtin ? "Built-in" : undefined,
+                }))}
+              />
+              <p className="text-ui-label text-ink-muted">
+                {config.steps.length}{" "}
+                {config.steps.length === 1 ? "step" : "steps"} ·{" "}
+                {config.steps.filter((step) => step.enabled).length} enabled ·{" "}
+                {inReview
+                  ? "New review uses this design"
+                  : reviewName
+                    ? `New review uses ${reviewName}`
+                    : "Not used by New review"}
+              </p>
+              {showBack && (
+                <Button size="sm" variant="link" onClick={leave}>
+                  Back to review
+                </Button>
+              )}
+            </div>
+          }
+          action={
+            <div className="designer-save">
+              <span role="status" className="text-ui-meta text-ink-muted">
+                {!schemaDraftValid
+                  ? "Cannot save: fix the invalid schema draft."
+                  : activeBuiltin
+                    ? dirty
+                      ? "Unsaved changes go into a new design."
+                      : ""
+                    : dirty
+                      ? editor.recoveryWarning
+                        ? "Unsaved changes."
+                        : "Unsaved draft is recoverable."
+                      : saved
+                        ? "Saved."
+                        : "All changes saved."}
+              </span>
+              {/* New review runs saved designs, so unsaved edits come first. */}
               <Button
-                size="sm"
-                variant="link"
-                onClick={() =>
-                  void (async () => {
-                    if (leaveGuardedByShell) {
-                      onClose();
-                      return;
-                    }
-                    if (
-                      dirty &&
-                      !(await confirmDialog(
-                        "You have unsaved changes. Leave and discard them?",
-                        { destructive: true },
-                      ))
-                    )
-                      return;
-                    forgetWorkflowDraft(activeProfile);
-                    onClose();
-                  })()
-                }
-              >
-                Back to review
-              </Button>
-            )}
-            <span role="status" className="text-ui-meta text-ink-muted">
-              {!schemaDraftValid
-                ? "Cannot save: fix the invalid schema draft."
-                : activeBuiltin
-                  ? dirty
-                    ? "Unsaved changes go into a new design."
-                    : ""
-                  : dirty
-                    ? editor.recoveryWarning
-                      ? "Unsaved changes."
-                      : "Unsaved draft is recoverable."
-                    : saved
-                      ? "Saved."
-                      : "All changes saved."}
-            </span>
-            {activeBuiltin ? (
-              <Button
-                variant={dirty ? "primary" : "default"}
-                onClick={handleDuplicateProfile}
+                onClick={() => void handleUseForReview()}
                 disabled={
-                  profileMutationPending || (dirty && !schemaDraftValid)
-                }
-              >
-                <Icon name="copy" className="h-3.5 w-3.5" />
-                {dirty ? "Save as new design…" : "Duplicate to edit"}
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                onClick={handleSave}
-                disabled={
-                  saving ||
+                  dirty ||
+                  usingForReview ||
                   profileMutationPending ||
-                  !dirty ||
-                  !schemaDraftValid
+                  !!activeInvalid
                 }
               >
-                {saving ? "Saving..." : "Save"}
+                {usingForReview
+                  ? "Opening New review…"
+                  : "Use for a new review"}
               </Button>
-            )}
-          </div>
-        </div>
+              {activeBuiltin ? (
+                <Button
+                  variant={dirty ? "primary" : "default"}
+                  onClick={handleDuplicateProfile}
+                  disabled={
+                    profileMutationPending || (dirty && !schemaDraftValid)
+                  }
+                >
+                  <Icon name="copy" className="h-3.5 w-3.5" />
+                  {dirty ? "Save as new design…" : "Duplicate to edit"}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  onClick={handleSave}
+                  disabled={
+                    saving ||
+                    profileMutationPending ||
+                    !dirty ||
+                    !schemaDraftValid
+                  }
+                >
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+              )}
+              <IconButton
+                ref={profileTrigger}
+                label="More design actions"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen((open) => !open)}
+              >
+                <Icon name="more" className="h-4 w-4" />
+              </IconButton>
+              <Menu
+                open={profileMenuOpen}
+                onClose={() => setProfileMenuOpen(false)}
+                anchorRef={profileTrigger}
+                label="Design actions"
+                side="bottom"
+                align="end"
+                width={256}
+              >
+                {designItems}
+              </Menu>
+            </div>
+          }
+        />
         {activeBuiltin && (
           <div className="designer-builtin-note" role="note">
             <Icon name="lock" className="h-4 w-4 shrink-0" />
@@ -310,10 +365,10 @@ export function WorkflowNavigator({
           </div>
         )}
         {activeInvalid && (
-          <p role="alert" className="ui-notice ui-notice--warning">
+          <Notice tone="warning" role="alert" className="designer-notice">
             This saved review design can't run until it is repaired. Fix it here
             and save, or export it to keep a copy. Reason: {activeInvalid}
-          </p>
+          </Notice>
         )}
 
         <WorkflowWarnings
@@ -399,26 +454,6 @@ export function WorkflowNavigator({
             <Button size="sm" variant="link" onClick={redo} disabled={!canRedo}>
               Redo
             </Button>
-            <Button
-              ref={profileTrigger}
-              size="sm"
-              className="shrink-0"
-              aria-haspopup="menu"
-              aria-expanded={profileMenuOpen}
-              onClick={() => setProfileMenuOpen((open) => !open)}
-            >
-              Design <Icon name="chevron-down" className="h-3.5 w-3.5" />
-            </Button>
-            <Menu
-              open={profileMenuOpen}
-              onClose={() => setProfileMenuOpen(false)}
-              anchorRef={profileTrigger}
-              label="Design actions"
-              side="bottom"
-              width={256}
-            >
-              {designItems}
-            </Menu>
           </div>
         </div>
       </header>

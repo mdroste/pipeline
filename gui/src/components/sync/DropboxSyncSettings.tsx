@@ -23,7 +23,11 @@ import { displayPath } from "../../lib/displayPath";
 import { router } from "../../lib/router";
 import { confirmDialog } from "../DialogService";
 import SyncConflicts from "./SyncConflicts";
-import { button, input } from "../../ui/classes";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import TextField from "../../ui/TextField";
+import Tooltip from "../../ui/Tooltip";
+import { dateTimeLabel } from "../../lib/time";
 
 // Sync work started here lives in the shared sync store and finishes even if
 // Settings closes, so none of it counts as unsaved Settings changes.
@@ -151,17 +155,15 @@ export default function DropboxSyncSettings() {
         conversation text.
       </p>
       <div className="mt-4 space-y-3">
-        <label className="block text-sm">
-          This computer's name
-          <input
-            className={`${input} mt-1 block w-full`}
-            value={name}
-            maxLength={120}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Office desktop"
-            disabled={disabled}
-          />
-        </label>
+        <TextField
+          label="This computer's name"
+          value={name}
+          maxLength={120}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="e.g. Office desktop"
+          disabled={disabled}
+          inputClassName="w-full"
+        />
         {config && (
           <p className="break-all text-xs text-ink-muted">
             Folder: {displayPath(config.folder)}
@@ -169,19 +171,15 @@ export default function DropboxSyncSettings() {
         )}
         <div className="flex flex-wrap gap-2">
           {!config ? (
-            <button
-              type="button"
-              className={button}
+            <Button
               disabled={disabled || !name.trim() || !status}
               onClick={() => void choose()}
             >
               Enable Dropbox sync…
-            </button>
+            </Button>
           ) : (
             <>
-              <button
-                type="button"
-                className={button}
+              <Button
                 disabled={disabled}
                 onClick={() =>
                   void attempt(async () => {
@@ -195,28 +193,20 @@ export default function DropboxSyncSettings() {
                 }
               >
                 {config.enabled ? "Pause sync" : "Resume sync"}
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
                 disabled={disabled || !config.enabled}
                 onClick={() => void attempt(() => runDropboxSync())}
               >
                 {busy ? "Syncing…" : "Sync now"}
-              </button>
-              <button
-                type="button"
-                className={button}
-                disabled={disabled}
-                title="Use this if you moved or renamed your Dropbox folder"
-                onClick={() => void choose(true)}
-              >
-                Reconnect folder…
-              </button>
+              </Button>
+              <Tooltip label="Use this if you moved or renamed your Dropbox folder">
+                <Button disabled={disabled} onClick={() => void choose(true)}>
+                  Reconnect folder…
+                </Button>
+              </Tooltip>
               {name.trim() && name.trim() !== config.deviceName && (
-                <button
-                  type="button"
-                  className={button}
+                <Button
                   disabled={disabled}
                   onClick={() =>
                     void attempt(() =>
@@ -229,18 +219,13 @@ export default function DropboxSyncSettings() {
                   }
                 >
                   Save device name
-                </button>
+                </Button>
               )}
             </>
           )}
-          <button
-            type="button"
-            className={button}
-            disabled={disabled}
-            onClick={() => void refreshDropboxSync()}
-          >
+          <Button disabled={disabled} onClick={() => void refreshDropboxSync()}>
             Refresh status
-          </button>
+          </Button>
         </div>
         {config && (
           <p role="status" className="text-xs text-ink-muted">
@@ -248,20 +233,33 @@ export default function DropboxSyncSettings() {
               ? "Background sync checks every 30 seconds while Pipeline is idle."
               : "Sync is paused on this computer."}
             {config.lastSyncAt &&
-              ` Last local sync: ${new Date(config.lastSyncAt).toLocaleString()}.`}{" "}
+              ` Last local sync: ${dateTimeLabel(config.lastSyncAt)}.`}{" "}
             Dropbox's upload/download status is shown in Dropbox.
           </p>
         )}
         {(localError || error) && (
-          <p role="alert" className="text-sm text-danger">
-            {localError || error}
-          </p>
+          <Notice tone="error" role="alert" title="Couldn't sync with Dropbox.">
+            <p>{localError || error}</p>
+          </Notice>
         )}
         {!!status?.unpublished && (
           <p className="text-sm">
             {status.unpublished} changes are saved locally and waiting to be
             written to Dropbox. Retry Sync now when the folder is available.
           </p>
+        )}
+        {!!status?.progress?.length && (
+          <div role="status" className="space-y-1 text-sm">
+            <p>
+              Sync is still catching up. The next syncs continue where this one
+              stopped.
+            </p>
+            <ul className="list-inside list-disc text-ink-muted">
+              {status.progress.map((message, index) => (
+                <li key={index}>{message}</li>
+              ))}
+            </ul>
+          </div>
         )}
         {!!status?.pending.length && (
           <div role="status" className="space-y-1 text-sm">
@@ -307,30 +305,26 @@ export default function DropboxSyncSettings() {
                   <span>
                     {device.deviceName}
                     <span className="block text-xs text-ink-muted">
-                      {new Date(device.createdAt).toLocaleString()}
+                      {dateTimeLabel(device.createdAt)}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    className={button}
+                  <Button
                     disabled={disabled}
                     onClick={() => void attempt(() => resumeLayout(device))}
                   >
                     Resume workspace
-                  </button>
+                  </Button>
                 </div>
               ))}
           </section>
         )}
         {backup && (
-          <button
-            type="button"
-            className={button}
+          <Button
             disabled={disabled}
             onClick={() => void attempt(() => resumeLayout())}
           >
             Undo workspace resume
-          </button>
+          </Button>
         )}
         <details className="text-xs leading-5 text-ink-muted">
           <summary className="cursor-pointer">
@@ -348,9 +342,10 @@ export default function DropboxSyncSettings() {
           </p>
           <p className="mt-2">
             Concurrent records are kept for review. Permanent deletions require
-            attention; use Archive to hide a project or conversation everywhere.
-            Wait for Dropbox to finish uploading before switching computers.
-            Saved documents and LaTeX source folders up to 256 MiB per file are
+            attention. To hide something everywhere, delete the project (it
+            moves to Deleted projects) or archive the conversation. Wait for
+            Dropbox to finish uploading before switching computers. Saved
+            documents and LaTeX source folders up to 256 MiB per file are
             supported. A record that can't be copied, or a damaged file in the
             Dropbox folder, is listed under pending records while everything
             else keeps syncing.

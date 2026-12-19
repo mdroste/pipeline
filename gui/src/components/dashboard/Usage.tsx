@@ -44,9 +44,18 @@ function Meter({
     </div>
   );
 }
-export default function Usage({ revision }: { revision: number }) {
-  const gpt = useSource("gpt", revision, () => runtimeClient.rateLimits());
-  const claude = useSource("claude", revision, () =>
+export default function Usage({
+  revision,
+  accountRevision,
+}: {
+  revision: number;
+  /** Allowances refresh on their own, slower clock. */
+  accountRevision: number;
+}) {
+  const gpt = useSource("gpt", accountRevision, () =>
+    runtimeClient.rateLimits(),
+  );
+  const claude = useSource("claude", accountRevision, () =>
     runtimeClient.claudeRateLimits(),
   );
   const history = useSource("reviews", revision, () =>

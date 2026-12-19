@@ -52,15 +52,17 @@ pub fn verbose_log(app: &crate::emit::EventBus, line: impl Into<String>) {
     }
 }
 
-pub(crate) fn track_child_started(
-    child: &Child,
+/// Start a provider CLI under the current run scope and log it. On Windows
+/// it joins its cleanup job before its first instruction runs
+/// (`process_tree::spawn_scoped`).
+pub(crate) fn spawn_tracked(
+    command: &mut tokio::process::Command,
     app: &crate::emit::EventBus,
     label: &str,
-) -> (crate::process_tree::ChildRegistration, Instant) {
-    let pid = child.id().unwrap_or(0);
-    let registration = crate::process_tree::ChildRegistration::new(pid);
-    log(app, format!("{label} started (PID {pid})"));
-    (registration, Instant::now())
+) -> std::io::Result<(Child, crate::process_tree::ChildRegistration, Instant)> {
+    let (child, registration) = crate::process_tree::spawn_scoped(command)?;
+    log(app, format!("{label} started (PID {})", registration.pid()));
+    Ok((child, registration, Instant::now()))
 }
 
 pub fn capture_stderr(

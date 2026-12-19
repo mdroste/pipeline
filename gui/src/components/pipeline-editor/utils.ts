@@ -7,6 +7,7 @@ import type {
   StepContext,
 } from "../../lib/workflowTypes";
 import { AUTO_REVIEW_CONTRACT } from "../../lib/autoReview";
+import { reviewStages, reviewMode } from "../../lib/reviewStages";
 import { stepDependencies } from "../../lib/pipelineHelpers";
 
 /** Mirror the backend's effective graph and return transitive upstreams. */
@@ -156,6 +157,8 @@ const OUTPUT_SCHEMA_KEYWORDS = new Set([
   "x-pipeline-preserve-findings-from",
   "x-pipeline-schema",
   "x-pipeline-editorial-stage",
+  "x-pipeline-group-size",
+  "x-pipeline-review-mode",
 ]);
 /** Declaude's host-owned editorial stages (`editorial::STAGES` in Rust). */
 const EDITORIAL_STAGES = new Set([
@@ -167,6 +170,7 @@ const OUTPUT_SCHEMA_REFERENCES = new Set([
   "findings-v1",
   "findings-v2",
   "findings-v2-validation",
+  ...Object.keys(reviewStages),
 ]);
 const OUTPUT_SCHEMA_CATALOGS = new Set([
   "auto-review.subjects",
@@ -265,6 +269,36 @@ export function outputSchemaError(
   ) {
     return `${path}.x-pipeline-schema: unknown Pipeline schema reference`;
   }
+  const reading = object["x-pipeline-review-mode"];
+  if (
+    reading !== undefined &&
+    (depth !== 0 ||
+      !reviewMode(reading) ||
+      reviewMode(reading)?.stage !== object["x-pipeline-schema"])
+  )
+    return path + ": invalid review mode for this stage";
+  const size = object["x-pipeline-group-size"];
+  if (
+    size !== undefined &&
+    (depth !== 0 ||
+      object["x-pipeline-schema"] !== "checked-findings" ||
+      typeof size !== "number" ||
+      !Number.isInteger(size) ||
+      size < 1 ||
+      size > 24)
+  )
+    return `${path}: group size must be 1–24 on checked-findings`;
+  if (
+    Object.keys(reviewStages).includes(String(object["x-pipeline-schema"])) &&
+    Object.keys(object).some(
+      (key) =>
+        key.startsWith("x-pipeline-") &&
+        key !== "x-pipeline-schema" &&
+        key !== "x-pipeline-group-size" &&
+        key !== "x-pipeline-review-mode",
+    )
+  )
+    return "A review stage cannot combine different schema contracts";
   const findingsVersion = object["x-pipeline-findings-version"];
   if (
     findingsVersion !== undefined &&

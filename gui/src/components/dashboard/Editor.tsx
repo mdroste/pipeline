@@ -1,6 +1,8 @@
 /** Edit a copy of the layout. Pointer capture works with Tauri's native file
- * drop handler, and the move buttons give keyboard users the same ordering. */
-import { useState, type PointerEvent } from "react";
+ * drop handler, and the move buttons give keyboard users the same ordering.
+ * Opening the editor moves focus to the view name; the page returns it. */
+import Notice from "../../ui/Notice";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import Select from "../../ui/Select";
 import { Icon } from "../../ui/icons";
 import { Action, small, quiet, primary } from "./Rows";
@@ -31,10 +33,13 @@ export function BoardEditor({
   projects: Project[];
   invalid: boolean;
 }) {
+  const name = useRef<HTMLInputElement>(null);
+  useEffect(() => name.current?.focus(), []);
   return (
     <div className="dash-card dash-editor">
       <div className="dash-tools">
         <input
+          ref={name}
           className="ui-input"
           aria-label="View name"
           maxLength={50}
@@ -42,9 +47,9 @@ export function BoardEditor({
           onChange={(e) => set({ ...board, name: e.target.value })}
         />
         <Select
-          label="Add module"
+          label="Add section"
           value=""
-          placeholder="＋ Add module"
+          placeholder="Add section"
           options={Object.entries(modules).map(([value, [label]]) => ({
             value,
             label,
@@ -76,9 +81,9 @@ export function BoardEditor({
         </div>
       </div>
       {invalid && (
-        <p role="alert" className="dash-error">
+        <Notice tone="error" role="alert">
           Give this view a unique name.
-        </p>
+        </Notice>
       )}
       <div className="dash-tools">
         <span className="dash-meta">Show projects</span>
@@ -113,7 +118,7 @@ export function BoardEditor({
             }
           >
             {projects.find((p) => p.id === id)?.name ?? "Unavailable project"}{" "}
-            <Icon name="close" className="h-3 w-3" />
+            <Icon name="close" className="h-3.5 w-3.5" />
           </button>
         ))}
       </div>
@@ -124,24 +129,33 @@ export function Scope({
   item,
   projects,
   change,
+  loading = false,
 }: {
   item: Tile;
   projects: Project[];
   change: (change: Partial<Tile>) => void;
+  /** The project list has not arrived yet, so no project is unavailable. */
+  loading?: boolean;
 }) {
+  const options = [
+    { label: "Use this view's projects", value: "follow" },
+    { label: "All projects", value: "all" },
+    ...(item.kind === "chats"
+      ? [{ label: "No project", value: "unfiled" }]
+      : []),
+    ...projects.map((p) => ({ label: p.name, value: p.id })),
+  ];
+  // A deleted project keeps its own option, so the picker never shows its ID.
+  if (!options.some((o) => o.value === item.scope))
+    options.push({
+      label: loading ? "Loading projects…" : "Unavailable project",
+      value: item.scope,
+    });
   return (
     <Select
       label={modules[item.kind][0] + " scope"}
       value={item.scope}
-      options={[
-        { label: "Follow view", value: "follow" },
-        { label: "All projects", value: "all" },
-        ...(item.kind === "chats"
-          ? [{ label: "No project", value: "unfiled" }]
-          : []),
-        ...projects.map((p) => ({ label: p.name, value: p.id })),
-      ]}
-      placeholder="Unavailable project"
+      options={options}
       onChange={(scope) => change({ scope })}
     />
   );

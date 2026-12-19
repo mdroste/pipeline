@@ -5,6 +5,7 @@ use super::wire::{AnthropicUsage, GoogleCandidate};
 #[derive(Debug, Clone, Default)]
 pub struct Usage {
     pub input_tokens: u64,
+    pub peak_input_tokens: Option<u64>,
     pub output_tokens: u64,
     pub cached_input_tokens: u64,
     pub cache_write_input_tokens: u64,
@@ -14,6 +15,7 @@ pub struct Usage {
 
 impl Usage {
     pub fn add(&mut self, input: u64, output: u64, cached: u64, cache_write: u64) {
+        self.peak_input_tokens = self.peak_input_tokens.max(Some(input));
         self.input_tokens += input;
         self.output_tokens += output;
         self.cached_input_tokens += cached;
@@ -24,6 +26,7 @@ impl Usage {
     pub fn call_usage(&self) -> crate::pipeline::logging::CallUsage {
         crate::pipeline::logging::CallUsage {
             input_tokens: self.input_tokens,
+            peak_input_tokens: self.peak_input_tokens,
             output_tokens: self.output_tokens,
             cached_input_tokens: self.cached_input_tokens,
             cache_write_input_tokens: self.cache_write_input_tokens,
@@ -34,6 +37,7 @@ impl Usage {
     }
 
     pub fn merge(&mut self, other: Usage) {
+        self.peak_input_tokens = self.peak_input_tokens.max(other.peak_input_tokens);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
         self.cached_input_tokens = self

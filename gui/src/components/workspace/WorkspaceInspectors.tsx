@@ -1,11 +1,13 @@
 import { WideInspectorContext } from "./ConversationReadingArea";
-import { lazy, Suspense, useContext } from "react";
+import { lazy, Suspense, useContext, useMemo } from "react";
 import type { ComponentProps } from "react";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ConversationProvider } from "../../lib/workspaceProviders";
-import { providerName } from "../../lib/workspaceProviders";
+import { assistantLabel } from "../../lib/secondModel";
 import { turnStateLabel, turnTimeLabel } from "../../lib/workspaceTurnLabels";
+import { turnWork, workSummary } from "../../lib/workspaceActivity";
 import RetainedWorkspaceView from "../RetainedWorkspaceView";
+import Spinner from "../../ui/Spinner";
 import WorkspaceContextInspector from "../WorkspaceContextInspector";
 import WorkspaceConversationOutline, {
   type ConversationEntry,
@@ -66,6 +68,18 @@ export default function WorkspaceInspectors({
   onBranch,
 }: Props) {
   const wide = useContext(WideInspectorContext);
+  const work = useMemo(
+    () =>
+      inspector === "activity"
+        ? turnWork(
+            snapshot?.items ?? [],
+            snapshot?.turns ?? [],
+            !snapshot?.olderCursor,
+            snapshot?.workspace?.root ? [snapshot.workspace.root] : [],
+          )
+        : null,
+    [inspector, snapshot],
+  );
   return (
     <>
       <RetainedWorkspaceView
@@ -76,7 +90,7 @@ export default function WorkspaceInspectors({
           <Suspense
             fallback={
               <section className="workspace-panel-loading">
-                Opening assistant settings…
+                <Spinner label="Opening assistant settings…" />
               </section>
             }
           >
@@ -106,11 +120,11 @@ export default function WorkspaceInspectors({
       >
         <section
           className="workspace-simple-inspector"
-          aria-label="Assistant activity"
+          aria-label="Activity and queued messages"
         >
           <p role="status">
             {running
-              ? `${providerName(runtime)} is working…`
+              ? `${assistantLabel(runtime)} is working. Its steps appear in the conversation.`
               : "No response running."}
           </p>
           {sessionId && (
@@ -139,6 +153,9 @@ export default function WorkspaceInspectors({
                 <div key={turn.id} className="workspace-activity-row">
                   {turnStateLabel(turn)}
                   <span>{turnTimeLabel(turn.createdAt)}</span>
+                  {work?.has(turn.id) && (
+                    <span>{workSummary(work.get(turn.id)!)}</span>
+                  )}
                 </div>
               ))}
           </details>

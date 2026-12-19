@@ -4,7 +4,7 @@ import { appEvents } from "../../lib/appEvents";
 import { declaredFileHashes } from "../../lib/analysisSetup";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
-import { button } from "../../ui/classes";
+import Button from "../../ui/Button";
 
 export default function ExecutionEvidence({
   workspaceId,
@@ -38,7 +38,7 @@ export default function ExecutionEvidence({
           ? "The saved command, listed inputs, and environment still match. Other dependencies were not checked."
           : changed
             ? "Some listed inputs changed or are unavailable. Review the input details before rerunning."
-            : "Pipeline could not confirm that this run matches the current command and environment. Review the details before relying on its output.",
+            : "Pipeline couldn't confirm that this run matches the current command and environment. Review the details before relying on its output.",
       );
     } catch (cause) {
       setDrift(workbenchErrorMessage(cause));
@@ -52,16 +52,16 @@ export default function ExecutionEvidence({
         Covers listed inputs and outputs. Other data, packages, or notebook
         state may be missing.
       </p>
-      <button className={button} disabled={busy} onClick={() => void check()}>
+      <Button size="sm" disabled={busy} onClick={() => void check()}>
         {busy ? "Checking inputs…" : "Compare with current inputs"}
-      </button>
+      </Button>
       {drift && <p role="status">{drift}</p>}
       {artifacts.length > 0 && (
         <ul>
           {artifacts.map((artifact) => (
             <li key={artifact.artifactId}>
-              <button
-                className="underline"
+              <Button
+                variant="link"
                 onClick={() =>
                   appEvents.emit("open-object", {
                     workspaceId,
@@ -73,9 +73,8 @@ export default function ExecutionEvidence({
                   })
                 }
               >
-                {artifact.path} · saved output{" "}
-                {artifact.contentHash.slice(0, 8)}
-              </button>
+                {artifact.path} · saved output
+              </Button>
             </li>
           ))}
         </ul>

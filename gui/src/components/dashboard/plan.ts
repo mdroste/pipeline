@@ -51,7 +51,7 @@ export function usePlan(storageKey: string) {
   const [error, setError] = useState(
     stored
       ? ""
-      : "Could not read the local schedule. Repair or reset it before saving changes.",
+      : "Couldn't read the local schedule. Repair or reset it before saving changes.",
   );
   const plan = stored ?? { blocks: [], due: {} };
 

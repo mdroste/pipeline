@@ -143,6 +143,9 @@ export interface ExchangeInspection {
   ownExport: boolean;
   /** Projects that already imported a package from the same sender project. */
   importedInto: string[];
+  /** Projects that imported the same sender project from another of the
+   * sender's computers. */
+  sameProjectInto?: string[];
 }
 export type ExchangeTarget =
   | { kind: "newWorkspace"; name: string; root: string | null }
@@ -188,6 +191,13 @@ export interface ExchangeConflict {
   imported: unknown;
   state: string;
   recordedAt: string;
+  /** How the imported copy relates to the version last received from the
+   * same sender. */
+  relation?: "sender_older" | "no_shared_version" | "both_changed";
+  /** The object's title as the package listed it. */
+  title?: string;
+  /** False for papers, sources, runs, claims and evidence. */
+  canTake?: boolean;
 }
 export interface StorageCategory {
   key: string;

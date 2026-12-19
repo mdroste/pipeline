@@ -58,10 +58,10 @@ afterEach(() => errors.mockRestore());
 
 it("opens a healthy report after a broken one failed to render", async () => {
   const view = render(<HistoryPage onClose={vi.fn()} initialRunId="broken" />);
-  expect(await screen.findByText("Something went wrong")).toBeVisible();
+  expect(await screen.findByText("This view stopped working")).toBeVisible();
   view.rerender(<HistoryPage onClose={vi.fn()} initialRunId="healthy" />);
   expect(await screen.findByText("Report healthy")).toBeVisible();
-  expect(screen.queryByText("Something went wrong")).toBeNull();
+  expect(screen.queryByText("This view stopped working")).toBeNull();
 });
 
 it("leads back to the list from a report that failed to render", async () => {

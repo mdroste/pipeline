@@ -1,97 +1,129 @@
+// The one status vocabulary for work the researcher waits on: reviews, review
+// steps, batches, automations of every kind, and their children. Every
+// surface that names a state (History, the run page, the sidebar, Batch,
+// Automations, Dashboard, Activity) asks here, so the same state reads
+// the same everywhere. Presentation only; runtime state and recovery remain
+// owned by each feature.
+
 import type { StatusTone } from "../ui/Badge";
 
 export type WorkGroup = "attention" | "running" | "waiting" | "finished";
-/** Presentation only; runtime state and recovery remain owned by each feature. */
-export function workStatus(state: string): {
+
+/** The owner of a state, for the few states whose detail differs by kind. */
+export type WorkKind = "task" | "research" | "discovery";
+
+export interface WorkStatusView {
+  /** Short label: the same word for the same state on every surface. */
   label: string;
   tone: StatusTone;
   group: WorkGroup;
-} {
-  const key = state.replace(/[_ -]/g, "").toLowerCase();
-  const labels: Record<string, string> = {
-    attention: "Needs attention",
-    awaitingselection: "Needs selection",
-    awaitingapproval: "Needs approval",
-    waitingforapproval: "Needs approval",
-    blocked: "Blocked",
-    interrupted: "Interrupted",
-    failed: "Failed",
-    error: "Failed",
-    unknown: "Unknown",
-    partial: "Partial result",
-    exhausted: "Limit reached",
-    // Legacy review status alone cannot establish a quality problem.
-    degraded: "Finished",
-    running: "Running",
-    active: "Running",
-    starting: "Starting",
-    stopping: "Stopping",
-    cancelling: "Stopping",
-    queued: "Queued",
-    scheduled: "Scheduled",
-    paused: "Paused",
-    waiting: "Waiting",
-    draft: "Ready to start",
-    ready: "Ready to start",
-    pending: "Pending",
-    finished: "Finished",
-    completed: "Finished",
-    done: "Finished",
-    cancelled: "Stopped",
-    canceled: "Stopped",
-    stopped: "Stopped",
-  };
-  const attention = [
-    "attention",
-    "awaitingselection",
-    "awaitingapproval",
-    "waitingforapproval",
-    "blocked",
-    "interrupted",
-    "failed",
-    "error",
-    "unknown",
-    "partial",
-    "exhausted",
-  ].includes(key);
-  const running = [
-    "running",
-    "active",
-    "starting",
-    "stopping",
-    "cancelling",
-  ].includes(key);
-  const finished = [
-    "degraded",
-    "finished",
-    "completed",
-    "done",
-    "cancelled",
-    "canceled",
-    "stopped",
-  ].includes(key);
+  /** Optional second line with what the short label leaves out. */
+  detail?: string;
+}
+
+type Entry = Omit<WorkStatusView, "detail"> & { detail?: string };
+
+const needsYou = (detail?: string): Entry => ({
+  label: "Needs you",
+  tone: "attention",
+  group: "attention",
+  ...(detail ? { detail } : {}),
+});
+const running = (label = "Running", detail?: string): Entry => ({
+  label,
+  tone: "running",
+  group: "running",
+  ...(detail ? { detail } : {}),
+});
+const waiting = (label: string): Entry => ({
+  label,
+  tone: "idle",
+  group: "waiting",
+});
+const FINISHED: Entry = { label: "Finished", tone: "ok", group: "finished" };
+const STOPPED: Entry = { label: "Stopped", tone: "idle", group: "finished" };
+const FAILED: Entry = { label: "Failed", tone: "error", group: "attention" };
+const UNKNOWN: Entry = {
+  label: "Outcome unknown",
+  tone: "attention",
+  group: "attention",
+};
+
+/** Keys are states with separators removed and lowercased. */
+const STATES: Record<string, Entry> = {
+  attention: needsYou(),
+  awaitingselection: needsYou("Choose which projects to continue"),
+  awaitingapproval: needsYou("Waiting for your approval"),
+  waitingforapproval: needsYou("Waiting for your approval"),
+  // A discovery that stopped after an error while work was still running.
+  blocked: {
+    label: "Stopped",
+    tone: "attention",
+    group: "attention",
+    detail: "Needs review",
+  },
+  interrupted: {
+    label: "Interrupted",
+    tone: "attention",
+    group: "attention",
+  },
+  failed: FAILED,
+  error: FAILED,
+  unknown: UNKNOWN,
+  outcomeunknown: UNKNOWN,
+  partial: { label: "Partial result", tone: "attention", group: "attention" },
+  exhausted: { label: "Limit reached", tone: "attention", group: "attention" },
+  // Legacy review status alone cannot establish a quality problem.
+  degraded: FINISHED,
+  running: running(),
+  active: running(),
+  inprogress: running(),
+  starting: running("Running", "Starting"),
+  stopping: running("Stopping"),
+  cancelling: running("Stopping"),
+  queued: waiting("Queued"),
+  scheduled: waiting("Scheduled"),
+  paused: waiting("Paused"),
+  waiting: waiting("Waiting"),
+  draft: waiting("Ready to start"),
+  ready: waiting("Ready to start"),
+  pending: waiting("Not started"),
+  notstarted: waiting("Not started"),
+  finished: FINISHED,
+  completed: FINISHED,
+  complete: FINISHED,
+  done: FINISHED,
+  recorded: FINISHED,
+  cancelled: STOPPED,
+  canceled: STOPPED,
+  stopped: STOPPED,
+  // A queued review the researcher removed before it started.
+  removed: { label: "Removed from queue", tone: "idle", group: "finished" },
+  skipped: { label: "Skipped", tone: "idle", group: "finished" },
+};
+
+/** Details only one kind can state; the short label never changes by kind. */
+const KIND_DETAILS: Partial<Record<WorkKind, Record<string, string>>> = {
+  research: { completed: "Criteria assessed as met" },
+  discovery: { partial: "Some planned work finished" },
+};
+
+const key = (state: string) => state.replace(/[_ -]/g, "").toLowerCase();
+
+export function workStatus(state: string, kind?: string): WorkStatusView {
+  const entry = STATES[key(state)];
+  const detail =
+    (kind && KIND_DETAILS[kind as WorkKind]?.[state]) ?? entry?.detail;
+  if (entry) {
+    const { detail: _ignored, ...rest } = entry;
+    return detail ? { ...rest, detail } : rest;
+  }
   return {
-    label:
-      labels[key] ??
-      state
-        .replace(/([a-z])([A-Z])/g, "$1 $2")
-        .replace(/[_-]/g, " ")
-        .replace(/^./, (c) => c.toUpperCase()),
-    tone: ["failed", "error"].includes(key)
-      ? "error"
-      : attention
-        ? "attention"
-        : running
-          ? "running"
-          : ["finished", "completed", "done", "degraded"].includes(key)
-            ? "ok"
-            : "idle",
-    group: attention
-      ? "attention"
-      : running
-        ? "running"
-        : finished
-          ? "finished"
-          : "waiting",
+    label: state
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[_-]/g, " ")
+      .replace(/^./, (c) => c.toUpperCase()),
+    tone: "idle",
+    group: "waiting",
   };
 }

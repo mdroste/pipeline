@@ -704,7 +704,7 @@ fn check_all_for(
                 "Install from Settings → PDF extraction, or run `pipeline-cli engines install paddle` from a source build."
                     .into()
             } else {
-                "Install PaddleOCR-VL Full Parser from Settings, or run `pipeline-cli engines install paddle` from a source build."
+                "Install the Full Parser from Settings → PDF extraction, or run `pipeline-cli engines install paddle` from a source build."
                     .into()
             },
             help_url: None,

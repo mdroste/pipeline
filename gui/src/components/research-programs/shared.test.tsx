@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Sources } from "./shared";
 import type { ObjectChoice } from "../../lib/programClient";
@@ -24,6 +24,7 @@ it("tells saved passages apart by their quotes", () => {
       onOpen={vi.fn()}
     />,
   );
+  fireEvent.click(screen.getByRole("combobox", { name: "Add exact source" }));
   expect(
     screen.getByRole("option", {
       name: "Wages rise with tenure. · anchor · 1",

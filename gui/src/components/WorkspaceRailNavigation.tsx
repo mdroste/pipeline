@@ -1,31 +1,32 @@
 import { displayPath } from "../lib/displayPath";
 import { useRef, useState } from "react";
-import type { WorkspaceDestination } from "../lib/workspaceNavigation";
+import {
+  workspaceSections,
+  type WorkspaceDestination,
+} from "../lib/workspaceNavigation";
 import type {
   WorkbenchSession,
   Workspace,
 } from "../lib/workbench/sessionTypes";
 import Badge from "../ui/Badge";
-import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
 import { NavChild } from "./nav-rail/NavRows";
-import {
-  AutomationFilesDialog,
-  ConversationMenu,
-  ConversationMenuItems,
-} from "./WorkspaceConversationActions";
-import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import RailConversations from "./nav-rail/RailConversations";
+import type { ConversationActions } from "./WorkspaceConversationActions";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
 
-/** Conversations listed before "Show all"; the open one always stays listed. */
-const SHOWN_SESSIONS = 3;
+/** Conversations sit in their own list below the sections, not in a row. */
+const projectSections = workspaceSections.filter(
+  (section) => section.id !== "conversations",
+);
 
 /**
- * The open project's place in the primary sidebar: its sections, one of which
- * lists its conversations, and the way to another project. The Workspace page
- * portals this into the sidebar, so every action here runs through the page's
- * own save and busy gates. With no project, it lists unfiled conversations.
+ * The open project's place in the primary sidebar: the way to another project,
+ * its six sections, and below them its most recent conversations. The Workspace
+ * page portals this into the sidebar, so every action here runs through the
+ * page's own save and busy gates. With no project, it lists unfiled
+ * conversations.
  */
 export default function WorkspaceRailNavigation({
   project,
@@ -43,6 +44,7 @@ export default function WorkspaceRailNavigation({
   onCreateSession,
   onSelectProject,
   onNewProject,
+  onRenameProject,
   onAllProjects,
   conversationActions,
 }: {
@@ -64,30 +66,12 @@ export default function WorkspaceRailNavigation({
   onCreateSession: () => void;
   onSelectProject: (id: string) => void;
   onNewProject: () => void;
+  onRenameProject?: (id: string) => void;
   onAllProjects?: () => void;
-  conversationActions: (
-    session: WorkbenchSession,
-  ) => Pick<
-    Parameters<typeof ConversationMenu>[0],
-    | "onRename"
-    | "onGenerateTitle"
-    | "onMove"
-    | "onRevealFiles"
-    | "onArchive"
-    | "onDelete"
-  >;
+  conversationActions: (session: WorkbenchSession) => ConversationActions;
 }) {
-  const [showAll, setShowAll] = useState(false);
   const [switching, setSwitching] = useState(false);
   const switcher = useRef<HTMLButtonElement>(null);
-  const rowMenu = useContextMenu<WorkbenchSession>();
-  const menuSession = rowMenu.target;
-  const [filesFor, setFilesFor] = useState<string | null>(null);
-  const listed = showAll
-    ? sessions
-    : sessions.filter(
-        (session, index) => index < SHOWN_SESSIONS || session.id === sessionId,
-      );
   return (
     <>
       {project && (
@@ -133,9 +117,7 @@ export default function WorkspaceRailNavigation({
                 <MenuItem
                   key={item.id}
                   checked={item.id === project.id}
-                  onSelect={() => {
-                    if (item.id !== project.id) onSelectProject(item.id);
-                  }}
+                  onSelect={() => onSelectProject(item.id)}
                 >
                   {item.name}
                 </MenuItem>
@@ -144,134 +126,40 @@ export default function WorkspaceRailNavigation({
             <MenuItem onSelect={() => onAllProjects?.()}>All projects</MenuItem>
             <MenuSeparator />
             <MenuItem onSelect={onNewProject}>New project</MenuItem>
+            {onRenameProject && (
+              <MenuItem onSelect={() => onRenameProject(project.id)}>
+                Rename project…
+              </MenuItem>
+            )}
             <MenuItem onSelect={() => onNavigate("project-settings")}>
               Project settings
             </MenuItem>
           </Menu>
           <WorkspaceProjectNavigation
             key={project.id}
-            destination={destination}
+            sections={projectSections}
+            // A conversation filling the page is the current place instead.
+            destination={chatOpen ? null : destination}
             disabled={disabled}
             onNavigate={onNavigate}
-            conversations={
-              background?.length ? (
-                <Badge
-                  kind={
-                    background.some((item) => item.waiting)
-                      ? "attention"
-                      : "running"
-                  }
-                  label={
-                    background.some((item) => item.waiting)
-                      ? "Needs your approval"
-                      : "Responding"
-                  }
-                />
-              ) : undefined
-            }
           />
         </>
       )}
-      {!project && (
-        <>
-          <div className="nav-label">
-            <span>No project</span>
-            <IconButton
-              size="sm"
-              label="New conversation"
-              tooltipSide="right"
-              disabled={disabled}
-              onClick={onCreateSession}
-            >
-              <Icon name="plus" className="h-3.5 w-3.5" />
-            </IconButton>
-          </div>
-          <nav aria-label="Conversations" className="nav-slot">
-            {!sessions.length && (
-              <p className="nav-empty">No conversations yet.</p>
-            )}
-            {listed.map((session) => {
-              const running = background?.find(
-                (item) => item.sessionId === session.id,
-              );
-              return (
-                <div
-                  key={session.id}
-                  className="nav-session"
-                  onContextMenu={
-                    disabled ? undefined : rowMenu.onContextMenu(session)
-                  }
-                >
-                  <NavChild
-                    label={session.title}
-                    current={session.id === sessionId && chatOpen}
-                    disabled={disabled}
-                    onClick={() => onSelectSession(session.id)}
-                    suffix={
-                      running ? (
-                        <Badge
-                          kind={running.waiting ? "attention" : "running"}
-                          label={
-                            running.waiting
-                              ? "Needs your approval"
-                              : "Responding"
-                          }
-                        />
-                      ) : session.archivedAt ? (
-                        <span className="sr-only">Archived</span>
-                      ) : undefined
-                    }
-                  />
-                  <span className="nav-session-menu">
-                    <ConversationMenu
-                      session={session}
-                      disabled={disabled}
-                      {...conversationActions(session)}
-                    />
-                  </span>
-                </div>
-              );
-            })}
-            {sessions.length > SHOWN_SESSIONS && (
-              <NavChild
-                quiet
-                label={
-                  showAll
-                    ? "Show fewer"
-                    : `Show all ${sessions.length}${hasOlderSessions ? "+" : ""}`
-                }
-                onClick={() => setShowAll((value) => !value)}
-              />
-            )}
-            {showAll && hasOlderSessions && (
-              <NavChild
-                quiet
-                label="Show older conversations"
-                onClick={() => onLoadOlderSessions?.()}
-              />
-            )}
-          </nav>
-          {menuSession && (
-            <ContextMenu
-              menu={rowMenu}
-              label={`Actions for ${menuSession.title}`}
-            >
-              <ConversationMenuItems
-                session={menuSession}
-                onOpen={() => onSelectSession(menuSession.id)}
-                onShowAutomationFiles={() => setFilesFor(menuSession.id)}
-                {...conversationActions(menuSession)}
-              />
-            </ContextMenu>
-          )}
-          {filesFor && (
-            <AutomationFilesDialog
-              sessionId={filesFor}
-              onClose={() => setFilesFor(null)}
-            />
-          )}
-        </>
-      )}
+      <RailConversations
+        label={project ? "Conversations" : "Unfiled conversations"}
+        sessions={sessions}
+        hasOlderSessions={hasOlderSessions}
+        onLoadOlderSessions={onLoadOlderSessions}
+        sessionId={sessionId}
+        chatOpen={chatOpen}
+        background={background}
+        disabled={disabled}
+        onSelectSession={onSelectSession}
+        onCreateSession={onCreateSession}
+        onShowAll={project ? () => onNavigate("conversations") : undefined}
+        showAllCurrent={!chatOpen && destination === "conversations"}
+        conversationActions={conversationActions}
+      />
     </>
   );
 }

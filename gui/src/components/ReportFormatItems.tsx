@@ -1,9 +1,17 @@
+// The export choices the backend writes from a saved run: a report as Word or
+// HTML, and a copy of the reviewed manuscript with comments or highlights.
+// Each is a noun with an ellipsis and a one-line description; the dialog
+// decides which appear and in which group. A saved file is handed back to the
+// dialog's result card; only a failure is a toast.
 import {
   reportExportClient,
   type ReportFormat,
   type ReportFormatExport,
 } from "../lib/reportExportClient";
+import { useId } from "react";
+import Button from "../ui/Button";
 import { notify } from "./DialogService";
+import type { SavedExport } from "./ExportResultCard";
 
 type ReviewedFileKind = "docx" | "pdf";
 
@@ -17,48 +25,49 @@ export function reviewedFileKind(
   return null;
 }
 
+/** The copy of the manuscript that matches the reviewed file, if any. */
+export function manuscriptFormat(
+  inputPath?: string | null,
+): ReportFormat | null {
+  const kind = reviewedFileKind(inputPath);
+  return kind === "docx"
+    ? "docxComments"
+    : kind === "pdf"
+      ? "annotatedPdf"
+      : null;
+}
+
 interface FormatItem {
-  format: ReportFormat;
   label: string;
   description: string;
-  requires?: ReviewedFileKind;
-  unavailable?: string;
   progress: string;
 }
 
-const ITEMS: FormatItem[] = [
-  {
-    format: "html",
-    label: "Export as HTML",
-    description:
-      "An offline browser report with findings, quotes, and filters.",
-    progress: "Preparing HTML…",
-  },
-  {
-    format: "docx",
-    label: "Export as Word",
+const ITEMS: Record<ReportFormat, FormatItem> = {
+  docx: {
+    label: "Word…",
     description: "A new Word document with the report and findings.",
     progress: "Preparing Word document…",
   },
-  {
-    format: "docxComments",
-    label: "Word with comments on the original",
+  html: {
+    label: "HTML…",
     description:
-      "A copy of the reviewed .docx with each finding as a comment on the quoted passage.",
-    requires: "docx",
-    unavailable: "Available when the reviewed file is a Word (.docx) file.",
+      "A web page that opens offline, with findings, quotes, and filters.",
+    progress: "Preparing HTML…",
+  },
+  docxComments: {
+    label: "Word with comments…",
+    description:
+      "A copy of your .docx with each finding as a comment on the quoted passage.",
     progress: "Adding comments to a copy…",
   },
-  {
-    format: "annotatedPdf",
-    label: "PDF with highlights",
+  annotatedPdf: {
+    label: "PDF with highlights…",
     description:
-      "A copy of the reviewed PDF with each quoted passage highlighted and a note per finding.",
-    requires: "pdf",
-    unavailable: "Available when the reviewed file is a PDF.",
+      "A copy of your PDF with each quoted passage highlighted and a note per finding.",
     progress: "Highlighting a copy of the PDF…",
   },
-];
+};
 
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -67,8 +76,8 @@ function fileName(path: string): string {
 function placementSummary(
   format: ReportFormat,
   result: ReportFormatExport,
-): string {
-  if (format !== "docxComments" && format !== "annotatedPdf") return "";
+): string | null {
+  if (format !== "docxComments" && format !== "annotatedPdf") return null;
   const placed =
     format === "docxComments"
       ? "commented on the quoted passage"
@@ -83,73 +92,93 @@ function placementSummary(
   if (result.unanchored > 0) {
     parts.push(`${result.unanchored} ${fallback}`);
   }
-  return ` ${parts.join("; ")}.`;
+  const summary = parts.join("; ");
+  return `${summary[0].toUpperCase()}${summary.slice(1)}.`;
+}
+
+/** One export choice: its label on the first line, what it makes below. */
+export function ExportItem({
+  label,
+  description,
+  disabled,
+  onSelect,
+}: {
+  label: string;
+  description: string;
+  disabled?: boolean;
+  onSelect: () => void;
+}) {
+  const id = useId();
+  // The name is the label alone; the second line describes it.
+  return (
+    <Button
+      variant="quiet"
+      align="start"
+      block
+      disabled={disabled}
+      onClick={onSelect}
+      aria-label={label}
+      aria-describedby={id}
+      className="py-2"
+    >
+      <span className="block text-left">
+        <span className="block text-ui-body font-medium text-ink">{label}</span>
+        <span id={id} className="block text-ui-meta font-normal text-ink-muted">
+          {description}
+        </span>
+      </span>
+    </Button>
+  );
 }
 
 interface Props {
   runId: string;
-  inDialog?: boolean;
-  inputPath?: string | null;
+  formats: ReportFormat[];
   busy: boolean;
   onStart: (progress: string) => void;
-  onFinish: () => void;
+  /** The saved file, or null when nothing was saved. */
+  onFinish: (saved: SavedExport | null) => void;
 }
 
-/** Report-format export choices for a saved run. */
+/** The given report formats, for a saved run. */
 export default function ReportFormatItems({
   runId,
-  inDialog = false,
-  inputPath,
+  formats,
   busy,
   onStart,
   onFinish,
 }: Props) {
-  const kind = reviewedFileKind(inputPath);
-
-  const save = async (item: FormatItem) => {
-    onStart(item.progress);
+  const save = async (format: ReportFormat) => {
+    onStart(ITEMS[format].progress);
+    let saved: SavedExport | null = null;
     try {
-      const result = await reportExportClient.saveFormat(item.format, {
-        runId,
-      });
+      const result = await reportExportClient.saveFormat(format, { runId });
       if (result) {
-        notify(
-          `Saved ${fileName(result.path)}.${placementSummary(item.format, result)}`,
-          "success",
-        );
+        const summary = placementSummary(format, result);
+        saved = {
+          heading: `Saved ${fileName(result.path)}`,
+          path: result.path,
+          details: summary ? [summary] : undefined,
+        };
       }
     } catch (e: unknown) {
-      notify(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't export: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      onFinish();
+      onFinish(saved);
     }
   };
 
   return (
-    <div role="group" aria-label="Report formats">
-      {ITEMS.map((item) => {
-        const available = !item.requires || item.requires === kind;
-        return (
-          <button
-            key={item.format}
-            role={inDialog ? undefined : "menuitem"}
-            disabled={!available || busy}
-            onClick={() => void save(item)}
-            className="w-full rounded px-3 py-2 text-left hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:hover:bg-gray-800"
-          >
-            <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">
-              {item.label}
-            </span>
-            <span className="block text-xs text-gray-500 dark:text-gray-400">
-              {available ? item.description : item.unavailable}
-            </span>
-          </button>
-        );
-      })}
-      <p className="px-3 pb-1 pt-0.5 text-ui-meta text-gray-500 dark:text-gray-400">
-        These files contain quotations from the manuscript and model-written
-        text.
-      </p>
-    </div>
+    <>
+      {formats.map((format) => (
+        <ExportItem
+          key={format}
+          label={ITEMS[format].label}
+          description={ITEMS[format].description}
+          disabled={busy}
+          onSelect={() => void save(format)}
+        />
+      ))}
+    </>
   );
 }

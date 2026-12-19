@@ -15,7 +15,9 @@ import {
   addContextObjectsWhenReady,
 } from "./WorkspaceContextTray";
 import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
 import Skeleton from "../ui/Skeleton";
+import Tooltip from "../ui/Tooltip";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
@@ -23,12 +25,13 @@ import type {
 import type { EffectiveHarness } from "../lib/workbench/harnessTypes";
 import type { PaperWithRevision } from "../lib/workbench/researchTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import Notice from "../ui/Notice";
 
 /**
  * The two ways to bring a document into a conversation. "import" adds files
  * from the computer and lists what was just added; "documents" lists what the
- * project already holds. Either way a document can become the one the
- * assistant reads from, or be attached as an exact source.
+ * project already holds. Either way a document is added as a source (this
+ * exact version), or sent with every message in its latest version.
  */
 export default function WorkspaceAttachmentsPanel({
   mode,
@@ -187,19 +190,13 @@ export default function WorkspaceAttachmentsPanel({
       <p className="text-ui-meta text-ink-muted">
         {mode === "import"
           ? "Files you add are saved in this project. You can also drop files onto the message box."
-          : "Documents saved in this project."}{" "}
-        <strong className="font-medium">Use in conversation</strong> sets the
-        one document the assistant reads from;{" "}
-        <strong className="font-medium">Add as source</strong> attaches this
-        exact version.
+          : "Documents saved in this project. A source goes with your next message."}
       </p>
       {harness && !harness.enabledModules.includes("paper_context") && (
-        <p className="rounded-ui-sm bg-sunken p-2 text-ui-meta">
-          Using a document in the conversation switches to the Research
-          assistant profile so ChatGPT can read it.
-          {snapshot.activeBinding &&
-            " Include this document with your next message."}
-        </p>
+        <Notice className="text-ui-meta">
+          This profile doesn't send project documents by itself. Choose Send
+          with every message to send one.
+        </Notice>
       )}
       {mode === "import" && (
         <div className="flex flex-wrap gap-2">
@@ -216,13 +213,10 @@ export default function WorkspaceAttachmentsPanel({
         </div>
       )}
       {error && (
-        <p
-          role="alert"
-          className="whitespace-pre-wrap text-ui-meta text-danger"
-        >
+        <Notice role="alert" tone="error" className="whitespace-pre-wrap">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {retryFiles.length > 0 && !busy && (
         <Button onClick={() => void importPending(retryFiles)}>
@@ -248,41 +242,50 @@ export default function WorkspaceAttachmentsPanel({
                 </p>
                 {item.revision?.extraction.status === "failed" && (
                   <p className="mt-1 text-ui-meta text-danger">
-                    Text unavailable:{" "}
-                    {String(
-                      item.revision.extraction.error ?? "Extraction failed",
-                    )}
+                    {item.revision.extraction.error
+                      ? `Couldn't read the text: ${String(item.revision.extraction.error)}`
+                      : "Couldn't read the text."}
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                  <Button
-                    variant="link"
-                    disabled={busy || !harness || !isReadable(item)}
-                    onClick={() => void selectPaper(item.paper.id)}
-                  >
-                    {snapshot.session.paperId === item.paper.id
-                      ? "Selected · use in conversation"
-                      : "Use in conversation"}
-                  </Button>
-                  <Button
-                    variant="link"
-                    disabled={busy || !source}
-                    onClick={() => {
-                      if (!workspaceId || !source) return;
-                      addContextObject(workspaceId, source);
-                      onClose();
-                    }}
-                  >
-                    Add as source
-                  </Button>
+                  <Tooltip label="Attach this version of the document">
+                    <Button
+                      variant="link"
+                      disabled={busy || !source}
+                      onClick={() => {
+                        if (!workspaceId || !source) return;
+                        addContextObject(workspaceId, source);
+                        onClose();
+                      }}
+                    >
+                      Add as source
+                    </Button>
+                  </Tooltip>
+                  {snapshot.session.paperId === item.paper.id ? (
+                    <span className="text-ui-label text-ink-muted">
+                      Sent with every message
+                    </span>
+                  ) : (
+                    <Tooltip label="Send its latest version with every message, in place of the project's main document">
+                      <Button
+                        variant="link"
+                        disabled={busy || !harness || !isReadable(item)}
+                        onClick={() => void selectPaper(item.paper.id)}
+                      >
+                        Send with every message
+                      </Button>
+                    </Tooltip>
+                  )}
                 </div>
               </div>
             );
           })}
           {!papers.length && mode === "documents" && (
-            <p className="py-3 text-ui-meta text-ink-muted">
-              No documents in this project yet. Add files to get started.
-            </p>
+            <EmptyState
+              compact
+              title="No documents in this project yet."
+              description="Use Add files to bring some in."
+            />
           )}
         </div>
       )}
@@ -292,7 +295,7 @@ export default function WorkspaceAttachmentsPanel({
           disabled={busy}
           onClick={() => void selectPaper(null)}
         >
-          Use project default document
+          Use the project's main document
         </Button>
       )}
     </div>

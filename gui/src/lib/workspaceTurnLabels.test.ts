@@ -5,6 +5,7 @@ import type {
 } from "./workbench/sessionTypes";
 import {
   conversationWarning,
+  failureCause,
   turnFailureReason,
   turnFailures,
   turnStateLabel,
@@ -82,9 +83,13 @@ describe("turnFailures", () => {
       [turn({ error: { message: "Context window exceeded" } })],
       [item("question", "Question"), item("partial", "Partial answer")],
     );
-    expect([...failures.afterItem]).toEqual([
-      ["partial", "The response failed: Context window exceeded."],
-    ]);
+    expect(
+      [...failures.afterItem].map(([id, failure]) => [id, failure.text]),
+    ).toEqual([["partial", "The response failed: Context window exceeded."]]);
+    expect(failures.afterItem.get("partial")).toMatchObject({
+      turnId: "turn",
+      cause: "unknown",
+    });
     expect(failures.atEnd).toBeNull();
   });
 
@@ -100,9 +105,11 @@ describe("turnFailures", () => {
       ],
       [item("question", "Question")],
     );
-    expect(failures.afterItem.get("question")).toBe(
-      "The response ended early: The connection ended; this turn was not replayed.",
-    );
+    expect(failures.afterItem.get("question")).toEqual({
+      text: "The response ended early: The connection ended; this turn was not replayed.",
+      turnId: "turn",
+      cause: "connection",
+    });
   });
 
   it("leaves out a failure the transcript already shows", () => {
@@ -139,7 +146,7 @@ describe("turnFailures", () => {
           turn({ id: "old", error: "Older" }),
         ],
         [],
-      ).atEnd,
+      ).atEnd?.text,
     ).toBe("The response failed: Newest.");
     expect(
       turnFailures(
@@ -147,6 +154,24 @@ describe("turnFailures", () => {
         [{ ...item("later", "Later", "x"), createdAt: "2026-11-02T00:00:00Z" }],
       ).atEnd,
     ).toBeNull();
+  });
+});
+
+describe("failureCause", () => {
+  it.each([
+    ["You've hit your usage limit. Try again at 3:04 PM.", "usageLimit"],
+    ["Rate limit reached for requests", "usageLimit"],
+    [
+      "Your access token could not be refreshed. Please sign in again.",
+      "signedOut",
+    ],
+    ["401 Unauthorized", "signedOut"],
+    ["stream disconnected before completion", "connection"],
+    ["The model is overloaded", "connection"],
+    ["Context window exceeded", "unknown"],
+    [null, "unknown"],
+  ])("reads %s as %s", (reason, cause) => {
+    expect(failureCause(reason)).toBe(cause);
   });
 });
 

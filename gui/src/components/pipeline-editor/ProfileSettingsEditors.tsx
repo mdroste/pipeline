@@ -1,5 +1,7 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
+import Select from "../../ui/Select";
 import { memo, useId, useState } from "react";
 import {
   workflowProfileClient,
@@ -7,28 +9,29 @@ import {
 } from "../../lib/workflowProfileClient";
 import type { InputSlot, VarSpec } from "../../lib/workflowTypes";
 import useDraftText from "../../hooks/useDraftText";
-import useModalDialog from "../../hooks/useModalDialog";
+import Dialog from "../../ui/Dialog";
+import Checkbox from "../../ui/Checkbox";
 
 function CalibrateSection({
   onAppend,
+  profileId,
 }: {
   onAppend: (stepId: string, text: string) => void;
+  /** The design open in the designer, whose saved rejections are used. */
+  profileId?: string;
 }) {
   const [draft, setDraft] = useState<CalibrationDraft | null>(null);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const titleId = useId();
-  const descriptionId = useId();
   const textareaId = useId();
   const closeDraft = () => setDraft(null);
-  const dialogRef = useModalDialog<HTMLDivElement>(closeDraft, draft !== null);
 
   const run = async () => {
     setLoading(true);
     setError(null);
     try {
-      const d = await workflowProfileClient.calibration();
+      const d = await workflowProfileClient.calibration(profileId);
       setDraft(d);
       setText(d.addendum);
     } catch (e) {
@@ -40,94 +43,66 @@ function CalibrateSection({
 
   return (
     <div>
-      <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className="text-sm font-medium text-ink">
         Calibrate from feedback
       </label>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2 leading-relaxed">
-        Use rejected findings to draft an instruction for the synthesis step.
+      <p className="text-xs text-ink-muted mt-0.5 mb-2 leading-relaxed">
+        Use rejections saved in earlier reports to draft an instruction for the
+        synthesis step. Dismissing a project finding leaves review instructions
+        unchanged.
       </p>
-      <button
-        type="button"
-        onClick={run}
-        disabled={loading}
-        className="text-ui-label px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50"
-      >
+      <Button size="sm" onClick={run} disabled={loading}>
         {loading ? "Drafting…" : "Draft from my rejected findings"}
-      </button>
+      </Button>
       {error && <p className="text-xs text-danger mt-1.5">{error}</p>}
 
-      {draft && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-          onMouseDown={(event) => {
-            // Close only on a press that starts on the backdrop itself — a
-            // click handler would also fire when a text-selection drag that
-            // began in the textarea is released over the backdrop, discarding
-            // the draft.
-            if (event.target === event.currentTarget) setDraft(null);
-          }}
-        >
-          <div
-            ref={dialogRef}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={titleId}
-            aria-describedby={descriptionId}
-            tabIndex={-1}
-            className="w-full max-w-lg rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-xl p-5"
-          >
-            <h3
-              id={titleId}
-              className="text-base font-semibold text-gray-900 dark:text-gray-100 mb-1"
-            >
-              Calibration draft
-            </h3>
-            <p
-              id={descriptionId}
-              className="text-xs text-gray-500 dark:text-gray-400 mb-3"
-            >
+      <Dialog
+        open={draft !== null}
+        onClose={closeDraft}
+        closeOnBackdrop
+        title="Calibration draft"
+        description={
+          draft && (
+            <>
               From {draft.rejected_count} rejected issue
               {draft.rejected_count === 1 ? "" : "s"}. Will be appended to step{" "}
               <span className="font-medium">{draft.target_label}</span>. Edit
               before applying.
-            </p>
-            <label htmlFor={textareaId} className="sr-only">
-              Calibration instruction
-            </label>
-            <textarea
-              id={textareaId}
-              data-autofocus
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={6}
-              className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-lg text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-            />
-            <div className="flex justify-end gap-2 mt-4">
-              <button
-                type="button"
-                onClick={() => setDraft(null)}
-                className="px-4 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (text.trim()) onAppend(draft.target_step_id, text.trim());
-                  setDraft(null);
-                }}
-                disabled={!text.trim()}
-                className="ui-button ui-button--primary"
-              >
-                Append &amp; keep
-              </button>
-            </div>
-            <p className="text-ui-meta text-gray-600 dark:text-gray-400 mt-2">
+            </>
+          )
+        }
+        footer={
+          <>
+            <p className="mr-auto text-ui-meta text-ink-muted">
               Save the review design to keep this change.
             </p>
-          </div>
-        </div>
-      )}
+            <Button onClick={closeDraft}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (draft && text.trim())
+                  onAppend(draft.target_step_id, text.trim());
+                setDraft(null);
+              }}
+              disabled={!text.trim()}
+            >
+              Append &amp; keep
+            </Button>
+          </>
+        }
+      >
+        <label htmlFor={textareaId} className="sr-only">
+          Calibration instruction
+        </label>
+        <textarea
+          id={textareaId}
+          data-autofocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={6}
+          className="ui-input w-full"
+        />
+      </Dialog>
     </div>
   );
 }
@@ -245,14 +220,14 @@ function ExtraInputsEditor({
     ]);
 
   const inputClass =
-    "py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-gray-400";
+    "py-1 px-2 border border-line-strong rounded text-xs text-ink bg-raised";
 
   return (
     <div>
-      <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1">
+      <label className="block text-ui-label font-medium text-ink mb-1">
         Extra inputs
       </label>
-      <p className="text-ui-meta text-gray-500 dark:text-gray-400 mb-2 leading-relaxed">
+      <p className="text-ui-meta text-ink-muted mb-2 leading-relaxed">
         Additional files/folders Start review asks for. A step can select the
         extracted text, original source, or both; selected text is available as{" "}
         <code className="font-mono">{"{input:key}"}</code>. Useful for a
@@ -262,7 +237,7 @@ function ExtraInputsEditor({
         {slots.map((s, i) => (
           <div
             key={i}
-            className="flex flex-wrap items-center gap-1.5 p-2 border border-gray-200 dark:border-gray-700 rounded"
+            className="flex flex-wrap items-center gap-1.5 p-2 border border-line rounded"
           >
             <KeyInput
               aria-label={`Extra input ${i + 1} key`}
@@ -278,24 +253,22 @@ function ExtraInputsEditor({
               placeholder="label"
               className={`${inputClass} flex-1 min-w-[6rem]`}
             />
-            <select
-              aria-label={`Extra input ${i + 1} mode`}
+            <Select
+              size="sm"
+              label={`Extra input ${i + 1} mode`}
               value={s.mode ?? "document"}
-              onChange={(e) => update(i, { mode: e.target.value })}
-              className={inputClass}
-            >
-              <option value="document">document</option>
-              <option value="folder">folder</option>
-            </select>
-            <label className="flex items-center gap-1 text-ui-label text-gray-500">
-              <input
-                type="checkbox"
-                aria-label={`Require extra input ${s.label || s.key || i + 1}`}
-                checked={!!s.required}
-                onChange={(e) => update(i, { required: e.target.checked })}
-              />
-              required
-            </label>
+              onChange={(mode) => update(i, { mode })}
+              options={[
+                { value: "document", label: "document" },
+                { value: "folder", label: "folder" },
+              ]}
+            />
+            <Checkbox
+              label="Required"
+              aria-label={`Require extra input ${s.label || s.key || i + 1}`}
+              checked={!!s.required}
+              onChange={(checked) => update(i, { required: checked })}
+            />
             <CommaListInput
               aria-label={`Allowed extensions for ${s.label || s.key || i + 1}`}
               values={s.extensions ?? []}
@@ -315,21 +288,22 @@ function ExtraInputsEditor({
               placeholder="max bytes"
               className={`${inputClass} w-28`}
             />
-            <select
-              aria-label={`Sensitivity for ${s.label || s.key || i + 1}`}
+            <Select
+              size="sm"
+              label={`Sensitivity for ${s.label || s.key || i + 1}`}
               value={s.sensitivity ?? ""}
-              onChange={(e) =>
+              onChange={(sensitivity) =>
                 update(i, {
-                  sensitivity: e.target.value as InputSlot["sensitivity"],
+                  sensitivity: sensitivity as InputSlot["sensitivity"],
                 })
               }
-              className={inputClass}
-            >
-              <option value="">internal</option>
-              <option value="public">public</option>
-              <option value="confidential">confidential</option>
-              <option value="secret">secret</option>
-            </select>
+              options={[
+                { value: "", label: "internal" },
+                { value: "public", label: "public" },
+                { value: "confidential", label: "confidential" },
+                { value: "secret", label: "secret" },
+              ]}
+            />
             <IconButton
               type="button"
               onClick={() => remove(i)}
@@ -340,13 +314,10 @@ function ExtraInputsEditor({
           </div>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={add}
-        className="mt-2 text-ui-label text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
-      >
-        + Add input
-      </button>
+      <Button size="sm" onClick={add} className="mt-2">
+        <Icon name="plus" className="h-3.5 w-3.5" />
+        Add input
+      </Button>
     </div>
   );
 }
@@ -381,14 +352,12 @@ function VariablesEditor({
     ]);
 
   const inputClass =
-    "py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-gray-400";
+    "py-1 px-2 border border-line-strong rounded text-xs text-ink bg-raised";
 
   return (
     <div>
-      <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-        Variables
-      </label>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 mb-2">
+      <label className="text-sm font-medium text-ink">Variables</label>
+      <p className="text-xs text-ink-muted mt-0.5 mb-2">
         Values Start review asks for, substituted into prompts as{" "}
         <code className="font-mono">{"{var:key}"}</code>.
       </p>
@@ -396,7 +365,7 @@ function VariablesEditor({
         {variables.map((v, i) => (
           <div
             key={i}
-            className="flex flex-wrap items-center gap-1.5 p-2 border border-gray-200 dark:border-gray-700 rounded"
+            className="flex flex-wrap items-center gap-1.5 p-2 border border-line rounded"
           >
             <KeyInput
               aria-label={`Variable ${i + 1} key`}
@@ -412,16 +381,17 @@ function VariablesEditor({
               placeholder="label"
               className={`${inputClass} flex-1 min-w-[6rem]`}
             />
-            <select
-              aria-label={`Variable ${i + 1} type`}
+            <Select
+              size="sm"
+              label={`Variable ${i + 1} type`}
               value={v.kind ?? "text"}
-              onChange={(e) => update(i, { kind: e.target.value })}
-              className={inputClass}
-            >
-              <option value="text">text</option>
-              <option value="choice">choice</option>
-              <option value="file">file</option>
-            </select>
+              onChange={(kind) => update(i, { kind })}
+              options={[
+                { value: "text", label: "text" },
+                { value: "choice", label: "choice" },
+                { value: "file", label: "file" },
+              ]}
+            />
             <input
               aria-label={`Variable ${i + 1} default`}
               value={v.default ?? ""}
@@ -429,23 +399,17 @@ function VariablesEditor({
               placeholder="default"
               className={`${inputClass} w-24`}
             />
-            <label className="flex items-center gap-1 text-ui-label text-gray-500">
-              <input
-                type="checkbox"
-                checked={!!v.required}
-                onChange={(e) => update(i, { required: e.target.checked })}
-              />
-              required
-            </label>
-            <label className="flex items-center gap-1 text-ui-label text-gray-500">
-              <input
-                type="checkbox"
-                checked={!!v.secret}
-                disabled={v.kind === "file"}
-                onChange={(e) => update(i, { secret: e.target.checked })}
-              />
-              secret
-            </label>
+            <Checkbox
+              label="Required"
+              checked={!!v.required}
+              onChange={(checked) => update(i, { required: checked })}
+            />
+            <Checkbox
+              label="Secret"
+              checked={!!v.secret}
+              disabled={v.kind === "file"}
+              onChange={(checked) => update(i, { secret: checked })}
+            />
             <IconButton
               type="button"
               onClick={() => remove(i)}
@@ -517,13 +481,10 @@ function VariablesEditor({
           </div>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={add}
-        className="mt-2 text-ui-label text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 border border-dashed border-gray-300 dark:border-gray-600 rounded px-2 py-1"
-      >
-        + Add variable
-      </button>
+      <Button size="sm" onClick={add} className="mt-2">
+        <Icon name="plus" className="h-3.5 w-3.5" />
+        Add variable
+      </Button>
     </div>
   );
 }

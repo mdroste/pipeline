@@ -12,6 +12,8 @@ import {
   type ReactNode,
 } from "react";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import Button from "../ui/Button";
+import Tooltip from "../ui/Tooltip";
 import type { AdaptiveAgentRange } from "../lib/autoReview";
 import type { MergeConfig, StepConfig } from "../lib/workflowTypes";
 import {
@@ -149,7 +151,7 @@ function plural(count: number, word: string): string {
 }
 
 function SummaryChips({ model }: { model: OverviewModel }) {
-  const chips: { key: string; value: string; label: string; title?: string }[] =
+  const chips: { key: string; value: string; label: string; hint?: string }[] =
     model.adaptive
       ? [
           {
@@ -173,20 +175,18 @@ function SummaryChips({ model }: { model: OverviewModel }) {
             key: "calls",
             value: `≤ ${model.providerCalls}`,
             label: model.providerCalls === 1 ? "model call" : "model calls",
-            title: `Up to ${plural(model.providerCalls, "provider call")} before retries`,
+            hint: `Up to ${plural(model.providerCalls, "model call")} before retries`,
           },
         ];
   return (
     <div className="flex flex-wrap gap-1.5">
       {chips.map((chip) => (
-        <span
-          key={chip.key}
-          title={chip.title}
-          className="rounded-full bg-sunken px-2.5 py-0.5 text-ui-meta tabular-nums text-ink-muted dark:bg-transparent dark:px-0"
-        >
-          <span className="font-semibold text-ink">{chip.value}</span>{" "}
-          {chip.label}
-        </span>
+        <Tooltip key={chip.key} label={chip.hint}>
+          <span className="rounded-full bg-sunken px-2.5 py-0.5 text-ui-meta tabular-nums text-ink-muted dark:bg-transparent dark:px-0">
+            <span className="font-semibold text-ink">{chip.value}</span>{" "}
+            {chip.label}
+          </span>
+        </Tooltip>
       ))}
     </div>
   );
@@ -194,7 +194,7 @@ function SummaryChips({ model }: { model: OverviewModel }) {
 
 // ── Rail ────────────────────────────────────────────────────────────
 
-const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const FOCUS = "";
 
 function StageMarker({
   stage,
@@ -204,13 +204,13 @@ function StageMarker({
   active: boolean;
 }) {
   const tone = active
-    ? "border-inverse bg-inverse text-on-inverse dark:border-line-strong dark:bg-raised dark:text-ink"
+    ? "border-selection-indicator bg-selection-soft text-ink"
     : stage.number !== null
       ? "border-line-strong bg-surface text-ink dark:border-line dark:text-ink-muted"
       : "border-line bg-sunken text-ink-muted";
   return (
     <span
-      className={`relative z-[1] mt-2 grid h-6 w-6 place-items-center rounded-full border text-[0.75rem] font-semibold tabular-nums transition-colors ${tone}`}
+      className={`relative z-ui-raised mt-2 grid h-6 w-6 place-items-center rounded-full border text-ui-meta font-semibold tabular-nums transition-colors ${tone}`}
     >
       {stage.number ?? <Icon name="merge" className="h-3.5 w-3.5" />}
     </span>
@@ -233,26 +233,35 @@ function StageBody({
   if (stage.kind === "merge") {
     const node = stage.nodes[0];
     return (
-      <button
-        type="button"
-        aria-label={node.label}
-        title={node.caption}
-        data-review-stage={node.id}
-        onClick={() => onSelect(node.id)}
-        className={`flex w-full items-center gap-2 rounded-ui-md px-3 py-[11px] text-left transition-colors ${
-          node.id === selectedId ? "bg-accent-soft" : "hover:bg-sunken"
-        } ${FOCUS}`}
+      <Tooltip
+        label={
+          node.agents.length
+            ? `${node.caption} · ${node.agents.map(agentName).join(" + ")}`
+            : node.caption
+        }
       >
-        <span className="text-ui-label font-medium text-ink">{node.label}</span>
-        {!compact && (
-          <span className="truncate text-ui-meta text-ink-muted">
-            {node.caption}
+        <button
+          type="button"
+          aria-label={node.label}
+          data-review-stage={node.id}
+          onClick={() => onSelect(node.id)}
+          className={`flex w-full items-center gap-2 rounded-ui-md px-3 py-[11px] text-left transition-colors ${
+            node.id === selectedId ? "bg-selection-soft" : "hover:bg-sunken"
+          } ${FOCUS}`}
+        >
+          <span className="text-ui-label font-medium text-ink">
+            {node.label}
           </span>
-        )}
-        <span className="ml-auto">
-          <AgentDots agents={node.agents} />
-        </span>
-      </button>
+          {!compact && (
+            <span className="truncate text-ui-meta text-ink-muted">
+              {node.caption}
+            </span>
+          )}
+          <span className="ml-auto">
+            <AgentDots agents={node.agents} />
+          </span>
+        </button>
+      </Tooltip>
     );
   }
 
@@ -323,33 +332,34 @@ function PrepareTile({
   onSelect: (id: WaveSelection) => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={node.label}
-      title={node.caption}
-      data-review-stage={node.id}
-      onClick={() => onSelect(node.id)}
-      className={`flex min-w-0 items-start gap-2 rounded-ui-md border px-3 py-2 text-left transition-colors ${
-        selected
-          ? "border-accent bg-accent-soft"
-          : "border-transparent bg-sunken hover:border-line-strong"
-      } ${FOCUS}`}
-    >
-      <Icon
-        name={node.id === "extraction" ? "extract" : "orient"}
-        className="mt-0.5 h-3.5 w-3.5 text-ink-muted"
-      />
-      <span className="min-w-0">
-        <span className="block truncate text-ui-label font-medium text-ink">
-          {node.label}
-        </span>
-        {!compact && (
-          <span className="block truncate text-ui-meta text-ink-muted">
-            {node.caption}
+    <Tooltip label={node.caption}>
+      <Button
+        aria-label={node.label}
+        data-review-stage={node.id}
+        onClick={() => onSelect(node.id)}
+        align="start"
+        className={`min-w-0 items-start gap-2 rounded-ui-md py-2 font-normal ${
+          selected
+            ? "border-selection-indicator bg-selection-soft"
+            : "border-transparent bg-sunken hover:border-line-strong"
+        }`}
+      >
+        <Icon
+          name={node.id === "extraction" ? "extract" : "orient"}
+          className="mt-0.5 h-3.5 w-3.5 text-ink-muted"
+        />
+        <span className="min-w-0">
+          <span className="block truncate text-ui-label font-medium text-ink">
+            {node.label}
           </span>
-        )}
-      </span>
-    </button>
+          {!compact && (
+            <span className="block truncate text-ui-meta text-ink-muted">
+              {node.caption}
+            </span>
+          )}
+        </span>
+      </Button>
+    </Tooltip>
   );
 }
 
@@ -365,28 +375,39 @@ function StepCard({
   menuProps: MenuProps;
 }) {
   const captionId = useId();
+  const detailsId = useId();
+  // The tags show these on hover; a screen reader hears them with the card.
+  const details = [node.condition, fanOutHint(node)].filter(Boolean).join(". ");
+  const describedBy =
+    [node.caption && captionId, details && detailsId]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const tone = selected
-    ? "border-accent ring-2 ring-accent-soft"
+    ? "border-selection-indicator ring-2 ring-selection-soft"
     : `${node.adaptive ? "border-dashed border-line-strong" : "border-line"} hover:border-line-strong hover:shadow-ui-2 dark:border-transparent dark:hover:border-line-strong dark:hover:shadow-none`;
   return (
-    <button
-      type="button"
+    <Button
       aria-label={
         node.adaptive ? `${node.label} (${node.adaptive})` : node.label
       }
-      aria-describedby={node.caption ? captionId : undefined}
-      title={node.condition ?? node.label}
+      aria-describedby={describedBy}
       data-review-stage={node.id}
       onClick={() => onSelect(node.id)}
       {...menuProps(node.id)}
-      className={`flex w-full items-center gap-3 rounded-ui-md border bg-surface dark:bg-sunken dark:shadow-none px-3 py-2.5 text-left shadow-ui-1 transition-[border-color,box-shadow] duration-150 ${tone} ${FOCUS}`}
+      align="start"
+      block
+      className={`gap-3 rounded-ui-md bg-surface py-2.5 font-normal shadow-ui-1 transition-[border-color,box-shadow] duration-150 dark:bg-sunken dark:shadow-none ${tone}`}
     >
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           {node.adaptive && (
             <Icon name="adaptive" className="h-3.5 w-3.5 text-ink-muted" />
           )}
-          <span className="truncate text-ui-label font-medium text-ink">
+          {/* Full text for a label the card cuts short. */}
+          <span
+            className="truncate text-ui-label font-medium text-ink"
+            title={node.label}
+          >
             {node.label}
           </span>
           <NodeTags node={node} />
@@ -399,10 +420,21 @@ function StepCard({
             {node.caption}
           </span>
         )}
+        {details && (
+          <span id={detailsId} className="sr-only">
+            {details}
+          </span>
+        )}
       </span>
       <AgentDots agents={node.agents} />
-    </button>
+    </Button>
   );
+}
+
+function fanOutHint(node: OverviewNode): string | null {
+  return node.fanOut === null
+    ? null
+    : `Runs once per item, up to ${plural(node.fanOut, "time")}`;
 }
 
 // ── Atoms ───────────────────────────────────────────────────────────
@@ -419,7 +451,6 @@ function AgentDots({ agents }: { agents: string[] }) {
   return (
     <span
       className="inline-flex flex-none items-center gap-1"
-      title={agents.map(agentName).join(" + ")}
       aria-hidden="true"
     >
       {agents.map((agent) => (
@@ -437,12 +468,12 @@ function NodeTags({ node }: { node: OverviewNode }) {
     <>
       {node.tools.includes("web") && <Tag icon="web">Web</Tag>}
       {node.fanOut !== null && (
-        <Tag icon="fanout" title={`Fans out up to ${node.fanOut} times`}>
+        <Tag icon="fanout" hint={fanOutHint(node)}>
           ×{node.fanOut}
         </Tag>
       )}
       {node.condition && (
-        <Tag icon="condition" title={node.condition}>
+        <Tag icon="condition" hint={node.condition}>
           If
         </Tag>
       )}
@@ -452,21 +483,21 @@ function NodeTags({ node }: { node: OverviewNode }) {
 
 function Tag({
   icon,
-  title,
+  hint,
   children,
 }: {
   icon: IconName;
-  title?: string;
+  /** Shown on hover; the card repeats it for screen readers. */
+  hint?: string | null;
   children: ReactNode;
 }) {
   return (
-    <span
-      title={title}
-      className="inline-flex flex-none items-center gap-1 rounded-full border border-line px-1.5 text-ui-meta text-ink-muted"
-    >
-      <Icon name={icon} className="h-3 w-3" />
-      {children}
-    </span>
+    <Tooltip label={hint}>
+      <span className="inline-flex flex-none items-center gap-1 rounded-full border border-line px-1.5 text-ui-meta text-ink-muted">
+        <Icon name={icon} className="h-3.5 w-3.5" />
+        {children}
+      </span>
+    </Tooltip>
   );
 }
 

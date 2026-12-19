@@ -41,12 +41,9 @@ impl Proxy {
         let domains = Arc::new(domains);
         let slots = Arc::new(Semaphore::new(64));
         let listener = tokio::spawn(async move {
-            loop {
-                let accepted = tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    result = listener.accept() => result,
-                };
-                let Ok((stream, _)) = accepted else { break };
+            let listener = &listener;
+            let mut accept = move || listener.accept();
+            while let Some((stream, _)) = next_client(&mut accept, &cancel, ACCEPT_RETRY).await {
                 let Ok(slot) = slots.clone().try_acquire_owned() else {
                     continue;
                 };
@@ -70,6 +67,56 @@ impl Proxy {
 
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+/// How the listener rides out failed accepts: the pause after each one, and
+/// how many in a row end it.
+#[derive(Clone, Copy)]
+struct AcceptRetry {
+    pause: Duration,
+    limit: u32,
+}
+const ACCEPT_RETRY: AcceptRetry = AcceptRetry {
+    pause: Duration::from_millis(50),
+    limit: 200,
+};
+
+/// The next client connection, or None once the proxy stops. A failed accept
+/// is usually momentary: a client that hung up during the handshake, or a
+/// descriptor table briefly full while a package manager opens many
+/// connections. Pause and keep listening, so the command is not left pointed
+/// at a closed port; give up only after a long unbroken run of failures.
+async fn next_client<T, F, Fut>(
+    accept: &mut F,
+    cancel: &CancellationToken,
+    retry: AcceptRetry,
+) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = std::io::Result<T>>,
+{
+    let mut failures = 0;
+    loop {
+        let accepted = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return None,
+            result = accept() => result,
+        };
+        match accepted {
+            Ok(client) => return Some(client),
+            Err(_) => {
+                failures += 1;
+                if failures >= retry.limit {
+                    return None;
+                }
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return None,
+                    _ = tokio::time::sleep(retry.pause) => {}
+                }
+            }
+        }
     }
 }
 
@@ -455,5 +502,33 @@ mod tests {
         assert!(TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn the_listener_outlasts_failed_accepts_until_a_long_run_or_cancellation() {
+        let quick = AcceptRetry {
+            pause: Duration::from_millis(1),
+            limit: 5,
+        };
+        let cancel = CancellationToken::new();
+        let failures = |count: u32| {
+            let mut calls = 0;
+            move || {
+                calls += 1;
+                let result = if calls <= count {
+                    Err(std::io::Error::other("Too many open files"))
+                } else {
+                    Ok(calls)
+                };
+                std::future::ready(result)
+            }
+        };
+        // A burst of descriptor exhaustion or aborted handshakes is ridden out.
+        assert_eq!(next_client(&mut failures(4), &cancel, quick).await, Some(5));
+        // An unbroken run of failures ends the listener.
+        assert_eq!(next_client(&mut failures(10), &cancel, quick).await, None);
+        // Stopping the command ends it even between retries.
+        cancel.cancel();
+        assert_eq!(next_client(&mut failures(0), &cancel, quick).await, None);
     }
 }

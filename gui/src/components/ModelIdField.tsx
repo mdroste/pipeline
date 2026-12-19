@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import TextField from "../ui/TextField";
 
 /** Each saved model change writes the conversation, so a typed ID is saved
  * when the field loses focus, on Enter, or when the picker closes, not on
@@ -32,23 +33,21 @@ export default function ModelIdField({
   // Closing the picker removes the field without a blur event.
   useEffect(() => commit, []);
   return (
-    <label className="block px-3 py-2 text-ui-label">
-      Model ID
-      <input
-        aria-label="Model ID"
-        className="mt-1 w-full rounded border border-line bg-surface px-2 py-1"
-        value={draft}
-        disabled={disabled}
-        placeholder="Automatic"
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            event.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
+    <TextField
+      label="Model ID"
+      className="px-3 py-2"
+      inputClassName="min-h-[var(--ui-control-height-sm)] py-1"
+      value={draft}
+      disabled={disabled}
+      placeholder="Automatic"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
   );
 }

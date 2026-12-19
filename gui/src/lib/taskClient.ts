@@ -1,4 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  withPlainDetails,
+  withPlainReason,
+  withPlainReasons,
+} from "./workbenchError";
 import type { UsageEstimate } from "./usageEstimate";
 import type { FileListing } from "./fileWorkspaceClient";
 import type {
@@ -61,16 +66,17 @@ export const taskClient = {
       sessionId,
       offset,
       ...(lookahead ? { lookahead } : {}),
-    }),
+    }).then(withPlainReasons),
   projectActivity: (sessionIds: string[], offset = 0) =>
     invoke<TaskSummary[]>("task_list", {
       view: "projectActivity",
       sessionIds,
       offset,
-    }),
-  get: (id: string) => invoke<TaskRun>("task_get", { id }),
+    }).then(withPlainReasons),
+  get: (id: string) =>
+    invoke<TaskRun>("task_get", { id }).then(withPlainReason),
   events: (id: string, after = 0) =>
-    invoke<TaskEvent[]>("task_events", { id, after }),
+    invoke<TaskEvent[]>("task_events", { id, after }).then(withPlainDetails),
   prepare: (
     chain: Chain,
     sessionId: string | null,

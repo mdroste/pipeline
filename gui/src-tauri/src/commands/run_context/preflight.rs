@@ -203,7 +203,12 @@ pub(in crate::commands) fn validate_primary_input_selection(
             if !metadata.is_dir() {
                 return Err("A LaTeX project input must be a folder".to_string());
             }
-            if crate::pipeline::extract::find_main_tex(path).is_none() {
+            // The same selection staging uses: a folder that could mean
+            // several documents asks the researcher to pick the file.
+            if crate::pipeline::extract::select_main_tex(path)
+                .chosen()?
+                .is_none()
+            {
                 return Err(
                     "The selected folder has no top-level TeX file containing \\documentclass"
                         .to_string(),

@@ -57,7 +57,19 @@ fn evidence_citation(evidence: &serde_json::Value) -> Option<String> {
 /// exact referee-report format the earlier Markdown prompts specified. Returns
 /// None when the value is not specialist-shaped.
 pub fn specialist_report_markdown(value: &serde_json::Value) -> Option<String> {
-    render_comments(value, None)
+    let mut report = render_comments(value, None)?;
+    let sources = value["sources"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(8)
+        .filter_map(evidence_citation)
+        .collect::<Vec<_>>();
+    if !sources.is_empty() {
+        report.push_str("\n\n**Source passages**\n\n- ");
+        report.push_str(&sources.join("\n- "));
+    }
+    Some(report)
 }
 
 fn render_comments(value: &serde_json::Value, reviewer: Option<&str>) -> Option<String> {
@@ -92,7 +104,10 @@ fn render_comments(value: &serde_json::Value, reviewer: Option<&str>) -> Option<
         for (key, label) in [
             ("in_the_paper", "In the paper"),
             ("problem", "The problem"),
+            ("counterevidence", "Strongest qualification"),
+            ("arithmetic", "Calculation"),
             ("consequence", "Consequence"),
+            ("remaining_check", "Check needed"),
             ("what_would_help", "What would help"),
         ] {
             let text = field(key);

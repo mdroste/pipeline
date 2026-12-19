@@ -55,7 +55,7 @@ export function paddleEngine(
 ): EngineStatus {
   return {
     id: "paddleocr-vl-parser",
-    label: "PaddleOCR-VL 1.8 Full Parser",
+    label: "Full Parser",
     description: "Layout-aware local extraction.",
     installed: false,
     version: "",

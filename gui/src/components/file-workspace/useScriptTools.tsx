@@ -20,8 +20,10 @@ import {
 } from "../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { notify } from "../DialogService";
+import { Select, Tooltip } from "../../ui";
 import { ScriptContext } from "../project-surface/scriptContext";
 import { blockAt, formatEdits, scriptLint, symbols } from "./scriptTools";
+import { comboAria, comboLabel } from "../app/shortcuts";
 
 export function useScriptTools(
   view: RefObject<EditorView | null>,
@@ -63,7 +65,10 @@ export function useScriptTools(
           if (live) setVariables(d.variables);
         },
         (e) => {
-          if (live) notify(workbenchErrorMessage(e));
+          if (live)
+            notify(
+              `Couldn't read the variables in ${dictionary}. ${workbenchErrorMessage(e)}`,
+            );
         },
       );
     return () => {
@@ -155,64 +160,68 @@ export function useScriptTools(
   };
   const controls = enabled && app && (
     <div className="file-toolbar" role="toolbar" aria-label="Script tools">
-      <button
-        disabled={app.busy}
-        onClick={() => execute("line")}
-        title="Run selection or current line (Ctrl/⌘ Enter)"
+      <Tooltip
+        label={`Run selection or current line (${comboLabel(["mod", "enter"])})`}
       >
-        Run selection / line
-      </button>
-      <button
-        disabled={app.busy}
-        onClick={() => execute("cell")}
-        title="Shift Enter · mark cells with # %% or * %%"
+        <button
+          disabled={app.busy}
+          aria-keyshortcuts={comboAria(["mod", "enter"])}
+          onClick={() => execute("line")}
+        >
+          Run selection / line
+        </button>
+      </Tooltip>
+      <Tooltip
+        label={`Run cell (${comboLabel(["shift", "enter"])}). Mark cells with # %% or * %%.`}
       >
-        Run cell
-      </button>
-      <button
-        disabled={app.busy}
-        onClick={() => execute("all")}
-        title="Run the current editor text in a fresh interpreter and capture plots"
-      >
-        Run clean
-      </button>
-      <select
-        aria-label="Go to definition"
+        <button
+          disabled={app.busy}
+          aria-keyshortcuts={comboAria(["shift", "enter"])}
+          onClick={() => execute("cell")}
+        >
+          Run cell
+        </button>
+      </Tooltip>
+      <Tooltip label="Run the current editor text in a fresh interpreter and capture plots">
+        <button disabled={app.busy} onClick={() => execute("all")}>
+          Run clean
+        </button>
+      </Tooltip>
+      <Select
+        size="sm"
+        label="Go to definition"
         className="max-w-36"
         value=""
-        onChange={(e) => goToLine(Number(e.target.value))}
-      >
-        <option value="">Outline · {list.length}</option>
-        {list.map((s) => (
-          <option key={s.line} value={s.line}>
-            {s.name} · {s.line}
-          </option>
-        ))}
-      </select>
-      <button
-        onClick={definition}
-        title="Jump to the definition under the cursor (F12)"
-      >
-        Definition
-      </button>
-      <input
-        aria-label="Variable dictionary"
-        list={dictionaryOptions}
-        placeholder="Variable dictionary…"
-        className="w-40"
-        title="Choose a dataset or enter a relative .dta or .parquet path"
-        onChange={(e) => {
-          const name = e.target.value;
-          if (!name || datasets.includes(name)) setDictionary(name);
-        }}
-        onBlur={(e) => setDictionary(e.target.value.trim())}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            setDictionary(e.currentTarget.value.trim());
-          }
-        }}
+        placeholder={`Outline · ${list.length}`}
+        disabled={!list.length}
+        onChange={(line) => goToLine(Number(line))}
+        options={list.map((s) => ({
+          value: String(s.line),
+          label: `${s.name} · ${s.line}`,
+        }))}
       />
+      <Tooltip label="Jump to the definition under the cursor (F12)">
+        <button onClick={definition}>Definition</button>
+      </Tooltip>
+      <Tooltip label="Choose a dataset or enter a relative .dta or .parquet path">
+        <input
+          aria-label="Variable dictionary"
+          list={dictionaryOptions}
+          placeholder="Variable dictionary…"
+          className="w-40"
+          onChange={(e) => {
+            const name = e.target.value;
+            if (!name || datasets.includes(name)) setDictionary(name);
+          }}
+          onBlur={(e) => setDictionary(e.target.value.trim())}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              setDictionary(e.currentTarget.value.trim());
+            }
+          }}
+        />
+      </Tooltip>
       <datalist id={dictionaryOptions}>
         {datasets.map((p) => (
           <option key={p} value={p} />
@@ -225,44 +234,47 @@ export function useScriptTools(
       )}
       {!readOnly && (
         <>
-          <button
-            title="Show completions (Ctrl Space)"
-            onClick={() => {
-              const editor = view.current;
-              if (editor) {
-                editor.focus();
-                startCompletion(editor);
-              }
-            }}
-          >
-            Complete
-          </button>
-          <button
-            title="Format assignment spacing and final newline"
-            onClick={() => {
-              const editor = view.current;
-              if (editor) {
-                editor.dispatch({
-                  changes: formatEdits(editor.state, stata),
-                  userEvent: "input.format",
-                });
-                editor.focus();
-              }
-            }}
-          >
-            Format
-          </button>
+          <Tooltip label="Show completions (Ctrl Space)">
+            <button
+              onClick={() => {
+                const editor = view.current;
+                if (editor) {
+                  editor.focus();
+                  startCompletion(editor);
+                }
+              }}
+            >
+              Complete
+            </button>
+          </Tooltip>
+          <Tooltip label="Format assignment spacing and final newline">
+            <button
+              onClick={() => {
+                const editor = view.current;
+                if (editor) {
+                  editor.dispatch({
+                    changes: formatEdits(editor.state, stata),
+                    userEvent: "input.format",
+                  });
+                  editor.focus();
+                }
+              }}
+            >
+              Format
+            </button>
+          </Tooltip>
         </>
       )}
-      <button
-        title="Go to next error or warning"
-        disabled={!count}
-        onClick={() => {
-          if (view.current) nextDiagnostic(view.current);
-        }}
-      >
-        {count} {count === 1 ? "issue" : "issues"}
-      </button>
+      <Tooltip label="Go to the next error or warning">
+        <button
+          disabled={!count}
+          onClick={() => {
+            if (view.current) nextDiagnostic(view.current);
+          }}
+        >
+          {count} {count === 1 ? "issue" : "issues"}
+        </button>
+      </Tooltip>
     </div>
   );
   return { layer, enabled, key, controls };

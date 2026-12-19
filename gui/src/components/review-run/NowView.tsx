@@ -1,14 +1,12 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Tag from "../../ui/Tag";
 import { Icon } from "../../ui/icons";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { appClient } from "../../lib/appClient";
-import {
-  fmtElapsed,
-  stepPosition,
-  type DisplayStage,
-} from "../../lib/progressStages";
+import { stepPosition, type DisplayStage } from "../../lib/progressStages";
 import {
   stageSelection,
   subitemSelection,
@@ -19,9 +17,12 @@ import type {
   PipelineState,
   ReviewRoutingSummary,
 } from "../../lib/reviewRuntimeTypes";
+import { PARSING_PAUSED_LABEL } from "../../lib/reviewRuns";
 import { StatusDot } from "../PipelineProgress";
 import ReportIssueLink from "../ReportIssueLink";
 import ReviewRoutingCard from "./ReviewRoutingCard";
+import Elapsed from "./Elapsed";
+import { failureNeedsModelSettings } from "./recovery";
 
 /** Something running right now, as the Now view lists it. */
 interface RunningItem {
@@ -31,11 +32,10 @@ interface RunningItem {
   passKey?: string;
   line?: string;
   provider?: string;
-  elapsed: string | null;
+  elapsed: ReactNode;
 }
 
-const eyebrow =
-  "text-ui-meta font-semibold uppercase tracking-wide text-ink-muted";
+const eyebrow = "ui-section-label";
 
 /**
  * The run page's default view: which step the review is on, what is running
@@ -44,11 +44,12 @@ const eyebrow =
  */
 export default function NowView({
   runKey,
+  paddlePaused,
   state,
   cancelled,
   stages,
   runElapsed,
-  now,
+  active: runActive,
   passTimes,
   latest,
   providers,
@@ -56,22 +57,28 @@ export default function NowView({
   allowPassCancellation,
   onSelect,
   onSavedResponses,
+  onModelSettings,
 }: {
   runKey: string;
+  paddlePaused?: boolean;
   state: PipelineState;
   /** The researcher stopped the review; it did not fail. */
   cancelled: boolean;
   stages: DisplayStage[];
-  runElapsed: string | null;
-  now: number;
+  /** The run's elapsed time, which keeps its own clock. */
+  runElapsed: ReactNode;
+  /** The review is still running, so elapsed times advance. */
+  active: boolean;
   passTimes: Record<string, PassTiming>;
   latest: { byPass: Map<string, string>; byStage: Map<string, string> };
   providers: Map<string, string>;
   reviewRouting: ReviewRoutingSummary | null;
   allowPassCancellation: boolean;
   onSelect: (selection: RunSelection) => void;
-  /** Opens the responses a stopped review saved. */
+  /** Opens the outputs a stopped review saved. */
   onSavedResponses?: () => void;
+  /** Opens model settings, offered when a failure names sign-in or a limit. */
+  onModelSettings?: () => void;
 }) {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const menu = useContextMenu<RunningItem>();
@@ -83,7 +90,9 @@ export default function NowView({
 
   const elapsedOf = (passKey?: string) => {
     const times = passKey ? passTimes[passKey] : undefined;
-    return times ? fmtElapsed((times.end ?? now) - times.start) : null;
+    return times ? (
+      <Elapsed start={times.start} end={times.end} running={runActive} />
+    ) : null;
   };
 
   // What is running in the current stage: its running passes, or the stage
@@ -157,12 +166,14 @@ export default function NowView({
 
   const title = failed
     ? cancelled
-      ? "Review cancelled"
+      ? "Review stopped"
       : "Review failed"
-    : (active?.label ??
-      (stages.some((stage) => stage.status === "done")
-        ? "Finishing up"
-        : "Starting the review"));
+    : paddlePaused
+      ? PARSING_PAUSED_LABEL
+      : (active?.label ??
+        (stages.some((stage) => stage.status === "done")
+          ? "Finishing up"
+          : "Starting the review"));
   const kicker = position
     ? failed
       ? `Stopped at step ${position.step} of ${position.of}`
@@ -174,6 +185,11 @@ export default function NowView({
         .map(subitemSelection)
         .find(Boolean) ?? stageSelection(failedStage))
     : null;
+  const failureMessage = state.kind === "error" ? state.message : undefined;
+  const checkSettings =
+    !cancelled && onModelSettings && failureNeedsModelSettings(failureMessage)
+      ? onModelSettings
+      : undefined;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-8 py-10">
@@ -186,7 +202,7 @@ export default function NowView({
         </div>
         {runElapsed && (
           <div className="flex-none text-right">
-            <div className="text-[1.625rem] font-semibold leading-8 tracking-tight tabular-nums text-ink">
+            <div className="text-ui-page font-semibold leading-8 tracking-tight tabular-nums text-ink">
               {runElapsed}
             </div>
             <div className="text-ui-meta text-ink-muted">
@@ -198,18 +214,17 @@ export default function NowView({
 
       {failed && (
         <div className="mt-7">
-          <div
-            role={cancelled ? "status" : "alert"}
-            className={
-              cancelled
-                ? "rounded-ui-lg border border-line bg-sunken px-4 py-3 text-sm leading-5 text-ink-muted"
-                : "rounded-ui-lg border border-danger bg-danger-soft px-4 py-3 text-sm leading-5 text-danger"
-            }
-          >
-            {state.message}
-            {!cancelled && <ReportIssueLink />}
-          </div>
-          {((failedTarget && failedStage) || onSavedResponses) && (
+          {cancelled ? (
+            <Notice role="status">{failureMessage}</Notice>
+          ) : (
+            <Notice tone="error" role="alert">
+              <p>{failureMessage}</p>
+              <ReportIssueLink />
+            </Notice>
+          )}
+          {((failedTarget && failedStage) ||
+            onSavedResponses ||
+            checkSettings) && (
             <div className="mt-3 flex flex-wrap gap-2">
               {failedTarget && failedStage && (
                 <Button size="sm" onClick={() => onSelect(failedTarget)}>
@@ -219,7 +234,12 @@ export default function NowView({
               )}
               {onSavedResponses && (
                 <Button size="sm" variant="quiet" onClick={onSavedResponses}>
-                  Read saved responses
+                  Open saved outputs
+                </Button>
+              )}
+              {checkSettings && (
+                <Button size="sm" variant="quiet" onClick={checkSettings}>
+                  Check model settings
                 </Button>
               )}
             </div>
@@ -229,20 +249,16 @@ export default function NowView({
 
       {running.length === 1 && (
         <section
-          aria-label="Running now"
+          aria-label={paddlePaused ? "Paused" : "Running now"}
           className="mt-7 rounded-ui-lg border border-[color-mix(in_srgb,var(--ui-running)_40%,var(--ui-border))] bg-surface px-4 py-3.5"
           {...menuProps(running[0])}
         >
           <div className="flex items-center gap-2.5">
-            <StatusDot status="running" />
+            <StatusDot status={paddlePaused ? "pending" : "running"} />
             <h3 className="min-w-0 text-sm font-semibold text-ink">
               {running[0].label}
             </h3>
-            {running[0].provider && (
-              <span className="rounded-full border border-line px-2 py-px text-ui-meta text-ink-muted">
-                {running[0].provider}
-              </span>
-            )}
+            {running[0].provider && <Tag>{running[0].provider}</Tag>}
             {running[0].elapsed && (
               <span className="ml-auto text-xs tabular-nums text-ink-muted">
                 {running[0].elapsed}
@@ -292,7 +308,7 @@ export default function NowView({
                   disabled={!item.target}
                   onClick={() => item.target && onSelect(item.target)}
                   {...menuProps(item)}
-                  className="grid w-full grid-cols-[7px_minmax(0,1fr)_auto] items-start gap-3 rounded-ui-md px-2.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ui-selection-indicator)]"
+                  className="grid w-full grid-cols-[7px_minmax(0,1fr)_auto] items-start gap-3 rounded-ui-md px-2.5 py-2 text-left transition-colors hover:bg-sunken focus-visible:-outline-offset-2"
                 >
                   <span className="mt-[0.4375rem]">
                     <StatusDot status="running" />

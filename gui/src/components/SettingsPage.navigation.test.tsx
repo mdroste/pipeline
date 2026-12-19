@@ -1,12 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 import SettingsPageComponent, { type SettingsSection } from "./SettingsPage";
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { readAppPreferences } from "../lib/appPreferences";
 import { router } from "../lib/router";
 import { parserControls, settingsSearchEntries } from "./settings/search";
-import type { Section } from "./settings/navigation";
+import {
+  SECTION_INFO,
+  SECTION_ORDER,
+  type Section,
+} from "./settings/navigation";
 // Existing Review behavior tests enter Reviews explicitly after the navigation redesign.
 const SettingsPage = (props: ComponentProps<typeof SettingsPageComponent>) => (
   <SettingsPageComponent initialSection="workflow" {...props} />
@@ -42,7 +47,7 @@ describe("SettingsPage navigation", () => {
     openUrl.mockResolvedValue(undefined);
   });
 
-  it("finds Connections from search and protects an unsaved link on navigation", async () => {
+  it("finds Dashboard sources from search and protects an unsaved link on navigation", async () => {
     const user = userEvent.setup();
     mockLoad(makeSettings());
     render(
@@ -54,9 +59,18 @@ describe("SettingsPage navigation", () => {
     );
     await user.type(await screen.findByLabelText("Search settings"), "Trello");
     await user.click(
-      screen.getByRole("button", { name: /Connections.*Manage/ }),
+      screen.getByRole("button", { name: /Dashboard sources.*Manage/ }),
     );
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard sources" }),
+    ).toBeVisible();
     const input = await screen.findByLabelText("Source link");
+    // Drawn as a Settings card, not a Dashboard card.
+    expect(input.closest(".settings-card")).toHaveAttribute(
+      "id",
+      "dashboard-sources",
+    );
+    expect(input.closest(".dash-card")).toBeNull();
     expect(screen.getByLabelText("Remember on this computer")).toBeChecked();
     await user.type(input, "example");
     confirmDialog.mockResolvedValue(false);
@@ -65,7 +79,7 @@ describe("SettingsPage navigation", () => {
     expect(input).toBeVisible();
   });
 
-  it("keeps all model defaults in Models and execution controls in Reviews", async () => {
+  it("keeps account connections in Models and how reviews run in Reviews", async () => {
     mockLoad(makeSettings());
     render(
       <SettingsPage
@@ -75,40 +89,42 @@ describe("SettingsPage navigation", () => {
       />,
     );
     expect(await screen.findByLabelText("Model calls at once")).toBeVisible();
-    expect(screen.queryByText("Review models")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Default provider")).not.toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Enable usage-limit fallback"),
-    ).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Models" }));
+    // Review models, review history, and the extraction cache are on Reviews.
     expect(
       screen.getByRole("heading", { name: "Review models" }),
     ).toBeVisible();
+    expect(screen.getByLabelText("Maximum saved reports")).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "Reuse earlier PDF extractions" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", {
+        name: "Continue after an account usage limit",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Default provider")).not.toBeInTheDocument();
     // Stages with their own model sit under Stage exceptions, closed by default.
     await userEvent.click(screen.getByText("Stage exceptions"));
     for (const label of [
-      "Document bundle preparation",
-      "Parallel steps",
-      "Combine results",
-      "Sequential steps",
+      "Reading the document",
+      "Specialist reviewers",
+      "Combining reviewer findings",
+      "Follow-up steps",
     ])
       await userEvent.click(screen.getAllByText(label)[0]);
-    expect(screen.getByLabelText("Default provider")).toBeVisible();
-    expect(screen.getByLabelText("Local API Key")).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Model calls at once"),
-    ).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "Parallel steps use the default review model. Add a model for a second opinion on each step.",
+        "Specialist reviewers use the default review model. Add a model for a second opinion from each reviewer.",
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Choose one model for steps that run one at a time."),
+      screen.getByText(
+        "Choose one model for steps that run one at a time, after the specialist reviewers.",
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Choose one model to combine results when a parallel step uses more than one provider.",
+        "Choose one model to combine findings when a specialist reviewer uses more than one provider.",
       ),
     ).toBeVisible();
     expect(
@@ -117,39 +133,76 @@ describe("SettingsPage navigation", () => {
       ),
     ).toBeVisible();
     const orientationDefaults = screen.getByRole("group", {
-      name: "Document bundle preparation providers",
+      name: "Reading the document providers",
     });
     const parallelDefaults = screen.getByRole("group", {
-      name: "Parallel steps providers",
+      name: "Specialist reviewers providers",
     });
-    // Parallel steps (with second opinions) come before the exceptions.
+    // Specialist reviewers (with second opinions) come before the exceptions.
     expect(
       parallelDefaults.compareDocumentPosition(orientationDefaults) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    // No engineering words in the default view of the page.
+    expect(document.body.textContent).not.toMatch(
+      /Document bundle|Parallel steps|Sequential steps|validation batch/,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Models" }));
+    expect(screen.getByLabelText("Default provider")).toBeVisible();
+    expect(screen.getByLabelText("Local API key")).toBeInTheDocument();
+    expect(screen.queryByText("Review models")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Model calls at once"),
+    ).not.toBeInTheDocument();
     const navigation = screen.getByRole("navigation", {
       name: "Settings categories",
     });
-    expect(within(navigation).getAllByRole("button")).toHaveLength(9);
     expect(
       within(navigation)
         .getAllByRole("button")
-        .slice(0, 2)
         .map((item) => item.textContent),
-    ).toEqual(["General", "About you"]);
-    expect(
-      within(navigation).getByRole("button", { name: "Models" }),
-    ).toBeVisible();
+    ).toEqual([
+      "General",
+      "Models",
+      "About you",
+      "Conversations",
+      "Reviews",
+      "Dashboard sources",
+      "Data & Storage",
+      "Notifications",
+      "Advanced",
+      "About Pipeline",
+    ]);
     expect(
       within(navigation).getByRole("button", { name: "Models" }),
     ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.queryByLabelText("Maximum saved reports"),
-    ).not.toBeInTheDocument();
-    expect(
       screen.queryByRole("radio", { name: /^Selected model/ }),
     ).not.toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith("get_settings");
+  });
+
+  it("gives every section a description and keeps jump links on the page", async () => {
+    mockLoad(makeSettings());
+    const user = userEvent.setup();
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    await screen.findByLabelText("Model calls at once");
+    const jump = screen.getByRole("navigation", { name: "Reviews sections" });
+    await user.click(
+      within(jump).getByRole("button", { name: "Review history" }),
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Reviews" }),
+    ).toBeVisible();
+    for (const section of SECTION_ORDER)
+      expect(SECTION_INFO[section].description, section).toMatch(/\.$/);
   });
 
   it("preserves pending edits while moving between providers and workflow defaults", async () => {
@@ -162,21 +215,24 @@ describe("SettingsPage navigation", () => {
         onThemeChange={() => {}}
       />,
     );
-    await user.selectOptions(
-      await screen.findByLabelText("Step time limit"),
-      "1800",
+    await chooseOption(
+      user,
+      await screen.findByRole("combobox", { name: "Step time limit" }),
+      "30 minutes",
     );
     await user.click(
       within(
         screen.getByRole("navigation", { name: "Settings categories" }),
       ).getByRole("button", { name: "Models" }),
     );
-    await user.type(screen.getByLabelText("Local API Key"), "test-token");
+    await user.type(screen.getByLabelText("Local API key"), "test-token");
     await user.click(
-      screen.getByRole("button", { name: "Save Local API Key" }),
+      screen.getByRole("button", { name: "Save Local API key" }),
     );
     await user.click(screen.getByRole("button", { name: "Reviews" }));
-    expect(screen.getByLabelText("Step time limit")).toHaveValue("1800");
+    expect(
+      selectValue(screen.getByRole("combobox", { name: "Step time limit" })),
+    ).toBe("1800");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         expectedLocalBaseUrl: makeSettings().local_base_url,
@@ -290,7 +346,7 @@ describe("SettingsPage navigation", () => {
       )
         .filter((entry) => entry.section === "providers")
         .map((entry) => entry.target);
-      expect(targets.includes("Reviews Codex backend")).toBe(mode !== "api");
+      expect(targets.includes("Reviews connection")).toBe(mode !== "api");
       for (const target of targets)
         expect(
           document.getElementById(target) ??
@@ -310,6 +366,7 @@ describe("SettingsPage navigation", () => {
       "storage",
       "notifications",
       "advanced",
+      "pipeline",
     ];
     const graphics = [
       paddleEngine({ installed: true }),
@@ -405,7 +462,7 @@ describe("SettingsPage navigation", () => {
       await waitFor(() =>
         expect(
           screen.getByRole("combobox", {
-            name: "PaddleOCR-VL processor cores",
+            name: "Processor cores",
           }),
         ).toHaveFocus(),
       );
@@ -435,7 +492,7 @@ describe("SettingsPage navigation", () => {
       mockLoad(makeSettings());
       router.init({ page: "settings", section: "providers" });
       render(<Routed />);
-      const key = await screen.findByLabelText("Gemini API Key");
+      const key = await screen.findByLabelText("Gemini API key");
       await userEvent.type(key, "sk-unsaved");
       await waitFor(() => expect(key).toHaveValue("sk-unsaved"));
       return key;
@@ -449,8 +506,13 @@ describe("SettingsPage navigation", () => {
       });
       await waitFor(() =>
         expect(confirmDialog).toHaveBeenCalledWith(
-          "This section has unfinished changes. Leave this section anyway?",
-          { confirmLabel: "Leave section" },
+          expect.any(String),
+          expect.objectContaining({
+            title: "Discard unsaved changes?",
+            confirmLabel: "Discard changes",
+            cancelLabel: "Keep editing",
+            destructive: true,
+          }),
         ),
       );
       await waitFor(() =>
@@ -459,7 +521,7 @@ describe("SettingsPage navigation", () => {
           section: "providers",
         }),
       );
-      expect(screen.getByLabelText("Gemini API Key")).toBe(key);
+      expect(screen.getByLabelText("Gemini API key")).toBe(key);
       expect(key).toHaveValue("sk-unsaved");
       expect(confirmDialog).toHaveBeenCalledOnce();
     });
@@ -471,7 +533,7 @@ describe("SettingsPage navigation", () => {
         await router.navigate({ page: "settings", section: "storage" });
       });
       await waitFor(() =>
-        expect(screen.queryByLabelText("Gemini API Key")).toBeNull(),
+        expect(screen.queryByLabelText("Gemini API key")).toBeNull(),
       );
       expect(router.route).toEqual({ page: "settings", section: "storage" });
     });

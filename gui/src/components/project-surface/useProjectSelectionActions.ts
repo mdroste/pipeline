@@ -128,7 +128,7 @@ export function useProjectSelectionActions({
           expectedChecks: [],
         });
         setTaskId(task.id);
-        // A revision continues in Review edits. An action item leaves the
+        // A revision continues in Assistant edits. An action item leaves the
         // reader in place, so several passages can be marked up in a row.
         if (action === "revision") setTab("edits");
         else

@@ -21,10 +21,23 @@ pub(crate) fn request_provider_label(provider: &str, transport: &str) -> &'stati
     crate::model_catalog::model_chooser(provider, transport)
 }
 
+/// 356343 → "356,343", for console lines.
+fn thousands(value: usize) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 pub(crate) fn request_effort(
     provider: &str,
     transport: &str,
-    model: &str,
+    _model: &str,
     _settings: &crate::settings::Settings,
     overrides: &LlmOverrides<'_>,
 ) -> String {
@@ -36,15 +49,77 @@ pub(crate) fn request_effort(
         // Name who decides, so an unset level never reads as a bare "default".
         return format!("{} default", request_provider_label(provider, transport));
     }
-    if provider == "claude" && transport == "api" {
-        if model.starts_with("claude-haiku") {
-            return "Not sent (unsupported by model)".to_string();
-        }
-        if !matches!(configured, "low" | "medium" | "high" | "max") {
-            return "Not sent (unsupported value)".to_string();
-        }
+    // The same rule the Anthropic encoder applies. A level the model does not
+    // list never reaches here: the dispatcher drops it first.
+    if provider == "claude"
+        && transport == "api"
+        && crate::connections::thinking::anthropic_config(configured).is_none()
+    {
+        return "Not sent (unsupported value)".to_string();
     }
     configured.to_string()
+}
+
+/// The console line for one request. It is written before sign-in checks
+/// and admission, so it names the request rather than claiming it was sent,
+/// and counts everything the call carries: prompt, instructions and shared
+/// context.
+fn request_summary(
+    destination: &str,
+    model: &str,
+    effort: &str,
+    prompt_chars: usize,
+    system_prompt_chars: usize,
+    shared_context_chars: usize,
+) -> String {
+    let characters = prompt_chars
+        .saturating_add(system_prompt_chars)
+        .saturating_add(shared_context_chars);
+    format!(
+        "Request to {destination} · model {model} · effort {effort} · {} characters",
+        thousands(characters)
+    )
+}
+
+/// Whether the Anthropic catalog lists `effort` for this call's model. The
+/// encoder refuses an unlisted level, so a Review call sends the provider's
+/// default instead, as the dispatcher already does when its own resolution
+/// lists other levels. When the catalog can't be read, or doesn't know the
+/// model, the level stays and the encoder reports the real problem.
+async fn anthropic_lists_effort(
+    settings: &crate::settings::Settings,
+    model: Option<&str>,
+    effort: &str,
+) -> bool {
+    let model = crate::pipeline::api_anthropic::resolve_model(settings, model);
+    let catalog = crate::cancellation::await_or_cancel(
+        crate::model_catalog::discover_connection(
+            crate::connections::ConnectionId::AnthropicApi,
+            settings,
+            false,
+        ),
+        None,
+    )
+    .await;
+    let Ok(Ok(catalog)) = catalog else {
+        return true;
+    };
+    catalog_lists_effort(&catalog.models, &model, effort)
+}
+
+/// The encoder's rule for one catalog: a known model must list the level.
+fn catalog_lists_effort(
+    models: &[crate::model_catalog::ModelCatalogEntry],
+    model: &str,
+    effort: &str,
+) -> bool {
+    models
+        .iter()
+        .find(|entry| entry.id == model)
+        .is_none_or(|entry| {
+            crate::connections::capabilities::effort(entry, effort)
+                == crate::connections::capabilities::Support::Supported
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -116,9 +191,25 @@ pub async fn call_llm(
                 }
             }
         }
+        let connection = crate::connections::ConnectionId::for_review(provider, &settings)?;
+        if connection == crate::connections::ConnectionId::AnthropicApi {
+            if let Some(effort) = effective_overrides
+                .effort
+                .filter(|effort| !effort.trim().is_empty())
+            {
+                if !anthropic_lists_effort(&settings, effective_overrides.model, effort).await {
+                    crate::pipeline::logging::emit(
+                        app,
+                        format!(
+                            "{label}: this model doesn't list {effort} thinking; the request uses Anthropic's default"
+                        ),
+                    );
+                    effective_overrides.effort = None;
+                }
+            }
+        }
         let overrides = &effective_overrides;
 
-        let connection = crate::connections::ConnectionId::for_review(provider, &settings)?;
         let transport = connection.legacy_transport();
         // CLI Automatic sends no model flag, so the CLI picks. Name the model
         // it is expected to pick (from its model list or an earlier call) and
@@ -190,10 +281,21 @@ pub async fn call_llm(
                 _ => overrides.max_output_tokens,
             }
         };
-        let summary = format!(
-            "LLM request · {provider_label} {} · model {model_text} · effort {effort} · \
-             {prompt_chars} prompt characters",
-            transport.to_ascii_uppercase(),
+        // Name the service, not the transport: subscription tools read as
+        // "Codex" or "Claude Code", hosted APIs as "OpenAI API".
+        let destination =
+            if transport == "api" && matches!(provider, "claude" | "codex" | "antigravity") {
+                format!("{provider_label} API")
+            } else {
+                provider_label.to_string()
+            };
+        let summary = request_summary(
+            &destination,
+            &model_text,
+            &effort,
+            prompt_chars,
+            system_prompt_chars,
+            shared_context_chars,
         );
         crate::pipeline::logging::emit_request(
             app,
@@ -389,11 +491,13 @@ pub async fn call_llm(
         result
     });
     let observed: BoxedProviderFuture<'_> = Box::pin(async move {
+        let started = std::time::Instant::now();
         let result = operation.await;
-        match &result {
-            Ok(text) => crate::pipeline::logging::emit_response(app, text, "complete"),
-            Err(error) => crate::pipeline::logging::emit_response(app, error, "error"),
-        }
+        let outcome = match &result {
+            Ok(text) => Ok(text.as_str()),
+            Err(error) => Err(error.as_str()),
+        };
+        crate::pipeline::logging::emit_finished(app, outcome, started.elapsed());
         result
     });
     crate::pipeline::logging::with_session(session_id, label, observed).await
@@ -421,5 +525,62 @@ fn note_cli_choice(
             ),
         ),
         None => crate::pipeline::logging::emit(app, format!("{label}: {chooser} chose {reported}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The line is written before admission and counts the shared context,
+    /// which for a Paper Review step is most of what is sent.
+    #[test]
+    fn request_line_names_the_request_and_counts_everything_sent() {
+        assert_eq!(
+            super::request_summary("OpenAI API", "gpt-5.6", "high", 2_000, 500, 300_000),
+            "Request to OpenAI API · model gpt-5.6 · effort high · 302,500 characters"
+        );
+    }
+
+    /// A Claude API step that inherits a thinking level its model doesn't list
+    /// (Haiku lists none) runs on the provider's default instead of being
+    /// refused; a listed level, xhigh included, is kept.
+    #[test]
+    fn an_unlisted_anthropic_thinking_level_is_dropped_not_refused() {
+        let entry = |id: &str, efforts: &[&str]| crate::model_catalog::ModelCatalogEntry {
+            id: id.into(),
+            supported_efforts: efforts.iter().map(|effort| effort.to_string()).collect(),
+            ..Default::default()
+        };
+        let models = [
+            entry("claude-haiku-4-5", &[]),
+            entry(
+                "claude-opus-5-5",
+                &["low", "medium", "high", "xhigh", "max"],
+            ),
+        ];
+        assert!(!super::catalog_lists_effort(
+            &models,
+            "claude-haiku-4-5",
+            "high"
+        ));
+        assert!(super::catalog_lists_effort(
+            &models,
+            "claude-opus-5-5",
+            "xhigh"
+        ));
+        assert!(!super::catalog_lists_effort(
+            &models,
+            "claude-opus-5-5",
+            "minimal"
+        ));
+        // An unknown model keeps the level; the encoder explains the problem.
+        assert!(super::catalog_lists_effort(&models, "claude-new", "high"));
+    }
+
+    #[test]
+    fn console_counts_group_digits() {
+        assert_eq!(super::thousands(0), "0");
+        assert_eq!(super::thousands(999), "999");
+        assert_eq!(super::thousands(7_693), "7,693");
+        assert_eq!(super::thousands(1_356_343), "1,356,343");
     }
 }

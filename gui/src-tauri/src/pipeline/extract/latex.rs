@@ -9,6 +9,40 @@ pub(super) struct LatexReference {
     /// up at the project root by that name, so staging records a root-level
     /// alias for graphicspath rewrites and chapter-file references.
     alias: Option<String>,
+    lookup: Lookup,
+}
+
+/// Where a relative name is looked up first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lookup {
+    /// Graphics, bibliographies, packages and listings: the including file's
+    /// folder, then the project root.
+    Nearby,
+    /// `\input`, `\include` and `\subfile`: TeX reads names from the
+    /// project root, so a stale copy beside a chapter file must not win.
+    /// Inside a file brought in by the import package, its own folder.
+    Input,
+    /// `\import`, `\inputfrom`, `\includefrom`: the folder is named from the
+    /// project root, and the imported file reads names from its own folder.
+    Import,
+    /// `\subimport`: the folder is named from the including file's folder.
+    SubImport,
+}
+
+impl LatexReference {
+    /// True when the including file's folder is searched before the root.
+    fn nearby_first(&self, including_imported: bool) -> bool {
+        match self.lookup {
+            Lookup::Nearby | Lookup::SubImport => true,
+            Lookup::Input => including_imported,
+            Lookup::Import => false,
+        }
+    }
+
+    /// The target reads its own relative names from its folder.
+    fn imports(&self) -> bool {
+        matches!(self.lookup, Lookup::Import | Lookup::SubImport)
+    }
 }
 
 /// `\includegraphics` in every form TeX accepts. Staging and the bundle must
@@ -82,6 +116,11 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
         recursive: bool,
         comma_separated: bool,
     ) {
+        let lookup = if extensions == ["tex"] {
+            Lookup::Input
+        } else {
+            Lookup::Nearby
+        };
         let regex = crate::regex_cache::regex(pattern);
         for captures in regex.captures_iter(content) {
             let Some(value) = captures.get(capture) else {
@@ -108,6 +147,7 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
                     recursive,
                     // Graphics keep their authored name for root lookups.
                     alias: extensions.contains(&"png").then(|| target.to_string()),
+                    lookup,
                 })
             }));
         }
@@ -167,17 +207,18 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
                 default_extensions: &["pdf", "png", "jpg", "jpeg", "webp", "eps", "svg"],
                 recursive: false,
                 alias: Some(target.to_string()),
+                lookup: Lookup::Nearby,
             });
         }
     }
     let import = crate::regex_cache::regex(
-        r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}",
+        r"\\(import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}",
     );
     for capture in import.captures_iter(&visible) {
-        let Some(directory) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
+        let Some(directory) = capture.get(2).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
-        let Some(file) = capture.get(2).map(|value| tex_file_name(value.as_str())) else {
+        let Some(file) = capture.get(3).map(|value| tex_file_name(value.as_str())) else {
             continue;
         };
         if directory.contains('#')
@@ -196,6 +237,11 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
             default_extensions: &["tex"],
             recursive: true,
             alias: None,
+            lookup: if &capture[1] == "subimport" {
+                Lookup::SubImport
+            } else {
+                Lookup::Import
+            },
         });
     }
     for target in bibliography_targets(&visible) {
@@ -205,6 +251,7 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
                 default_extensions: &["bib"],
                 recursive: false,
                 alias: None,
+                lookup: Lookup::Nearby,
             });
         }
     }
@@ -259,6 +306,7 @@ pub(super) fn latex_references(content: &str) -> Vec<LatexReference> {
                 default_extensions: &["sty"],
                 recursive: true,
                 alias: None,
+                lookup: Lookup::Nearby,
             });
         }
     }
@@ -304,9 +352,48 @@ pub(super) enum ResolvedLatexReference {
     External(PathBuf),
 }
 
+/// Resolve a reference from a file in `current_dir`. `including_imported`
+/// says that file came in through the import package.
 pub(super) fn resolve_latex_reference(
     reference: &LatexReference,
     current_dir: &Path,
+    project_root: &Path,
+    including_imported: bool,
+) -> Option<ResolvedLatexReference> {
+    let bases = if reference.nearby_first(including_imported) {
+        [current_dir, project_root]
+    } else {
+        [project_root, current_dir]
+    };
+    resolve_from(reference, &bases, project_root)
+}
+
+/// A different project file the other lookup order would have read, so
+/// staging can say which of two same-named sources the review used.
+fn shadowed_source(
+    reference: &LatexReference,
+    current_dir: &Path,
+    project_root: &Path,
+    including_imported: bool,
+    chosen: &Path,
+) -> Option<PathBuf> {
+    if reference.lookup == Lookup::Nearby || current_dir == project_root {
+        return None;
+    }
+    let other = if reference.nearby_first(including_imported) {
+        project_root
+    } else {
+        current_dir
+    };
+    match resolve_from(reference, &[other], project_root)? {
+        ResolvedLatexReference::Internal(path) if path != chosen => Some(path),
+        _ => None,
+    }
+}
+
+fn resolve_from(
+    reference: &LatexReference,
+    bases: &[&Path],
     project_root: &Path,
 ) -> Option<ResolvedLatexReference> {
     let raw = Path::new(&reference.target);
@@ -323,7 +410,7 @@ pub(super) fn resolve_latex_reference(
     }
     // A match inside the selected directory always wins over an equally
     // valid resolution outside it.
-    for base in [current_dir, project_root] {
+    for base in bases {
         for relative in &relative_candidates {
             let candidate = base.join(relative);
             let Ok(canonical) = candidate.canonicalize() else {
@@ -334,7 +421,7 @@ pub(super) fn resolve_latex_reference(
             }
         }
     }
-    for base in [current_dir, project_root] {
+    for base in bases {
         for relative in &relative_candidates {
             let candidate = base.join(relative);
             let Ok(canonical) = candidate.canonicalize() else {
@@ -349,6 +436,21 @@ pub(super) fn resolve_latex_reference(
         }
     }
     None
+}
+
+/// The project files a top-level document includes, for ranking candidate
+/// main files by how much source each one actually reads.
+pub(super) fn resolved_source_includes(content: &str, project_root: &Path) -> Vec<PathBuf> {
+    latex_references(content)
+        .into_iter()
+        .filter(|reference| reference.default_extensions == ["tex"])
+        .filter_map(|reference| {
+            match resolve_latex_reference(&reference, project_root, project_root, false) {
+                Some(ResolvedLatexReference::Internal(path)) => Some(path),
+                _ => None,
+            }
+        })
+        .collect()
 }
 
 pub(super) fn copy_scoped_source_file(
@@ -399,33 +501,60 @@ pub(super) fn copy_scoped_source_file(
             )
         })?;
     let mut limited = std::io::Read::take(&mut input, per_file_cap + 1);
-    let copied = std::io::copy(&mut limited, &mut output).map_err(|error| {
-        format!(
-            "Failed to stage '{}': {error}",
-            crate::file_viewer::display_path(source)
-        )
-    })?;
-    if copied > per_file_cap {
-        return Err(format!(
-            "Source file '{}' exceeds the {} MB staging limit",
-            crate::file_viewer::display_path(source),
-            per_file_cap / (1024 * 1024)
-        ));
-    }
-    if copied != size {
-        return Err(format!(
-            "Source file '{}' changed while it was being staged",
-            crate::file_viewer::display_path(source)
-        ));
-    }
+    let copied = std::io::copy(&mut limited, &mut output)
+        .map_err(|error| {
+            format!(
+                "Failed to stage '{}': {error}",
+                crate::file_viewer::display_path(source)
+            )
+        })
+        .and_then(|copied| {
+            if copied > per_file_cap {
+                Err(format!(
+                    "Source file '{}' exceeds the {} MB staging limit",
+                    crate::file_viewer::display_path(source),
+                    per_file_cap / (1024 * 1024)
+                ))
+            } else if copied != size {
+                Err(format!(
+                    "Source file '{}' changed while it was being staged",
+                    crate::file_viewer::display_path(source)
+                ))
+            } else {
+                Ok(copied)
+            }
+        });
+    let copied = match copied {
+        Ok(copied) => copied,
+        Err(error) => {
+            // Never leave a partial copy that a later read could mistake
+            // for the staged file.
+            drop(output);
+            let _ = fs::remove_file(destination);
+            return Err(error);
+        }
+    };
     *total_bytes = total_bytes.saturating_add(copied);
     Ok(())
 }
 
+#[cfg(test)]
 pub(super) fn stage_latex_project(
     main_file: &Path,
     project_root: &Path,
     destination_root: &Path,
+) -> Result<(), String> {
+    stage_latex_closure(main_file, project_root, destination_root, Vec::new())
+}
+
+/// Stage `main_file`'s bounded closure. `also_found` names the other
+/// documents of a selected folder, recorded so later reads can say what the
+/// folder held besides the chosen file.
+fn stage_latex_closure(
+    main_file: &Path,
+    project_root: &Path,
+    destination_root: &Path,
+    also_found: Vec<String>,
 ) -> Result<(), String> {
     let main_file = main_file.canonicalize().map_err(|error| {
         format!(
@@ -454,11 +583,14 @@ pub(super) fn stage_latex_project(
         assets.push_back(compiled_bibliography);
     }
     let mut visited = HashSet::new();
+    // Sources brought in by the import package read names from their folder.
+    let mut imported = HashSet::new();
     let mut total_bytes = 0u64;
     let mut skipped = Vec::new();
     let mut over_limit = Vec::new();
     let mut source_map = staged::SourceMap {
         main: main_file.strip_prefix(&project_root).unwrap().into(),
+        also_found,
         ..Default::default()
     };
     loop {
@@ -511,12 +643,25 @@ pub(super) fn stage_latex_project(
             Ok(relative) => destination_root.join(relative),
             Err(_) => external_staging_destination(&source, &project_root, destination_root)?,
         };
-        copy_scoped_source_file(
+        if let Err(error) = copy_scoped_source_file(
             &source,
             &destination,
             &mut total_bytes,
             MAX_SCOPED_SOURCE_FILE_BYTES,
-        )?;
+        ) {
+            // Text the Review reads must stage. A figure, bibliography or
+            // other asset that cannot be read (no permission, an offline
+            // cloud placeholder) costs only that file, as it would in a
+            // folder Review.
+            if recurse {
+                return Err(error);
+            }
+            push_warning(
+                &mut skipped,
+                format!("Skipped a referenced file that could not be staged: {error}"),
+            );
+            continue;
+        }
         if !recurse {
             continue;
         }
@@ -525,11 +670,44 @@ pub(super) fn stage_latex_project(
             Err(_) => continue,
         };
         let current_dir = source.parent().unwrap_or(&project_root);
+        let including_imported = imported.contains(&source);
         for reference in latex_references(&content) {
-            match resolve_latex_reference(&reference, current_dir, &project_root) {
+            match resolve_latex_reference(
+                &reference,
+                current_dir,
+                &project_root,
+                including_imported,
+            ) {
                 Some(
                     ResolvedLatexReference::Internal(path) | ResolvedLatexReference::External(path),
                 ) => {
+                    if let Some(unused) = shadowed_source(
+                        &reference,
+                        current_dir,
+                        &project_root,
+                        including_imported,
+                        &path,
+                    ) {
+                        let relative = |file: &Path| {
+                            file.strip_prefix(&project_root)
+                                .unwrap_or(file)
+                                .display()
+                                .to_string()
+                        };
+                        push_warning(
+                            &mut skipped,
+                            format!(
+                                "Two files match '{}' in {}: the Review reads {}, as TeX does, not {}.",
+                                reference.target,
+                                relative(&source),
+                                relative(&path),
+                                relative(&unused)
+                            ),
+                        );
+                    }
+                    if reference.imports() {
+                        imported.insert(path.clone());
+                    }
                     let mapped = match path.strip_prefix(&project_root) {
                         Ok(relative) => destination_root.join(relative),
                         Err(_) => {
@@ -666,10 +844,14 @@ pub(crate) fn stage_selected_source(
         });
     }
 
+    // A folder that could mean several documents stops here: the
+    // researcher selects the main file rather than Pipeline guessing.
     let latex_main = if selected.is_dir() {
-        find_main_tex(selected)
+        select_main_tex(selected)
+            .chosen()?
+            .map(|choice| (choice.main, choice.others))
     } else if ext_eq(selected, "tex") {
-        Some(selected.to_path_buf())
+        Some((selected.to_path_buf(), Vec::new()))
     } else {
         None
     };
@@ -680,13 +862,13 @@ pub(crate) fn stage_selected_source(
             crate::file_viewer::display_path(&destination_root)
         )
     })?;
-    if let Some(main_file) = latex_main {
+    if let Some((main_file, also_found)) = latex_main {
         let project_root = if selected.is_dir() {
             selected
         } else {
             parent_or_current_dir(selected)
         };
-        stage_latex_project(&main_file, project_root, &destination_root)?;
+        stage_latex_closure(&main_file, project_root, &destination_root, also_found)?;
         return Ok(ScopedSourceContext {
             source_path: Some(destination_root.clone()),
             read_root: Some(destination_root),
@@ -846,9 +1028,21 @@ fn expand_latex_includes(
             )
         };
         let include_name = include_name.as_str();
-        let mut include_path = parent.join(include_name);
-        if include_path.extension().is_none() {
-            include_path.set_extension("tex");
+        let with_extension = |base: &Path| {
+            let mut path = base.join(include_name);
+            if path.extension().is_none() {
+                path.set_extension("tex");
+            }
+            path
+        };
+        // Uncaptured sources follow TeX: `\input` names come from the project
+        // root first. Captured ones follow the map staging recorded.
+        let mut include_path = with_extension(parent);
+        if cap.get(1).or(cap.get(4)).is_some() {
+            let from_root = with_extension(root_dir);
+            if from_root.is_file() {
+                include_path = from_root;
+            }
         }
 
         // Includes inside the selected directory are always allowed. A target
@@ -946,93 +1140,4 @@ fn expand_latex_includes(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bare_input_is_expanded_and_staged_like_a_braced_one() {
-        let project = tempfile::tempdir().unwrap();
-        fs::create_dir(project.path().join("tables")).unwrap();
-        fs::write(
-            project.path().join("main.tex"),
-            "Start\n\\input tables/t1\nMiddle\n% \\input stale\n\\input missing.tex\n{\\input t2.tex}\n",
-        )
-        .unwrap();
-        fs::write(project.path().join("tables/t1.tex"), "TABLE ONE\n").unwrap();
-        fs::write(project.path().join("t2.tex"), "TABLE TWO\n").unwrap();
-        fs::write(project.path().join("stale.tex"), "STALE\n").unwrap();
-
-        let mut warnings = Vec::new();
-        let root = project.path().canonicalize().unwrap();
-        let text = extract_latex(&project.path().join("main.tex"), &root, &mut warnings).unwrap();
-        assert!(text.contains("TABLE ONE"), "{text}");
-        assert!(text.contains("TABLE TWO"), "{text}");
-        assert!(!text.contains("STALE"), "{text}");
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains("missing.tex") && warning.contains("not found")),
-            "{warnings:?}"
-        );
-
-        let staged = tempfile::tempdir().unwrap();
-        stage_latex_project(&project.path().join("main.tex"), &root, staged.path()).unwrap();
-        assert!(staged.path().join("tables/t1.tex").is_file());
-        assert!(staged.path().join("t2.tex").is_file());
-        assert!(!staged.path().join("stale.tex").exists());
-    }
-
-    #[test]
-    fn a_quoted_include_is_expanded_from_the_captured_project() {
-        let project = tempfile::tempdir().unwrap();
-        fs::create_dir(project.path().join("chapters")).unwrap();
-        fs::write(
-            project.path().join("main.tex"),
-            "\\documentclass{article}\n\\input{\"chapters/Chapter 1\"}\n",
-        )
-        .unwrap();
-        fs::write(
-            project.path().join("chapters/Chapter 1.tex"),
-            "CHAPTER ONE TEXT\n",
-        )
-        .unwrap();
-        let captured = tempfile::tempdir().unwrap();
-        let root = project.path().canonicalize().unwrap();
-        stage_latex_project(&root.join("main.tex"), &root, captured.path()).unwrap();
-        let captured = captured.path().canonicalize().unwrap();
-        let main = staged::main_file(&captured).unwrap().unwrap();
-        let mut warnings = Vec::new();
-        let text = extract_latex(&main, &captured, &mut warnings).unwrap();
-        assert!(text.contains("CHAPTER ONE TEXT"), "{text}");
-        assert!(
-            !warnings.iter().any(|warning| warning.contains("not found")),
-            "{warnings:?}"
-        );
-    }
-
-    #[test]
-    fn include_fan_out_stops_at_the_visit_budget() {
-        let project = tempfile::tempdir().unwrap();
-        for level in 0..10 {
-            let include = format!("\\input{{f{}}}", level + 1);
-            fs::write(
-                project.path().join(format!("f{level}.tex")),
-                include.repeat(4),
-            )
-            .unwrap();
-        }
-        fs::write(project.path().join("f10.tex"), "leaf").unwrap();
-        let root = project.path().canonicalize().unwrap();
-        let started = std::time::Instant::now();
-        let mut warnings = Vec::new();
-        let text = extract_latex(&root.join("f0.tex"), &root, &mut warnings).unwrap();
-        assert!(started.elapsed() < std::time::Duration::from_secs(30));
-        assert!(text.contains("leaf"));
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains("stopped after 4096 included files")),
-            "{warnings:?}"
-        );
-    }
-}
+mod tests;

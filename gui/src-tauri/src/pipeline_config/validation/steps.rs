@@ -149,6 +149,7 @@ fn schema_selects_array(schema: &serde_json::Value, pointer: &str) -> bool {
 pub fn validate_workflow_semantics(steps: &[StepConfig]) -> Result<(), String> {
     for step in steps {
         validate_analyzer_step(step)?;
+        crate::findings::review::validate(step, steps)?;
         if step.phase == Phase::Sequential && step.agents.len() > 1 {
             return Err(format!(
                 "Sequential step '{}' selects multiple agents, but sequential multi-agent execution is unsupported.",

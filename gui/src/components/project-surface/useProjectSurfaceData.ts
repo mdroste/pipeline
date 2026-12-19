@@ -56,7 +56,9 @@ export function useProjectSurfaceData(
       });
       if (request !== latestRead.current) return;
       setData(home);
-      setWorkspace(ws);
+      setWorkspace((current) =>
+        current?.id === ws.id && current.revision > ws.revision ? current : ws,
+      );
       setRevisionId(
         (current) =>
           current ??
@@ -69,6 +71,13 @@ export function useProjectSurfaceData(
     [workspaceId],
   );
   const refresh = useCallback(() => read(true), [read]);
+  useEffect(
+    () =>
+      appEvents.on("projects-changed", ({ updated }) => {
+        if (updated?.id === workspaceId) setWorkspace(updated);
+      }),
+    [workspaceId],
+  );
   const shown = useRef(false);
   useEffect(() => {
     // Load on first display and reconcile any changes made while hidden.

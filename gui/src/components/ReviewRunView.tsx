@@ -2,8 +2,10 @@ import PageHeader from "../ui/PageHeader";
 import WorkStatus from "../ui/WorkStatus";
 import type { ReactNode } from "react";
 import ReportIssueLink from "./ReportIssueLink";
+import WorkspaceMenu from "./WorkspaceMenu";
+import { paddleAction } from "./review-run/paddleAction";
 import ReviewRunWorkspace from "./review-run/ReviewRunWorkspace";
-import { Button, EmptyState, Spinner } from "../ui";
+import { Button, EmptyState, MenuItem, Notice, Spinner, Tooltip } from "../ui";
 import type {
   LogEntry,
   PassTiming,
@@ -14,7 +16,7 @@ import type {
 } from "../lib/reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
 import type { QueuedRun } from "../lib/reviewTypes";
-import { queuedExplanation } from "../lib/reviewRuns";
+import { queuedExplanation, reviewRunState } from "../lib/reviewRuns";
 import { showsRunWorkspace } from "../lib/runInspector";
 
 interface Props {
@@ -40,6 +42,10 @@ interface Props {
   onConnections?: () => void;
   onOpenHistory: (runId?: string) => void;
 }
+
+/** What stopping a review leaves alone, for the Stop review button. */
+const STOP_REVIEW_NOTE =
+  "Stopping this review doesn’t stop other work in your projects.";
 
 /** Centers short content; content taller than the view starts at its top so
  *  the surrounding scroller can reach all of it. */
@@ -71,7 +77,7 @@ function ReviewRunBody({
   usage,
   allowPassCancellation = true,
   onOpenHistory,
-  onNewReview,
+  onConnections,
 }: Props) {
   if (!run) {
     return (
@@ -79,12 +85,7 @@ function ReviewRunBody({
         title="This review is no longer listed."
         description="Look for the finished report in Review history."
         action={
-          <div className="flex gap-2">
-            <Button onClick={() => onOpenHistory()}>Open review history</Button>
-            <Button variant="primary" onClick={onNewReview}>
-              New review
-            </Button>
-          </div>
+          <Button onClick={() => onOpenHistory()}>Open review history</Button>
         }
       />
     );
@@ -96,12 +97,12 @@ function ReviewRunBody({
         <div className="flex flex-col items-center text-center">
           <span
             aria-hidden="true"
-            className="h-9 w-9 rounded-full border-2 border-dashed border-gray-300 dark:border-neutral-600"
+            className="h-9 w-9 rounded-full border-2 border-dashed border-line-strong"
           />
 
-          <p className="mt-2 text-sm leading-6 text-gray-500 dark:text-neutral-400">
+          <p className="mt-2 text-sm leading-6 text-ink-muted">
             {queuedExplanation(run, runs, limit)} You can keep working or set up
-            another review; this one stays in All activity until it finishes.
+            another review; this one stays in Activity until it finishes.
           </p>
         </div>
       </Centered>
@@ -116,7 +117,7 @@ function ReviewRunBody({
         title={`${run.label} finished.`}
         description={
           resultError
-            ? `Could not load the report: ${resultError}`
+            ? `Couldn’t load the report. ${resultError}`
             : "Its report is saved in Review history."
         }
         action={
@@ -127,7 +128,6 @@ function ReviewRunBody({
             <Button
               variant="primary"
               onClick={() => onOpenHistory(run.runId ?? undefined)}
-              data-review-tour="open-report"
             >
               Open report
             </Button>
@@ -151,6 +151,7 @@ function ReviewRunBody({
         logs={logs}
         usage={usage}
         allowPassCancellation={allowPassCancellation}
+        onModelSettings={onConnections}
       />
     );
 
@@ -158,28 +159,50 @@ function ReviewRunBody({
   // history; show its outcome without inventing which stages finished.
   return (
     <Centered>
-      {state.kind === "error" && (
-        <div
-          role={run.status === "cancelled" ? "status" : "alert"}
-          className={
-            run.status === "cancelled"
-              ? "rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm leading-5 text-gray-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300"
-              : "rounded-lg border border-danger bg-danger-soft px-3 py-2.5 text-sm leading-5 text-danger"
-          }
-        >
-          {state.message}
-          {run.status !== "cancelled" && <ReportIssueLink />}
-        </div>
-      )}
+      {state.kind === "error" &&
+        (run.status === "cancelled" ? (
+          <Notice role="status">{state.message}</Notice>
+        ) : (
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn’t finish this review."
+            action={
+              run.runId && (
+                <Button size="sm" onClick={() => onOpenHistory(run.runId!)}>
+                  Open saved outputs
+                </Button>
+              )
+            }
+          >
+            <p>{state.message}</p>
+            <ReportIssueLink />
+          </Notice>
+        ))}
     </Centered>
   );
 }
 
 export default function ReviewRunView(props: Props) {
   const run = props.run;
+  const parsing = run && paddleAction(run);
   const failed = run && (run.status === "failed" || run.status === "cancelled");
   const running =
     run && !failed && run.status !== "queued" && run.status !== "done";
+  // One action on the header, the rest in its ⋯ menu. A stopped or failed
+  // review's other recovery steps sit with its message in the Now view.
+  const savedRunId = run && (failed || run.status === "done") && run.runId;
+  const mainAction = !run ? null : run.status === "queued" ? (
+    <Button onClick={props.onCancel}>Remove from queue</Button>
+  ) : running && !parsing ? (
+    <Tooltip label={STOP_REVIEW_NOTE}>
+      <Button onClick={props.onCancel}>Stop review</Button>
+    </Tooltip>
+  ) : failed && run.runId && props.onResume ? (
+    <Button variant="primary" onClick={() => props.onResume!(run.runId!)}>
+      Resume unfinished steps
+    </Button>
+  ) : null;
   return (
     <section className="ui-layout-workspace flex h-full flex-col text-ink">
       <PageHeader
@@ -188,46 +211,30 @@ export default function ReviewRunView(props: Props) {
         action={
           run && (
             <>
-              <Button onClick={() => props.onOpenHistory()}>
-                Review history
-              </Button>
-              {run.status === "queued" && (
-                <Button onClick={props.onCancel}>Remove from queue</Button>
-              )}
-              {running && (
-                <Button
-                  onClick={props.onCancel}
-                  title="Project jobs keep running when you cancel a review."
-                >
-                  Cancel review
-                </Button>
-              )}
-              {failed && run.runId && props.onResume && (
-                <Button
-                  variant="primary"
-                  onClick={() => props.onResume!(run.runId!)}
-                >
-                  Resume unfinished steps
-                </Button>
-              )}
-              {failed && run.runId && (
-                <Button onClick={() => props.onOpenHistory(run.runId!)}>
-                  Open saved outputs
-                </Button>
-              )}
-              {failed && props.onConnections && (
-                <Button onClick={props.onConnections}>Model settings</Button>
-              )}
-              {run.status !== "done" && (
-                <Button
-                  variant={run.status === "queued" ? "primary" : "default"}
-                  onClick={props.onNewReview}
-                >
-                  {run.status === "queued"
-                    ? "Set up another review"
-                    : "Start a new review"}
-                </Button>
-              )}
+              {mainAction}
+              <WorkspaceMenu label="More review actions">
+                {savedRunId ? (
+                  <MenuItem onSelect={() => props.onOpenHistory(savedRunId)}>
+                    Open in Review history
+                  </MenuItem>
+                ) : (
+                  <MenuItem onSelect={() => props.onOpenHistory()}>
+                    Review history
+                  </MenuItem>
+                )}
+                {failed && props.onConnections && (
+                  <MenuItem onSelect={props.onConnections}>
+                    Model settings
+                  </MenuItem>
+                )}
+                {run.status !== "done" && (
+                  <MenuItem onSelect={props.onNewReview}>
+                    {run.status === "queued"
+                      ? "Set up another review"
+                      : "Start a new review"}
+                  </MenuItem>
+                )}
+              </WorkspaceMenu>
             </>
           )
         }
@@ -235,11 +242,29 @@ export default function ReviewRunView(props: Props) {
           props.run && (
             <>
               <span>{props.run.profileName || "Active review design"}</span>
-              <WorkStatus state={props.run.status} />
+              <WorkStatus state={reviewRunState(props.run)} />
             </>
           )
         }
       />
+      {parsing && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-3">
+          <p role="status" className="min-w-48 flex-1 text-sm text-ink-muted">
+            {run?.paddlePaused
+              ? "The Full Parser is paused. Current requests may finish. Other PDFs may have to wait."
+              : "The Full Parser is reading the PDF."}
+          </p>
+          <Button
+            onClick={parsing.run}
+            variant={run?.paddlePaused ? "primary" : "default"}
+          >
+            {parsing.label}
+          </Button>
+          <Tooltip label={STOP_REVIEW_NOTE}>
+            <Button onClick={props.onCancel}>Stop review</Button>
+          </Tooltip>
+        </div>
+      )}
       <div
         className={`min-h-0 flex-1 ${
           run && showsRunWorkspace(run, props.state, props.stageHistory)

@@ -43,6 +43,30 @@ export const noteKindLabel = (kind: string) =>
   NOTE_KINDS.find(([value]) => value === kind)?.[1] ??
   kind.replaceAll("_", " ");
 
+/** A note's state in the words every notes list uses. Suggested notes are
+ * the assistant's proposals; only Saved notes are the researcher's own. */
+const NOTE_STATES: Record<ResearchNote["state"], string> = {
+  proposed: "Suggested",
+  accepted: "Saved",
+  rejected: "Declined",
+  retired: "No longer current",
+};
+export const noteStateLabel = (state: string) =>
+  NOTE_STATES[state as ResearchNote["state"]] ?? state.replaceAll("_", " ");
+
+const EDIT_STATES: Record<string, string> = {
+  isolated: "In progress",
+  review: "Ready to review",
+  applied: "Accepted",
+  accepted: "Accepted",
+  rejected: "Discarded",
+  recovery_required: "Interrupted",
+  imported: "From the sender's computer; nothing changed here",
+};
+/** An assistant edit's state in plain words. */
+export const editStateLabel = (state: string) =>
+  EDIT_STATES[state] ?? state.replaceAll("_", " ");
+
 export const TASK_STATUSES: Array<[string, string]> = [
   ["open", "Open"],
   ["investigating", "In progress"],
@@ -73,10 +97,24 @@ export const versionLabel = (paper: PaperWithRevision) =>
   paper.revision
     ? `${paper.paper.title} · ${formatDate(paper.revision.capturedAt)}`
     : paper.paper.title;
-export const earlierVersionLabel = (revisionId: string) =>
-  `Earlier version · ${revisionId.slice(-8)}`;
-export const runLabel = (run: ResearchExecution) =>
-  `${run.adapter} · ${formatDate(run.endedAt ?? run.startedAt ?? run.createdAt)}`;
+/** A version that is no longer its document's latest, named by when it was
+ * saved. */
+export const earlierVersionLabel = (capturedAt?: string | null) =>
+  capturedAt ? `Version of ${formatDate(capturedAt)}` : "Earlier version";
+
+const RUN_OUTCOMES: Record<ResearchExecution["outcome"], string> = {
+  queued: "Waiting to start",
+  running: "Running",
+  completed: "Finished",
+  failed: "Failed",
+  interrupted: "Stopped",
+  timed_out: "Timed out",
+  outcome_unknown: "Result not known",
+};
+/** A run's outcome in plain words. */
+export const runOutcomeLabel = (outcome: string) =>
+  RUN_OUTCOMES[outcome as ResearchExecution["outcome"]] ??
+  outcome.replaceAll("_", " ");
 
 /** Ordered list of versions referenced by the project that no longer have a paper row. */
 export function earlierVersions(data: ProjectHome): string[] {

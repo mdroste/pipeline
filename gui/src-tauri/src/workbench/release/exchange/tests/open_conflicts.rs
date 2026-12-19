@@ -75,3 +75,57 @@ fn taking_the_imported_copy_works_while_the_local_copy_is_unchanged() {
         .body;
     assert_ne!(body, "Use percent");
 }
+
+#[test]
+fn keeping_local_evidence_stays_decided_after_its_freshness_changes() {
+    let (temp, store, ws, root) = fixture();
+    let path = decided_package(&temp, &store, &ws, &root);
+    let imported = import_new(&store, &path, "import-1").workspace_id;
+    // A local change to the link makes the package's copy a question.
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE evidence_links SET relation='qualifies' WHERE workspace_id=?1",
+            [&imported],
+        )
+        .unwrap();
+    import_into(&store, &path, &imported, "import-2");
+    let open_evidence = || {
+        list_conflicts(&store, &imported)
+            .unwrap()
+            .into_iter()
+            .filter(|c| c.object_kind == "evidence" && c.state == "open")
+            .collect::<Vec<_>>()
+    };
+    let questions = open_evidence();
+    assert_eq!(questions.len(), 1);
+    // Evidence is immutable here: only Keep local can settle it.
+    assert!(!questions[0].can_take);
+    resolve_conflict(&store, &imported, &questions[0].id, false).unwrap();
+
+    // Selecting another paper version marks the link stale without changing
+    // what it says. The settled question must not come back.
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE evidence_links SET freshness='stale', stale_reason='Another version was selected', updated_at='2030-01-01' WHERE workspace_id=?1",
+            [&imported],
+        )
+        .unwrap();
+    import_into(&store, &path, &imported, "import-3");
+    assert!(open_evidence().is_empty());
+}
+
+#[test]
+fn only_notes_and_project_records_can_take_the_imported_copy() {
+    let note = serde_json::json!({"body": "Use percent", "state": "proposed"});
+    assert!(conflicts::taken("note", &note, "ns").is_ok());
+    let task = serde_json::json!({"body": {"objective": "Check"}});
+    assert!(conflicts::taken("task", &task, "ns").is_ok());
+    for kind in ["paper", "source", "execution", "claim", "evidence"] {
+        let error = conflicts::taken(kind, &task, "ns").err().unwrap();
+        assert!(error.message.contains("can't be replaced"), "{kind}");
+    }
+}

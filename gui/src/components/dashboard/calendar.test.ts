@@ -36,6 +36,75 @@ it("expands meetings with exclusions and cancellations and remembers the previou
     ),
   ).toBe(true);
 });
+const zone = `BEGIN:VTIMEZONE
+TZID:America/New_York
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0500
+TZOFFSETTO:-0400
+DTSTART:19700308T020000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0400
+TZOFFSETTO:-0500
+DTSTART:19701101T020000
+RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU
+END:STANDARD
+END:VTIMEZONE`;
+const event = (uid: string, lines: string) =>
+  `BEGIN:VEVENT\nUID:${uid}\nSUMMARY:${uid}\n${lines}\nEND:VEVENT`;
+const wrap = (...parts: string[]) =>
+  ["BEGIN:VCALENDAR", "VERSION:2.0", zone, ...parts, "END:VCALENDAR"].join(
+    "\n",
+  );
+const first = (list: ReturnType<typeof meetings>, series: string) =>
+  list.find((m) => m.series === series);
+it("reads a calendar with years of repeating meetings", () => {
+  // Ten daily series of fifteen years exceed the old shared step budget.
+  const daily = Array.from({ length: 10 }, (_, i) =>
+    event(
+      "daily" + i,
+      "DTSTART:20111201T150000Z\nDTEND:20111201T160000Z\nRRULE:FREQ=DAILY",
+    ),
+  );
+  const text = wrap(
+    ...daily,
+    event(
+      "fortnightly",
+      "DTSTART:20120110T170000Z\nDTEND:20120110T180000Z\nRRULE:FREQ=WEEKLY;INTERVAL=2",
+    ),
+    event(
+      "seminar",
+      "DTSTART;TZID=America/New_York:20110307T100000\nDTEND;TZID=America/New_York:20110307T110000\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH",
+    ),
+  );
+  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+
+  expect(first(list, "daily9")).toMatchObject({
+    start: Date.parse("2026-12-16T15:00Z"),
+    previous: Date.parse("2026-12-15T15:00Z"),
+  });
+  // Starting late keeps the rule's weekdays, local time and fortnight.
+  expect(first(list, "seminar")).toMatchObject({
+    start: Date.parse("2026-12-17T15:00Z"),
+    previous: Date.parse("2026-12-15T15:00Z"),
+  });
+  expect(first(list, "fortnightly")).toMatchObject({
+    start: Date.parse("2026-12-22T17:00Z"),
+    previous: Date.parse("2026-12-08T17:00Z"),
+  });
+});
+it("leaves out a series too long to expand and keeps the rest", () => {
+  const text = wrap(
+    event(
+      "every-minute",
+      "DTSTART:20261101T000000Z\nDTEND:20261101T000100Z\nRRULE:FREQ=MINUTELY",
+    ),
+    event("lunch", "DTSTART:20261217T120000Z\nDTEND:20261217T130000Z"),
+  );
+  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+  expect(list.map((m) => m.series)).toEqual(["lunch"]);
+});
 it("excludes pull requests and external destinations from issue results", () => {
   const issue = {
     number: 2,

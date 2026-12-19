@@ -79,17 +79,13 @@ pub fn source_read(
             "Source text reference escaped Workspace storage",
         ));
     }
-    let text = super::papers::read_stored_text(&path, "source")?;
-    let start = start.min(text.len());
-    if !text.is_char_boundary(start) {
-        return Err(WorkbenchError::invalid(
-            "Source read start must be a UTF-8 boundary",
-        ));
-    }
-    let mut end = start.saturating_add(length.min(64 * 1024)).min(text.len());
-    while end > start && !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let span = super::papers::read_stored_text_span(
+        &path,
+        "source",
+        start,
+        length.min(64 * 1024),
+        "Source read start must be a UTF-8 boundary",
+    )?;
     Ok(SourceReadResult {
         source_version_id: source_version_id.to_string(),
         content_hash: content_hash.ok_or_else(|| {
@@ -97,9 +93,9 @@ pub fn source_read(
         })?,
         access_state,
         acquired_via,
-        start,
-        end,
-        text: text[start..end].to_string(),
+        start: span.start,
+        end: span.end,
+        text: span.text,
     })
 }
 

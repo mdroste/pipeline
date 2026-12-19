@@ -20,6 +20,7 @@ import {
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import { Menu, MenuItem } from "../../ui/Menu";
+import Select from "../../ui/Select";
 
 export interface ReviewModelsValue {
   agents: string[];
@@ -65,8 +66,8 @@ export default function ReviewModelRows({
       restoreAddFocus.current = false;
     }
     if (focusNewReviewer.current) {
-      const fields = groupRef.current?.querySelectorAll<HTMLSelectElement>(
-        ".review-model-provider select",
+      const fields = groupRef.current?.querySelectorAll<HTMLElement>(
+        '.review-model-provider [role="combobox"]',
       );
       fields?.[fields.length - 1]?.focus();
       focusNewReviewer.current = false;
@@ -136,12 +137,12 @@ export default function ReviewModelRows({
                       : `Model ${index + 1}`
                     : "Provider"}
               </span>
-              <select
-                aria-label={`${label} ${index + 1} provider`}
+              <Select
+                label={`${label} ${index + 1} provider`}
+                className="w-full"
                 value={provider}
                 disabled={disabled}
-                onChange={(event) => {
-                  const next = event.target.value;
+                onChange={(next) => {
                   publish({
                     agents: agents.map((agent, i) =>
                       i === index ? next : agent,
@@ -156,35 +157,25 @@ export default function ReviewModelRows({
                     ),
                   });
                 }}
-              >
-                {choices.map((choice) => (
-                  <option
-                    key={choice}
-                    value={choice}
-                    disabled={choice !== provider && agents.includes(choice)}
-                  >
-                    {PROVIDER_LABELS[choice] ?? choice}
-                    {missing(choice) ? " · Not connected" : ""}
-                  </option>
-                ))}
-              </select>
+                options={choices.map((choice) => ({
+                  value: choice,
+                  label: `${PROVIDER_LABELS[choice] ?? choice}${
+                    missing(choice) ? " · Not connected" : ""
+                  }`,
+                  disabled: choice !== provider && agents.includes(choice),
+                }))}
+              />
             </label>
             <label className="review-model-model">
               <span>Model</span>
-              <select
-                aria-label={`${label} ${name} model`}
-                title={
-                  selection?.mode === "pinned"
-                    ? selection.model
-                    : selection?.mode === "role"
-                      ? (savedRole?.model ?? selection.role)
-                      : unsetModelSummary(modelSettings, provider, catalog)
-                }
+              <Select
+                label={`${label} ${name} model`}
+                className="w-full"
                 value={model}
                 disabled={disabled}
-                onChange={(event) => {
+                onChange={(value) => {
                   const next = { ...modelOverrides };
-                  const selected = decodeModelSelection(event.target.value);
+                  const selected = decodeModelSelection(value);
                   if (selected) next[key] = selected;
                   else {
                     delete next[key];
@@ -192,64 +183,80 @@ export default function ReviewModelRows({
                   }
                   publish({ modelOverrides: next });
                 }}
-              >
-                <option value="inherit">
-                  {inheritedModelLabel(modelSettings, provider, catalog)}
-                </option>
-                {!!catalog?.models.length && (
-                  <optgroup label="Exact model">
-                    {catalog.models.map((entry) => (
-                      <option
-                        key={entry.id}
-                        value={`pinned:${entry.id}`}
-                        disabled={entry.deprecated}
-                      >
-                        {entry.display_name || entry.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {!known && (
-                  <option value={model}>
-                    {savedRole
-                      ? `${savedRole.label} · ${savedRole.model}`
-                      : `${selection?.mode === "pinned" ? selection.model : selection?.mode === "role" ? selection.role : "automatic"} (saved, not available)`}
-                  </option>
-                )}
-              </select>
+                options={[
+                  {
+                    value: "inherit",
+                    label: inheritedModelLabel(
+                      modelSettings,
+                      provider,
+                      catalog,
+                    ),
+                    description: unsetModelSummary(
+                      modelSettings,
+                      provider,
+                      catalog,
+                    ),
+                  },
+                  ...(catalog?.models ?? []).map((entry) => ({
+                    value: `pinned:${entry.id}`,
+                    label: entry.display_name || entry.id,
+                    disabled: entry.deprecated,
+                    group: "Exact model",
+                  })),
+                  ...(known
+                    ? []
+                    : [
+                        {
+                          value: model,
+                          label: savedRole
+                            ? `${savedRole.label} · ${savedRole.model}`
+                            : `${selection?.mode === "pinned" ? selection.model : selection?.mode === "role" ? selection.role : "automatic"} (saved, not available)`,
+                        },
+                      ]),
+                ]}
+              />
             </label>
             <label className="review-model-effort">
               <span>Thinking</span>
-              <select
-                aria-label={`${label} ${name} thinking`}
-                title={
-                  effort ||
-                  unsetEffortLabel(settings, provider, catalog, selection)
-                }
+              <Select
+                label={`${label} ${name} thinking`}
+                className="w-full"
                 value={effort}
                 disabled={disabled || (!efforts.length && !effort)}
-                onChange={(event) => {
+                onChange={(value) => {
                   const next = { ...effortOverrides };
-                  if (event.target.value) next[key] = event.target.value;
+                  if (value) next[key] = value;
                   else {
                     delete next[key];
                     delete next[provider];
                   }
                   publish({ effortOverrides: next });
                 }}
-              >
-                <option value="">
-                  {unsetEffortOption(settings, provider, catalog, selection)}
-                </option>
-                {efforts.map((item) => (
-                  <option key={item} value={item}>
-                    {item.charAt(0).toUpperCase() + item.slice(1)}
-                  </option>
-                ))}
-                {effort && !efforts.includes(effort) && (
-                  <option value={effort}>{effort} (saved)</option>
-                )}
-              </select>
+                options={[
+                  {
+                    value: "",
+                    label: unsetEffortOption(
+                      settings,
+                      provider,
+                      catalog,
+                      selection,
+                    ),
+                    description: unsetEffortLabel(
+                      settings,
+                      provider,
+                      catalog,
+                      selection,
+                    ),
+                  },
+                  ...efforts.map((item) => ({
+                    value: item,
+                    label: item.charAt(0).toUpperCase() + item.slice(1),
+                  })),
+                  ...(effort && !efforts.includes(effort)
+                    ? [{ value: effort, label: `${effort} (saved)` }]
+                    : []),
+                ]}
+              />
             </label>
             {multi && !(team && index === 0) && (
               <IconButton

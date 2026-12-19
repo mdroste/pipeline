@@ -1,7 +1,6 @@
 import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 import {
   isWorkspaceDestination,
-  sectionTabs,
   workspaceDestinations,
   workspaceSections,
 } from "../lib/workspaceNavigation";
@@ -14,10 +13,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { researchClient } from "../lib/workbench/researchClient";
 import { projectClient } from "../lib/projectClient";
-import {
-  briefNotes,
-  projectSessions,
-} from "../lib/project-overview/conversations";
+import { briefNotes } from "../lib/project-overview/conversations";
 import { isThinProject } from "../lib/project-overview/manuscript";
 import {
   button,
@@ -34,6 +30,9 @@ import ProjectDestination from "./project-surface/ProjectDestination";
 import ProjectSubnav from "./project-surface/ProjectSubnav";
 import type { WorkspaceProjectSurfaceProps } from "./project-surface/types";
 import ReportIssueLink from "./ReportIssueLink";
+import Notice from "../ui/Notice";
+import Button from "../ui/Button";
+import Spinner from "../ui/Spinner";
 
 import ImportDocumentDialog from "./project-surface/ImportDocumentDialog";
 import { documentExtensions, documentType } from "../lib/documentTypes";
@@ -58,7 +57,6 @@ function WorkspaceProjectSurface({
   navigationInSidebar = false,
   snapshot = null,
   onSnapshot,
-  onConversationFirst,
   onProjectBrief,
 }: WorkspaceProjectSurfaceProps) {
   const [discoveryWorkspace, setDiscoveryWorkspace] = useState<string | null>(
@@ -318,20 +316,7 @@ function WorkspaceProjectSurface({
     onConversation,
   });
 
-  // A project with no folder or paper has nothing to derive, so it opens on
-  // its latest conversation rather than on an overview with nothing to say.
   const thin = data ? isThinProject(data, workspace) : false;
-  const hasConversation = projectSessions(sessions, workspaceId).length > 0;
-  const entryTab = useRef(tab);
-  const conversationFirst = useRef(false);
-  useEffect(() => {
-    if (conversationFirst.current || !thin || !hasConversation) return;
-    conversationFirst.current = true;
-    // The page always passes a destination (the saved view or the overview),
-    // so only where the project opened and where it is now decide this.
-    if (entryTab.current === "overview" && tab === "overview")
-      onConversationFirst?.();
-  }, [thin, hasConversation]);
   const thinBrief = data && thin ? (briefNotes(data)[0]?.body ?? null) : null;
   useEffect(() => {
     onProjectBrief?.(thinBrief);
@@ -363,26 +348,28 @@ function WorkspaceProjectSurface({
   if (!data)
     return (
       <section className="flex-1 p-8">
-        <p className={muted}>
-          {error ? "This project could not be opened." : "Opening project…"}
-        </p>
-        {error && (
-          <>
-            <p role="alert" className="mt-4 text-danger">
-              {error}
-              <ReportIssueLink />
-            </p>
-            <button
-              type="button"
-              className={`${button} mt-3`}
-              onClick={() => {
-                clearError();
-                void refresh().catch(reportError);
-              }}
-            >
-              Try again
-            </button>
-          </>
+        {error ? (
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn't open this project."
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  clearError();
+                  void refresh().catch(reportError);
+                }}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {error}
+            <ReportIssueLink />
+          </Notice>
+        ) : (
+          <Spinner label="Opening project…" />
         )}
       </section>
     );
@@ -444,9 +431,9 @@ function WorkspaceProjectSurface({
       {/* Standalone chrome for direct-rendered surfaces (fixtures, tests).
           Inside the app, WorkspacePage owns navigation in its sidebar. */}
       {!navigationInSidebar && (
-        <header className="flex flex-wrap items-center gap-4 border-b border-gray-200 bg-white px-6 py-4 dark:border-neutral-800 dark:bg-neutral-950">
+        <header className="flex flex-wrap items-center gap-4 border-b border-line bg-surface px-6 py-4">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold">
+            <h1 className="truncate text-ui-title font-semibold">
               {workspace?.name ?? "Project"}
             </h1>
             <p
@@ -476,54 +463,30 @@ function WorkspaceProjectSurface({
               </button>
             ))}
           </nav>
-          <label className={muted}>
-            Project view{" "}
-            <select
-              aria-label="Project view"
-              value={tab}
-              onChange={(event) => {
-                setObject(null);
-                setTab(event.target.value as ProjectTab);
-              }}
-            >
-              {sectionTabs(tab).map((id) => (
-                <option key={id} value={id}>
-                  {workspaceDestinations[id].label}
-                </option>
-              ))}
-            </select>
-          </label>
         </header>
       )}
       {error && (
-        <div
+        <Notice
+          tone="error"
           role="alert"
-          className="m-4 flex items-start gap-3 rounded-md border border-danger bg-danger-soft p-3 text-sm text-danger"
+          className="m-4"
+          onDismiss={clearError}
+          dismissLabel="Dismiss this error"
         >
-          <span className="min-w-0 flex-1">
-            {error}
-            <ReportIssueLink />
-          </span>
-          <button
-            type="button"
-            className="shrink-0 underline"
-            aria-label="Dismiss this error"
-            onClick={clearError}
-          >
-            Dismiss
-          </button>
-        </div>
+          {error}
+          <ReportIssueLink />
+        </Notice>
       )}
-      {/* Every view in the section is a tab here, so the palette is an
-          accelerator, not the only map. */}
-      {!object &&
-        tab !== "edits" &&
-        tab !== "version-control" &&
-        sectionTabs(tab).length > 1 &&
-        // Checks read the folder; a project without one has only its overview.
-        (tab !== "overview" || Boolean(workspace?.root)) && (
-          <ProjectSubnav tab={tab} onSelect={setTab} />
-        )}
+      {/* The header names the section and shows its views as tabs. Changes
+          draws its own, since its views are not one destination each. */}
+      {!object && tab !== "edits" && tab !== "version-control" && (
+        <ProjectSubnav
+          tab={tab}
+          onSelect={setTab}
+          // Checks read the folder; a project without one has only its overview.
+          views={tab === "overview" && !workspace?.root ? [] : undefined}
+        />
+      )}
       <ProjectDestination
         api={api}
         reading={reading}
@@ -555,11 +518,8 @@ function WorkspaceProjectSurface({
         tab={tab}
       />
       {busy && (
-        <div
-          role="status"
-          className={`border-t border-gray-200 bg-white px-6 py-2 dark:border-neutral-800 dark:bg-neutral-950 ${muted}`}
-        >
-          Saving…
+        <div className="border-t border-line bg-surface px-6 py-2">
+          <Spinner inline label="Saving…" />
         </div>
       )}
     </section>

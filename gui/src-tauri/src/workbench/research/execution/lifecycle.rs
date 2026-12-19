@@ -1,8 +1,19 @@
 //! Execution preparation, waiting, finalization, and cancellation ownership.
+//!
+//! Finalization has three phases so large inputs never hold a database worker:
+//! `observe_execution` re-hashes inputs and probes the runtime with nothing
+//! held, `stage_outputs` copies outputs into private storage under the storage
+//! gate, and `record_execution` writes rows, the journal and the receipt.
+//! A run that exits normally but fails Pipeline's own checks (a missing output,
+//! a Stata error code, inputs changed mid-run) is recorded as failed, with the
+//! reasons in `validation.failureReasons`.
 
-use super::authorization::preview_for_profile;
-use super::file_identity::SNAPSHOT_BUDGET;
-use super::outputs::{adopt_execution_outputs, observed_dependencies, snapshot_execution_inputs};
+use super::authorization::authorized_preview;
+use super::file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
+use super::outputs::{
+    failure_reasons, observed_dependencies, snapshot_execution_inputs, stage_execution_outputs,
+    StagedFiles,
+};
 use super::profiles::get_execution_profile;
 use super::types::{
     CancelExecutionRequest, ExecutionProfile, HostExecutionPreview, RunExecutionRequest,
@@ -29,7 +40,7 @@ pub(crate) struct PreparedExecution {
     pub profile: ExecutionProfile,
     pub authorization: HostExecutionPreview,
     pub manifest: Value,
-    pub before_outputs: HashMap<String, Option<std::time::SystemTime>>,
+    pub before_outputs: HashMap<String, Option<OutputStamp>>,
     pub execution_id: String,
 }
 impl PreparedExecution {
@@ -39,18 +50,77 @@ impl PreparedExecution {
         self.before_outputs = output_times(&self.profile);
     }
 }
-fn output_times(profile: &ExecutionProfile) -> HashMap<String, Option<std::time::SystemTime>> {
+fn output_times(profile: &ExecutionProfile) -> HashMap<String, Option<OutputStamp>> {
     profile
         .outputs
         .iter()
-        .map(|p| {
-            let path = Path::new(&profile.cwd).join(p);
-            (
-                p.clone(),
-                fs::metadata(path).ok().and_then(|m| m.modified().ok()),
-            )
-        })
+        .map(|p| (p.clone(), OutputStamp::of(&Path::new(&profile.cwd).join(p))))
         .collect()
+}
+
+/// Outputs up to this size are also compared by content.
+const STAMP_HASH_LIMIT: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq)]
+struct OutputMetadata {
+    modified: std::time::SystemTime,
+    size: u64,
+    created: Option<std::time::SystemTime>,
+    /// Device, inode and status-change time. A replaced file gets a new inode.
+    #[cfg(unix)]
+    node: (u64, u64, i64, i64),
+}
+
+impl OutputMetadata {
+    fn of(path: &Path) -> Option<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+        let metadata = fs::metadata(path).ok()?;
+        Some(Self {
+            modified: metadata.modified().ok()?,
+            size: metadata.len(),
+            created: metadata.created().ok(),
+            #[cfg(unix)]
+            node: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+        })
+    }
+
+    /// Only a small regular file is read; a link or FIFO has no hash.
+    fn small_file_hash(&self, path: &Path) -> Option<String> {
+        (self.size <= STAMP_HASH_LIMIT)
+            .then(|| hash_regular_file(path).ok())
+            .flatten()
+            .map(|(hash, _)| hash)
+    }
+}
+
+/// What a declared output looked like when its job started. Some volumes keep
+/// modified times to the second or coarser, so a rewrite soon after an earlier
+/// job's can leave the time as it was. Size, file identity and status-change
+/// time are compared too, and a small file's bytes; a large file is not re-read.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OutputStamp {
+    metadata: OutputMetadata,
+    hash: Option<String>,
+}
+
+impl OutputStamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = OutputMetadata::of(path)?;
+        let hash = metadata.small_file_hash(path);
+        Some(Self { metadata, hash })
+    }
+
+    /// Whether nothing rewrote the output since it was stamped.
+    fn unchanged_at(&self, path: &Path) -> bool {
+        OutputMetadata::of(path)
+            .is_some_and(|after| after == self.metadata && after.small_file_hash(path) == self.hash)
+    }
 }
 pub(crate) enum PreparedOrExisting {
     /// The file is the project lock. The queue keeps it until the job is listed
@@ -90,10 +160,14 @@ pub(crate) fn prepare_owned_execution(
             "A script from Artifacts is running in this project.",
         ));
     }
+    // A running command holds the job slot; an idle session holds nothing.
+    if super::console::project_use(&profile.workspace_id).is_some_and(|(_, busy)| busy) {
+        return Err(WorkbenchError::conflict("The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, then try again.").transient());
+    }
     let mut authorization = if request.plan_id.is_none() {
         // The profile read above is the revision that runs, so the preview
         // must cover that revision rather than read the profile again.
-        Some(preview_for_profile(store, &profile)?)
+        Some(authorized_preview(store, &profile)?)
     } else {
         None
     };
@@ -149,17 +223,20 @@ pub(crate) fn prepare_owned_execution(
         )?)));
     }
     let execution_id = new_id("execution")?;
+    // A captured run's fresh folder is removed if anything below fails before
+    // its receipt is committed.
+    let mut staged_folder = None;
     let (mut manifest, dependency_hash, consistency) = if let Some(plan_id) = &request.plan_id {
-        let (captured, grant, manifest) = crate::workbench::research::execution_plan::stage(
-            store,
-            &profile.workspace_id,
-            plan_id,
-            &execution_id,
-            request.test_only,
-        )?;
-        if captured.id != request.profile_id {
-            return Err(WorkbenchError::invalid("Plan belongs to another profile"));
-        }
+        let (captured, grant, manifest, folder) =
+            crate::workbench::research::execution_plan::stage(
+                store,
+                &profile.workspace_id,
+                plan_id,
+                &request.profile_id,
+                &execution_id,
+                request.test_only,
+            )?;
+        staged_folder = Some(folder);
         profile = captured;
         authorization = Some(grant);
         let dependency = hash_bytes(
@@ -248,6 +325,9 @@ pub(crate) fn prepare_owned_execution(
     queue.commit().map_err(|error| {
         WorkbenchError::storage("Failed to commit research execution receipt", error)
     })?;
+    if let Some(folder) = staged_folder {
+        folder.published();
+    }
     Ok(PreparedOrExisting::Prepared(
         Box::new(PreparedExecution {
             store: store.clone(),
@@ -394,52 +474,112 @@ fn outputs_up_to_date(
             })
         })
 }
+/// What a finished run left, read from the project folder alone. No database
+/// or storage gate is held: re-hashing inputs and probing the runtime can take
+/// as long as the inputs are large.
+pub(in crate::workbench::research) struct Observed {
+    checks: Value,
+    valid: bool,
+    inputs_changed: bool,
+    unchanged_outputs: Vec<String>,
+    dependencies: Value,
+    runtime_identity: Value,
+}
+
+pub(in crate::workbench::research) fn observe_execution(
+    prepared: &PreparedExecution,
+    output: &ExecutionOutput,
+) -> Observed {
+    let profile = &prepared.profile;
+    // Files already present in the project are not evidence from a process that
+    // never started (queued cancellation, changed inputs, or a spawn failure).
+    if !output.process_started {
+        return Observed {
+            checks: json!({"notExecuted":true}),
+            valid: false,
+            inputs_changed: false,
+            unchanged_outputs: Vec::new(),
+            dependencies: Value::Null,
+            runtime_identity: Value::Null,
+        };
+    }
+    let (checks, valid) = validate_execution_outputs(profile, &output.outcome);
+    let inputs_changed = input_manifest(profile)
+        .map(|(after, _, _)| prepared.manifest["files"] != after["files"])
+        .unwrap_or(true);
+    let unchanged_outputs = profile
+        .outputs
+        .iter()
+        .filter(|p| {
+            prepared
+                .before_outputs
+                .get(*p)
+                .and_then(Option::as_ref)
+                .is_some_and(|before| before.unchanged_at(&Path::new(&profile.cwd).join(p)))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    Observed {
+        checks,
+        valid,
+        inputs_changed,
+        unchanged_outputs,
+        dependencies: observed_dependencies(profile),
+        runtime_identity: toolchains::runtime_identity(profile, &prepared.authorization.launch),
+    }
+}
+
+/// Copies a started run's outputs into private storage: storage gate only.
+pub(in crate::workbench::research) fn stage_outputs(
+    store: &Store,
+    prepared: &PreparedExecution,
+    output: &ExecutionOutput,
+) -> Option<StagedFiles> {
+    output
+        .process_started
+        .then(|| stage_execution_outputs(store, &prepared.profile))
+}
+
 pub(crate) fn finalize_execution(
     store: &Store,
     prepared: PreparedExecution,
     output: ExecutionOutput,
+) -> WorkbenchResult<ResearchExecution> {
+    let observed = observe_execution(&prepared, &output);
+    let staged = stage_outputs(store, &prepared, &output);
+    record_execution(store, prepared, output, observed, staged)
+}
+
+/// The database phase of finalization: artifact rows, the journal, and the
+/// terminal receipt. Every slow read happened before it.
+pub(in crate::workbench::research) fn record_execution(
+    store: &Store,
+    prepared: PreparedExecution,
+    output: ExecutionOutput,
+    observed: Observed,
+    staged: Option<StagedFiles>,
 ) -> WorkbenchResult<ResearchExecution> {
     let PreparedExecution {
         request,
         profile,
         authorization,
         manifest,
-        before_outputs,
+        before_outputs: _,
         execution_id,
         store: _,
     } = prepared;
-    // Files already present in the project are not evidence from a process that
-    // never started (queued cancellation, changed inputs, or a spawn failure).
-    let (validation, valid) = if output.process_started {
-        validate_execution_outputs(&profile, &output.outcome)
-    } else {
-        (json!({"notExecuted":true}), false)
+    let Observed {
+        checks: validation,
+        valid,
+        inputs_changed,
+        unchanged_outputs,
+        dependencies: observed,
+        runtime_identity,
+    } = observed;
+    let outputs = match staged {
+        Some(staged) => staged.record(store, &profile.workspace_id, &execution_id),
+        None => json!({"artifacts":[],"notExecuted":true}),
     };
-    let inputs_changed = output.process_started
-        && input_manifest(&profile)
-            .map(|(after, _, _)| manifest["files"] != after["files"])
-            .unwrap_or(true);
-    let outputs = if output.process_started {
-        adopt_execution_outputs(store, &profile, &execution_id)
-    } else {
-        json!({"artifacts":[],"notExecuted":true})
-    };
-    let unchanged_outputs = profile
-        .outputs
-        .iter()
-        .filter(|p| {
-            if !output.process_started {
-                return false;
-            }
-            let before = before_outputs.get(*p).and_then(|v| *v);
-            before.is_some()
-                && before
-                    == fs::metadata(Path::new(&profile.cwd).join(p))
-                        .ok()
-                        .and_then(|m| m.modified().ok())
-        })
-        .cloned()
-        .collect::<Vec<_>>();
     let (up_to_date_outputs, stale_outputs) =
         if outputs_up_to_date(store, &profile, &manifest, &outputs, &unchanged_outputs) {
             (unchanged_outputs, Vec::new())
@@ -447,6 +587,13 @@ pub(crate) fn finalize_execution(
             (Vec::new(), unchanged_outputs)
         };
     let valid = valid && stale_outputs.is_empty() && !inputs_changed;
+    // A run that exited normally but failed these checks has nothing in its
+    // error stream to explain it; the receipt says why in plain words.
+    let reasons = if output.outcome == "completed" && !valid {
+        failure_reasons(&validation, inputs_changed, &stale_outputs)
+    } else {
+        Vec::new()
+    };
     let outcome = if output.outcome == "completed" && !valid {
         "failed".to_string()
     } else {
@@ -454,20 +601,10 @@ pub(crate) fn finalize_execution(
     };
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let observed = if output.process_started {
-        observed_dependencies(&profile)
-    } else {
-        Value::Null
-    };
     // Direct Stata is stopped with its whole process group; only a custom
     // launcher can leave machine state that needs checking after a forced stop.
     let waits_for_launcher = adapters::waits_for_stata_launcher(&profile.adapter, &profile.argv);
-    let runtime_identity = if output.process_started {
-        toolchains::runtime_identity(&profile, &authorization.launch)
-    } else {
-        Value::Null
-    };
-    let validation = json!({"observedDependencies":observed,"adapter":validation,"stdoutTruncated":output.stdout_truncated,"stderrTruncated":output.stderr_truncated,"executionBoundary":"explicitly_authorized_host","executionContainment":"host_access","capturedInputIdentity":manifest["snapshotConsistency"],"planId":request.plan_id,"authorizationFingerprint":authorization.fingerprint,"authorizedLaunch":authorization.launch,"dependencyCoverage":"declared_only","inputsChanged":inputs_changed,"unchangedPreexistingOutputs":stale_outputs,"upToDateOutputs":up_to_date_outputs,"stataWrapperReturnedAfterStop":output.wrapper_completed_after_stop,"processStarted":output.process_started,"refusedBeforeLaunch":output.refused_before_launch,"stataLaunchMode":adapters::stata_mode_label(&profile.adapter, &profile.argv),"stataCleanupRequired":waits_for_launcher && output.process_started && outcome!="completed" && !output.wrapper_completed_after_stop,"runtimeIdentity":runtime_identity});
+    let validation = json!({"observedDependencies":observed,"adapter":validation,"stdoutTruncated":output.stdout_truncated,"stderrTruncated":output.stderr_truncated,"executionBoundary":"explicitly_authorized_host","executionContainment":"host_access","capturedInputIdentity":manifest["snapshotConsistency"],"planId":request.plan_id,"authorizationFingerprint":authorization.fingerprint,"authorizedLaunch":authorization.launch,"dependencyCoverage":"declared_only","inputsChanged":inputs_changed,"unchangedPreexistingOutputs":stale_outputs,"upToDateOutputs":up_to_date_outputs,"stataWrapperReturnedAfterStop":output.wrapper_completed_after_stop,"processStarted":output.process_started,"refusedBeforeLaunch":output.refused_before_launch,"stataLaunchMode":adapters::stata_mode_label(&profile.adapter, &profile.argv),"stataCleanupRequired":waits_for_launcher && output.process_started && outcome!="completed" && !output.wrapper_completed_after_stop,"runtimeIdentity":runtime_identity,"failureReasons":reasons});
     let ended = now();
     let journal = json!({"outcome":outcome,"endedAt":ended,"exitStatus":output.status,"stdout":stdout,"stderr":stderr,"outputs":outputs,"validation":validation,"testOnly":request.test_only,"profileId":profile.id,"profileRevision":profile.revision});
     open_connection(store)?

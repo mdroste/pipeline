@@ -38,11 +38,11 @@ export const REVIEW_TUTORIAL_STEPS = [
   },
   {
     id: "previewAction",
-    title: "Preview before starting",
-    body: "Preview lists the review’s steps, the model for each, and what each step can read. Nothing starts until you confirm.",
+    title: "Check before starting",
+    body: "The bar at the bottom sums up the review and holds Start review. For your own reviews it also shows the estimated use and your limits. Details lists the review’s steps, the model for each, and what each step can read.",
     target: '[data-review-tour="preview"]',
     interaction: true,
-    prompt: "Click Preview",
+    prompt: "Click Details",
   },
   {
     id: "preview",
@@ -56,7 +56,7 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "running",
     title: "The review is running",
-    body: "Pipeline prepares the paper, then runs the specialist reviewers at the same time. You can leave while it runs. Click Home in the sidebar (the house icon if the sidebar is collapsed).",
+    body: "Pipeline prepares the paper and picks specialists for it, then runs the fixed reviewers and the specialists at the same time. You can leave while it runs. Click Home in the sidebar (the house icon if the sidebar is collapsed).",
     target: '[data-review-tour="sidebar-home"]',
     externalTarget: true,
     interaction: true,
@@ -73,29 +73,21 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "resumed",
     title: "Back to the review",
-    body: "The specialist reviews are done. Skip ahead to the last steps.",
+    body: "The review kept running while you were away. Skip ahead to the last steps.",
     target: '[data-testid="review-run-content"]',
     next: "Skip ahead",
   },
   {
     id: "validation",
-    title: "Merging and checking",
-    body: "One step merges comments that describe the same problem. Another rereads the paper, corrects quotes and page numbers, and drops comments that don’t hold up. Then Pipeline checks that each quote appears in the paper.",
+    title: "Checking and ranking",
+    body: "Pipeline groups related comments from all the reviewers and checks each group against the paper. An editor ranks the findings and picks the revisions to address first. Pipeline checks the quotations against the extracted text.",
     target: '[data-testid="review-run-content"]',
     next: "Finish the run",
   },
   {
-    id: "finished",
-    title: "The review is finished",
-    body: "Click Open report. Your own finished reviews are saved in Review history. This example isn’t saved.",
-    target: '[data-review-tour="open-report"]',
-    interaction: true,
-    prompt: "Click Open report",
-  },
-  {
     id: "results",
     title: "The report",
-    body: "This report has ten comments, and two of its quotes need checking. Click Findings to go through the comments one by one.",
+    body: "The report opens when the review finishes. Your own reports are saved in Review history. This example isn’t. Two quotes in this report need checking. Click Findings to see the evidence behind each comment.",
     target: '[data-review-tour="report-issues"]',
     interaction: true,
     prompt: "Click Findings",
@@ -103,15 +95,17 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "finding",
     title: "Open a finding",
-    body: "Click the first finding to see its reasoning, the suggested change, and the evidence.",
-    target: "[data-review-issue] button[aria-expanded]",
+    body: "Open the first finding to see why the reviewer questions the reported return of $2.30.",
+    // The first finding's row, which a wide report lists beside the detail
+    // pane and a narrow one opens in place.
+    target: '[data-review-issue="return-arithmetic"]',
     interaction: true,
     prompt: "Click the highlighted finding",
   },
   {
     id: "evidence",
     title: "Check the evidence",
-    body: "This finding cites a calculation on page 6. Click the page citation to see that page in the text Pipeline extracted from the paper.",
+    body: "Click the page 6 citation to check the calculation against the paper.",
     target: '[aria-label="View Page 6 evidence"]',
     interaction: true,
     prompt: "Click the page citation",
@@ -119,8 +113,11 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "sources",
     title: "Sources",
-    body: "Sources opened at page 6. It also has the document overview and each reviewer’s full report.",
-    target: '[role="tabpanel"]:not([hidden])',
+    body: "Page 6 of the paper is open, so you can check the calculation against it. Sources also has the document overview and each reviewer’s full report.",
+    // A wide report opens the page beside the finding; a narrower one
+    // switches to Sources.
+    target:
+      '[data-review-tour="source-pane"], [id$="-panel-sources"]:not([hidden])',
     next: "Explore on your own",
   },
 ] as const;

@@ -85,14 +85,23 @@ externally** for the linked deck and **Capture and compare saved version**
 after saving it in PowerPoint. Add a PDF to inspect slide layouts. Typst
 files open as source text. Use the working file to edit the source.
 
-Choose a document from the grouped menu. **Browse documents** searches names,
-filters by type, and shows **Archived** documents. **Document details** changes
-the name or type, pins a document, or archives and restores it. These actions
-preserve its versions and annotations.
+When no document is open, **Documents** lists every document in a table with
+its type, number of versions, when it was last saved, and when it was last
+reviewed. Choose a row to read it. While reading, **All documents** shows the
+list again; choose it once more, or choose the open document's row, to go back
+to reading. Above the list, **Find a document…** searches names, the type menu
+narrows the list, and **Archived** shows archived documents instead. **Add
+document**, **Discover outputs**, and **Lock multiple outputs…** sit beside
+them. Right-click a row for the same actions as the document's **More** menu.
+
+While reading, the document's name above the reader is a quick switcher: it
+finds another current document by name and lists the open document's versions.
+**Document details** changes the name or type, pins a document, or archives and
+restores it. These actions preserve its versions and annotations.
 
 **Add new version** captures another version of the selected document.
-The version menu lists that document's history; **Make current version**
-selects an earlier version without deleting newer ones. Selecting another
+The version list in the quick switcher shows that document's history; **Make
+current version** selects an earlier version without deleting newer ones. Selecting another
 version for reading leaves the document's current version unchanged.
 A short conference deck and a seminar deck should be separate documents when
 they evolve independently.
@@ -105,7 +114,8 @@ settings remain available with the main paper.
 
 Select a passage to **Ask**, **Add note**, **Create action item**, or
 **Propose revision**. Saved passages reopen the exact version they came from.
-**Compare** pins the open copy. Choose a second version or document above.
+**Compare** pins the open copy. Choose a second version or document from the
+quick switcher.
 Use **Swap** to reverse the panes or **Sync scrolling** to link their positions.
 **Add to conversation** adds the selected version as a source.
 
@@ -163,17 +173,43 @@ computer are authorized when you choose **Authorize and run**.
 
 ### Reviews & findings
 
-**Reviews & findings** shows reviews of this project's documents. Attach a
-folder to connect them. **Start a review** opens a new one.
+**Reviews & findings** lists reviews of documents in your project folder
+and versions you sent for review. Pipeline groups matching findings across
+completed reviews automatically. Use **Document** to switch between saved
+documents when you have several.
 
-After a review finishes, choose **Track findings** to add it to **Findings
-across reviews** and to the Overview's finding counts. Choose it again after
-each later review.
+Each saved document has its own revision list. Reviews of files in the
+project folder that you did not send for review share one list for the
+project, even when they cover different files. Your decisions and notes stay
+when you move a report to Trash or when Pipeline clears old reports under your
+history limits. A finding stays on the list while its report is in Trash, but
+the report opens only after you restore it, and a restored report does not
+repeat its findings. Once Trash deletes every report that raised a finding,
+the finding leaves the list. Revision lists stay with the project and do not
+appear among review collections.
 
-**Findings across reviews** follows each finding through later reports as
-**Open**, **Regressed**, **Addressed**, or **Dismissed**. A finding stays
-open when a later report omits it, until you mark it addressed. You can also
-combine duplicates. See [Reviews](reviews.md) for reading a single report.
+1. Under **Findings**, expand a comment to see the recommendation, open the
+   original report, or save a revision note. Choose **Add to revision list**
+   for changes you want to make. Choose **Dismiss** to set a finding aside.
+2. Choose **Discuss** to ask about one finding or **Propose a revision** to
+   request an edit. To work on several, open **Revision list** and choose
+   **Work through these revisions**. Search first to narrow the list.
+3. Check the draft message and the quoted passages before sending it.
+   Discussion opens a read-only conversation. Revision requests use a review
+   copy when a folder is attached. Check the proposed changes in
+   [Assistant edits](#assistant-edits) before accepting them.
+4. Return to **Revision list** and choose **Mark addressed**. If a later
+   review of a changed document raises the same issue, it returns to the list
+   as **Reported again**. Regenerating a report of the same version does not
+   reopen it. A finding stays on the list even if a later report omits it.
+   Use **Reopen** under **Addressed** or **Dismissed** to work on it again.
+
+A report you open from the project offers the same decisions under each
+finding in its **Findings** tab, and **Revisions** in its header opens **Work
+through these revisions** and **Open project revision list**.
+
+In **Editor**, choose **Review findings beside source** to keep the list
+beside your draft. The project overview counts outstanding revisions.
 
 ### Send for review
 
@@ -190,7 +226,7 @@ and account, and project notes stay out of it. See [Reviews](reviews.md).
    **Import local report**, then **Preview paragraph split**. Check the
    numbering and choose **Import selected comments**. One import holds 500
    comments, and the preview says if a report has more. You can also import
-   findings from a finished review with **Enable importing review findings**.
+   findings from a finished review with **Import findings from a review**.
 2. In the **Response matrix**, give each comment a category, severity, and
    disposition: addressed, deferred, or rejected. Draft the reply and link the
    manuscript change, run, or evidence behind it. Choose
@@ -208,20 +244,20 @@ context, to a new review. Choose them, then
 
 ## Changes
 
-**Changes** brings **Assistant edits**, **Working tree**, and **History** into
-one workspace. Assistant edits are proposals in review copies; the working tree
-compares saved files with Git; history shows commits. Accepting a proposal does
-not commit it. Assistant review state and your commit message stay available as
+**Changes** has three tabs: **Assistant edits**, **Your changes**, and
+**History**. Assistant edits are proposals in review copies. **Your changes**
+compares saved files with Git and counts the changed files. **History** shows
+commits. Accepting a proposal does not commit it. Assistant review state and your commit message stay available as
 you switch views.
 
-### Review edits
+### Assistant edits
 
 **Assistant edits** lets the assistant change files in a separate copy. Your
 folder changes only when you accept.
 
 Edit conversations use **File changes → Review copy** by default. Pipeline
 prepares the copy automatically, keeps the same conversation, and collects
-changes when the assistant finishes or stops. Choose **Review edits** in the
+changes when the assistant finishes or stops. Choose **Assistant edits** in the
 conversation to inspect, accept, or discard them. **Undo** remains available
 after acceptance. Your next message after accepting or discarding starts a
 fresh copy from the project.
@@ -255,7 +291,7 @@ to commit.
 
 ### Version control
 
-**Working tree** and **History** track this project's folder with Git. Pipeline commits,
+**Your changes** and **History** track this project's folder with Git. Pipeline commits,
 pushes, and pulls only when you choose it here. Assistants, reviews, and
 automations don't use this page.
 
@@ -335,7 +371,7 @@ page shows only that folder, but branches apply to the whole repository.
 1. Choose **Connect remote**, then **Create on GitHub** or **Create on
    Bitbucket**.
 2. Create an empty repository on the host's site, with no README or license.
-3. Paste its HTTPS or SSH address and choose **Connect**.
+3. Paste its HTTPS or SSH address and choose **Add remote**.
 4. Choose **Publish branch**.
 
 Other Git hosts work the same way, including Overleaf. If **Publish branch** says
@@ -373,7 +409,7 @@ unfinished and can abort it.
 ## Command settings
 
 **Command settings** sets up the programs Pipeline runs on your computer. Open
-**Project settings**, then the **Command settings** tab. A manuscript build
+**Project settings**, then the **Commands** tab. A manuscript build
 sets up its own command, so you need this page only for other programs.
 
 1. Under **New execution profile**, name the command and choose its kind.
@@ -397,7 +433,7 @@ files already in the project as its outputs.
 
 Conversations with any provider can use these commands when you enable the
 research execution tools and choose **File changes → Direct edits** in
-**Assistant settings → Manage agent profiles… → Access & inheritance**. For general shell commands, see
+**Assistant settings → Manage assistant profiles… → Access & inheritance**. For general shell commands, see
 [Conversation access](connections.md#conversation-access).
 
 | Kind | Runs | Also checks or records |

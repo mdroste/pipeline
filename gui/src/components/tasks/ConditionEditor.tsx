@@ -1,5 +1,6 @@
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import Select from "../../ui/Select";
 // Typed pickers for chain bindings and conditions. Conditions read back as a
 // sentence; the raw definition stays visible in the builder's advanced view.
 
@@ -91,11 +92,11 @@ export function BindingPicker({
   const known = options.some((option) => option.value === key);
   return (
     <span className="task-binding">
-      <select
-        aria-label={label}
+      <Select
+        size="sm"
+        label={label}
         value={known ? key : key.startsWith("output:") ? "output-custom" : key}
-        onChange={(event) => {
-          const next = event.target.value;
+        onChange={(next) => {
           if (next === "input") onChange({ kind: "input", key: "value" });
           else if (next === "literal")
             onChange({ kind: "literal", value: { path: "" } });
@@ -112,23 +113,27 @@ export function BindingPicker({
             if (option) onChange(option.binding);
           }
         }}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-        {!known && key.startsWith("output:") && (
-          <option value="output-custom">
-            Exact reference ({key.slice(7)})
-          </option>
-        )}
-        <option value="input">A named input…</option>
-        <option value="literal">A file path…</option>
-        <option value="first">First available of…</option>
-      </select>
+        options={[
+          ...options.map((option) => ({
+            value: option.value,
+            label: option.label,
+          })),
+          ...(!known && key.startsWith("output:")
+            ? [
+                {
+                  value: "output-custom",
+                  label: `Exact reference (${key.slice(7)})`,
+                },
+              ]
+            : []),
+          { value: "input", label: "A named input…" },
+          { value: "literal", label: "A file path…" },
+          { value: "first", label: "First available of…" },
+        ]}
+      />
       {value.kind === "input" && (
         <input
+          className="ui-input"
           aria-label={`${label} input key`}
           value={value.key}
           onChange={(event) =>
@@ -139,6 +144,7 @@ export function BindingPicker({
       )}
       {value.kind === "literal" && (
         <input
+          className="ui-input"
           aria-label={`${label} file path`}
           value={
             value.value &&
@@ -185,6 +191,7 @@ export function BindingPicker({
             </span>
           ))}
           <button
+            className="ui-button ui-button--sm"
             type="button"
             onClick={() =>
               onChange({
@@ -332,6 +339,7 @@ function LeafValueInput({
   });
   return (
     <input
+      className="ui-input"
       aria-label={label}
       inputMode={below ? "decimal" : undefined}
       placeholder={below ? "1" : "value"}
@@ -372,19 +380,16 @@ export function ConditionEditor({
       {model.leaves.map((leaf, index) => (
         <div key={index} className="task-condition-row">
           {index > 0 && (
-            <select
-              aria-label="Combine conditions"
+            <Select<"all" | "any">
+              size="sm"
+              label="Combine conditions"
               value={model.combine}
-              onChange={(event) =>
-                update({
-                  ...model,
-                  combine: event.target.value as "all" | "any",
-                })
-              }
-            >
-              <option value="all">and</option>
-              <option value="any">or</option>
-            </select>
+              onChange={(combine) => update({ ...model, combine })}
+              options={[
+                { value: "all", label: "and" },
+                { value: "any", label: "or" },
+              ]}
+            />
           )}
           <BindingPicker
             chain={chain}
@@ -400,11 +405,11 @@ export function ConditionEditor({
             }
             label={`${label} value ${index + 1}`}
           />
-          <select
-            aria-label={`${label} comparison ${index + 1}`}
+          <Select
+            size="sm"
+            label={`${label} comparison ${index + 1}`}
             value={leaf.negate ? `not-${leaf.comparison}` : leaf.comparison}
-            onChange={(event) => {
-              const raw = event.target.value;
+            onChange={(raw) => {
               const negate = raw.startsWith("not-");
               const comparison = raw.replace(/^not-/, "") as Comparison;
               update({
@@ -414,14 +419,15 @@ export function ConditionEditor({
                 ),
               });
             }}
-          >
-            <option value="isTrue">is true</option>
-            <option value="isFalse">is false</option>
-            <option value="equals">equals</option>
-            <option value="below">is below</option>
-            <option value="exists">exists</option>
-            <option value="not-exists">does not exist</option>
-          </select>
+            options={[
+              { value: "isTrue", label: "is true" },
+              { value: "isFalse", label: "is false" },
+              { value: "equals", label: "equals" },
+              { value: "below", label: "is below" },
+              { value: "exists", label: "exists" },
+              { value: "not-exists", label: "does not exist" },
+            ]}
+          />
           {(leaf.comparison === "equals" || leaf.comparison === "below") && (
             <LeafValueInput
               key={leaf.comparison}

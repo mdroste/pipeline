@@ -9,6 +9,11 @@ import { DEFAULT_PREFERENCES } from "../../lib/appPreferences";
 import { withAccessMode, defaultModelSummary } from "../../lib/providers";
 import DefaultModelSettings from "./DefaultModelSettings";
 import { settingsSearchEntries } from "./search";
+import {
+  chooseOption,
+  selectOptionLabels,
+  selectValue,
+} from "../../test/selectHelpers";
 
 const model = (id: string, supported_efforts: string[]) => ({
   id,
@@ -95,10 +100,13 @@ describe("DefaultModelSettings", () => {
     await user.keyboard("{Escape}");
     expect(modelSelect).toHaveFocus();
     const thinking = screen.getByLabelText("Default thinking");
+    expect(selectValue(thinking)).toBe("high");
+    await user.click(thinking);
     expect(
-      within(thinking).getByRole("option", { name: "Low (default)" }),
-    ).toHaveValue("");
-    await user.selectOptions(thinking, "");
+      within(screen.getByRole("listbox")).getAllByRole("option")[0],
+    ).toHaveTextContent("Low (default)ChatGPT default thinking: Low");
+    await user.keyboard("{Escape}");
+    await chooseOption(user, thinking, "Low (default)");
     expect(setSettings).toHaveBeenLastCalledWith(
       expect.objectContaining({ default_effort: "" }),
     );
@@ -110,13 +118,8 @@ describe("DefaultModelSettings", () => {
         catalogBlocked={{}}
       />,
     );
-    expect(thinking).toHaveAttribute(
-      "title",
-      "ChatGPT default thinking: Medium",
-    );
-    expect(
-      within(thinking).getByRole("option", { name: "Medium (default)" }),
-    ).toHaveValue("");
+    expect(selectValue(thinking)).toBe("");
+    expect(thinking).toHaveTextContent("Medium (default)");
     rerender(
       <DefaultModelSettings
         settings={{ ...settings, default_model: "", default_effort: "" }}
@@ -125,24 +128,27 @@ describe("DefaultModelSettings", () => {
         catalogBlocked={{ codex: true }}
       />,
     );
-    expect(
-      within(thinking).getByRole("option", { name: "Provider default" }),
-    ).toHaveValue("");
+    expect(thinking).toHaveTextContent("Provider default");
   });
 
   it("waits for a choice and says what happens until then", async () => {
     const user = userEvent.setup();
     render(<Harness initial={{}} />);
 
-    expect(screen.getByLabelText("Default provider")).toHaveValue("");
+    expect(selectValue(screen.getByLabelText("Default provider"))).toBe("");
+    expect(screen.getByLabelText("Default provider")).toHaveTextContent(
+      "Choose a provider",
+    );
     expect(screen.getByLabelText("Default model")).toBeDisabled();
     expect(
       screen.getByText(/reviews use Claude and new conversations start on/),
     ).toBeVisible();
 
-    await user.selectOptions(screen.getByLabelText("Default provider"), [
-      "codex",
-    ]);
+    await chooseOption(
+      user,
+      screen.getByLabelText("Default provider"),
+      "OpenAI",
+    );
     expect(latest).toMatchObject({
       preferred_provider: "codex",
       codex_access_mode: "subscription",
@@ -164,15 +170,16 @@ describe("DefaultModelSettings", () => {
     );
 
     const provider = screen.getByLabelText("Default provider");
-    expect(
-      within(provider)
-        .getAllByRole("option")
-        .map((option) => option.textContent),
-    ).toEqual(["Anthropic", "OpenAI", "Google", "Local / custom"]);
-    expect(provider).toHaveValue("claude");
+    expect(await selectOptionLabels(user, provider)).toEqual([
+      "Anthropic",
+      "OpenAI",
+      "Google",
+      "Local / custom",
+    ]);
+    expect(selectValue(provider)).toBe("claude");
     const connection = screen.getByLabelText("Default connection");
-    expect(within(connection).getAllByRole("option")).toHaveLength(3);
-    await user.selectOptions(connection, "claude-code-api");
+    expect(await selectOptionLabels(user, connection)).toHaveLength(3);
+    await chooseOption(user, connection, "Claude Code · Console billing");
     expect(latest).toMatchObject({
       preferred_provider: "claude",
       claude_access_mode: "code_api",
@@ -184,8 +191,8 @@ describe("DefaultModelSettings", () => {
     );
     await user.click(screen.getByLabelText("Default model"));
     await user.click(screen.getByRole("option", { name: "OPUS" }));
-    await user.selectOptions(screen.getByLabelText("Default thinking"), "high");
-    await user.selectOptions(connection, "anthropic-api");
+    await chooseOption(user, screen.getByLabelText("Default thinking"), "High");
+    await chooseOption(user, connection, "Direct API · API key");
     expect(latest).toMatchObject({
       preferred_provider: "claude",
       claude_access_mode: "api",
@@ -195,7 +202,7 @@ describe("DefaultModelSettings", () => {
     expect(connection).toHaveAccessibleDescription(
       /Uses the Anthropic API key saved in Pipeline/,
     );
-    await user.selectOptions(connection, "claude");
+    await chooseOption(user, connection, "Claude Code · Subscription");
     expect(latest.claude_access_mode).toBe("subscription");
     expect(connection).toHaveAccessibleDescription(
       /Uses your Claude Code subscription sign-in/,
@@ -226,10 +233,14 @@ describe("DefaultModelSettings", () => {
           catalogBlocked={{}}
         />,
       );
-      expect(screen.getByLabelText("Default provider")).toHaveValue("claude");
-      expect(screen.getByLabelText("Default connection")).toHaveValue(id);
+      expect(selectValue(screen.getByLabelText("Default provider"))).toBe(
+        "claude",
+      );
+      expect(selectValue(screen.getByLabelText("Default connection"))).toBe(id);
       expect(screen.getByLabelText("Default model")).toHaveTextContent("OPUS");
-      expect(screen.getByLabelText("Default thinking")).toHaveValue("high");
+      expect(selectValue(screen.getByLabelText("Default thinking"))).toBe(
+        "high",
+      );
       expect(setSettings).not.toHaveBeenCalled();
     },
   );
@@ -248,12 +259,12 @@ describe("DefaultModelSettings", () => {
       />,
     );
     const provider = screen.getByLabelText("Default provider");
-    await user.selectOptions(provider, "codex");
-    expect(screen.getByLabelText("Default connection")).toHaveValue(
+    await chooseOption(user, provider, "OpenAI");
+    expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "openai-api",
     );
-    await user.selectOptions(provider, "claude");
-    expect(screen.getByLabelText("Default connection")).toHaveValue(
+    await chooseOption(user, provider, "Anthropic");
+    expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "claude-code-api",
     );
     expect(latest).toMatchObject({
@@ -262,13 +273,16 @@ describe("DefaultModelSettings", () => {
       openai_api_key: "saved-openai",
       anthropic_api_key: "saved-anthropic",
     });
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Default connection"),
+      "Claude Code · Subscription",
+    );
+    await chooseOption(user, provider, "OpenAI");
+    await chooseOption(user, provider, "Anthropic");
+    expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
       "claude",
     );
-    await user.selectOptions(provider, "codex");
-    await user.selectOptions(provider, "claude");
-    expect(screen.getByLabelText("Default connection")).toHaveValue("claude");
   });
 
   it("sets thinking only for a model that offers it", async () => {
@@ -278,7 +292,7 @@ describe("DefaultModelSettings", () => {
     expect(screen.getByLabelText("Default thinking")).toBeDisabled();
     await user.click(screen.getByLabelText("Default model"));
     await user.click(screen.getByRole("option", { name: "OPUS" }));
-    await user.selectOptions(screen.getByLabelText("Default thinking"), "high");
+    await chooseOption(user, screen.getByLabelText("Default thinking"), "High");
     expect(latest).toMatchObject({
       default_model: "opus",
       default_effort: "high",
@@ -313,18 +327,23 @@ describe("DefaultModelSettings", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("option", { name: "Claude Code · Subscription" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("option", {
-        name: "Direct API · API key (not connected)",
-      }),
-    ).toBeEnabled();
+    const connection = screen.getByLabelText("Default connection");
+    expect(await selectOptionLabels(user, connection)).toEqual([
+      "Claude Code · Subscription",
+      "Claude Code · Console billing",
+      "Direct API · API key (not connected)",
+    ]);
+    await chooseOption(
+      user,
+      connection,
+      "Direct API · API key (not connected)",
+    );
+    expect(latest.claude_access_mode).toBe("api");
 
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Default provider"),
-      "antigravity",
+      "Google",
     );
     expect(latest.preferred_provider).toBe("antigravity");
     expect(screen.getByText("Not connected.")).toBeVisible();

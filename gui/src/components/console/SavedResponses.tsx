@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { artifactClient } from "../../lib/artifactClient";
 import type { ArtifactEntry, ArtifactContent } from "../../lib/artifactTypes";
 import ResponseBody from "./ResponseBody";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
 
 /** Manifest first, then only the selected response. Keyed by runId by the caller. */
 export default function SavedResponses({
@@ -46,7 +50,7 @@ export default function SavedResponses({
         );
       })
       .catch(() => {
-        if (alive) setError("Could not load saved responses.");
+        if (alive) setError("Couldn’t load the saved outputs.");
       });
     return () => {
       alive = false;
@@ -64,7 +68,7 @@ export default function SavedResponses({
         if (alive) setContent({ path, data });
       })
       .catch(() => {
-        if (alive) setError("Could not read this saved response.");
+        if (alive) setError("Couldn’t read this saved output.");
       });
     return () => {
       alive = false;
@@ -74,68 +78,77 @@ export default function SavedResponses({
   return (
     <div className="console-output">
       <div className="console-output-toolbar">
-        <select
-          aria-label="Saved response"
+        <Select
+          label="Saved output"
+          size="sm"
+          className="min-w-0 max-w-full"
           value={path}
-          onChange={(e) => setPath(e.target.value)}
-        >
-          {files?.map((file) => (
-            <option key={file.rel_path} value={file.rel_path}>
-              {file.label}
-            </option>
-          ))}
-        </select>
-        <button
+          onChange={setPath}
+          placeholder="No saved outputs"
+          options={(files ?? []).map((file) => ({
+            value: file.rel_path,
+            label: file.label,
+          }))}
+        />
+        <Button
+          size="sm"
+          variant="quiet"
           aria-pressed={source}
           onClick={() => setSource((value) => !value)}
         >
           Source
-        </button>
-        <button
+        </Button>
+        <Button
+          size="sm"
           disabled={!data?.text}
           onClick={async () => {
             if (data?.text && (await copyText(data.text))) setCopied(true);
           }}
         >
           {copied ? "Copied" : "Copy output"}
-        </button>
+        </Button>
       </div>
       {error ? (
-        <div className="console-output-empty" role="alert">
-          {error}{" "}
-          <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
-        </div>
+        <Notice
+          tone="error"
+          role="alert"
+          className="m-3"
+          action={
+            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       ) : !files ? (
-        <p className="console-output-empty" role="status">
-          Loading saved responses…
-        </p>
+        <Spinner label="Loading saved outputs…" />
       ) : files.length === 0 ? (
         <p className="console-output-empty">
           This review has no saved model responses. Older reviews may only
           contain their report and activity log in Review history.
         </p>
       ) : !data ? (
-        <p className="console-output-empty" role="status">
-          Loading response…
-        </p>
+        <Spinner label="Loading the response…" />
       ) : (
         <div className="console-output-reader">
           {data.truncated && (
             <p role="status">
-              This saved response preview is truncated. Open the artifact for
-              the full file.
+              This preview is shortened. Open the full response to read all of
+              it.
             </p>
           )}
           {data.truncated && (
-            <button
+            <Button
+              size="sm"
               onClick={() =>
                 void artifactClient
                   .open({ runId, relPath: path })
-                  .catch(() => setError("Could not open this response."))
+                  .catch(() => setError("Couldn’t open this response."))
               }
             >
               Open full response
-            </button>
+            </Button>
           )}
           <ResponseBody
             key={path}

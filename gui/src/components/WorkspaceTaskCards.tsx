@@ -5,6 +5,7 @@ import { stateLabel } from "../lib/taskPresentation";
 import { type TaskProposal, type TaskSummary } from "../lib/taskTypes";
 import "./TasksPage.css";
 import ReportIssueLink from "./ReportIssueLink";
+import Notice from "../ui/Notice";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 export default function WorkspaceTaskCards({
   sessionId,
@@ -55,12 +56,16 @@ export default function WorkspaceTaskCards({
     };
   }, [sessionId]);
   return tasks.length || proposals.length || error ? (
-    <div className="workspace-task-cards" aria-label="Conversation automations">
+    <div
+      role="group"
+      className="workspace-task-cards"
+      aria-label="Conversation automations"
+    >
       {error && (
-        <p role="alert">
+        <Notice role="alert" tone="error">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {proposals.map((p) => (
         <button
@@ -74,7 +79,7 @@ export default function WorkspaceTaskCards({
           }}
         >
           <strong>{p.chain.name}</strong>
-          <span>Review proposal →</span>
+          <span>Open suggested automation</span>
         </button>
       ))}
       {tasks.map((task) => (

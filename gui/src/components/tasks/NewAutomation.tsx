@@ -1,9 +1,12 @@
-/** One creation entry point; each automation keeps its own preparation and runtime. */
+/** One creation entry point: the starting points, then each type's setup in
+ * the shared builder shell. Each automation keeps its own preparation, start
+ * command and runtime. */
 import {
   lazy,
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -11,6 +14,7 @@ import type { TaskRun } from "../../lib/taskTypes";
 import type { Mission } from "../../lib/missionClient";
 import type { DiscoveryRun } from "../../lib/discoveryClient";
 import IconButton from "../../ui/IconButton";
+import Spinner from "../../ui/Spinner";
 import { Icon } from "../../ui/icons";
 import Builder, { type TemplateKind } from "./Builder";
 import "../research-missions/Missions.css";
@@ -52,7 +56,7 @@ const options: { id: Kind; title: string; description: string }[] = [
   },
   {
     id: "blank",
-    title: "Start empty",
+    title: "Custom steps",
     description:
       "Build your own sequence of assistant work, reviews, and checks.",
   },
@@ -62,21 +66,26 @@ export default function NewAutomation({
   initialSessionId,
   initialPath,
   skipChooser = false,
-  onPrepared,
-  onMissionPrepared,
+  onStarted,
+  onMissionStarted,
   onDiscoveryStarted,
   onDirtyChange,
   onClose,
+  background = null,
+  onBackgroundSetup,
 }: {
   initialSessionId?: string | null;
   skipChooser?: boolean;
   initialPath?: string | null;
-  onPrepared: (run: TaskRun) => void;
-  onMissionPrepared: (mission: Mission) => void;
+  onStarted: (run: TaskRun) => void;
+  onMissionStarted: (mission: Mission) => void;
   onDiscoveryStarted: (run: DiscoveryRun) => void;
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
+  background?: boolean | null;
+  onBackgroundSetup?: () => void;
 }) {
+  const describe = useId();
   const [kind, setKind] = useState<Kind | null>(skipChooser ? "review" : null);
   const dirty = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -105,7 +114,7 @@ export default function NewAutomation({
           <div className="task-section-heading">
             <div>
               <h2 ref={heading} tabIndex={-1}>
-                New automation
+                Choose a starting point
               </h2>
               <p className="task-muted">What would you like Pipeline to do?</p>
             </div>
@@ -119,46 +128,47 @@ export default function NewAutomation({
                 key={option.id}
                 className="automation-type-card"
                 aria-label={option.title}
+                aria-describedby={`${describe}-${option.id}`}
                 onClick={() => setKind(option.id)}
               >
                 <strong>
                   {option.title}
                   <span aria-hidden="true">→</span>
                 </strong>
-                <span>{option.description}</span>
+                <span id={`${describe}-${option.id}`}>
+                  {option.description}
+                </span>
               </button>
             ))}
           </div>
         </section>
       ) : (
-        <Suspense
-          fallback={<p className="task-empty">Loading automation setup…</p>}
-        >
+        <Suspense fallback={<Spinner label="Loading automation setup…" />}>
           {kind === "research" ? (
             <ResearchBuilder
               initialSessionId={initialSessionId}
               onDirtyChange={changeDirty}
-              onPrepared={onMissionPrepared}
+              onStarted={onMissionStarted}
               onClose={onClose}
               onChooseType={() => void chooseType()}
             />
           ) : kind === "discovery" ? (
-            <div onChangeCapture={() => changeDirty(true)}>
-              <DiscoveryBuilder
-                initialSessionId={initialSessionId}
-                initialMode="supervised"
-                onDirtyChange={changeDirty}
-                onStarted={onDiscoveryStarted}
-                onClose={onClose}
-                onChooseType={() => void chooseType()}
-              />
-            </div>
+            <DiscoveryBuilder
+              initialSessionId={initialSessionId}
+              initialMode="supervised"
+              onDirtyChange={changeDirty}
+              onStarted={onDiscoveryStarted}
+              onClose={onClose}
+              onChooseType={() => void chooseType()}
+            />
           ) : (
             <Builder
               initialKind={kind}
               initialSessionId={initialSessionId}
               initialPath={initialPath}
-              onPrepared={onPrepared}
+              onStarted={onStarted}
+              background={background}
+              onBackgroundSetup={onBackgroundSetup}
               onDirtyChange={changeDirty}
               onClose={onClose}
               onChooseType={() => void chooseType()}

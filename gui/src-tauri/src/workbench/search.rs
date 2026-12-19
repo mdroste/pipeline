@@ -554,10 +554,16 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
                 (limit + 1) as i64
             ],
             |row| {
+                // A damaged index row is left out rather than failing every
+                // search that matches it. It still counts for paging, and a
+                // rebuild replaces it.
+                let Ok(object) = serde_json::from_str(&row.get::<_, String>(1)?) else {
+                    return Ok((row.get::<_, i64>(0)?, None));
+                };
                 Ok((
                     row.get::<_, i64>(0)?,
-                    ResearchObject {
-                        object: serde_json::from_str(&row.get::<_, String>(1)?).unwrap(),
+                    Some(ResearchObject {
+                        object,
                         title: row.get(2)?,
                         text: row.get(3)?,
                         provenance: row.get(4)?,
@@ -565,7 +571,7 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
                         completeness: row.get(6)?,
                         truncated: true,
                         captured_at: None,
-                    },
+                    }),
                 ))
             },
         )
@@ -583,7 +589,11 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
         None
     };
     Ok(SearchPage {
-        hits: rows.into_iter().take(limit).map(|(_, v)| v).collect(),
+        hits: rows
+            .into_iter()
+            .take(limit)
+            .filter_map(|(_, v)| v)
+            .collect(),
         next_cursor,
         index: state,
         version: 1,

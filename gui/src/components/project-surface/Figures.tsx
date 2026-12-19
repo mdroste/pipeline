@@ -1,9 +1,13 @@
-import { createPortal } from "react-dom";
-import useModalDialog from "../../hooks/useModalDialog";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { scriptClient } from "../../lib/scriptClient";
+import { dateTimeLabel } from "../../lib/time";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
+import Button from "../../ui/Button";
+import Dialog from "../../ui/Dialog";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
 
 const PdfReader = lazy(() => import("../file-workspace/PdfReader"));
 const ImageViewer = lazy(() => import("../file-workspace/viewers/ImageViewer"));
@@ -41,7 +45,7 @@ export function figures(workspaceId: string, run: ResearchExecution): Figure[] {
       return {
         id: run.id + "/" + file.artifactId + "/" + file.path,
         name: file.path,
-        label: `${file.path} · ${new Date(run.createdAt).toLocaleString()} · ${run.id.slice(-6)}`,
+        label: `${file.path} · ${dateTimeLabel(run.createdAt)}`,
         note,
         load: () =>
           (file.sizeBytes ?? 0) > 32 * 1024 * 1024
@@ -80,34 +84,44 @@ function Panel({ figure, large }: { figure: Figure; large: boolean }) {
         <span title={figure.label} className="min-w-0 truncate">
           {figure.label}
         </span>
-        <button
-          className="file-action shrink-0"
+        <Button
+          size="sm"
+          className="shrink-0"
           disabled={!data}
           onClick={() =>
             void scriptClient
               .export(figure.name, data)
-              .catch((e) => setError(workbenchErrorMessage(e)))
+              .catch((e) =>
+                setError(
+                  "Couldn't export the copy. " + workbenchErrorMessage(e),
+                ),
+              )
           }
         >
           Export copy…
-        </button>
+        </Button>
       </div>
       {figure.note && <p className="text-ink-muted">{figure.note}</p>}
       {error ? (
-        <p role="alert">
-          {error}{" "}
-          <button className="underline" onClick={() => setRetry((n) => n + 1)}>
-            Retry
-          </button>
-        </p>
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            <Button size="sm" onClick={() => setRetry((n) => n + 1)}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       ) : !data ? (
-        <p>Loading figure…</p>
+        <Spinner inline label="Loading plot…" />
       ) : (
         <div
           className="flex min-w-0 flex-col overflow-hidden rounded border border-line"
-          style={{ height: large ? "74vh" : "clamp(10rem, 26vh, 20rem)" }}
+          style={{ height: large ? "70vh" : "clamp(10rem, 26vh, 20rem)" }}
         >
-          <Suspense fallback={<p>Opening preview…</p>}>
+          <Suspense fallback={<Spinner label="Opening preview…" />}>
             {ext === "pdf" ? (
               <PdfReader
                 title={figure.name}
@@ -138,81 +152,81 @@ export default function Figures({
   const [index, setIndex] = useState(0);
   const [compare, setCompare] = useState("");
   const [large, setLarge] = useState(false);
-  const dialog = useModalDialog<HTMLDivElement>(
-    () => setLarge(false),
-    large && items.length > 0,
-    true,
-  );
   const current = items[index] ?? items[0];
   if (!current) return null;
   const others = [...history, ...items].filter((f) => f.id !== current.id);
   const prior = others.find((f) => f.id === compare);
-  const content = (
+  const position = `${items.indexOf(current) + 1} / ${items.length}`;
+  const controls = (
+    <>
+      {items.length > 1 && (
+        <>
+          <Button
+            size="sm"
+            disabled={index === 0}
+            onClick={() => setIndex(index - 1)}
+          >
+            Previous plot
+          </Button>
+          <Button
+            size="sm"
+            disabled={index >= items.length - 1}
+            onClick={() => setIndex(index + 1)}
+          >
+            Next plot
+          </Button>
+        </>
+      )}
+      {others.length > 0 && (
+        <Select
+          label="Compare plots"
+          size="sm"
+          className="max-w-64"
+          value={prior?.id ?? ""}
+          onChange={setCompare}
+          placeholder="Compare with…"
+          options={[
+            ...(prior ? [{ value: "", label: "No comparison" }] : []),
+            ...others.map((f) => ({ value: f.id, label: f.label })),
+          ]}
+        />
+      )}
+    </>
+  );
+  const panels = (
+    <div className="flex gap-2">
+      <Panel key={current.id} figure={current} large={large} />
+      {prior && <Panel key={prior.id} figure={prior} large={large} />}
+    </div>
+  );
+  if (large)
+    return (
+      <Dialog
+        open
+        size="xl"
+        title={`Plots · ${position}`}
+        closeLabel="Close enlarged plots"
+        onClose={() => setLarge(false)}
+        toolbar={
+          items.length > 1 || others.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">{controls}</div>
+          ) : undefined
+        }
+        bodyClassName="text-ui-meta"
+      >
+        {panels}
+      </Dialog>
+    );
+  return (
     <section aria-label="Plots" className="my-1 space-y-1">
       <div className="flex flex-wrap items-center gap-1">
-        <strong>
-          Plots · {items.indexOf(current) + 1} / {items.length}
-        </strong>
-        <button
-          type="button"
-          className="file-action"
-          onClick={() => setLarge(!large)}
-        >
-          {large ? "Close enlarged plots" : "Enlarge plots"}
-        </button>
-        {items.length > 1 && (
-          <>
-            <button
-              className="file-action"
-              disabled={index === 0}
-              onClick={() => setIndex(index - 1)}
-            >
-              Previous plot
-            </button>
-            <button
-              className="file-action"
-              disabled={index >= items.length - 1}
-              onClick={() => setIndex(index + 1)}
-            >
-              Next plot
-            </button>
-          </>
-        )}
-        {others.length > 0 && (
-          <select
-            aria-label="Compare plots"
-            className="max-w-64 truncate rounded border border-line bg-surface"
-            value={prior?.id ?? ""}
-            onChange={(e) => setCompare(e.target.value)}
-          >
-            <option value="">Compare with…</option>
-            {others.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        )}
+        <strong>Plots · {position}</strong>
+        <Button size="sm" onClick={() => setLarge(true)}>
+          Enlarge plots
+        </Button>
+        {controls}
       </div>
-      <div className="flex gap-2">
-        <Panel key={current.id} figure={current} large={large} />
-        {prior && <Panel key={prior.id} figure={prior} large={large} />}
-      </div>
+      {panels}
     </section>
   );
-  return large
-    ? createPortal(
-        <div
-          ref={dialog}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Enlarged plots"
-          className="fixed inset-0 z-50 overflow-auto bg-surface p-4 text-xs text-ink"
-        >
-          {content}
-        </div>,
-        document.body,
-      )
-    : content;
 }

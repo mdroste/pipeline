@@ -66,6 +66,11 @@ it("updates the split preview after typing pauses, and a full preview at once", 
     target: { value: "# Latest" },
   });
   // Leaving the split shows the current draft without waiting.
-  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  // The split's own pane switcher also has a "Preview" button; this is the
+  // view mode, which controls no pane.
+  const previewMode = screen
+    .getAllByRole("button", { name: "Preview" })
+    .find((button) => !button.hasAttribute("aria-controls"));
+  fireEvent.click(previewMode!);
   expect(heading("Latest")).toBeInTheDocument();
 }, 30_000);

@@ -6,7 +6,9 @@
 //! state as `runs:queue` and tags each run's `pipeline:*` events with the run's
 //! `runKey`, so the window can follow several runs and return to any of them.
 //! Runs are owned by the queue, not by the invoking window: closing or
-//! reloading the view never cancels them.
+//! reloading the view never cancels them. Each entry keeps the run's planned
+//! schedule, its stages with each reviewer's status, and the reviewers it
+//! chose, so a reloaded window shows the same progress.
 
 use super::*;
 use std::sync::{LazyLock, Mutex};
@@ -17,6 +19,7 @@ const MAX_FINISHED: usize = 20;
 // may already have been purged or damaged when the window first opens it.
 mod retained;
 use retained::Retained;
+mod progress;
 /// Delay before retrying a start blocked by an exclusive job or another
 /// Pipeline process.
 const BLOCKED_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -44,6 +47,17 @@ pub struct QueuedRun {
     /// Latest runtime stage kind and label while running.
     pub stage: Option<String>,
     pub stage_label: Option<String>,
+    /// The planned schedule its progress shows. Kept here, with the progress
+    /// below, so a reloaded window shows the same steps and statuses.
+    pub plan: Vec<crate::pipeline::executor::ExecutionPlanStage>,
+    /// Every stage the run reported, with each reviewer's status.
+    pub stages: Vec<progress::QueuedStage>,
+    pub pass_times: std::collections::BTreeMap<String, progress::PassTiming>,
+    /// The reviewers the run chose, as it announced them.
+    pub review_routing: Option<serde_json::Value>,
+    /// Only present during a live PaddleOCR parse. A pause keeps its run slot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paddle_paused: Option<bool>,
     /// Why a queued run cannot start yet beyond waiting its turn.
     pub waiting: Option<String>,
     pub queued_at: u64,
@@ -162,32 +176,19 @@ impl crate::emit::Events for QueuedRunEvents {
             if let serde_json::Value::Object(fields) = &mut payload {
                 fields.insert("runKey".into(), self.key.clone().into());
             }
-            if event == "pipeline:stage" {
-                note_stage(&self.key, &payload);
+            if event == "pipeline:parser" {
+                publish();
+                return Ok(());
+            }
+            if matches!(
+                event,
+                "pipeline:stage" | "pipeline:pass" | "pipeline:routing"
+            ) {
+                progress::note(&self.key, event, &payload);
             }
         }
         self.inner.emit_event(event, payload)
     }
-}
-
-fn note_stage(key: &str, payload: &serde_json::Value) {
-    let stage = payload.get("stage").and_then(|value| value.as_str());
-    let skipped = payload.get("skipped").and_then(|value| value.as_bool()) == Some(true);
-    let Some(stage) = stage.filter(|stage| *stage != "done" && !skipped) else {
-        return;
-    };
-    {
-        let mut queue = lock_queue();
-        let Some(entry) = queue.entries.iter_mut().find(|entry| entry.info.key == key) else {
-            return;
-        };
-        entry.info.stage = Some(stage.to_string());
-        entry.info.stage_label = payload
-            .get("label")
-            .and_then(|value| value.as_str())
-            .map(str::to_string);
-    }
-    publish();
 }
 
 fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
@@ -196,7 +197,14 @@ fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
         runs: queue
             .entries
             .iter()
-            .map(|entry| entry.info.clone())
+            .map(|entry| {
+                let mut info = entry.info.clone();
+                info.paddle_paused = entry
+                    .run
+                    .as_ref()
+                    .and_then(|run| run.scope().paddle.status());
+                info
+            })
             .collect(),
     }
 }
@@ -289,6 +297,7 @@ fn enqueue(
     label: String,
     input_path: String,
     profile_name: String,
+    plan: Vec<crate::pipeline::executor::ExecutionPlanStage>,
     launch: Launch,
 ) -> QueuedRun {
     let key = next_run_key();
@@ -301,6 +310,11 @@ fn enqueue(
         status: QueuedRunStatus::Queued,
         stage: None,
         stage_label: None,
+        plan,
+        stages: Vec::new(),
+        pass_times: Default::default(),
+        review_routing: None,
+        paddle_paused: None,
         waiting: None,
         queued_at: now_ms(),
         started_at: None,
@@ -497,6 +511,23 @@ fn finish(key: &str, result: Result<serde_json::Value, String>) {
     publish();
 }
 
+/// Only the queued review owning this parse may change its private marker.
+#[tauri::command]
+pub async fn set_paddle_paused(run_key: String, paused: bool) -> Result<(), String> {
+    let scope = lock_queue()
+        .entries
+        .iter()
+        .find(|entry| entry.info.key == run_key && entry.info.status == QueuedRunStatus::Running)
+        .and_then(|entry| entry.run.as_ref())
+        .map(|run| run.scope().clone())
+        .ok_or("That review is no longer running.")?;
+    tokio::task::spawn_blocking(move || scope.set_paddle_paused(paused))
+        .await
+        .map_err(|error| error.to_string())??;
+    publish();
+    Ok(())
+}
+
 /// Cancel one run: a queued run never starts; a running one stops.
 pub(super) fn cancel(key: &str) -> Result<(), String> {
     {
@@ -587,12 +618,14 @@ pub async fn enqueue_run(
     snapshot.review_handoff_id =
         bind_review_handoff(review_handoff_id, vec![paper_path.clone()]).await?;
     let profile_name = snapshot.profile_name.clone();
+    let plan = snapshot.planned_stages();
     Ok(enqueue(
         crate::emit::from_app(app),
         "review",
         label_for(&paper_path, &profile_name),
         paper_path.clone(),
         profile_name,
+        plan,
         Launch::Review(Box::new(ReviewLaunch {
             paper_path,
             input_interpretation,
@@ -649,6 +682,7 @@ pub async fn enqueue_batch(
     launch.snapshot.review_handoff_id =
         bind_review_handoff(review_handoff_id, launch.paths.clone()).await?;
     let bus = crate::emit::from_app(app);
+    let plan = launch.snapshot.planned_stages();
     Ok(launch
         .paths
         .iter()
@@ -659,6 +693,7 @@ pub async fn enqueue_batch(
                 label_for(path, &launch.snapshot.profile_name),
                 path.clone(),
                 launch.snapshot.profile_name.clone(),
+                plan.clone(),
                 Launch::Review(Box::new(ReviewLaunch {
                     paper_path: path.clone(),
                     input_interpretation: Some("document".into()),
@@ -695,6 +730,7 @@ pub async fn enqueue_rerun(
     })
     .await
     .map_err(|e| format!("The re-run could not be prepared: {e}"))??;
+    let stages = plan.stages();
     let launch = Launch::rerun(
         run_id.clone(),
         parent_hold,
@@ -715,6 +751,7 @@ pub async fn enqueue_rerun(
         format!("Re-run · {title}"),
         parent.input_path.clone(),
         profile_name,
+        stages,
         launch,
     ))
 }
@@ -774,7 +811,7 @@ mod tests {
         assert_eq!(cached_limit(&mut cache, start, || 0), 1);
     }
 
-    fn finished(key: &str, at: u64, result: bool) -> Entry {
+    pub(super) fn finished(key: &str, at: u64, result: bool) -> Entry {
         Entry {
             info: QueuedRun {
                 key: key.into(),
@@ -785,6 +822,11 @@ mod tests {
                 status: QueuedRunStatus::Done,
                 stage: None,
                 stage_label: None,
+                plan: Vec::new(),
+                stages: Vec::new(),
+                pass_times: Default::default(),
+                review_routing: None,
+                paddle_paused: None,
                 waiting: None,
                 queued_at: at,
                 started_at: Some(at),
@@ -799,6 +841,27 @@ mod tests {
             run: None,
             result: result.then(|| std::sync::Arc::new(Retained::new(serde_json::json!({})))),
         }
+    }
+
+    #[test]
+    fn only_the_active_parse_exposes_controls_in_the_queue() {
+        let mut queue = Queue::default();
+        let mut entry = finished("parser-controls", 0, false);
+        entry.info.status = QueuedRunStatus::Running;
+        let run = crate::run_scope::ActiveScope::begin(&entry.info.key);
+        let scope = run.scope().clone();
+        entry.run = Some(run);
+        queue.entries.push(entry);
+        let paused = || snapshot(&queue, 1).runs[0].paddle_paused;
+        assert_eq!(paused(), None);
+        let input = tempfile::tempdir().unwrap();
+        let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let session = scope.paddle_session(&bus, input.path().join(".pause"));
+        assert_eq!(paused(), Some(false));
+        scope.set_paddle_paused(true).unwrap();
+        assert_eq!(paused(), Some(true));
+        drop(session);
+        assert_eq!(paused(), None);
     }
 
     #[test]

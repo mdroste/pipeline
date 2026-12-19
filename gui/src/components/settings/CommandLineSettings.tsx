@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { cliToolsClient, type CliToolsStatus } from "../../lib/cliToolsClient";
 import { SectionHeader, SettingsCard } from "./controls";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 
 export default function CommandLineSettings() {
   const [status, setStatus] = useState<CliToolsStatus | null>(null);
@@ -45,26 +47,24 @@ export default function CommandLineSettings() {
         </p>
       </details>
       {error && (
-        <p role="alert" className="settings-error">
-          {error}
-        </p>
+        <Notice tone="error" role="alert" className="mt-3">
+          <p>{error}</p>
+        </Notice>
       )}
       {status?.reason && (
         <p className="settings-row-description">{status.reason}</p>
       )}
       <div className="settings-actions mt-4">
         {!status ? (
-          <button
-            className="settings-button"
+          <Button
             disabled={busy}
             onClick={() => void perform(cliToolsClient.status)}
           >
             Check command status
-          </button>
+          </Button>
         ) : (
           <>
-            <button
-              className="settings-button"
+            <Button
               disabled={busy || !status.available}
               onClick={() => void perform(cliToolsClient.install)}
             >
@@ -73,15 +73,14 @@ export default function CommandLineSettings() {
                 : status.installed
                   ? "Repair command"
                   : "Install command"}
-            </button>
+            </Button>
             {status.installed && (
-              <button
-                className="settings-button"
+              <Button
                 disabled={busy}
                 onClick={() => void perform(cliToolsClient.uninstall)}
               >
                 Uninstall command
-              </button>
+              </Button>
             )}
           </>
         )}

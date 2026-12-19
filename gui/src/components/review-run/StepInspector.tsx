@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Button from "../../ui/Button";
+import Select from "../../ui/Select";
+import Tooltip from "../../ui/Tooltip";
 import { Icon } from "../../ui/icons";
 import useTabList from "../../hooks/useTabList";
 import { appClient } from "../../lib/appClient";
 import { copyToClipboard } from "../../lib/clipboard";
 import { fmtTokens, sessionName } from "../../lib/consolePresentation";
 import {
-  fmtElapsed,
+  passStatusState,
+  type DisplayPassStatus,
   type DisplayStage,
   type DisplaySubitem,
 } from "../../lib/progressStages";
+import { workStatus } from "../../lib/workStatus";
 import type { RunSelection, StepActivity } from "../../lib/runInspector";
 import type { PassStatus, PassTiming } from "../../lib/reviewRuntimeTypes";
 import RequestDetails from "../console/RequestDetails";
@@ -18,6 +22,7 @@ import "../console/console.css";
 import "./reviewRun.css";
 import { StatusDot } from "../PipelineProgress";
 import ActivityLog from "./ActivityLog";
+import Elapsed from "./Elapsed";
 
 type Tab = "output" | "activity" | "request";
 const TAB_LABELS: Record<Tab, string> = {
@@ -25,6 +30,19 @@ const TAB_LABELS: Record<Tab, string> = {
   activity: "Activity",
   request: "Request",
 };
+
+/** A status word with the step's ticking elapsed time, when it has one. */
+function withElapsed(word: string, joint: string, elapsed: ReactNode) {
+  return elapsed ? (
+    <>
+      {word}
+      {joint}
+      {elapsed}
+    </>
+  ) : (
+    word
+  );
+}
 
 function stageStatus(stage: DisplayStage): PassStatus {
   if (stage.status === "active") return "running";
@@ -44,17 +62,14 @@ export function BackToNow({
 }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-ui-meta text-ink-muted">
-      <button
-        type="button"
-        onClick={onBack}
-        title="Back to Now (Esc)"
-        className="inline-flex h-6 flex-none items-center gap-0.5 rounded-ui-sm border border-line-strong bg-surface pl-1 pr-2 text-xs font-semibold text-ink transition-colors hover:bg-sunken focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-selection-indicator)]"
-      >
-        <Icon name="chevron-left" className="h-3.5 w-3.5" />
-        Now
-      </button>
+      <Tooltip label="Back to Now (Esc)">
+        <Button size="sm" onClick={onBack} className="flex-none gap-0.5 pl-1">
+          <Icon name="chevron-left" className="h-3.5 w-3.5" />
+          Now
+        </Button>
+      </Tooltip>
       {context && <span className="truncate">{context}</span>}
-      <kbd className="flex-none rounded-[4px] border border-line-strong px-1 font-mono text-ui-meta text-ink-muted">
+      <kbd className="flex-none rounded-ui-xs border border-line-strong px-1 font-mono text-ui-meta text-ink-muted">
         Esc
       </kbd>
     </div>
@@ -72,7 +87,6 @@ export default function StepInspector({
   stage,
   item,
   activity,
-  now,
   passTimes,
   runActive,
   allowPassCancellation,
@@ -83,7 +97,6 @@ export default function StepInspector({
   stage: DisplayStage;
   item: DisplaySubitem | null;
   activity: StepActivity;
-  now: number;
   passTimes: Record<string, PassTiming>;
   /** The review is still running, so a response may still be streaming. */
   runActive: boolean;
@@ -92,16 +105,22 @@ export default function StepInspector({
 }) {
   const label = item?.label ?? stage.label;
   const reported = item?.status ?? stageStatus(stage);
-  // A step still marked running when the review stopped did not finish.
-  const stopped = !runActive && reported === "running";
-  const status: PassStatus = stopped
+  // A step still marked running when the review ended did not finish, and a
+  // stage the researcher stopped did not fail on its own.
+  const stopped =
+    reported === "stopped" ||
+    (!runActive && reported === "running") ||
+    (!item && stage.status === "failed" && stage.cancelled === true);
+  const status: DisplayPassStatus = stopped
     ? stage.cancelled
-      ? "skipped"
+      ? "stopped"
       : "error"
     : reported;
   const passKey = selection.kind === "pass" ? selection.key : undefined;
   const times = passKey ? passTimes[passKey] : undefined;
-  const elapsed = times ? fmtElapsed((times.end ?? now) - times.start) : null;
+  const elapsed = times ? (
+    <Elapsed start={times.start} end={times.end} running={runActive} />
+  ) : null;
   const { calls, usage, lines } = activity;
 
   const tabs: Tab[] =
@@ -137,19 +156,19 @@ export default function StepInspector({
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const statusText = stopped
-    ? stage.cancelled
-      ? "Stopped with the review"
-      : "Did not finish"
-    : status === "running"
-      ? `Running${elapsed ? ` · ${elapsed}` : ""}`
-      : status === "done"
-        ? `Done${elapsed ? ` · ${elapsed}` : ""}`
-        : status === "error"
-          ? `Failed${elapsed ? ` after ${elapsed}` : ""}`
-          : status === "skipped"
-            ? "Skipped"
-            : "Not started";
+  // A step cut off by the review's end was stopped with it, or interrupted
+  // when something else ended the review.
+  const statusLabel = workStatus(
+    stopped
+      ? stage.cancelled
+        ? "cancelled"
+        : "interrupted"
+      : passStatusState(status),
+  ).label;
+  const statusText =
+    !stopped && status !== "skipped" && status !== "pending"
+      ? withElapsed(statusLabel, " · ", elapsed)
+      : statusLabel;
   const request = call?.request;
   const model = request
     ? [request.provider_label, request.model].filter(Boolean).join(" · ")
@@ -170,7 +189,7 @@ export default function StepInspector({
           context={item && item.label !== stage.label ? stage.label : undefined}
         />
         <div className="mt-2.5 flex items-start justify-between gap-4">
-          <h2 className="min-w-0 text-lg font-semibold leading-6 text-ink">
+          <h2 className="min-w-0 text-ui-title font-semibold leading-6 text-ink">
             {label}
           </h2>
           {status === "running" && passKey && allowPassCancellation && (
@@ -244,21 +263,17 @@ export default function StepInspector({
           <div className="mx-auto max-w-3xl px-6 py-5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               {calls.length > 1 && (
-                <select
-                  aria-label="Model call"
-                  className="ui-input h-7 w-auto max-w-full py-0 text-xs"
-                  value={call?.id ?? ""}
-                  onChange={(event) =>
-                    setPickedCall(Number(event.target.value))
-                  }
-                >
-                  {calls.map((entry, index) => (
-                    <option key={entry.id} value={entry.id}>
-                      Call {index + 1} ·{" "}
-                      {sessionName(entry.label, entry.request)}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  label="Model call"
+                  size="sm"
+                  className="max-w-full"
+                  value={call ? String(call.id) : ""}
+                  onChange={(value) => setPickedCall(Number(value))}
+                  options={calls.map((entry, index) => ({
+                    value: String(entry.id),
+                    label: `Call ${index + 1} · ${sessionName(entry.label, entry.request)}`,
+                  }))}
+                />
               )}
               {response && (
                 <span>

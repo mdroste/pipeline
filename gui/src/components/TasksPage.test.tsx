@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { choose, optionNames } from "./tasks/selectTesting";
 import { beforeEach, expect, it, vi } from "vitest";
 import TasksPage from "./TasksPage";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
@@ -126,15 +127,34 @@ it("titles the page without repeating the product name", async () => {
   expect(screen.queryByText("PIPELINE")).not.toBeInTheDocument();
 });
 
+it("offers one creation action per screen and Add to Dashboard in the menu", async () => {
+  const user = (await import("@testing-library/user-event")).default.setup();
+  render(<TasksPage />);
+  await screen.findByText("No automations running.");
+  expect(
+    screen.getAllByRole("button", { name: "New automation" }),
+  ).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Add to Dashboard" })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "History" }));
+  await screen.findByText("No finished automations yet.");
+  expect(
+    screen.getAllByRole("button", { name: "New automation" }),
+  ).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Automation options" }));
+  expect(
+    screen.getByRole("menuitem", { name: "Add this list to Dashboard" }),
+  ).toBeVisible();
+});
+
 it("prepares a concrete scope before starting work", async () => {
   render(<TasksPage initialSessionId="session" />);
-  await screen.findByRole("option", { name: "Research idea" });
+  await screen.findByText("Research idea");
   fireEvent.click(screen.getByRole("button", { name: "Change type" }));
   fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Continue the idea" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   await screen.findByRole("button", { name: "Start automation" });
   expect(
     mocks.invoke.mock.calls.some(([command]) => command === "task_control"),
@@ -151,7 +171,7 @@ it("prepares a concrete scope before starting work", async () => {
 });
 it("surfaces preparation failures without launching or clearing the request", async () => {
   render(<TasksPage initialSessionId="session" />);
-  await screen.findByRole("option", { name: "Research idea" });
+  await screen.findByText("Research idea");
   fireEvent.change(screen.getByLabelText("Idea or instructions"), {
     target: { value: "An idea" },
   });
@@ -161,7 +181,7 @@ it("surfaces preparation failures without launching or clearing the request", as
       ? Promise.reject("Conversation changed")
       : implementation(command, ...args),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Conversation changed",
   );
@@ -172,9 +192,9 @@ it("surfaces preparation failures without launching or clearing the request", as
 });
 it("keeps recurring schedules separate from active occurrences", async () => {
   render(<TasksPage />);
-  await screen.findByText("No active automations.");
+  await screen.findByText("No automations running.");
   fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
-  await screen.findByText("Make time for recurring work.");
+  await screen.findByText("No schedules yet.");
   expect(screen.getByRole("tab", { name: "Scheduled" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -201,7 +221,7 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
   const { rerender, unmount } = render(
     page({ entryRequest: 1, initialView: "history" }),
   );
-  await screen.findByText("Completed work will appear here.");
+  await screen.findByText("No finished automations yet.");
   expect(screen.getByRole("tab", { name: "History" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -213,15 +233,24 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
   expect(
     await screen.findByRole("region", { name: "New automation" }),
   ).toBeVisible();
-  expect(screen.getByRole("tab", { name: "Active" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  // Setup is its own view: its header names it and the list tabs step aside.
+  expect(
+    screen.getByRole("heading", { level: 1, name: "New automation" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Active" })).toBeNull();
   expect(reports.at(-1)).toEqual({ view: "active", creating: true });
   expect(saved()).toBe("#/automations?new=1");
 
+  const location = screen.getByRole("navigation", { name: "Location" });
+  fireEvent.click(
+    within(location).getByRole("button", { name: "All automations" }),
+  );
+  await screen.findByText("No automations running.");
+  await waitFor(() =>
+    expect(reports.at(-1)).toEqual({ view: "active", creating: false }),
+  );
   fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
-  await screen.findByText("Make time for recurring work.");
+  await screen.findByText("No schedules yet.");
   await waitFor(() =>
     expect(reports.at(-1)).toEqual({ view: "scheduled", creating: false }),
   );
@@ -237,7 +266,7 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
 });
 it("handles task errors emitted by the native coordinator", async () => {
   render(<TasksPage />);
-  await screen.findByText("No active automations.");
+  await screen.findByText("No automations running.");
   act(() =>
     mocks.listeners.get("tasks:error")?.({
       payload: "Another instance owns task execution",
@@ -249,7 +278,7 @@ it("handles task errors emitted by the native coordinator", async () => {
 });
 it("keeps a coordinator error through later refreshes until it is dismissed", async () => {
   render(<TasksPage />);
-  await screen.findByText("No active automations.");
+  await screen.findByText("No automations running.");
   act(() =>
     mocks.listeners.get("tasks:error")?.({
       payload: "Completion publish failed; retrying",
@@ -330,12 +359,12 @@ it("inspects the retained operation for a prior attempt after retry", async () =
   });
   render(<TasksPage initialTaskId={run.id} />);
   const prior = await screen.findByText(
-    "Prior attempt 1: Continue the idea · Unknown",
+    "Earlier attempt: Continue the idea · Outcome unknown",
   );
   const priorDetails = prior.closest("details")!;
   fireEvent.click(prior);
   const output = within(priorDetails)
-    .getByText("Output details")
+    .getByText("Full output")
     .closest("details")!;
   output.open = true;
   fireEvent(output, new Event("toggle"));
@@ -349,7 +378,11 @@ it("inspects the retained operation for a prior attempt after retry", async () =
   expect(
     await within(priorDetails).findByText(/Full original response/),
   ).toBeInTheDocument();
-  expect(screen.getByText(/Replacement preview/)).toBeInTheDocument();
+  expect(
+    screen.getByText("Replacement preview", {
+      selector: ".task-output-summary",
+    }),
+  ).toBeInTheDocument();
   expect(
     mocks.invoke.mock.calls.some(([command]) => command === "task_control"),
   ).toBe(false);
@@ -358,7 +391,7 @@ it("inspects the retained operation for a prior attempt after retry", async () =
 it("roves tabs without loading until activation and associates every panel", async () => {
   const user = (await import("@testing-library/user-event")).default.setup();
   render(<TasksPage />);
-  await screen.findByText("No active automations.");
+  await screen.findByText("No automations running.");
   const active = screen.getByRole("tab", { name: "Active" });
   const scheduled = screen.getByRole("tab", { name: "Scheduled" });
   const calls = mocks.invoke.mock.calls.length;
@@ -371,7 +404,7 @@ it("roves tabs without loading until activation and associates every panel", asy
   ).toEqual([scheduled]);
   expect(mocks.invoke.mock.calls).toHaveLength(calls);
   await user.keyboard("{Enter}");
-  await screen.findByText("Make time for recurring work.");
+  await screen.findByText("No schedules yet.");
   expect(screen.getByRole("tabpanel", { name: "Scheduled" }).id).toBe(
     scheduled.getAttribute("aria-controls"),
   );
@@ -396,7 +429,7 @@ it("loads a replacement task while Automations stays mounted", async () => {
   );
 });
 
-it("reloads repeated task links and reports unsaved builder edits", async () => {
+it("reloads repeated task links and keeps builder edits as a saved draft", async () => {
   const dirty = vi.fn();
   const { rerender } = render(
     <TasksPage
@@ -405,13 +438,18 @@ it("reloads repeated task links and reports unsaved builder edits", async () => 
       entryRequest={1}
     />,
   );
-  await screen.findByRole("option", { name: "Research idea" });
+  await screen.findByText("Research idea");
   fireEvent.click(screen.getByRole("button", { name: "Change type" }));
   fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
   fireEvent.change(screen.getByLabelText("What should happen next?"), {
     target: { value: "Keep this draft" },
   });
-  expect(dirty).toHaveBeenCalledWith(true);
+  // The edit is saved on this device, so leaving loses nothing.
+  expect(
+    JSON.parse(localStorage.getItem("pipeline.automation.prompt.draft.v1")!)
+      .prompt,
+  ).toBe("Keep this draft");
+  expect(dirty).not.toHaveBeenCalledWith(true);
   rerender(
     <TasksPage initialTaskId="A" entryRequest={2} onDirtyChange={dirty} />,
   );
@@ -434,7 +472,7 @@ it("reloads repeated task links and reports unsaved builder edits", async () => 
 
 it("retains drafts when changing type or closing setup and discards only explicitly", async () => {
   render(<TasksPage initialSessionId="session" />);
-  await screen.findByRole("option", { name: "Research idea" });
+  await screen.findByText("Research idea");
   fireEvent.change(screen.getByLabelText("Idea or instructions"), {
     target: { value: "Keep this draft" },
   });
@@ -445,7 +483,7 @@ it("retains drafts when changing type or closing setup and discards only explici
   );
   fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
   fireEvent.click(
-    await screen.findByRole("button", { name: "+ New automation" }),
+    await screen.findByRole("button", { name: "New automation" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Review and revise" }));
   expect(await screen.findByLabelText("Idea or instructions")).toHaveValue(
@@ -460,9 +498,10 @@ it("retains drafts when changing type or closing setup and discards only explici
 
 it("offers the full action limit the automation validator accepts", async () => {
   render(<TasksPage initialSessionId="session" />);
-  await screen.findByRole("option", { name: "Research idea" });
-  fireEvent.click(screen.getByRole("tab", { name: "Steps & limits" }));
-  const limit = screen.getByRole("spinbutton", { name: "Action limit" });
+  await screen.findByText("Research idea");
+  const limit = screen.getByRole("spinbutton", {
+    name: "Maximum assistant steps",
+  });
   fireEvent.change(limit, { target: { value: "1024" } });
   fireEvent.blur(limit);
   expect(limit).toHaveValue(1024);
@@ -470,9 +509,85 @@ it("offers the full action limit the automation validator accepts", async () => 
   fireEvent.blur(limit);
   expect(limit).toHaveValue(1024);
 });
+it("leaves no draft behind when an untouched builder is closed and reopened", async () => {
+  const dirty = vi.fn();
+  const { unmount } = render(
+    <TasksPage initialSessionId="session" onDirtyChange={dirty} />,
+  );
+  await screen.findByText("Research idea");
+  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "New automation" })).toBeNull(),
+  );
+  unmount();
+  expect(
+    localStorage.getItem("pipeline.automation.review.draft.v1"),
+  ).toBeNull();
+
+  render(<TasksPage initialSessionId="session" onDirtyChange={dirty} />);
+  await screen.findByText("Research idea");
+  expect(screen.queryByText(/Draft restored/)).toBeNull();
+  expect(screen.queryByText(/Draft saved on this device/)).toBeNull();
+  expect(dirty).not.toHaveBeenCalledWith(true);
+});
+
+it("treats a saved draft of untouched defaults from an earlier version as none", async () => {
+  const dirty = vi.fn();
+  localStorage.setItem(
+    "pipeline.automation.review.draft.v1",
+    JSON.stringify({
+      kind: "review",
+      prompt: "",
+      profile: "auto-paper-review",
+      rounds: 3,
+      path: "",
+      pristine: true,
+      editedChain: null,
+      name: template("review", "", "").name,
+      inputs: "{}",
+      trigger: { kind: "now" },
+      session: "session",
+      operation: "earlier",
+      selectedTemplate: "review",
+    }),
+  );
+  render(<TasksPage initialSessionId="session" onDirtyChange={dirty} />);
+  await screen.findByText("Research idea");
+  expect(screen.queryByText(/Draft restored/)).toBeNull();
+  expect(
+    localStorage.getItem("pipeline.automation.review.draft.v1"),
+  ).toBeNull();
+  expect(dirty).not.toHaveBeenCalledWith(true);
+});
+
+it("reports the builder unsaved only when its draft cannot be saved", async () => {
+  const dirty = vi.fn();
+  render(<TasksPage initialSessionId="session" onDirtyChange={dirty} />);
+  await screen.findByText("Research idea");
+  const write = localStorage.setItem.bind(localStorage);
+  const setItem = vi
+    .spyOn(localStorage, "setItem")
+    .mockImplementation((key, value) => {
+      if (key.startsWith("pipeline.automation.")) throw new Error("full");
+      write(key, value);
+    });
+  try {
+    fireEvent.change(screen.getByLabelText("Idea or instructions"), {
+      target: { value: "An idea" },
+    });
+    expect(
+      await screen.findByText(/Could not save this draft on this device/),
+    ).toBeVisible();
+    expect(dirty).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText(/Draft saved on this device/)).toBeNull();
+  } finally {
+    setItem.mockRestore();
+  }
+});
+
 it("closes an untouched builder without asking", async () => {
   render(<TasksPage initialSessionId="session" />);
-  await screen.findByRole("option", { name: "Research idea" });
+  await screen.findByText("Research idea");
   fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "New automation" })).toBeNull(),
@@ -583,19 +698,21 @@ it("does not record a run in progress as seen", async () => {
 it("offers every automation starting point from the same entry on Active and History", async () => {
   const user = (await import("@testing-library/user-event")).default.setup();
   render(<TasksPage />);
-  await screen.findByText("No active automations.");
-  await user.click(screen.getByRole("button", { name: "+ New automation" }));
+  await screen.findByText("No automations running.");
+  await user.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   for (const name of [
     "Review and revise",
     "Follow up",
     "Wait for input",
     "Investigate a question",
     "Discover research projects",
-    "Start empty",
+    "Custom steps",
   ]) {
     expect(screen.getByRole("button", { name })).toBeVisible();
   }
-  expect(screen.queryByText("No active automations.")).toBeNull();
+  expect(screen.queryByText("No automations running.")).toBeNull();
   expect(
     mocks.invoke.mock.calls.some(([name]) =>
       /^(mission_prepare|task_prepare|discovery_start)$/.test(name),
@@ -605,21 +722,23 @@ it("offers every automation starting point from the same entry on Active and His
     screen.getByRole("button", { name: "Close new automation" }),
   );
   await user.click(screen.getByRole("tab", { name: "History" }));
-  await screen.findByRole("heading", {
-    name: "Completed work will appear here.",
-  });
+  await screen.findByText("No finished automations yet.");
   expect(screen.queryByRole("tab", { name: "Research" })).toBeNull();
   expect(
     screen.queryByRole("button", { name: "+ New research automation" }),
   ).toBeNull();
-  await user.click(screen.getByRole("button", { name: "+ New automation" }));
+  await user.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   await user.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
   expect(
-    await screen.findByRole("form", { name: "New research automation" }),
+    await screen.findByRole("form", { name: "New investigation" }),
   ).toBeVisible();
-  expect(screen.getByRole("tab", { name: "Tools & review" })).toBeVisible();
+  for (const section of ["Where", "What", "When", "Limits"])
+    expect(screen.getByRole("region", { name: section })).toBeVisible();
+  expect(screen.getByText("Tools and review")).toBeVisible();
   expect(
     screen.queryByRole("region", { name: "Research automation list" }),
   ).toBeNull();
@@ -629,7 +748,7 @@ it("offers every automation starting point from the same entry on Active and His
   );
   expect(
     await screen.findByRole("form", {
-      name: "New research discovery automation",
+      name: "New discovery",
     }),
   ).toBeVisible();
   expect(screen.getByRole("radio", { name: /I’ll choose/ })).toBeChecked();
@@ -638,19 +757,19 @@ it("offers every automation starting point from the same entry on Active and His
 it("opens the selected regular template directly and prepares it from the shared chooser", async () => {
   const user = (await import("@testing-library/user-event")).default.setup();
   render(<TasksPage />);
-  await user.click(screen.getByRole("button", { name: "+ New automation" }));
+  await user.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   await user.click(screen.getByRole("button", { name: "Follow up" }));
-  await user.selectOptions(
-    await screen.findByLabelText("Conversation"),
-    "session",
+  await user.click(await screen.findByLabelText("Project conversation"));
+  await user.click(
+    await screen.findByRole("option", { name: "Research idea" }),
   );
   await user.type(
     screen.getByLabelText("What should happen next?"),
     "Inspect the new results.",
   );
-  await user.click(
-    screen.getByRole("button", { name: "Preview automation →" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(
     await screen.findByRole("button", { name: "Start automation" }),
   ).toBeVisible();
@@ -732,26 +851,28 @@ it("opens the prepared research scope from the shared chooser before starting", 
     return implementation(command, args);
   });
   render(<TasksPage />);
-  await user.click(screen.getByRole("button", { name: "+ New automation" }));
+  await user.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   await user.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
-  await screen.findByRole("option", { name: "Research idea · Project" });
-  await user.selectOptions(
-    screen.getByLabelText("Source conversation"),
-    "session",
+  await user.click(screen.getByLabelText("Project conversation"));
+  await user.click(
+    await screen.findByRole("option", { name: "Research idea · Project" }),
   );
   const preview = screen.getByRole("button", {
-    name: "Preview research automation →",
+    name: "Review automation →",
   });
   await waitFor(() => expect(preview).toBeEnabled());
   await user.click(preview);
   expect(
-    await screen.findByRole("button", { name: "Start research automation" }),
+    await screen.findByRole("button", { name: "Start automation" }),
   ).toBeVisible();
+  // The review screen shows the prepared plan before anything starts.
   expect(
-    screen.getByRole("region", { name: "Research automation details" }),
-  ).toHaveTextContent("Prepared research scope");
+    screen.getByRole("region", { name: "Review automation" }),
+  ).toHaveTextContent("/research/task");
   expect(mocks.invoke).toHaveBeenCalledWith(
     "mission_prepare",
     expect.objectContaining({
@@ -772,35 +893,70 @@ it("clears incompatible type and status filters when switching to schedules", as
     screen.getByRole("textbox", { name: "Search automations" }),
     { target: { value: "Follow-up" } },
   );
-  fireEvent.change(screen.getByRole("combobox", { name: "Automation type" }), {
-    target: { value: "research" },
-  });
-  fireEvent.change(
+  await choose(
+    screen.getByRole("combobox", { name: "Automation type" }),
+    "Investigation",
+  );
+  await choose(
     screen.getByRole("combobox", { name: "Automation status" }),
-    { target: { value: "running" } },
+    "Running",
   );
   fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Automation status" }),
-    ).toHaveValue(""),
+    ).toHaveAttribute("data-value", ""),
   );
   expect(
     screen.getByRole("textbox", { name: "Search automations" }),
   ).toHaveValue("Follow-up");
-  fireEvent.change(
+  await choose(
     screen.getByRole("combobox", { name: "Automation status" }),
-    { target: { value: "enabled" } },
+    "Enabled",
   );
   fireEvent.click(screen.getByRole("tab", { name: "Active" }));
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Automation type" }),
-    ).toHaveValue(""),
+    ).toHaveAttribute("data-value", ""),
   );
   expect(
     screen.getByRole("combobox", { name: "Automation status" }),
-  ).toHaveValue("");
+  ).toHaveAttribute("data-value", "");
+});
+
+it("drops a Scheduled status filter when a new automation opens on Active", async () => {
+  render(<TasksPage initialView="scheduled" initialSessionId="session" />);
+  await screen.findByText("Research idea");
+  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  await choose(
+    await screen.findByRole("combobox", { name: "Automation status" }),
+    "Enabled",
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
+  fireEvent.change(await screen.findByLabelText("What should happen next?"), {
+    target: { value: "Continue the idea" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Start automation" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Active" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  expect(
+    screen.getByRole("combobox", { name: "Automation status" }),
+  ).toHaveAttribute("data-value", "");
+  const lists = mocks.invoke.mock.calls.filter(
+    ([command]) => command === "automation_list",
+  );
+  expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
 });
 
 it("keeps its event listeners while filters change, and refreshes with them", async () => {
@@ -828,4 +984,91 @@ it("keeps its event listeners while filters change, and refreshes with them", as
   expect(lists()[2][1]).toMatchObject({
     filters: expect.objectContaining({ query: "Follow-up" }),
   });
+});
+
+it("waits for a pause in typing before it searches, and applies a type filter at once", async () => {
+  render(<TasksPage />);
+  const search = await screen.findByRole("textbox", {
+    name: "Search automations",
+  });
+  const lists = () =>
+    mocks.invoke.mock.calls.filter(
+      ([command]) => command === "automation_list",
+    );
+  await waitFor(() => expect(lists()).toHaveLength(1));
+  for (const value of ["F", "Fo", "Fol"])
+    fireEvent.change(search, { target: { value } });
+  expect(lists()).toHaveLength(1);
+  await waitFor(() => expect(lists()).toHaveLength(2));
+  expect(lists()[1][1]).toMatchObject({
+    filters: expect.objectContaining({ query: "Fol" }),
+  });
+  fireEvent.change(search, { target: { value: "Follow" } });
+  await choose(
+    screen.getByRole("combobox", { name: "Automation type" }),
+    "Investigation",
+  );
+  // The type filter queries at once and takes the pending text with it.
+  expect(lists()).toHaveLength(3);
+  expect(lists()[2][1]).toMatchObject({
+    filters: expect.objectContaining({ query: "Follow", kind: "research" }),
+  });
+  await act(() => new Promise((done) => setTimeout(done, 300)));
+  expect(lists()).toHaveLength(3);
+});
+
+it("filters by status group and type rather than raw states", async () => {
+  render(<TasksPage />);
+  const status = await screen.findByRole("combobox", {
+    name: "Automation status",
+  });
+  expect(optionNames(status)).toEqual([
+    "All statuses",
+    "Needs you",
+    "Running",
+    "Waiting or paused",
+    "Ready to start",
+  ]);
+  expect(
+    optionNames(screen.getByRole("combobox", { name: "Automation type" })),
+  ).toEqual([
+    "All types",
+    "Review and revise",
+    "Follow-up",
+    "Wait for input",
+    "Custom steps",
+    "Investigation",
+    "Discovery",
+  ]);
+  const lists = () =>
+    mocks.invoke.mock.calls.filter(
+      ([command]) => command === "automation_list",
+    );
+  await choose(status, "Needs you");
+  await choose(
+    screen.getByRole("combobox", { name: "Automation type" }),
+    "Follow-up",
+  );
+  await waitFor(() =>
+    expect(lists().at(-1)?.[1]).toMatchObject({
+      filters: expect.objectContaining({
+        kind: "task",
+        template: "followUp",
+        state: "",
+        states: expect.arrayContaining(["attention", "awaitingSelection"]),
+      }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "History" }));
+  await waitFor(() =>
+    expect(
+      optionNames(screen.getByRole("combobox", { name: "Automation status" })),
+    ).toEqual([
+      "All statuses",
+      "Finished",
+      "Stopped",
+      "Failed",
+      "Limit reached",
+    ]),
+  );
 });

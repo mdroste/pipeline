@@ -124,6 +124,7 @@ const logs: LogEntry[] = [
     session: 2,
     pass: "technical/codex",
     stage: "wave-1",
+    label: "Step: Technical [Codex]",
   }),
 ];
 
@@ -171,7 +172,7 @@ describe("ReviewRunWorkspace", () => {
     expect(
       screen.getByRole("heading", {
         level: 2,
-        name: "Reviewers working together",
+        name: "Independent reviewers",
       }),
     ).toBeVisible();
     // The run clock, in the Now view and on the pinned Now row.
@@ -179,9 +180,10 @@ describe("ReviewRunWorkspace", () => {
     expect(screen.getByText("elapsed")).toBeVisible();
     const running = screen.getByRole("region", { name: "Running now" });
     expect(running).toHaveTextContent("Still running · 2 of 3");
+    // A reviewer that has started writing says so, not what it read last.
     expect(
       within(running).getByRole("button", { name: /Technical \(Claude\)/ }),
-    ).toHaveTextContent("Reading section 4");
+    ).toHaveTextContent("Model output updated");
     expect(
       within(running).getByRole("button", { name: /Technical \(Codex\)/ }),
     ).toHaveTextContent("Checking Table 2");
@@ -317,19 +319,57 @@ describe("ReviewRunWorkspace", () => {
     expect(
       screen.queryByRole("region", { name: "Running now" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Check model settings" }),
+    ).not.toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Open Validate feedback" }),
     );
     expect(
       screen.getByRole("heading", { level: 2, name: "Validate feedback" }),
     ).toBeVisible();
-    expect(screen.getByText(/^Failed/)).toBeVisible();
+    const inspector = screen
+      .getByRole("heading", { level: 2, name: "Validate feedback" })
+      .closest("header") as HTMLElement;
+    expect(within(inspector).getByText(/^Failed/)).toBeVisible();
     expect(
       screen.queryByRole("button", { name: /Stop step/ }),
     ).not.toBeInTheDocument();
   });
 
-  it("lets a stopped review read the responses it saved", async () => {
+  it("offers model settings beside a failure about a usage limit", async () => {
+    const user = userEvent.setup();
+    const onModelSettings = vi.fn();
+    renderWorkspace({
+      run: queuedRun("draft", "failed", { finishedAt: Date.now() }),
+      state: { kind: "error", message: "Claude usage limit reached" },
+      stageHistory: [...prep, wave("done"), validation("failed")],
+      onModelSettings,
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Check model settings" }),
+    );
+    expect(onModelSettings).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer model settings when the researcher stopped the review", () => {
+    renderWorkspace({
+      run: queuedRun("draft", "cancelled", { finishedAt: Date.now() }),
+      state: {
+        kind: "error",
+        message: "Review cancelled.",
+        cancelled: true,
+      },
+      stageHistory: [...prep, wave("done"), validation("failed")],
+      onModelSettings: vi.fn(),
+    });
+    expect(
+      screen.queryByRole("button", { name: "Check model settings" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("lets a stopped review open the outputs it saved", async () => {
     const user = userEvent.setup();
     invoke.mockImplementation(((command: string) =>
       Promise.resolve(
@@ -348,14 +388,15 @@ describe("ReviewRunWorkspace", () => {
       stageHistory: [...prep, wave("done"), validation("failed")],
     });
     expect(
-      screen.getByRole("heading", { level: 2, name: "Review cancelled" }),
+      screen.getByRole("heading", { level: 2, name: "Review stopped" }),
     ).toBeVisible();
     await user.click(
-      screen.getByRole("button", { name: "Read saved responses" }),
+      screen.getByRole("button", { name: "Open saved outputs" }),
     );
     expect(
-      screen.getByRole("heading", { level: 2, name: "All activity" }),
+      screen.getByRole("heading", { level: 2, name: "Activity log" }),
     ).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Saved outputs" })).toBeChecked();
     expect(
       screen.getByText(/Every model response this review saved/),
     ).toBeVisible();
@@ -363,14 +404,14 @@ describe("ReviewRunWorkspace", () => {
     expect(screen.getByText("Reading section 4")).toBeVisible();
   });
 
-  it("keeps every line in All activity", async () => {
+  it("keeps every line in the activity log", async () => {
     const user = userEvent.setup();
     renderWorkspace();
     await user.click(
-      within(steps()).getByRole("button", { name: /All activity/ }),
+      within(steps()).getByRole("button", { name: /Activity log/ }),
     );
     expect(
-      screen.getByRole("heading", { level: 2, name: "All activity" }),
+      screen.getByRole("heading", { level: 2, name: "Activity log" }),
     ).toBeVisible();
     for (const text of [
       "Extracting the PDF",
@@ -378,5 +419,10 @@ describe("ReviewRunWorkspace", () => {
       "Checking Table 2",
     ])
       expect(screen.getByText(text)).toBeVisible();
+    // Lines from different calls name their call; live previews stay out.
+    expect(screen.getByText("Checking Table 2")).toHaveTextContent(
+      "Technical · Codex · Checking Table 2",
+    );
+    expect(screen.queryByText("Model output updated")).toBeNull();
   });
 });

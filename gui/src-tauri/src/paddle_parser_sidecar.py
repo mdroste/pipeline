@@ -31,32 +31,11 @@ BLANK_PAGE_INK_SHARE = 0.001
 PROGRESS_PREFIX = "pipeline-progress: "
 MAX_RAW_BLOCK_CHARS = 200_000
 SUSPECT_BASELINE_MIN_CHARS = 200
-FIGURE_RELATED_BLOCK_LABELS = {
-    "chart",
-    "image",
-    "figure",
-    "figure_title",
-    "chart_body",
-    "image_body",
-    "picture",
-}
+FIGURE_REGION_BLOCK_LABELS = {"chart", "image", "figure", "chart_body", "image_body", "picture"}
+FIGURE_RELATED_BLOCK_LABELS = FIGURE_REGION_BLOCK_LABELS | {"figure_title"}
 TABLE_BLOCK_LABELS = {"table", "table_title"}
-FIGURE_REGION_BLOCK_LABELS = {
-    "chart",
-    "image",
-    "figure",
-    "chart_body",
-    "image_body",
-    "picture",
-}
 FIGURE_PAGE_BLOCK_LABELS = FIGURE_RELATED_BLOCK_LABELS | {
-    "number",
-    "header",
-    "header_image",
-    "footer",
-    "footer_image",
-    "paragraph_title",
-    "vision_footnote",
+    "number", "header", "header_image", "footer", "footer_image", "paragraph_title", "vision_footnote",
 }
 FIGURE_ONLY_MIN_PAGE_SHARE = 0.25
 # PaddleOCR's own default, which finds faint titles a stricter setting can miss.
@@ -113,6 +92,10 @@ class _PageProgress:
     """
 
     def __init__(self, total_pages: int) -> None:
+        self.marker = os.environ.get("PIPELINE_PADDLE_PAUSE")
+        self.pause_lock = threading.Lock()
+        self.parent = os.getppid()  # Nothing else ends a paused orphan on macOS and Linux.
+        self.exit = os._exit
         self.of_total = f" of {total_pages}" if total_pages else ""
         self.total_pages = total_pages
         self.started = time.monotonic()
@@ -124,6 +107,20 @@ class _PageProgress:
         self.pages_done_in_batch = 0
         self.regions_left: Counter[int] = Counter()
         self.region_pages: deque[int] = deque()
+
+    def checkpoint(self) -> None:
+        if not self.marker or not os.path.exists(self.marker):
+            return
+        # Several workers can see one pause. Discount it once from the ETA.
+        with self.pause_lock:
+            start = time.monotonic()
+            while os.path.exists(self.marker):
+                if os.getppid() != self.parent:
+                    print("Pipeline quit while the parser was paused.", file=sys.stderr, flush=True)
+                    return self.exit(3)
+                time.sleep(0.1)
+            with self.lock:
+                self.started += time.monotonic() - start
 
     def pages_finished(self, pages: int) -> None:
         with self.lock:
@@ -181,14 +178,14 @@ class _PageProgress:
             self.region_pages.clear()
 
 
-def _watch_recognition(pipeline: Any, progress: _PageProgress) -> None:
+def _watch_recognition(pipeline: Any, progress: _PageProgress, concurrency: int) -> None:
     """Count regions as recognition finishes them.
 
     Paddle merges queued pages into large batches and returns none of a batch
     until all of it is done, which leaves minutes of silence on a long document.
-    This reaches into private parts of the pinned runtime.  Without them only
-    detail is lost, because `main` still counts the pages Paddle returns, and
-    the release qualification fails so that an upgrade cannot lose it unnoticed.
+    The pinned runtime exposes these hooks for progress and pauses between
+    regions. Without them we still check between pages, and the release
+    qualification catches the loss of detailed progress.
     """
     inner = getattr(getattr(pipeline, "paddlex_pipeline", None), "_pipeline", None)
     recognizer = getattr(inner, "vl_rec_model", None)
@@ -197,6 +194,7 @@ def _watch_recognition(pipeline: Any, progress: _PageProgress) -> None:
         return
 
     def aggregate_and_begin_batch(page_results: list[Any]) -> Any:
+        progress.checkpoint()
         aggregated = aggregate(page_results)
         groups = aggregated[3].values()
         progress.begin_batch(
@@ -213,19 +211,31 @@ def _watch_recognition(pipeline: Any, progress: _PageProgress) -> None:
         predict = recognizer.predict
 
         def predict_and_count(inputs: Any, **kwargs: Any) -> Any:
+            progress.checkpoint()
             for result in predict(inputs, **kwargs):
                 progress.region_finished(progress.next_region())
                 yield result
+                progress.checkpoint()
 
         recognizer.predict = predict_and_count
         return
 
     # A server batch comes back as one result, so count each of its requests.
+    # Bound submissions too: Paddle otherwise queues the entire document
+    # before its asynchronous client starts enforcing the concurrency limit.
+    slots = threading.Semaphore(max(1, concurrency))
     send = client.create_chat_completion
 
     def send_and_count(messages: Any, **kwargs: Any) -> Any:
-        page = progress.next_region()
-        future = send(messages, **kwargs)
+        slots.acquire()
+        try:
+            progress.checkpoint()
+            page = progress.next_region()
+            future = send(messages, **kwargs)
+        except BaseException:
+            slots.release()
+            raise
+        future.add_done_callback(lambda _: slots.release())
         future.add_done_callback(lambda _: progress.region_finished(page))
         return future
 
@@ -1105,24 +1115,21 @@ def main() -> int:
     prose_baselines = _baseline_counts(args.baseline_prose_chars)
     _report_progress("parser ready, reading the PDF")
     progress = _PageProgress(len(baselines))
-    _watch_recognition(pipeline, progress)
+    progress.checkpoint()
+    _watch_recognition(pipeline, progress, args.concurrency)
     pages = []
     for page in pipeline.predict_iter(
         input=args.input,
         max_new_tokens=args.max_new_tokens,
         temperature=_recognition_temperature(args),
     ):
+        progress.checkpoint()
         pages.append(page)
         progress.pages_finished(len(pages))
     progress.stop_watching()
     quality_notes: list[str] = []
     pages, source_text_chars = _recover_suspicious_pages(
-        pipeline,
-        pages,
-        baselines,
-        prose_baselines,
-        args,
-        quality_notes,
+        pipeline, pages, baselines, prose_baselines, args, quality_notes
     )
     # Restructuring can move blocks between pages, so read the images first.
     blank_pages = {
@@ -1130,6 +1137,7 @@ def main() -> int:
         for number, (page, chars) in enumerate(zip(pages, source_text_chars), start=1)
         if chars == 0 and _page_is_blank(_page_image(page))
     }
+    progress.checkpoint()
     _report_progress("assembling the document")
     # PaddleOCR 3.8's wrapper omits the option to disable a separate, lazy
     # model download on multi-page PDFs. Keep restructuring entirely offline.
@@ -1143,16 +1151,10 @@ def main() -> int:
             **({} if legacy else {"use_doc_postprocess": False}),
         )
     )
-    normalized = [
-        _normalize_page(
-            result,
-            ordinal,
-            assets_dir,
-            args.show_formula_numbers,
-            quality_notes,
-        )
-        for ordinal, result in enumerate(pages, start=1)
-    ]
+    normalized = []
+    for ordinal, result in enumerate(pages, start=1):
+        progress.checkpoint()
+        normalized.append(_normalize_page(result, ordinal, assets_dir, args.show_formula_numbers, quality_notes))
     normalized.sort(key=lambda page: page["number"])
     for page in normalized:
         page_number = page["number"]

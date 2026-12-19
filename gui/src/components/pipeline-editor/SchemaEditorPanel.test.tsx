@@ -5,6 +5,7 @@ import schemaDialect from "../../../tests/fixtures/workflow/schema-dialect.json"
 import type { StepConfig } from "../../lib/workflowTypes";
 import SchemaEditorPanel from "./SchemaEditorPanel";
 import { outputSchemaError } from "./utils";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -85,6 +86,42 @@ describe("SchemaEditorPanel", () => {
     expect(screen.queryByText(/provider/i)).not.toBeInTheDocument();
   });
 
+  it("keeps the group size when switching evidence strategy", async () => {
+    const schema = {
+      type: "object",
+      "x-pipeline-schema": "checked-findings",
+      "x-pipeline-group-size": 7,
+    };
+    const { onStepSchemaChange } = panel(step({ output_schema: schema }));
+    const select = await screen.findByRole("combobox", {
+      name: "Evidence strategy",
+    });
+    expect(selectValue(select)).toBe("");
+    await chooseOption(userEvent.setup(), select, "Selective checks");
+    await waitFor(() =>
+      expect(onStepSchemaChange).toHaveBeenLastCalledWith("synthesis", {
+        ...schema,
+        "x-pipeline-review-mode": "selective",
+      }),
+    );
+  });
+
+  it("adjusts parallel group size without dropping the checking contract", async () => {
+    const schema = { type: "object", "x-pipeline-schema": "checked-findings" };
+    const { onStepSchemaChange } = panel(step({ output_schema: schema }));
+    const select = await screen.findByRole("combobox", {
+      name: "Target comments per group",
+    });
+    expect(selectValue(select)).toBe("14");
+    await chooseOption(userEvent.setup(), select, "9");
+    await waitFor(() =>
+      expect(onStepSchemaChange).toHaveBeenLastCalledWith("synthesis", {
+        ...schema,
+        "x-pipeline-group-size": 9,
+      }),
+    );
+  });
+
   it("shows the structure of a findings-v2 reference", async () => {
     panel(step({ output_schema: schemaDialect.reference.schema }));
     expect(await screen.findByText("Structure")).toBeVisible();
@@ -146,6 +183,9 @@ describe("SchemaEditorPanel", () => {
     );
     expect(
       await screen.findByLabelText("Provider schema preview"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Optional properties keep OpenAI in advisory/),
     ).toBeVisible();
     await user.type(
       screen.getByRole("textbox", {

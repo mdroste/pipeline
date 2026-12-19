@@ -133,9 +133,10 @@ it("selects, closes and reorders tabs from the keyboard and pointer", () => {
   );
   const strip = screen.getByRole("tablist", { name: "Open conversations" });
   const tabs = within(strip).getAllByRole("tab");
+  // The working dot is named for screen readers, not shown by color alone.
   expect(tabs.map((tab) => tab.textContent)).toEqual([
     "Alpha",
-    "Beta",
+    "Beta, responding",
     "Gamma",
   ]);
   expect(tabs[1]).toHaveAttribute("aria-selected", "true");

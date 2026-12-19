@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Button from "../../ui/Button";
 
 const noticeExpansion = new Map<string, boolean>();
 
@@ -6,7 +7,6 @@ export default function ReportNotices({
   reportKey = "current",
   critical = false,
   notes,
-
   onSources,
 }: {
   reportKey?: string;
@@ -21,7 +21,7 @@ export default function ReportNotices({
   return (
     <section
       aria-label="Report notices"
-      className="shrink-0 border-b border-line bg-sunken px-6 py-3 text-xs text-ink"
+      className="shrink-0 border-b border-line bg-sunken px-6 py-3 text-ui-meta text-ink"
     >
       {notes.length > 0 && (
         <details
@@ -42,9 +42,14 @@ export default function ReportNotices({
             ))}
           </ul>
           {onSources && (
-            <button className="mt-2 font-medium underline" onClick={onSources}>
+            <Button
+              size="sm"
+              variant="link"
+              className="mt-2"
+              onClick={onSources}
+            >
               Open saved outputs
-            </button>
+            </Button>
           )}
         </details>
       )}

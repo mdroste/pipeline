@@ -55,7 +55,7 @@ function openFromDesktop(
   void openExternal(href).catch((error) => {
     console.error("Could not open external Markdown link:", error);
     notify(
-      `Could not open the external link: ${
+      `Couldn't open the external link: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
@@ -176,7 +176,7 @@ export default function SafeMarkdownLink({
       const openFile = (event: ReactMouseEvent<HTMLAnchorElement>) => {
         event.preventDefault();
         void Promise.resolve(open(location)).catch((error) =>
-          notify(`Could not open this file: ${workbenchErrorMessage(error)}`),
+          notify(`Couldn't open this file: ${workbenchErrorMessage(error)}`),
         );
       };
       return (
@@ -202,7 +202,7 @@ export default function SafeMarkdownLink({
                   onSelect={() =>
                     void Promise.resolve(open(location)).catch((error) =>
                       notify(
-                        `Could not open this file: ${workbenchErrorMessage(error)}`,
+                        `Couldn't open this file: ${workbenchErrorMessage(error)}`,
                       ),
                     )
                   }
@@ -281,7 +281,7 @@ export default function SafeMarkdownLink({
               onSelect={() =>
                 void openExternal(externalHref).catch((error) =>
                   notify(
-                    `Could not open the external link: ${
+                    `Couldn't open the external link: ${
                       error instanceof Error ? error.message : String(error)
                     }`,
                   ),

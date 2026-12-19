@@ -1,9 +1,10 @@
 /** Small reads owned by each source. Share pending requests and cap native work
  * across repeated modules. Changing views cancels queued reads for the old scope. */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   automationClient,
+  automationListQuery,
   type AutomationSummary,
 } from "../../lib/automationClient";
 import { projectClient } from "../../lib/projectClient";
@@ -77,46 +78,96 @@ export function useSource<T>(
   }, [key, revision]);
   return result.key === key ? result : { pending: true };
 }
+/** Conversation and note events arrive in bursts; one refresh covers each. */
+const EVENT_DELAY_MS = 500;
+/** Coming back to the window refreshes data at most this often. */
+const FOCUS_REFRESH_MS = 60_000;
+/** Account allowances start a Claude Code process to read, and change slowly. */
+const ACCOUNT_REFRESH_MS = 5 * 60_000;
 export function useUpdates() {
   const [revision, set] = useState(0);
   const [automation, setAutomation] = useState(0);
-  const refresh = () => set((r) => r + 1);
+  const [accounts, setAccounts] = useState(0);
+  const last = useRef({ data: Date.now(), accounts: Date.now() });
+  const refreshData = useCallback(() => {
+    last.current.data = Date.now();
+    set((r) => r + 1);
+  }, []);
+  const refreshAccounts = useCallback(() => {
+    last.current.accounts = Date.now();
+    setAccounts((r) => r + 1);
+  }, []);
+  // The Refresh button reads everything again, at once.
+  const refreshAll = useCallback(() => {
+    refreshData();
+    refreshAccounts();
+  }, [refreshData, refreshAccounts]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let dataTimer: ReturnType<typeof setTimeout> | undefined;
+    let accountTimer: ReturnType<typeof setTimeout> | undefined;
     const change = () => {
       if (!timer)
         timer = setTimeout(() => {
           timer = undefined;
           setAutomation((r) => r + 1);
-        }, 500);
+        }, EVENT_DELAY_MS);
+    };
+    const changed = () => {
+      if (!dataTimer)
+        dataTimer = setTimeout(() => {
+          dataTimer = undefined;
+          refreshData();
+        }, EVENT_DELAY_MS);
+    };
+    const accountChanged = () => {
+      if (!accountTimer)
+        accountTimer = setTimeout(() => {
+          accountTimer = undefined;
+          refreshAccounts();
+        }, EVENT_DELAY_MS);
+    };
+    const focus = () => {
+      const now = Date.now();
+      if (now - last.current.data >= FOCUS_REFRESH_MS) refreshData();
+      if (now - last.current.accounts >= ACCOUNT_REFRESH_MS) refreshAccounts();
     };
     const stops = [
       "tasks:changed",
       "missions:changed",
       "discovery:changed",
     ].map((e) => listen(e, change));
-    const off = appEvents.on("conversations-changed", refresh);
-    const offProjects = appEvents.on("project-notes-changed", refresh);
+    const off = appEvents.on("conversations-changed", changed);
+    const offProjects = appEvents.on("project-notes-changed", changed);
     stops.push(
       listen<{ kind: string }>("workbench:event", ({ payload }) => {
         if (
           payload.kind === "turnCompleted" ||
           payload.kind === "sessionTitleUpdated"
         )
-          refresh();
+          changed();
       }),
+      listen("chatgpt:account-changed", accountChanged),
     );
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", focus);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("focus", refresh);
+      clearTimeout(dataTimer);
+      clearTimeout(accountTimer);
+      window.removeEventListener("focus", focus);
       off();
       offProjects();
       for (const stop of stops)
         void stop.then((dispose) => dispose()).catch(() => {});
     };
-  }, []);
-  return { revision, autoRevision: revision + automation, refresh };
+  }, [refreshData, refreshAccounts]);
+  return {
+    revision,
+    autoRevision: revision + automation,
+    accountRevision: accounts,
+    refresh: refreshData,
+    refreshAll,
+  };
 }
 export const actions = (id: string) =>
   projectClient.taskPage(id, null, "", "open");
@@ -137,18 +188,15 @@ export function runs(
   history: boolean,
   filter?: Tile["runFilter"],
 ) {
-  return automationClient.list(history ? "history" : "active", 0, {
+  const view = history ? "history" : "active";
+  return automationClient.list(view, 0, {
     workspaceId: id === "all" ? "" : id,
     kind: kind === "discovery" ? "discovery" : "",
     project: "",
     state: "",
     query: "",
-    ...(filter && {
-      kind: filter.kind,
-      project: filter.project,
-      query: filter.query,
-      state: filter.state,
-    }),
+    // A saved filter holds a type and a status group, as on Automations.
+    ...(filter && automationListQuery(view, filter)),
     attentionOnly: kind === "attention",
   });
 }

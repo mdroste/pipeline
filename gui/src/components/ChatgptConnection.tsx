@@ -1,137 +1,116 @@
 import { chatgptAccountClient } from "../lib/chatgptAccountClient";
-import type { AccountStatus } from "../lib/chatgptAccountClient";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type {
+  RateLimitWindow,
   WorkspaceModelCatalog,
   WorkspaceRateLimits,
 } from "../lib/workbench/runtimeTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import { Badge, Button, IconButton, Notice } from "../ui";
+import { Menu, MenuItem } from "../ui/Menu";
+import { Icon } from "../ui/icons";
+import useChatgptAccount, {
+  type ChatgptAccount,
+} from "./settings/useChatgptAccount";
 
-/** Names a rate-limit window by its length, such as "7-day limit". */
-function windowLimitLabel(minutes: number | null) {
-  if (!minutes) return "Second limit";
+/** Names a rate-limit window by its length, such as "7-day limit". A window
+ *  with no reported length is named by its place: the short-term window, or
+ *  the longer-term one behind it. */
+function windowLimitLabel(minutes: number | null, longer: boolean) {
+  if (!minutes) return longer ? "Longer-term limit" : "Short-term limit";
   if (minutes % 1440 === 0) return `${minutes / 1440}-day limit`;
   if (minutes % 60 === 0) return `${minutes / 60}-hour limit`;
   return `${minutes}-minute limit`;
 }
 
+/** "plus" → "Plus": the plan as ChatGPT names it. */
+const planLabel = (plan: string) =>
+  plan.charAt(0).toUpperCase() + plan.slice(1);
+
+/** "5-hour limit · 62% left". */
+function windowFact(window: RateLimitWindow, longer: boolean) {
+  return `${windowLimitLabel(window.windowDurationMins, longer)} · ${window.remainingPercent}% left`;
+}
+
+/**
+ * The ChatGPT account panel. Settings passes the reader it shares with the
+ * OpenAI card's status pill; on its own the panel reads the account itself.
+ * A status line (state, email, plan), one main action, and a More menu for
+ * the rest; usage shows as quiet fact rows.
+ */
 export default function ChatgptConnection({
+  account: shared,
   onAccountChange,
   onStatusChange,
 }: {
+  account?: ChatgptAccount;
   onAccountChange?: () => void;
   onStatusChange?: () => void;
 }) {
-  const [status, setStatus] = useState<AccountStatus | null>(null);
+  const own = useChatgptAccount({
+    onAccountChange,
+    onStatusChange,
+    enabled: !shared,
+  });
+  const { status, busy, error, identity, act, isCurrent } = shared ?? own;
+  const signedIn = status?.account.status === "chatgpt";
   const [catalog, setCatalog] = useState<WorkspaceModelCatalog | null>(null);
   const [limits, setLimits] = useState<WorkspaceRateLimits | null>(null);
-  const [busy, setBusy] = useState(false);
-  // A poll reports only the account's state, so its success must not erase what
-  // went wrong with something the researcher asked for.
-  const [pollError, setPollError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const identity = useRef<string | null>(null);
-  const readiness = useRef<string | null>(null);
-  const mounted = useRef(true);
-  // Polls, the account-changed event and actions all read the status. Only the
-  // newest read may land, so a slow one can't put back the state before an action.
-  const requests = useRef(0);
-  const refresh = useCallback(async () => {
-    const request = ++requests.current;
-    let next: AccountStatus;
-    try {
-      next = await chatgptAccountClient.status();
-    } catch (e) {
-      if (request === requests.current) throw e;
-      return;
-    }
-    if (mounted.current && request === requests.current) {
-      setStatus(next);
-      setPollError(null);
-    }
-  }, []);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreAnchor = useRef<HTMLButtonElement>(null);
+  // Models and usage belong to one account.
   useEffect(() => {
-    mounted.current = true;
-    const poll = () =>
-      void refresh().catch((e) => {
-        if (mounted.current)
-          setPollError(typeof e === "string" ? e : String(e));
-      });
-    poll();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") poll();
-    }, 5000);
-    // This effect's own flag: under StrictMode a second setup has already set
-    // `mounted` again by the time the first listener arrives.
-    let live = true;
-    let dispose: (() => void) | undefined;
-    void listen("chatgpt:account-changed", poll).then((stop) => {
-      if (live) dispose = stop;
-      else stop();
-    });
-    return () => {
-      live = false;
-      mounted.current = false;
-      window.clearInterval(timer);
-      dispose?.();
-    };
-  }, [refresh]);
-  useEffect(() => {
-    if (!status) return;
-    const next = JSON.stringify([status.epoch, status.account]);
-    if (identity.current !== next) {
-      setCatalog(null);
-      setLimits(null);
-      if (identity.current !== null) onAccountChange?.();
-      identity.current = next;
-    }
-    const ready = JSON.stringify([
-      next,
-      status.loginInProgress,
-      status.existingAccounts,
-    ]);
-    if (readiness.current !== ready) {
-      readiness.current = ready;
-      onStatusChange?.();
-    }
-  }, [status, onAccountChange, onStatusChange]);
-  async function act(action: () => Promise<unknown>) {
-    setBusy(true);
-    setActionError(null);
-    try {
-      await action();
-      await refresh();
-    } catch (e) {
-      setActionError(typeof e === "string" ? e : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const signedIn = status?.account.status === "chatgpt";
-  const error = actionError || pollError || status?.error;
+    setCatalog(null);
+    setLimits(null);
+  }, [identity]);
   const disabled = busy || !status || status.loginInProgress;
+  const login = () => void act(() => chatgptAccountClient.loginStart());
+  const loadDetails = () =>
+    void act(async () => {
+      const account = identity;
+      const [models, usage] = await Promise.all([
+        chatgptAccountClient.models(),
+        chatgptAccountClient.limits(),
+      ]);
+      // Models for an account that has since changed don't apply.
+      if (!isCurrent(account)) return;
+      setCatalog(models);
+      setLimits(usage);
+    });
   return (
     <div role="group" aria-label="ChatGPT account" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <p className="text-sm">
-          {signedIn
-            ? `Signed in${status.account.email ? ` as ${status.account.email}` : ""}${status.account.planType ? ` (${status.account.planType})` : ""}`
-            : status
-              ? "Not signed in to ChatGPT."
-              : "Checking ChatGPT account…"}
+        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
+          {signedIn ? (
+            <>
+              <Badge kind="ok" label="Signed in" showLabel />
+              {status.account.email && (
+                <span className="truncate">· {status.account.email}</span>
+              )}
+              {status.account.planType && (
+                <span className="text-ink-muted">
+                  · {planLabel(status.account.planType)}
+                </span>
+              )}
+            </>
+          ) : status ? (
+            "Not signed in to ChatGPT."
+          ) : (
+            "Checking ChatGPT account…"
+          )}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            className="settings-button"
-            disabled={disabled}
-            onClick={() => void act(() => chatgptAccountClient.loginStart())}
-          >
-            {signedIn ? "Change account" : "Sign in to ChatGPT"}
-          </button>
+          {signedIn ? (
+            <Button disabled={disabled} onClick={loadDetails}>
+              Models & usage
+            </Button>
+          ) : (
+            <Button variant="primary" disabled={disabled} onClick={login}>
+              Sign in to ChatGPT
+            </Button>
+          )}
           {status?.pendingLogin && (
-            <button
-              className="settings-button"
+            <Button
               disabled={busy}
               onClick={() =>
                 void act(() =>
@@ -140,45 +119,41 @@ export default function ChatgptConnection({
               }
             >
               Cancel sign-in
-            </button>
+            </Button>
           )}
-          {signedIn && (
-            <button
-              className="settings-button"
-              disabled={disabled}
-              onClick={() => void act(() => chatgptAccountClient.logout())}
-            >
-              Sign out
-            </button>
-          )}
-          <button
-            className="settings-button-quiet"
-            disabled={busy}
-            onClick={() => void act(async () => {})}
+          <IconButton
+            ref={moreAnchor}
+            label="More account actions"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
           >
-            Refresh
-          </button>
-          {signedIn && (
-            <button
-              className="settings-button-quiet"
-              disabled={disabled}
-              onClick={() =>
-                void act(async () => {
-                  const account = identity.current;
-                  const [models, usage] = await Promise.all([
-                    chatgptAccountClient.models(),
-                    chatgptAccountClient.limits(),
-                  ]);
-                  // Models for an account that has since changed don't apply.
-                  if (!mounted.current || identity.current !== account) return;
-                  setCatalog(models);
-                  setLimits(usage);
-                })
-              }
-            >
-              Models & usage
-            </button>
-          )}
+            <Icon name="more" />
+          </IconButton>
+          <Menu
+            open={moreOpen}
+            onClose={() => setMoreOpen(false)}
+            anchorRef={moreAnchor}
+            label="More account actions"
+          >
+            {signedIn && (
+              <MenuItem disabled={disabled} onSelect={login}>
+                Change account
+              </MenuItem>
+            )}
+            <MenuItem disabled={busy} onSelect={() => void act(async () => {})}>
+              Refresh
+            </MenuItem>
+            {signedIn && (
+              <MenuItem
+                danger
+                disabled={disabled}
+                onSelect={() => void act(() => chatgptAccountClient.logout())}
+              >
+                Sign out
+              </MenuItem>
+            )}
+          </Menu>
         </div>
       </div>
       {!!status?.existingAccounts?.length && (
@@ -189,9 +164,9 @@ export default function ChatgptConnection({
             again.
           </p>
           {status.existingAccounts.map((account) => (
-            <button
+            <Button
               key={account.source}
-              className="settings-button mr-2"
+              className="mr-2"
               disabled={disabled}
               onClick={() =>
                 void act(() =>
@@ -203,7 +178,7 @@ export default function ChatgptConnection({
             >
               Use {account.label} account
               {account.email ? ` (${account.email})` : ""}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -220,7 +195,7 @@ export default function ChatgptConnection({
               <p className="text-sm" key={model.id}>
                 {model.displayName}
                 {model.isDefault ? " · Default" : ""}
-                <span className="ml-2 text-xs text-gray-500">
+                <span className="ml-2 text-xs text-ink-muted">
                   {model.supportedReasoningEfforts
                     .map((effort) => effort.reasoningEffort)
                     .join(" · ")}
@@ -230,22 +205,33 @@ export default function ChatgptConnection({
           </div>
         </details>
       )}
-      {limits?.buckets.map((bucket, i) => (
-        <p className="text-xs" key={bucket.limitId ?? i}>
-          {bucket.limitName ?? bucket.limitId ?? "Account"}:{" "}
-          {bucket.primary
-            ? `${bucket.primary.remainingPercent}% remaining`
-            : "Current usage unavailable"}
-          {bucket.secondary
-            ? `; ${windowLimitLabel(bucket.secondary.windowDurationMins)}: ${bucket.secondary.remainingPercent}% remaining`
-            : ""}
-        </p>
-      ))}
+      {limits && limits.buckets.length > 0 && (
+        <dl
+          aria-label="Usage"
+          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-ui-meta"
+        >
+          {limits.buckets.map((bucket, i) => (
+            <Fragment key={bucket.limitId ?? i}>
+              <dt className="text-ink-muted">
+                {bucket.limitName ?? bucket.limitId ?? "Account"}
+              </dt>
+              <dd>
+                {bucket.primary
+                  ? windowFact(bucket.primary, false)
+                  : "Current usage unavailable"}
+                {bucket.secondary
+                  ? `; ${windowFact(bucket.secondary, true)}`
+                  : ""}
+              </dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <Notice tone="error" role="alert">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
     </div>
   );

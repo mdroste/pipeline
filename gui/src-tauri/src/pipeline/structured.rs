@@ -38,6 +38,8 @@ const SUPPORTED_KEYWORDS: &[&str] = &[
     VALIDATION_LEDGER_KEY,
     PRESERVE_FINDINGS_KEY,
     SCHEMA_REFERENCE_KEY,
+    crate::findings::review::SIZE,
+    crate::findings::review::MODE,
 ];
 
 /// Root-only marker resolving to a live host-owned contract at dispatch, the
@@ -65,7 +67,23 @@ pub fn resolve_schema_reference(schema: &serde_json::Value) -> Result<serde_json
     let reference = reference
         .as_str()
         .ok_or_else(|| format!("$.{SCHEMA_REFERENCE_KEY}: expected a string"))?;
+    use crate::findings::review;
+    if matches!(reference, review::COMMENTS | review::CHECK | review::RANK)
+        && schema.as_object().unwrap().keys().any(|k| {
+            k.starts_with("x-pipeline-")
+                && k != SCHEMA_REFERENCE_KEY
+                && k != review::SIZE
+                && k != review::MODE
+        })
+    {
+        return Err("A review stage cannot combine different schema contracts".into());
+    }
     let mut resolved = match reference {
+        review::COMMENTS => {
+            review::comment_schema(schema.get(review::MODE).and_then(|m| m.as_str()))
+        }
+        review::CHECK => review::checked_schema(),
+        review::RANK => review::ranked_schema(),
         "findings-v1" => crate::findings::legacy_output_schema(),
         "findings-v2" => {
             let taxonomy = schema
@@ -103,7 +121,11 @@ pub fn resolve_schema_reference(schema: &serde_json::Value) -> Result<serde_json
     };
     if let (Some(source), Some(target)) = (schema.as_object(), resolved.as_object_mut()) {
         for (key, value) in source {
-            if key.starts_with("x-pipeline-") && key != SCHEMA_REFERENCE_KEY {
+            if key.starts_with("x-pipeline-")
+                && key != SCHEMA_REFERENCE_KEY
+                && key != review::SIZE
+                && key != review::MODE
+            {
                 target.insert(key.clone(), value.clone());
             }
         }
@@ -623,6 +645,34 @@ fn validate_schema_at(schema: &serde_json::Value, path: &str, depth: usize) -> R
             if object.contains_key(keyword) {
                 return Err(format!("{path}.{keyword}: only valid at the schema root"));
             }
+        }
+    }
+    use crate::findings::review;
+    if let Some(mode) = object.get(review::MODE) {
+        if depth != 0
+            || !matches!(
+                (
+                    object.get(SCHEMA_REFERENCE_KEY).and_then(|k| k.as_str()),
+                    mode.as_str()
+                ),
+                (
+                    Some(review::COMMENTS),
+                    Some("compact" | "challenge" | "sources")
+                ) | (Some(review::CHECK), Some("focused" | "selective"))
+            )
+        {
+            return Err(format!("{path}: invalid review mode for this stage"));
+        }
+    }
+    if let Some(size) = object.get(crate::findings::review::SIZE) {
+        if depth != 0
+            || object.get(SCHEMA_REFERENCE_KEY).and_then(|s| s.as_str())
+                != Some(crate::findings::review::CHECK)
+            || !matches!(size.as_u64(), Some(1..=24))
+        {
+            return Err(format!(
+                "{path}: group size must be 1–24 on checked-findings"
+            ));
         }
     }
     if object.contains_key(SCHEMA_REFERENCE_KEY) {

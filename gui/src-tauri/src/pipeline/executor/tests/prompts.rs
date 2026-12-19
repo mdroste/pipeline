@@ -241,12 +241,42 @@ fn output_format_block_modes() {
 
 #[test]
 fn shared_context_note_names_only_selected_material() {
-    let prompt =
-        append_shared_context_note("Read the input at /tmp/paper.txt.".to_string(), true, false)
-            .unwrap();
+    let prompt = append_shared_context_note(
+        "Read the input at /tmp/paper.txt.".to_string(),
+        true,
+        false,
+        false,
+    )
+    .unwrap();
     assert!(prompt.contains("selected extracted input text"));
     assert!(!prompt.contains("survey"));
     assert!(prompt.contains("other artifacts listed"));
+}
+
+/// The full shared text is complete, so the model must not reread it. Only
+/// the compact review view sends readers to the original.
+#[test]
+fn shared_context_note_follows_the_full_or_compact_view() {
+    let note = |compact| append_shared_context_note("Task".into(), true, false, compact).unwrap();
+    let pool = crate::pipeline::context_cache::PreparedContextPool::default();
+    let full = pool
+        .prepare("The full paper text.", &serde_json::Value::Null)
+        .unwrap();
+    assert!(!full.compact());
+    let plain = note(full.compact());
+    assert!(plain.contains("Do not read its staged file again"));
+    assert!(!plain.contains("visual key"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let paper = dir.path().join("paper.md");
+    std::fs::write(&paper, "<!-- PAGE 1 -->\nThe compact paper text.\n").unwrap();
+    let compact = pool
+        .compact_review(paper.to_str().unwrap(), &serde_json::Value::Null, false)
+        .unwrap();
+    assert!(compact.compact());
+    let reader = note(compact.compact());
+    assert!(reader.contains("visual key lookups"));
+    assert!(!reader.contains("Do not read"));
 }
 
 #[test]

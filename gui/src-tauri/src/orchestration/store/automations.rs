@@ -17,12 +17,38 @@ pub struct AutomationSummary {
     pub project_name: Option<String>,
     pub workspace_id: Option<String>,
     pub shortlist_count: Option<u32>,
+    /// The starting point a step automation was made from, recognized from
+    /// its top-level steps: review, followUp, input, or custom. None for
+    /// investigations and discoveries.
+    pub template: Option<String>,
+}
+
+/// Recognizes the New automation starting point from a task body's steps.
+/// The shapes are those the builder's templates create; anything else,
+/// including a template whose outline the researcher replaced, is custom.
+macro_rules! template_sql {
+    ($body:literal) => {
+        concat!(
+            "(CASE WHEN json_type(", $body, ",'$.chain.steps') IS NULL THEN NULL",
+            " WHEN EXISTS (SELECT 1 FROM json_each(", $body, ",'$.chain.steps')",
+            " WHERE json_extract(value,'$.id')='reviewCycle' AND json_extract(value,'$.kind')='repeat') THEN 'review'",
+            " WHEN json_array_length(", $body, ",'$.chain.steps')=1",
+            " AND json_extract(", $body, ",'$.chain.steps[0].id')='followup'",
+            " AND json_extract(", $body, ",'$.chain.steps[0].kind')='workspace' THEN 'followUp'",
+            " WHEN json_array_length(", $body, ",'$.chain.steps')=2",
+            " AND json_extract(", $body, ",'$.chain.steps[0].kind')='input'",
+            " AND json_extract(", $body, ",'$.chain.steps[1].id')='followup'",
+            " AND json_extract(", $body, ",'$.chain.steps[1].kind')='workspace' THEN 'input'",
+            " ELSE 'custom' END)"
+        )
+    };
 }
 
 /// One page of top-level automations, newest first. Each kind reads its
 /// newest-first index and stops once the page is full, so validating bodies
 /// stays proportional to the page rather than to all history.
-pub(super) const PAGE: &str = "WITH candidates AS (
+pub(super) const PAGE: &str = concat!(
+    "WITH candidates AS (
                 SELECT 'task' kind, id, updated_at FROM runs
                 WHERE (state IN ('finished','cancelled','failed')) = ?1
                   AND state<>'unreadable' AND json_valid(body)
@@ -48,12 +74,16 @@ pub(super) const PAGE: &str = "WITH candidates AS (
                 CASE page.kind WHEN 'task' THEN r.due_at ELSE NULL END,
                 COALESCE(json_extract(COALESCE(r.body,m.body,d.body),'$.scope.projectName'),json_extract(d.body,'$.sourceScope.projectName')),
                 COALESCE(json_extract(r.body,'$.scope.workspaceId'),m.workspace_id,d.workspace_id),
-                json_array_length(d.body,'$.selection.shortlist')
+                json_array_length(d.body,'$.selection.shortlist'),
+                ",
+    template_sql!("r.body"),
+    "
             FROM page
             LEFT JOIN runs r ON page.kind='task' AND r.id=page.id
             LEFT JOIN missions m ON page.kind='research' AND m.id=page.id
             LEFT JOIN discovery_runs d ON page.kind='discovery' AND d.id=page.id
-            ORDER BY page.updated_at DESC, page.kind, page.id";
+            ORDER BY page.updated_at DESC, page.kind, page.id"
+);
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -64,6 +94,10 @@ pub struct AutomationFilters {
     pub attention_only: bool,
     pub kind: String,
     pub state: String,
+    /// Any of these states; the Automations page filters by status group.
+    pub states: Vec<String>,
+    /// A step automation's starting point, as in [`AutomationSummary::template`].
+    pub template: String,
 }
 
 impl Store {
@@ -85,11 +119,17 @@ impl Store {
         };
         let c = self.connection()?;
         // Bind filters before LIMIT/OFFSET, preserving the newest-first indexes.
-        let predicate = "AND json_valid(body)
+        let predicate = concat!(
+            "AND json_valid(body)
             AND (?3='' OR instr(lower(COALESCE(json_extract(body,'$.name'),json_extract(body,'$.definition.name'),json_extract(body,'$.definition.prompt'),'')),lower(?3))>0)
             AND (?4='' OR instr(lower(COALESCE(json_extract(body,'$.scope.projectName'),json_extract(body,'$.sourceScope.projectName'),'')),lower(?4))>0)
             AND (?6='' OR state=?6)
-            AND (NOT ?8 OR state IN ('attention','awaitingSelection','awaitingApproval','waitingForApproval','interrupted','blocked'))";
+            AND (?9='[]' OR state IN (SELECT value FROM json_each(?9)))
+            AND (NOT ?8 OR state IN ('attention','awaitingSelection','awaitingApproval','waitingForApproval','interrupted','blocked'))
+            AND (?10='' OR ",
+            template_sql!("body"),
+            "=?10)"
+        );
         let mut sql = PAGE.replace("AND json_valid(body)", predicate);
         for kind in ["task", "research", "discovery"] {
             let project = if kind == "task" {
@@ -103,6 +143,7 @@ impl Store {
                 1,
             );
         }
+        let states = serde_json::to_string(&filters.states).map_err(err)?;
         let mut q = c.prepare(&sql).map_err(err)?;
         let rows = q
             .query_map(
@@ -114,7 +155,9 @@ impl Store {
                     filters.kind,
                     filters.state,
                     filters.workspace_id,
-                    filters.attention_only
+                    filters.attention_only,
+                    states,
+                    filters.template
                 ],
                 |r| {
                     Ok(AutomationSummary {
@@ -128,6 +171,7 @@ impl Store {
                         project_name: r.get(7)?,
                         workspace_id: r.get(8)?,
                         shortlist_count: r.get(9)?,
+                        template: r.get(10)?,
                     })
                 },
             )

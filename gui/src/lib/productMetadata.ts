@@ -10,7 +10,7 @@ export const REPORT_WORKSPACE_TABS = [
     id: "issues",
     label: "Findings",
     description:
-      "Findings you can accept, reject, or annotate. Appears when the review produces findings.",
+      "Search findings, check evidence, and add notes. In a project, choose which findings to revise.",
   },
   {
     id: "sources",
@@ -25,7 +25,7 @@ export const REPORT_WORKSPACE_TABS = [
   },
   {
     id: "runlog",
-    label: "Run log",
+    label: "Activity log",
     description:
       "What each step did and how long it took. Appears when the review saved its log.",
   },

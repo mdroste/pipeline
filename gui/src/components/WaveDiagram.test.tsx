@@ -102,7 +102,8 @@ describe("WaveDiagram", () => {
     expect(screen.getByText(/No enabled review steps/)).toBeInTheDocument();
   });
 
-  it("summarizes step count and provider calls", () => {
+  it("summarizes step count and provider calls", async () => {
+    const user = userEvent.setup();
     render(
       <WaveDiagram
         steps={[step({ id: "technical", label: "Technical" })]}
@@ -116,9 +117,10 @@ describe("WaveDiagram", () => {
       .closest("section");
     expect(overview).toHaveTextContent("1 step");
     expect(overview).toHaveTextContent("≤ 1 model call");
-    expect(
-      screen.getByTitle("Up to 1 provider call before retries"),
-    ).toBeInTheDocument();
+    await user.hover(screen.getByText(/model call/));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Up to 1 model call before retries",
+    );
     expect(
       screen.getByRole("button", { name: "Technical" }),
     ).toBeInTheDocument();
@@ -232,7 +234,8 @@ describe("WaveDiagram", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("does not count a Pipeline check as a model call", () => {
+  it("does not count a Pipeline check as a model call", async () => {
+    const user = userEvent.setup();
     render(
       <WaveDiagram
         steps={[
@@ -249,12 +252,48 @@ describe("WaveDiagram", () => {
         onSelect={vi.fn()}
       />,
     );
-    expect(
-      screen.getByTitle("Up to 1 provider call before retries"),
-    ).toBeInTheDocument();
+    await user.hover(screen.getByText(/model call/));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Up to 1 model call before retries",
+    );
     expect(
       screen.getByRole("button", { name: "References" }),
     ).toHaveAccessibleDescription("Pipeline check");
+  });
+
+  it("describes a step's condition and repeats to screen readers and on hover", async () => {
+    const user = userEvent.setup();
+    render(
+      <WaveDiagram
+        steps={[
+          step({ id: "technical", label: "Technical", agents: ["claude"] }),
+          step({
+            id: "gated",
+            label: "Gated",
+            phase: "sequential",
+            agents: ["claude"],
+            run_if: {
+              kind: "output_matches",
+              step: "technical",
+              pattern: "reject",
+            },
+            for_each: { glob: "*.tex", max: 3 },
+          }),
+        ]}
+        merge={merge}
+        selectedId={null}
+        onSelect={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole("button", { name: "Gated" });
+    expect(card).not.toHaveAttribute("title");
+    expect(card).toHaveAccessibleDescription(
+      "Claude Runs only if Technical matches “reject”. Runs once per item, up to 3 times",
+    );
+    await user.hover(within(card).getByText("If"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Runs only if Technical matches “reject”",
+    );
   });
 
   it("represents Auto Review as a combined orientation call and two adaptive slots", async () => {

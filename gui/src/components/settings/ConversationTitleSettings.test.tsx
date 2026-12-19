@@ -21,12 +21,12 @@ beforeEach(() => {
 it("shows the message of a structured save failure", async () => {
   render(<ConversationTitleSettings />);
   fireEvent.click(
-    await screen.findByRole("checkbox", {
+    await screen.findByRole("switch", {
       name: "Name new conversations automatically",
     }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not save conversation titles: Missing",
+    "Couldn’t save conversation titles: Missing",
   );
 });
 

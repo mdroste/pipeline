@@ -1,4 +1,8 @@
 //! Sequential dispatch with selected prior outputs.
+//!
+//! A failed sequential step still reports what it spent: its error carries
+//! the call records of every attempt and, for a grouped check, of each group
+//! that finished or was stopped. The first failing group stops the others.
 use super::artifact_context::{
     normalized_path, prepare_selected_shared_context, resolve_artifact_context, ArtifactRuntime,
     ResolvedArtifactContext,
@@ -10,17 +14,63 @@ use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note, expand_template_with_context,
     output_format_block, specialist_context_outputs, tools_with_write,
 };
-use super::step_call::{execute_metered_step_call, StepCallRequest};
-use super::validation;
-use crate::models::StepOutput;
+use super::step_call::{execute_metered_step_call, is_cancellation_error, StepCallRequest};
+use super::{ranking, review_groups, validation};
+use crate::findings::review;
+use crate::models::{StepCallRecord, StepOutput};
 use crate::output::new_report_nonce;
 use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
 use crate::pipeline_config::StepConfig;
 use std::sync::Arc;
 
-/// Each validation group has a private artifact view and journal identity.
-/// Keep the original pass key for cancellation and checkpoint the assembled
-/// step only after checking it against the entire synthesis.
+/// A sequential step that ended without an output, with the provider calls
+/// it made anyway, so the report can show what the step spent.
+#[derive(Debug)]
+pub(super) struct SequentialFailure {
+    pub(super) error: String,
+    pub(super) calls: Vec<StepCallRecord>,
+}
+
+impl From<String> for SequentialFailure {
+    fn from(error: String) -> Self {
+        Self {
+            error,
+            calls: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for SequentialFailure {
+    fn from(error: &str) -> Self {
+        error.to_string().into()
+    }
+}
+
+impl SequentialFailure {
+    /// Adds the calls of parts that finished before this failure.
+    fn after(self, finished: &[StepOutput]) -> Self {
+        self.with_earlier(calls_of(finished))
+    }
+
+    fn with_earlier(mut self, mut calls: Vec<StepCallRecord>) -> Self {
+        calls.append(&mut self.calls);
+        self.calls = calls;
+        self
+    }
+}
+
+fn calls_of(outputs: &[StepOutput]) -> Vec<StepCallRecord> {
+    outputs
+        .iter()
+        .flat_map(|o| o.calls.iter().cloned())
+        .collect()
+}
+
+/// Each group has a private artifact view and journal identity. Keep the
+/// step's pass key for cancellation. Publish only after checking the combined
+/// result against all original inputs. The first group that fails stops the
+/// rest: its pass key is cancelled, which ends their provider waits and kills
+/// their CLI children, and a group still running after the grace is aborted.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_sequential_step(
     app: &crate::emit::EventBus,
@@ -32,51 +82,245 @@ pub(super) async fn run_sequential_step(
     settings: &crate::settings::Settings,
     specialist_steps: &std::collections::HashSet<String>,
     author_note: Option<&str>,
-) -> Result<StepOutput, String> {
+) -> Result<StepOutput, SequentialFailure> {
     let schema = effective_output_schema(step)?;
+    if review::stage(step) == Some(review::CHECK) {
+        let selected = artifacts.outputs.clone();
+        let owned_step = step.clone();
+        let pool = artifacts.context_pool.clone();
+        let path = artifacts.paper_text_path.clone();
+        let bundle = artifacts.document_bundle_path.clone();
+        let mut plan = crate::run_scope::spawn_blocking(move || {
+            let index = if review::mode(&owned_step).is_some()
+                && !path.is_empty()
+                && super::artifact_context::selected_primary_parts(&owned_step)
+                    .contains(&crate::pipeline_config::PrimaryArtifactPart::Text)
+            {
+                pool.review_index(&path).ok()
+            } else {
+                None
+            };
+            let anchors = if review::mode(&owned_step).is_some()
+                && !bundle.is_empty()
+                && super::artifact_context::selected_primary_parts(&owned_step)
+                    .contains(&crate::pipeline_config::PrimaryArtifactPart::Structure)
+            {
+                crate::pipeline::review_context::Anchors::read(&bundle)?
+            } else {
+                Default::default()
+            };
+            review_groups::Plan::with_anchors(&owned_step, &selected, index, &anchors)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let count = plan.groups.len();
+        if !plan.deferred.is_empty() {
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "{} · {} reviewer comments are over the limit of {} for one checking step and are left for manual review",
+                    step.label,
+                    plan.deferred.len(),
+                    review::MAX_CHECKED_COMMENTS
+                ),
+            );
+        }
+        if review::mode(step).is_some() {
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "{} · {} minor repairs matched locally · {count} independent groups",
+                    step.label,
+                    plan.retained.len()
+                ),
+            );
+        }
+        let start = std::time::Instant::now();
+        let mut pending = std::mem::take(&mut plan.groups).into_iter().enumerate();
+        let mut tasks = tokio::task::JoinSet::new();
+        let mut results = Vec::new();
+        let mut failure = None;
+        // Calls of groups that failed or were stopped; finished groups keep
+        // theirs in their outputs.
+        let mut spent = Vec::new();
+        let mut stop_by = None;
+        loop {
+            while failure.is_none() && tasks.len() < settings.max_workers.max(1) as usize {
+                let Some((index, group)) = pending.next() else {
+                    break;
+                };
+                let mut inputs = artifacts.clone();
+                inputs.outputs = Arc::new(group);
+                let packet = plan.packets.get_mut(index).map(std::mem::take);
+                if packet.is_some() {
+                    // Keep the complete selected artifacts available to tools.
+                    // Do not also send the entire paper in a cached prefix.
+                    inputs.context_cache_enabled = false;
+                }
+                let (app, step, settings, variables, reviewers, survey, note) = (
+                    app.clone(),
+                    step.clone(),
+                    settings.clone(),
+                    variables.clone(),
+                    specialist_steps.clone(),
+                    survey_hint.to_string(),
+                    author_note.map(str::to_string),
+                );
+                crate::run_scope::spawn_in(&mut tasks, async move {
+                    if let Some(error) = super::step_call::cancellation_error(&step.id) {
+                        return Err(SequentialFailure::from(error));
+                    }
+                    crate::pipeline::review_budget::check()?;
+                    let unit = format!("{}/group_{}", step.id, index + 1);
+                    // Groups start together, so a start line each would only
+                    // repeat the request lines; completions report progress.
+                    let label = format!("Step: {} (group {} of {count})", step.label, index + 1);
+                    let root = inputs.write_dir.clone();
+                    let (mut resolved, shared) = inputs.prepare(&app, &step).await?;
+                    if let Some(packet) = packet {
+                        crate::safety::push_str_limited(
+                            &mut resolved.manifest,
+                            &packet,
+                            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+                            "Selected evidence",
+                        )?;
+                    }
+                    let hint = if resolved.includes_survey {
+                        survey.as_str()
+                    } else {
+                        ""
+                    };
+                    let schema = review::check_response(review::mode(&step));
+                    let output = run_sequential_call(
+                        &app,
+                        &step,
+                        &mut resolved,
+                        hint,
+                        &variables,
+                        root.as_deref(),
+                        &settings,
+                        shared,
+                        &reviewers,
+                        note.as_deref(),
+                        &unit,
+                        &label,
+                        Some(&schema),
+                    )
+                    .await?;
+                    Ok::<_, SequentialFailure>((index, output))
+                });
+            }
+            if tasks.is_empty() {
+                break;
+            }
+            let joined = match crate::run_scope::join_next_until_stopped(
+                &mut tasks,
+                &mut stop_by,
+                super::UNIT_STOP_GRACE,
+            )
+            .await
+            {
+                Ok(Some(joined)) => joined,
+                Ok(None) => break,
+                // A group outlasted the grace. Dropping the set aborts it.
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    break;
+                }
+            };
+            match joined
+                .map_err(|e| SequentialFailure::from(e.to_string()))
+                .and_then(|r| r)
+            {
+                Ok(part) => {
+                    results.push(part);
+                    crate::pipeline::logging::emit(
+                        app,
+                        format!(
+                            "{} · {} of {count} groups complete",
+                            step.label,
+                            results.len()
+                        ),
+                    );
+                }
+                Err(e) => {
+                    spent.extend(e.calls);
+                    if failure.is_none() {
+                        if !is_cancellation_error(&e.error) {
+                            crate::run_scope::current().cancel_pass(&step.id);
+                        }
+                        stop_by.get_or_insert(tokio::time::Instant::now() + super::UNIT_STOP_GRACE);
+                        failure = Some(e.error);
+                    }
+                }
+            }
+        }
+        results.sort_by_key(|p| p.0);
+        let outputs: Vec<StepOutput> = results.into_iter().map(|p| p.1).collect();
+        if let Some(error) = failure {
+            return Err(SequentialFailure {
+                error,
+                calls: spent,
+            }
+            .after(&outputs));
+        }
+        let finished = calls_of(&outputs);
+        let mut output = plan
+            .assemble(step, outputs)
+            .map_err(|error| SequentialFailure::from(error).with_earlier(finished))?;
+        output.duration_secs = start.elapsed().as_secs();
+        return Ok(output);
+    }
     let plan = validation::Plan::new(step, schema.as_ref(), &artifacts.outputs)?;
     let count = plan.as_ref().map_or(1, |p| p.groups.len());
     let mut results = Vec::with_capacity(count);
     for index in 0..count {
-        if let Some(error) = super::step_call::cancellation_error(&step.id) {
-            return Err(error);
-        }
-        let mut inputs = artifacts.clone();
-        let mut unit = step.id.clone();
-        let mut label = format!("Step: {}", step.label);
-        if let Some(plan) = &plan {
-            inputs.outputs = Arc::new(vec![plan.groups[index].clone()]);
-            unit = format!("{}/batch_{}", step.id, index + 1);
-            label.push_str(&format!(" (batch {} of {count})", index + 1));
-            crate::pipeline::logging::emit(app, label.clone());
-        }
-        crate::pipeline::review_budget::check()?;
-        let (mut resolved, shared_context) = inputs.prepare(app, step).await?;
-        let hint = if resolved.includes_survey {
-            survey_hint
-        } else {
-            ""
+        let batch = async {
+            if let Some(error) = super::step_call::cancellation_error(&step.id) {
+                return Err(error.into());
+            }
+            let mut inputs = artifacts.clone();
+            let mut unit = step.id.clone();
+            let mut label = format!("Step: {}", step.label);
+            if let Some(plan) = &plan {
+                inputs.outputs = Arc::new(vec![plan.groups[index].clone()]);
+                unit = format!("{}/batch_{}", step.id, index + 1);
+                label.push_str(&format!(" (batch {} of {count})", index + 1));
+                crate::pipeline::logging::emit(app, label.clone());
+            }
+            crate::pipeline::review_budget::check()?;
+            let (mut resolved, shared_context) = inputs.prepare(app, step).await?;
+            let hint = if resolved.includes_survey {
+                survey_hint
+            } else {
+                ""
+            };
+            run_sequential_call(
+                app,
+                step,
+                &mut resolved,
+                hint,
+                variables,
+                write_dir,
+                settings,
+                shared_context,
+                specialist_steps,
+                author_note,
+                &unit,
+                &label,
+                schema.as_ref(),
+            )
+            .await
         };
-        let output = run_sequential_call(
-            app,
-            step,
-            &mut resolved,
-            hint,
-            variables,
-            write_dir,
-            settings,
-            shared_context,
-            specialist_steps,
-            author_note,
-            &unit,
-            &label,
-            schema.as_ref(),
-        )
-        .await?;
+        let output = batch.await.map_err(|failure| failure.after(&results))?;
         results.push(output);
     }
     match plan {
-        Some(plan) => plan.assemble(results),
+        Some(plan) => {
+            let finished = calls_of(&results);
+            plan.assemble(results)
+                .map_err(|error| SequentialFailure::from(error).with_earlier(finished))
+        }
         None => Ok(results.pop().expect("one sequential call")),
     }
 }
@@ -97,7 +341,7 @@ async fn run_sequential_call(
     unit: &str,
     log_label: &str,
     output_schema: Option<&serde_json::Value>,
-) -> Result<StepOutput, String> {
+) -> Result<StepOutput, SequentialFailure> {
     let _ = app.emit_event(
         "pipeline:pass",
         serde_json::json!({
@@ -112,11 +356,41 @@ async fn run_sequential_call(
         preserved_finding_ids(&step.id, output_schema, &artifacts.prior_outputs)?;
 
     let tracked = output_schema.is_some_and(crate::findings::paper::is_consolidation);
-    let review_comments = tracked
+    let mut review_comments = tracked
         .then(|| crate::findings::paper::inputs(artifacts.prior_outputs.iter(), specialist_steps))
-        .transpose()?;
-    let prior_outputs =
+        .transpose()?
+        .map(|inputs| {
+            if matches!(review::mode(step), Some("focused" | "selective")) {
+                ranking::Check::Focused(
+                    inputs,
+                    super::evidence::Confirmations::new(&artifacts.prior_outputs),
+                )
+            } else {
+                ranking::Check::Comments(inputs)
+            }
+        });
+    let decisions = if review::stage(step) == Some(review::RANK) {
+        let [source] = &artifacts.prior_outputs[..] else {
+            return Err("Ranking requires one checked report".into());
+        };
+        let candidates = ranking::Candidates::read(&source.raw_text)?;
+        if candidates.is_empty() {
+            let mut result = review_groups::empty(step);
+            result.raw_text =
+                candidates.apply(r#"{"selected":[],"omitted":[],"priorities":[]}"#)?;
+            return Ok(result);
+        }
+        review_comments = Some(ranking::Check::Ranking(candidates));
+        Some(review::decisions_schema())
+    } else {
+        None
+    };
+    let output_schema = decisions.as_ref().or(output_schema);
+    let mut prior_outputs =
         specialist_context_outputs(&artifacts.prior_outputs, specialist_steps, tracked);
+    if let Some(ranking::Check::Ranking(candidates)) = &review_comments {
+        prior_outputs.to_mut()[0].raw_text = candidates.editor_input();
+    }
     let base_prompt = expand_template_with_context(
         &step.prompt,
         &artifacts.orientation_path,
@@ -138,7 +412,19 @@ async fn run_sequential_call(
     let report_rel = "report.md";
     let report_nonce = new_report_nonce()?;
     let mut prompt = base_prompt;
-    if unit != step.id {
+    if review::stage(step) == Some(review::CHECK) {
+        crate::safety::push_str_limited(&mut prompt,
+            "\n\nCheck only the supplied comments. Use local ranks starting at 1. Return a decision for every Comment id. If a required check runs out of reads, use deferred with the missing check and page in reason.",
+            crate::safety::MAX_EXPANDED_PROMPT_BYTES,"Comment group")?;
+        if let Some(ranking::Check::Focused(_, records)) = &review_comments {
+            crate::safety::push_str_limited(
+                &mut prompt,
+                &records.instructions(),
+                crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+                "Confirmation choices",
+            )?;
+        }
+    } else if unit != step.id {
         crate::safety::push_str_limited(
             &mut prompt,
             "\n\nThis is one independent validation batch. Judge only the findings supplied here. Merge only within this batch. Start ranks at 1. If the schema includes topic_index, supply a label for each survivor even in a short batch.",
@@ -175,11 +461,15 @@ async fn run_sequential_call(
         crate::safety::MAX_EXPANDED_PROMPT_BYTES,
         "Sequential artifact context",
     )?;
-    if shared_context.is_some() {
+    if let Some(shared) = shared_context
+        .as_ref()
+        .filter(|_| review::mode(step) != Some("sources"))
+    {
         prompt = append_shared_context_note(
             prompt,
             artifacts.includes_primary_text,
             artifacts.includes_survey,
+            shared.compact(),
         )?;
     }
     prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
@@ -263,6 +553,20 @@ async fn run_sequential_call(
     })
     .await
     .or_else(|failure| {
+        // Price the attempts as a kept output would, so a failed step still
+        // reports its usage.
+        let calls = step_output(
+            &step.id,
+            &step.label,
+            "sequential",
+            &provider,
+            agent.unwrap_or(""),
+            failure.spent.clone(),
+            &resolution,
+            &effort,
+            false,
+        )
+        .calls;
         validation::handle_exhaustion(
             app,
             output_schema,
@@ -270,6 +574,7 @@ async fn run_sequential_call(
             &artifacts.prior_outputs,
             failure,
         )
+        .map_err(|error| SequentialFailure { error, calls })
     })?;
 
     Ok(step_output(
@@ -319,7 +624,7 @@ impl SequentialArtifacts {
         let owned_step = step.clone();
         let joined = crate::cancellation::await_or_cancel(
             crate::run_scope::spawn_blocking(move || {
-                let resolved = resolve_artifact_context(
+                let mut resolved = resolve_artifact_context(
                     &owned_step,
                     ArtifactRuntime {
                         orientation_path: &self.orientation_path,
@@ -337,7 +642,8 @@ impl SequentialArtifacts {
                 let shared_context = prepare_selected_shared_context(
                     &bus,
                     self.context_cache_enabled,
-                    &resolved,
+                    &owned_step,
+                    &mut resolved,
                     &self.orientation_value,
                     &self.context_pool,
                 );

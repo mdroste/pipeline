@@ -408,7 +408,7 @@ pub fn schedule_stale_managed_engine_cleanup() {
 /// Status of every registry engine.
 pub fn engine_statuses() -> Vec<EngineStatus> {
     let stack_mb = pipeline_home()
-        .map(|home| dir_size(&home.join("native")) / 1_000_000)
+        .map(|home| managed_runtime_bytes(&home.join("native")) / 1_000_000)
         .unwrap_or(0);
     let installing = INSTALL_RUNNING.load(Ordering::Acquire);
     let install_progress = if installing {
@@ -448,9 +448,7 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                         && path_present(&root.join("versions").join(LEGACY.release))
                 })));
             let label = if legacy {
-                "PaddleOCR-VL 1.6 Full Parser (legacy)"
-            } else if parser {
-                "PaddleOCR-VL 1.8 Full Parser"
+                "Full Parser 1.6 (older version)"
             } else {
                 spec.label
             };
@@ -495,3 +493,145 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
 }
 
 // ── Install lifecycle ───────────────────────────────────────────────
+
+/// One measurement of the managed runtime folder and the state it describes.
+struct RuntimeSize {
+    generation: u64,
+    stamp: TreeStamp,
+    bytes: u64,
+}
+
+static RUNTIME_SIZE: Mutex<Option<RuntimeSize>> = Mutex::new(None);
+
+/// The size of the managed runtime folder. Walking it visits tens of thousands
+/// of files, so a measurement is reused until an engine operation finishes or
+/// the top two levels of the folder change. While an operation holds the
+/// engine guard, every call walks the folder, so a running install still shows
+/// its growth.
+fn managed_runtime_bytes(native: &Path) -> u64 {
+    cached_runtime_bytes(native, &RUNTIME_SIZE, || {
+        (
+            ENGINE_GENERATION.load(Ordering::SeqCst),
+            ENGINE_OPERATION_RUNNING.load(Ordering::SeqCst),
+        )
+    })
+}
+
+/// [`managed_runtime_bytes`] with its cache and engine state supplied.
+/// `state` gives the engine generation and whether an operation is running.
+fn cached_runtime_bytes(
+    native: &Path,
+    cache: &Mutex<Option<RuntimeSize>>,
+    state: impl Fn() -> (u64, bool),
+) -> u64 {
+    let lock = || cache.lock().unwrap_or_else(|error| error.into_inner());
+    let (generation, busy) = state();
+    let stamp = if busy { None } else { tree_stamp(native) };
+    if let (Some(stamp), Some(cached)) = (stamp.as_ref(), lock().as_ref()) {
+        if cached.generation == generation && &cached.stamp == stamp {
+            return cached.bytes;
+        }
+    }
+    let bytes = dir_size(native);
+    // Keep only a walk that no engine operation or visible change overlapped.
+    if let Some(stamp) = stamp {
+        if state() == (generation, false) && tree_stamp(native).as_ref() == Some(&stamp) {
+            *lock() = Some(RuntimeSize {
+                generation,
+                stamp,
+                bytes,
+            });
+        }
+    }
+    bytes
+}
+
+/// Path, size and modification time of the folder and of everything in its
+/// top two levels, sorted. Symbolic links are listed but never followed, as
+/// in [`dir_size`]. `None` when the levels are too large to compare cheaply.
+type TreeStamp = Vec<(PathBuf, u64, Option<std::time::SystemTime>)>;
+
+fn tree_stamp(root: &Path) -> Option<TreeStamp> {
+    const MAX_STAMP_ENTRIES: usize = 4096;
+    let Ok(metadata) = std::fs::metadata(root) else {
+        return Some(Vec::new());
+    };
+    let mut stamp = vec![(root.to_path_buf(), metadata.len(), metadata.modified().ok())];
+    let mut level = vec![root.to_path_buf()];
+    for _ in 0..2 {
+        let mut next = Vec::new();
+        for dir in level {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(metadata) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if metadata.is_dir() {
+                    next.push(path.clone());
+                }
+                stamp.push((path, metadata.len(), metadata.modified().ok()));
+                if stamp.len() > MAX_STAMP_ENTRIES {
+                    return None;
+                }
+            }
+        }
+        level = next;
+    }
+    stamp.sort();
+    Some(stamp)
+}
+
+#[cfg(test)]
+mod runtime_size_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+
+    #[test]
+    fn the_runtime_size_is_reused_until_an_operation_or_a_visible_change() {
+        let root = tempfile::tempdir().unwrap();
+        let native = root.path().join("native");
+        let deep = native.join("engine/versions/1.8/lib");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("a.bin"), vec![0u8; 1000]).unwrap();
+        let cache = Mutex::new(None);
+        let generation = AtomicU64::new(0);
+        let busy = AtomicBool::new(false);
+        let measure = || {
+            cached_runtime_bytes(&native, &cache, || {
+                (
+                    generation.load(Ordering::SeqCst),
+                    busy.load(Ordering::SeqCst),
+                )
+            })
+        };
+        assert_eq!(measure(), 1000);
+
+        // A change below the stamped levels is not seen until an engine
+        // operation finishes.
+        std::fs::write(deep.join("b.bin"), vec![0u8; 500]).unwrap();
+        assert_eq!(measure(), 1000);
+        generation.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(measure(), 1500);
+
+        // A running operation is measured every time and not cached.
+        busy.store(true, Ordering::SeqCst);
+        std::fs::write(deep.join("c.bin"), vec![0u8; 250]).unwrap();
+        assert_eq!(measure(), 1750);
+        busy.store(false, Ordering::SeqCst);
+        generation.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(measure(), 1750);
+
+        // A file added or rewritten near the top is seen at once.
+        std::fs::write(native.join("gpu-setup.json"), b"{}").unwrap();
+        assert_eq!(measure(), 1752);
+        std::fs::write(native.join("gpu-setup.json"), b"{\"a\":1}").unwrap();
+        assert_eq!(measure(), 1757);
+        std::fs::remove_dir_all(native.join("engine")).unwrap();
+        assert_eq!(measure(), 7);
+        std::fs::remove_dir_all(&native).unwrap();
+        assert_eq!(measure(), 0);
+    }
+}

@@ -1,5 +1,8 @@
 import { moduleName, moduleDescription } from "./harness-editor/harnessCopy";
 import { useState } from "react";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
+import TextField from "../ui/TextField";
 import type {
   EffectiveHarness,
   HarnessCatalog,
@@ -23,64 +26,58 @@ export default function WorkspaceAssistantPresetForm({
   );
   const [modules, setModules] = useState(effective.preset.modules);
   return (
-    <details className="workspace-quick-settings">
-      <summary>Create a customized profile</summary>
-      <fieldset disabled={disabled}>
-        <label>
-          Additional instructions
-          <textarea
-            aria-label="Additional instructions"
-            rows={6}
-            value={instructions}
-            onChange={(event) => setInstructions(event.target.value)}
-          />
-        </label>
-        <div className="workspace-module-choices">
+    <details className="border-t border-line pt-3">
+      <summary className="cursor-pointer text-ui-label font-medium">
+        Create a customized profile
+      </summary>
+      <fieldset disabled={disabled} className="mt-3 space-y-3.5">
+        <TextField
+          multiline
+          label="Additional instructions"
+          rows={6}
+          value={instructions}
+          onChange={(event) => setInstructions(event.target.value)}
+        />
+        <div className="space-y-2">
           {catalog.modules.map((module) => {
             const availability = effective.moduleAvailability?.find(
               (item) => item.id === module.id,
             );
             return (
-              <label key={module.id}>
-                <input
-                  type="checkbox"
-                  checked={modules.includes(module.id)}
-                  onChange={(event) =>
-                    setModules((value) =>
-                      event.target.checked
-                        ? [...value, module.id]
-                        : value.filter((id) => id !== module.id),
-                    )
-                  }
-                />
-                <span>
-                  {moduleName(module)}
-                  <small>
-                    {availability && !availability.available
-                      ? `Unavailable: ${availability.reasons.join("; ")}`
-                      : moduleDescription(module)}
-                  </small>
-                </span>
-              </label>
+              <Checkbox
+                key={module.id}
+                label={moduleName(module)}
+                description={
+                  availability && !availability.available
+                    ? `Unavailable: ${availability.reasons.join("; ")}`
+                    : moduleDescription(module)
+                }
+                checked={modules.includes(module.id)}
+                onChange={(checked) =>
+                  setModules((value) =>
+                    checked
+                      ? [...value, module.id]
+                      : value.filter((id) => id !== module.id),
+                  )
+                }
+              />
             );
           })}
         </div>
-        <label>
-          Name for your copy
-          <input
-            aria-label="Custom agent profile name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <p>Use this profile copy for this conversation.</p>
-        <button
-          type="button"
+        <TextField
+          label="Name for your copy"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          help="Use this profile copy for this conversation."
+        />
+        <Button
+          size="sm"
+          variant="primary"
           disabled={disabled || !name.trim()}
           onClick={() => onSave(name.trim(), instructions, modules)}
         >
           Save as new profile
-        </button>
+        </Button>
       </fieldset>
     </details>
   );

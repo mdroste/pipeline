@@ -162,3 +162,14 @@ describe("StorageSettings", () => {
     );
   });
 });
+
+describe("Research data folder card", () => {
+  it("states the restart rule as a description instead of a lasting chip", async () => {
+    render(<StorageSettings onSavingChange={() => {}} />);
+    expect(
+      await screen.findByText(/Takes effect after you restart Pipeline\./),
+    ).toBeVisible();
+    expect(screen.queryByText("Requires restart")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});

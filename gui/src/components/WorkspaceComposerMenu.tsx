@@ -17,7 +17,7 @@ const WorkspaceAttachmentsPanel = lazy(
   () => import("./WorkspaceAttachmentsPanel"),
 );
 type View = "menu" | "import" | "documents" | null;
-const titles = { import: "Add files", documents: "Project documents" };
+const titles = { import: "Add files", documents: "Add a source" };
 
 /** The composer's attach menu: only things that are added to a message. */
 export default function WorkspaceComposerMenu({
@@ -71,7 +71,7 @@ export default function WorkspaceComposerMenu({
       <IconButton
         ref={trigger}
         label="Add to message"
-        tooltip="Add files, a project document, or an automation"
+        tooltip="Add files, a source, or an automation"
         aria-haspopup="menu"
         aria-expanded={view !== null}
         disabled={disabled && !busy}
@@ -102,10 +102,10 @@ export default function WorkspaceComposerMenu({
         <MenuItem
           keepOpen
           icon={<Icon name="file" />}
-          description="Use something already saved in this project"
+          description="A document already saved in this project"
           onSelect={() => setView("documents")}
         >
-          Add a project document
+          Add a source from this project
         </MenuItem>
         {onTasks && (
           <MenuItem

@@ -278,4 +278,20 @@ describe("Dropbox sync settings", () => {
       versionId: "two",
     });
   });
+
+  it("shows routine catching up apart from records that need attention", () => {
+    mocks.state.status = {
+      ...structuredClone(empty),
+      config: enabled,
+      progress: ["3 records will sync once their files are copied to Dropbox."],
+    };
+    render(<DropboxSyncSettings />);
+    expect(screen.getByText(/Sync is still catching up/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "3 records will sync once their files are copied to Dropbox.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Some records are waiting/)).toBeNull();
+  });
 });

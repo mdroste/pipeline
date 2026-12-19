@@ -1,20 +1,9 @@
-//! Claude CLI transport.
+//! Claude CLI transport: shared-context sessions, one process per call, and
+//! its JSON result envelope. The command line and its permission rules live
+//! in `argv.rs`; a failed fork's files are set aside before its retry.
 
+use super::argv::{refuse_secret_roots, review_args, ClaudeSessionMode, ReviewArgs};
 use super::*;
-
-/// Call `claude -p` and return the text output.
-/// Streams stderr and stdout back to the frontend as `pipeline:log` events.
-///
-/// `extra_read_dirs` are passed through as `--add-dir` flags so the Read
-/// tool can reach paths outside the cwd. Long prompts add only their private
-/// temp directory; run inputs are expected to arrive in an isolated run temp
-/// directory supplied by the caller. Paths are canonicalized where possible
-/// and normalized to forward slashes for Windows CLI compatibility.
-#[derive(Clone, Copy)]
-enum ClaudeSessionMode<'a> {
-    Start(&'a str),
-    ResumeFork { id: &'a str, workspace: &'a str },
-}
 
 pub(super) fn is_cli_session_capability_error(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
@@ -209,6 +198,17 @@ pub async fn call_claude(
                             ),
                         );
                     }
+                    // The failed fork may have written into the unit. Those
+                    // files are a rejected attempt's, never the retry's.
+                    if let Some(root) = overrides.write_dir {
+                        if let Err(set_aside) =
+                            crate::pipeline::unit_files::set_aside_files(root).await
+                        {
+                            return Err(format!(
+                                "{error}; the self-contained retry was not run because {set_aside}"
+                            ));
+                        }
+                    }
                     let fallback = context.prefixed_prompt(prompt)?;
                     let mut fallback_overrides = overrides.clone();
                     fallback_overrides.shared_context = None;
@@ -267,132 +267,6 @@ pub async fn call_claude(
     }
 }
 
-/// Compute the `--disallowedTools` deny rules for a Claude CLI call.
-///
-/// `--allowedTools` governs auto-approval, not availability: a tool omitted
-/// from it can still be inherited from the user's own Claude Code configuration
-/// and, under `--permission-mode acceptEdits`, silently auto-approved. So
-/// anything that must never run has to be denied explicitly. Deny rules outrank
-/// both allow rules and the permission mode.
-/// The deny list for one call. A forked call runs from the shared warm-up
-/// workspace, so its write root reaches the planner as a read root: it must
-/// not be denied (deny rules beat allow rules in Claude Code), while the shared
-/// workspace itself must never accept edits under acceptEdits.
-pub(super) fn cli_deny_list(
-    allowed_tools: &[&str],
-    read_dirs: &[String],
-    write_dir: Option<&str>,
-    shared_workspace: Option<&str>,
-) -> Vec<String> {
-    let write_root = write_dir.and_then(normalize_cli_root);
-    let deny_roots: Vec<String> = read_dirs
-        .iter()
-        .filter(|root| {
-            write_root
-                .as_deref()
-                .is_none_or(|write| !super::cli_workspace::same_or_descendant(write, root))
-        })
-        .cloned()
-        .collect();
-    let mut denies = cli_disallowed_tools(allowed_tools, &deny_roots, write_dir.is_some());
-    if write_dir.is_some() {
-        if let Some(shared) = shared_workspace.and_then(normalize_cli_root) {
-            denies.push(format!("Edit({}/**)", absolute_rule_path(&shared)));
-        }
-    }
-    denies
-}
-
-pub(super) fn cli_disallowed_tools(
-    allowed_tools: &[&str],
-    read_dirs: &[String],
-    write_enabled: bool,
-) -> Vec<String> {
-    let mut denies = Vec::new();
-    // Pipeline profiles can derive Read, scoped edits, and WebSearch only.
-    // Explicitly deny every ambient Claude Code capability that could be
-    // inherited from a permissive personal configuration. The MCP wildcard is
-    // defense in depth alongside --safe-mode.
-    for tool in [
-        "Agent",
-        "AskUserQuestion",
-        "Bash",
-        "BashOutput",
-        "EnterPlanMode",
-        "ExitPlanMode",
-        "Glob",
-        "Grep",
-        "KillShell",
-        "Skill",
-        "Task",
-        "TaskCreate",
-        "TaskGet",
-        "TaskList",
-        "TaskUpdate",
-        "TodoWrite",
-        "WebFetch",
-        "mcp__*",
-    ] {
-        if !allowed_tools.contains(&tool) {
-            denies.push(tool.to_string());
-        }
-    }
-    if !allowed_tools.contains(&"WebSearch") {
-        // A non-search review must not inherit search from the user's config.
-        denies.push("WebSearch".to_string());
-    }
-    if write_enabled {
-        // Writing is scoped to the producer-owned write root (the cwd). Deny
-        // edits in the selected read roots so writes cannot leak there. An
-        // Edit(path) rule governs the Write, Edit, and NotebookEdit tools
-        // together.
-        denies.extend(
-            read_dirs
-                .iter()
-                .map(|d| format!("Edit({}/**)", absolute_rule_path(d))),
-        );
-    } else {
-        // Read-only call: there is no producer write root, so the model must
-        // not edit anything. Its cwd can be the user's real source folder (the
-        // folder survey runs there), where acceptEdits would otherwise
-        // auto-approve a prompt-injected write into the user's own files.
-        denies.push("Edit".to_string());
-        denies.push("Write".to_string());
-        denies.push("NotebookEdit".to_string());
-    }
-    denies
-}
-
-pub(super) fn append_claude_output_schema(
-    cmd_args: &mut Vec<String>,
-    schema: Option<&serde_json::Value>,
-) -> Result<(), String> {
-    let Some(schema) = schema else {
-        return Ok(());
-    };
-    let schema = crate::pipeline::structured::provider_schema_json(schema)?;
-    cmd_args.push("--json-schema".to_string());
-    cmd_args.push(schema);
-    Ok(())
-}
-
-/// Session flags for one call. Only a shared-context warm-up (`Start`) is
-/// saved, because forks resume it. Every other call, forks included, runs
-/// with `--no-session-persistence`, so review transcripts never join the
-/// user's own Claude Code history for that folder.
-fn session_args(session_mode: Option<ClaudeSessionMode<'_>>) -> Vec<String> {
-    match session_mode {
-        Some(ClaudeSessionMode::Start(id)) => vec!["--session-id".to_string(), id.to_string()],
-        Some(ClaudeSessionMode::ResumeFork { id, .. }) => vec![
-            "--resume".to_string(),
-            id.to_string(),
-            "--fork-session".to_string(),
-            "--no-session-persistence".to_string(),
-        ],
-        None => vec!["--no-session-persistence".to_string()],
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 async fn call_claude_inner(
     app: &crate::emit::EventBus,
@@ -407,25 +281,6 @@ async fn call_claude_inner(
     overrides: &LlmOverrides<'_>,
     session_mode: Option<ClaudeSessionMode<'_>>,
 ) -> Result<String, String> {
-    let mut cmd_args: Vec<String> = vec!["-p".to_string()];
-    let mut tools: Vec<String> = allowed_tools
-        .iter()
-        // Direct APIs expose this as a first-class multimodal tool. Claude
-        // Code's native Read tool already handles images and parallel reads,
-        // so do not pass direct-API-only names to the CLI permission parser.
-        .filter(|tool| {
-            !matches!(
-                **tool,
-                "ReadDocumentAsset" | "ReadTextBatch" | "ReadDocumentAssetsBatch"
-            )
-        })
-        .map(|tool| tool.to_string())
-        .collect();
-    // Read is always available — steps need it for paper/orientation files
-    // and the long-prompt workaround writes to a temp file.
-    if !tools.iter().any(|t| t == "Read") {
-        tools.push("Read".to_string());
-    }
     let prepared_prompt = prepare_cli_prompt(prompt)?;
     if let Some(path) = &prepared_prompt.path {
         log(
@@ -438,7 +293,8 @@ async fn call_claude_inner(
     // cannot see the warmed session and every unit would pay a full
     // self-contained fallback. The task's own cwd and write root are granted
     // as additional directories instead.
-    let workspace = if let Some(ClaudeSessionMode::ResumeFork { workspace, .. }) = &session_mode {
+    let mut workspace = if let Some(ClaudeSessionMode::ResumeFork { workspace, .. }) = &session_mode
+    {
         let mut fork_read_dirs: Vec<&str> = extra_read_dirs.to_vec();
         fork_read_dirs.extend(cwd);
         fork_read_dirs.extend(overrides.write_dir);
@@ -456,93 +312,47 @@ async fn call_claude_inner(
             overrides.write_dir,
         )?
     };
-
-    // When file writes are enabled, scope them: replace any bare Write/Edit
-    // with an Edit rule confined to the artifact dir. An Edit(path) rule
-    // governs the Write, Edit, and NotebookEdit tools together, and `//`
-    // anchors an absolute path in Claude Code's gitignore-style permission
-    // syntax (a single `/` would be project-root-relative). The rule is
-    // derived from the write root itself, not the effective cwd — a forked
-    // call's cwd is the session workspace, never its write root.
-    if let Some(write_dir) = overrides.write_dir.and_then(normalize_cli_root) {
-        tools.retain(|t| t != "Write" && t != "Edit");
-        tools.push(format!("Edit({}/**)", absolute_rule_path(&write_dir)));
-    }
-    cmd_args.push(prepared_prompt.argument.clone());
-
-    cmd_args.extend(session_args(session_mode));
-
-    // Always pass --allowedTools so Claude never gets default tools
-    // (Edit, Write, Bash, etc.). When the list is empty, pass "none"
-    // to explicitly disable all tools.
-    cmd_args.push("--allowedTools".to_string());
-    cmd_args.push(if tools.is_empty() {
-        "none".to_string()
-    } else {
-        tools.join(",")
-    });
+    // A call with no folder of its own (a short helper prompt) runs in a
+    // fresh empty folder, removed when the call ends, never in the shared
+    // temporary folder where other runs keep their staged files.
+    let _private_cwd = match workspace.cwd {
+        Some(_) => None,
+        None => {
+            let folder = tempfile::Builder::new()
+                .prefix("pipeline_claude_call_")
+                .tempdir()
+                .map_err(|e| format!("Failed to create a private Claude folder: {e}"))?;
+            workspace.cwd = Some(
+                normalize_cli_root(&folder.path().to_string_lossy())
+                    .ok_or("Failed to resolve the private Claude folder")?,
+            );
+            Some(folder)
+        }
+    };
+    refuse_secret_roots(
+        &workspace,
+        overrides.write_dir,
+        dirs::home_dir()
+            .as_deref()
+            .and_then(std::path::Path::to_str),
+    )?;
 
     let system_prompt_file = system_prompt.map(prepare_cli_system_prompt).transpose()?;
-    if let Some(sys) = &system_prompt_file {
-        cmd_args.push("--append-system-prompt-file".to_string());
-        cmd_args.push(sys.path.clone());
-    }
-
-    // These subprocesses run non-interactively (stdin=null, -p mode) and
-    // only have read-only tools via --allowedTools. Auto-accept to avoid
-    // permission prompts that would hang or fail without a TTY.
-    cmd_args.push("--permission-mode".to_string());
-    cmd_args.push("acceptEdits".to_string());
-    // Do not load hooks, plugins, or MCP servers from the user's interactive
-    // Claude configuration into an untrusted-document review call.
-    cmd_args.push("--safe-mode".to_string());
-    cmd_args.push("--disable-slash-commands".to_string());
-    cmd_args.push("--no-chrome".to_string());
-
-    // Grant Read access only to this run's explicit source/input roots and,
-    // for a long prompt, that call's private prompt directory.
-    for dir in &workspace.read_dirs {
-        cmd_args.push("--add-dir".to_string());
-        cmd_args.push(dir.clone());
-    }
-
-    let shared_workspace = match &session_mode {
-        Some(ClaudeSessionMode::ResumeFork { workspace, .. }) => Some(*workspace),
-        _ => None,
-    };
-    let denies = cli_deny_list(
-        allowed_tools,
-        &workspace.read_dirs,
-        overrides.write_dir,
-        shared_workspace,
-    );
-    if !denies.is_empty() {
-        cmd_args.push("--disallowedTools".to_string());
-        cmd_args.push(denies.join(","));
-    }
-
-    // Always request the JSON result envelope so we can read token usage from
-    // it. We unwrap `.result` after the call, so callers still receive the raw
-    // model text exactly as before. (No call site passes a non-text
-    // output_format; the parameter is retained for API symmetry.)
+    // No call site passes a non-text output_format: the JSON envelope is
+    // always requested and `.result` unwrapped, so callers receive the raw
+    // model text. The parameter is retained for API symmetry.
     let _ = output_format;
-    cmd_args.push("--output-format".to_string());
-    cmd_args.push("json".to_string());
-    append_claude_output_schema(&mut cmd_args, overrides.output_schema)?;
-
-    // Apply Claude Code settings (model, effort) with optional per-step overrides.
-    let model_src = overrides.model.unwrap_or("");
-    let model = crate::settings::sanitize_cli_arg(model_src);
-    if !model.is_empty() {
-        cmd_args.push("--model".to_string());
-        cmd_args.push(model);
-    }
-    let effort_src = overrides.effort.unwrap_or("");
-    let effort = crate::settings::sanitize_cli_arg(effort_src);
-    if !effort.is_empty() {
-        cmd_args.push("--effort".to_string());
-        cmd_args.push(effort);
-    }
+    let cmd_args = review_args(&ReviewArgs {
+        prompt: &prepared_prompt.argument,
+        allowed_tools,
+        session_mode,
+        workspace: &workspace,
+        write_dir: overrides.write_dir,
+        system_prompt_file: system_prompt_file.as_ref().map(|file| file.path.as_str()),
+        output_schema: overrides.output_schema,
+        model: overrides.model.unwrap_or(""),
+        effort: overrides.effort.unwrap_or(""),
+    })?;
 
     // Log the command (truncated)
     let display_args: String = cmd_args
@@ -599,11 +409,8 @@ async fn call_claude_inner(
         )),
         true,
     )?;
-    let mut child = cmd
-        .spawn()
+    let (mut child, registration, start_time) = spawn_tracked(&mut cmd, app, label)
         .map_err(|e| format!("Failed to spawn claude: {e}. Is Claude Code installed?"))?;
-
-    let (registration, start_time) = track_child_started(&child, app, label);
 
     // Stream stderr to the frontend, and retain the tail for failure
     // diagnostics regardless of the verbose setting.
@@ -721,22 +528,6 @@ async fn call_claude_inner(
     }
 
     Ok(text)
-}
-
-/// Convert an absolute directory path (forward slashes) into the absolute
-/// form Claude Code's permission rules expect: `//` anchors the filesystem
-/// root (a single `/` would mean project-root-relative). Windows drive
-/// paths ("C:/Users/…") get the same `//` prefix, matching the CLI's
-/// POSIX-style normalization of Windows paths.
-pub(super) fn absolute_rule_path(dir: &str) -> String {
-    let d = dir.trim_end_matches('/');
-    if d.starts_with("//") {
-        d.to_string()
-    } else if let Some(stripped) = d.strip_prefix('/') {
-        format!("//{stripped}")
-    } else {
-        format!("//{d}")
-    }
 }
 
 /// The model that produced a result envelope. `modelUsage` is keyed by model
@@ -981,23 +772,5 @@ pub fn extract_error_hint(output: &str) -> Option<String> {
             .lines()
             .find(|l| !l.trim().is_empty())
             .map(|l| l.trim().to_string())
-    }
-}
-
-#[cfg(test)]
-mod session_arg_tests {
-    use super::{session_args, ClaudeSessionMode};
-
-    #[test]
-    fn only_the_shared_warm_up_session_is_saved() {
-        let saved = |args: Vec<String>| !args.iter().any(|arg| arg == "--no-session-persistence");
-        assert!(saved(session_args(Some(ClaudeSessionMode::Start("base")))));
-        let fork = session_args(Some(ClaudeSessionMode::ResumeFork {
-            id: "base",
-            workspace: "/shared",
-        }));
-        assert!(!saved(fork.clone()));
-        assert_eq!(fork[..3], ["--resume", "base", "--fork-session"]);
-        assert!(!saved(session_args(None)));
     }
 }

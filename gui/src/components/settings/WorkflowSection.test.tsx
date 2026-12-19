@@ -6,6 +6,7 @@ import { WorkflowSection } from "./WorkflowDefaults";
 import { makeSettings } from "../../test/settingsFixtures";
 import { settingsSearchEntries } from "./search";
 import { DEFAULT_PREFERENCES } from "../../lib/appPreferences";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 describe("WorkflowSection", () => {
   it("sets how many queued reviews run at the same time", async () => {
@@ -15,10 +16,10 @@ describe("WorkflowSection", () => {
       <WorkflowSection settings={makeSettings()} setSettings={setSettings} />,
     );
 
-    const control = screen.getByLabelText("Reviews at once");
-    expect(control).toHaveValue("2");
+    const control = screen.getByRole("combobox", { name: "Reviews at once" });
+    expect(selectValue(control)).toBe("2");
     expect(control).toHaveAttribute("id", "max-concurrent-reviews");
-    await user.selectOptions(control, "4");
+    await chooseOption(user, control, "4");
     expect(setSettings).toHaveBeenLastCalledWith(
       expect.objectContaining({ max_concurrent_reviews: 4 }),
     );

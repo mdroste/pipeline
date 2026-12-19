@@ -274,6 +274,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** Opens a ui/Select by its name and picks an option. */
+function choose(name: string, option: string) {
+  fireEvent.click(screen.getByRole("combobox", { name }));
+  fireEvent.click(screen.getByRole("option", { name: option }));
+}
+
 function renderEditor(
   props: Partial<{
     snapshot: ConversationSnapshot;
@@ -428,8 +434,10 @@ it("shows the inheritance table with the winning scope and writes to global, wor
     .filter((cell) => cell.dataset.winning);
   expect(winning).toHaveLength(1);
   expect(
-    within(winning[0]).getByLabelText("Source text limit (Global)"),
-  ).toHaveValue("262144");
+    within(winning[0]).getByRole("combobox", {
+      name: "Source text limit (Global)",
+    }),
+  ).toHaveTextContent("256 KiB");
 
   fireEvent.click(
     within(table).getByRole("button", {
@@ -446,9 +454,7 @@ it("shows the inheritance table with the winning scope and writes to global, wor
     ),
   );
 
-  fireEvent.change(within(table).getByLabelText("Source text limit (Global)"), {
-    target: { value: "16384" },
-  });
+  choose("Source text limit (Global)", "16 KiB");
   await waitFor(() =>
     expect(mocks.saveWorkspaceConfig).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -555,8 +561,10 @@ it("shows the Default profile's prompt layers honestly and keeps the built-in re
   expect(screen.getByTestId("system-prompt-note")).toHaveTextContent(
     "Keeps Codex’s built-in base prompt and adds Pipeline’s instructions.",
   );
-  expect(screen.getByLabelText("Base prompt mode")).toBeDisabled();
-  expect(screen.getByLabelText("Base prompt mode")).toHaveValue("default");
+  expect(screen.getByRole("combobox", { name: "Base prompt" })).toBeDisabled();
+  expect(
+    screen.getByRole("combobox", { name: "Base prompt" }),
+  ).toHaveTextContent("Use Codex default");
   expect(
     await screen.findByLabelText("Codex native base prompt"),
   ).toHaveTextContent("Cached base template");
@@ -578,8 +586,8 @@ it("names the Default profile the same on Claude Code and names whose base promp
     "Keeps Claude Code’s built-in base prompt and adds Pipeline’s instructions.",
   );
   expect(
-    screen.getByRole("option", { name: "Use Claude Code default" }),
-  ).toBeInTheDocument();
+    screen.getByRole("combobox", { name: "Base prompt" }),
+  ).toHaveTextContent("Use Claude Code default");
 });
 
 it("marks profiles that replace the base prompt and says what an API connection receives", async () => {
@@ -615,9 +623,7 @@ it("creates a blank profile for all Workspaces and selects it", async () => {
   fireEvent.change(within(dialog).getByLabelText("Profile name"), {
     target: { value: "General writer" },
   });
-  fireEvent.change(within(dialog).getByLabelText("Available in"), {
-    target: { value: "global" },
-  });
+  choose("Available in", "All conversations");
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Create profile" }),
   );
@@ -640,17 +646,19 @@ it("creates a blank profile for all Workspaces and selects it", async () => {
 it("searches profiles by name and description", async () => {
   renderEditor();
   await screen.findByRole("heading", { name: "Empirical audit" });
-  fireEvent.change(screen.getByLabelText("Search agent profiles"), {
+  fireEvent.change(screen.getByLabelText("Search assistant profiles"), {
     target: { value: "Mine" },
   });
   expect(screen.getByRole("button", { name: /My audit/ })).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /^Default/ }),
   ).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Search agent profiles"), {
+  fireEvent.change(screen.getByLabelText("Search assistant profiles"), {
     target: { value: "No such profile" },
   });
-  expect(screen.getByText("No profiles match your search.")).toBeVisible();
+  expect(screen.getByText("No matches.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(screen.getByLabelText("Search assistant profiles")).toHaveValue("");
 });
 
 it("discards a draft when navigating away and does not resurrect it on return", async () => {
@@ -696,9 +704,8 @@ it("saves a replacement separately from supplemental instructions and explicitly
   await screen.findByRole("heading", { name: "Empirical audit" });
   fireEvent.click(screen.getByRole("button", { name: /My audit/ }));
   await screen.findByLabelText("Profile name");
-  fireEvent.change(await screen.findByLabelText("Base prompt mode"), {
-    target: { value: "replace" },
-  });
+  await screen.findByRole("combobox", { name: "Base prompt" });
+  choose("Base prompt", "Replace base prompt");
   expect(screen.getByRole("button", { name: "Save profile" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Replacement base prompt"), {
     target: { value: "You are a writing partner." },
@@ -724,9 +731,7 @@ it("saves a replacement separately from supplemental instructions and explicitly
   await waitFor(() =>
     expect(screen.queryByText("Unsaved")).not.toBeInTheDocument(),
   );
-  fireEvent.change(screen.getByLabelText("Base prompt mode"), {
-    target: { value: "default" },
-  });
+  choose("Base prompt", "Use Codex default");
   fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
   await waitFor(() =>
     expect(mocks.updatePreset).toHaveBeenLastCalledWith(
@@ -753,7 +758,9 @@ it("lets a custom profile start from a viewable native template with its provena
   fireEvent.click(
     screen.getByRole("button", { name: "Use this template as replacement" }),
   );
-  expect(screen.getByLabelText("Base prompt mode")).toHaveValue("replace");
+  expect(
+    screen.getByRole("combobox", { name: "Base prompt" }),
+  ).toHaveTextContent("Replace base prompt");
   expect(screen.getByLabelText("Replacement base prompt")).toHaveValue(
     "Cached base template",
   );
@@ -772,9 +779,7 @@ it("keeps replacement editing available when the cache cannot be read", async ()
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Cache unavailable",
   );
-  fireEvent.change(screen.getByLabelText("Base prompt mode"), {
-    target: { value: "replace" },
-  });
+  choose("Base prompt", "Replace base prompt");
   fireEvent.change(screen.getByLabelText("Replacement base prompt"), {
     target: { value: "My base prompt" },
   });

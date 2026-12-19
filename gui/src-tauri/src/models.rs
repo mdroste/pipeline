@@ -6,7 +6,7 @@ mod findings;
 mod orientation;
 mod report;
 
-pub use calls::{StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
+pub use calls::{StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
 pub use extraction::ExtractionResult;
 pub use findings::{
     Finding, FindingEvidence, FindingSet, NamedRunProduct, PaperReviewIndex, PaperTopic,

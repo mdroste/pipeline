@@ -406,8 +406,22 @@ fn bound_conversation(f: &Fixture) {
             clear_paper: None,
         })
         .unwrap();
-    f.store
+    let binding = f
+        .store
         .bind_session(&f.session_id, "runtime", "thread")
+        .unwrap();
+    // Tools run only inside a recorded turn that is still running.
+    let prepared = prepare_turn(&f.store, &f.session_id).unwrap();
+    f.store
+        .record_turn_submission(&binding.id, "submission", "turn")
+        .unwrap();
+    f.store
+        .attach_turn_snapshots(
+            &binding.id,
+            "submission",
+            &prepared.config_snapshot_id,
+            &prepared.context_snapshot_id,
+        )
         .unwrap();
 }
 

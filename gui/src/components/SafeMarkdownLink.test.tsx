@@ -136,7 +136,7 @@ describe("SafeMarkdownLink", () => {
 
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Could not open the external link: viewer unavailable",
+        "Couldn't open the external link: viewer unavailable",
       );
     });
   });
@@ -161,7 +161,7 @@ describe("SafeMarkdownLink", () => {
     );
     fireEvent.click(screen.getByRole("link", { name: "Draft" }));
     await waitFor(() =>
-      expect(notify).toHaveBeenCalledWith("Could not open this file: Missing"),
+      expect(notify).toHaveBeenCalledWith("Couldn't open this file: Missing"),
     );
   });
 });

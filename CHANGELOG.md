@@ -3,6 +3,183 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.8.2 — 2026-12-18
+
+- Go back and forward with ⌘[ and ⌘] on macOS, Alt+← and Alt+→ on Windows
+  and Linux, or the mouse's side buttons. Inside a project, the sidebar
+  lists the project's most recent conversations under its sections, with
+  **Show all**. **Projects → Unfiled conversations** lists conversations
+  outside any project.
+- Show each project section's own views in the project header, the same way
+  on every section. **Changes** offers **Assistant edits**, **Your changes**
+  and **History**. **Notes** is one list with search and the filters
+  **Current**, **Suggested**, **All** and **No longer current**. Project pages
+  show one description and one main action.
+- Show what the assistant is doing while it works, and fold a summary of the
+  files it read, the commands it ran and the files it edited above each
+  answer. Draw tables in answers with borders and let wide ones scroll. Ask
+  approval questions in plain words and list the access a request needs, with
+  the raw request under **Show details**.
+- Use the same status words for reviews everywhere: Queued, Running, Paused,
+  Finished, Partial result, Failed and Stopped. Name review stages for what
+  they do, from **Reading the document** to **Report ready**. Show a stopped
+  step as stopped, not failed.
+- Give automations the same status on Dashboard and **Automations**. Filter
+  active automations by **Needs you**, **Running**, **Waiting or paused** and
+  **Ready to start**, and history by **Finished**, **Stopped**, **Failed** and
+  **Limit reached**. Show the starting choice as each automation's type, and
+  call investigations and discoveries by those names.
+- Fix **See an example review**, which could stop at **Open a finding** on
+  wide windows. The example now matches a real Paper Review. Setup shows the
+  default PDF reader, model list and specialist range. The report opens when
+  the review finishes, without a list of reviewers at the top, and each
+  finding has its three parts.
+- Open a finding's evidence beside it on wide windows, with the quoted
+  passage highlighted, and return from **Sources** with **Back to finding**.
+  Number findings as the report does, sort them by **Report order** or
+  **Severity**, and show severity in the reader. Underline links in reports.
+- Show one connection status everywhere: Connected, Sign-in needed, API key
+  needed, Problem or Not checked. **Get started** signs in to ChatGPT, checks
+  Claude and saves API keys in place. The Settings section for calendars and
+  issue lists is now **Dashboard sources**.
+- Use the system monospace font for code, one frame for dialogs, and the app's
+  own surface colors throughout dark mode. Label every field in the custom
+  recipe editor.
+- Keep the sidebar to places: **Reviews** holds **Review history**,
+  **Collections** and **Designer**, and **Automations** is one row. The strip
+  at the top of the window shows where you are, and the window title follows
+  the page. App-wide notices share one banner that shows the most urgent; the
+  rest wait under **Notices** in **Activity**. Search finds settings, filters
+  by type and lists recent places. Press ⌘N for a new conversation and ⌘, for
+  Settings (Ctrl on Windows and Linux).
+- Start a review from one screen. The bar at the bottom of **New review**
+  shows the estimate, models and limits beside **Start review**, and
+  **Details** opens the full preview. Several documents start a batch there,
+  and the **Batch** page follows its progress. Opening a design in the
+  designer or **Design gallery** no longer changes the next review until you
+  choose **Use for a new review**.
+- Show **Review history** as a table with status filters and counts, an
+  optional **Usage** column, and Trash in the **…** menu. A failed review
+  offers one action and recovery steps in **Now**. Saved model outputs are
+  **Saved outputs** everywhere, and a review's log is its **Activity log**.
+- Triage findings from a list with a detail pane. Move with the arrow keys or
+  J and K, open evidence with E, and write a note with N. In a project, add a
+  finding to the revision list with A or dismiss it with D. Filter by severity, revision
+  status and quote check. Report tables keep their header case and
+  right-align numbers, paragraphs are no longer justified, and lines are
+  shorter. Exported files share one naming scheme.
+- Show approval requests in the conversation, under the answer that asked.
+  Press Enter while the assistant responds to queue a message, then edit,
+  remove or send it from the list above the message box. One **Access**
+  control sets **Read only**, **Ask before changes**, **Automatic review** or
+  **Work freely**. Failed answers offer **Retry**, **Copy details** or a fix
+  for the cause. Long conversations load as you scroll. Recipes are now
+  **Guided tasks**. ChatGPT answers name the model that wrote them, as Claude
+  answers do.
+- Lead each project's **Overview** with its status and one **Next step**,
+  then short sections whose **See all** opens the matching view. **Project
+  settings** is one page with **General**, **Commands** and **Sharing**. The
+  project switcher lists pinned projects first, searches, and offers **New
+  project…**. Version control status reads in plain words, and **Documents**
+  lists the project's documents in a table.
+- Build every automation in one layout, **Where**, **What**, **When** and
+  **Limits**, then review it before **Start automation**. Show how often a
+  schedule repeats, group **Active** by what needs you, ask before **Stop**,
+  and list each automation's **Results**, with identifiers under **Technical
+  details**. **Dashboard** uses the standard page header and status labels.
+- Group Settings into **Models**, **Reviews**, **Data & Storage**,
+  **Advanced** and **About Pipeline**, and shorten **Get started** to two
+  steps. Call the local PDF parser **Full Parser** everywhere. Confirmation
+  dialogs name their action, and the error screen offers **Retry** and a way
+  back. A review call's saved record opens in its folder from the recovery
+  notice.
+- List **New review** first under **Reviews** in the sidebar. Home leads with
+  where you left off and offers **Start a conversation**, **Review a
+  document**, **Open a project** and **Automate work**. In a conversation, Esc
+  stops the response and the Up arrow brings back your last message; ⌘/ opens
+  the shortcut list. API key fields link to each provider's key page and ask
+  before removing a key.
+- Show an export's progress and result once, in one card with **Show in
+  folder**. On **New review**, a step's details open in place. **Compare**
+  shows the AI comparison first. Dashboard views are always tabs, and a
+  discovery is named by the first line of its topic.
+- Use one focus ring, one set of corner radii and type sizes, and shared
+  dropdowns, checkboxes, switches, text fields, tabs, notices and empty states
+  across the app. Loading and empty states say what they are for, dates read
+  the same everywhere, and screen readers hear new pages and finished
+  replies.
+- Keep notes and evidence in standalone reviews. In a project, add findings
+  to a **Revision list**, discuss them, or request proposed changes in a
+  review copy. Each project document keeps one revision list. Moving a report
+  to Trash, clearing old reports under history limits, restoring a report, or
+  linking it to a saved document keeps your decisions and notes. A finding
+  stays on the list while its report is in Trash.
+- Check Paper Review comments against the paper in groups and rank the
+  findings. Show four steps in the preview and the running review, and
+  **Time and usage by step** in Details, including steps that failed. If one
+  checking group fails, stop the others.
+- Pause and resume PaddleOCR parsing without losing progress.
+- Rename and delete projects. **Delete project…** moves a project to
+  **Deleted projects**, asks you to stop running responses and local jobs
+  first, and pauses its scheduled automations. A deleted project opened
+  another way offers **Restore**.
+- Limit Claude Code reviews to the files each step was given. Sign-in folders
+  and Pipeline's own key and settings stay unreadable. Settings and the guides
+  say that the **Terminal sign-in (older)** review connection can read other
+  files.
+- Stop an automation from sending the local model server's key to an older
+  server address. Automations and queued re-runs that don't use the local
+  server keep running after it changes. Keep **When files change**
+  automations from restarting themselves from their own output. ChatGPT steps
+  follow the conversation's tool approvals setting, with **Auto** run as
+  **Sandbox only**.
+- Ask which `.tex` file to review when a LaTeX folder holds several
+  documents, and name the chosen file in the report. Match author names with
+  particles and suffixes, recover DOIs broken across lines, accept long PDFs
+  for model-based extraction, and name figure crops after the right figure.
+- Treat runs imported from a coauthor's project package as checks run on
+  another computer. They no longer support an empirical claim's checked
+  output in research automations.
+- Let a waiting Files interpreter session leave conversations, assistant
+  edits, locks, builds and profile runs free. **Change folder** waits for
+  running work. Show why a local job failed Pipeline's checks, and dismiss
+  jobs whose outcome is unknown.
+- List import conflicts by name with a side-by-side comparison, and mark an
+  incoming copy older than the one you last received. Finish a research backup
+  when one conversation file has a name Windows can't hold. Keep conversations
+  available during a large first Dropbox upload.
+- Keep the sidebar and **Go to Home** when a page fails to display, and open
+  Home at the next launch. Load recent projects when Pipeline starts on
+  Dashboard or Settings. Stop the automation builder from reporting unsaved
+  changes it doesn't have.
+- Read long calendar histories in Dashboard, keep the project chosen for a
+  meeting brief, and show "Unavailable project" for deleted projects.
+- Keep conversations loaded with **Load more** when a response finishes, and
+  keep them on screen when loading more fails. Count each finding once on a
+  project's **Overview**, the way its **Revision list** shows it.
+- Put a file back when saving it in a review copy fails or Pipeline stops
+  partway through the save. A message that fails to send leaves the
+  conversation as it was. **Discard** names every copy it couldn't move to
+  the Trash, and on Windows checks for a Recycle Bin before it changes
+  anything.
+- Stop commands an assistant left running when a ChatGPT conversation's
+  Codex process exits or crashes, and when a local job's script finishes.
+- Restore a backup only into a research data folder with no saved
+  preferences, Dropbox sync connection, or files in Trash. Leave out of
+  backups and synced source folders any names a Mac treats as the same file.
+- Keep experiment grids small: each attempt keeps the end of its output, and
+  the full run stays in **Local jobs**. A Review that goes over its output
+  limit in one step finishes with the other steps' results.
+- Project packages and backups made by this version use a newer data format.
+  Pipeline 1.8.1 and earlier cannot import or restore them.
+- Respond faster. Setup checks reuse the shell environment read moments
+  earlier, and new conversations skip a repeated Codex version check. When
+  you return to the app, Dashboard rereads Git history at most once a minute
+  and usage limits every five minutes. Long answers keep typing and **Stop**
+  responsive while they stream. Reviews render page images in parallel and
+  preview only the pages they read. A running script is followed without
+  rereading every run.
+
 ## 1.8.1 — 2026-12-13
 
 - Add **Dashboard** with saved views of projects, conversations, action items,

@@ -9,6 +9,9 @@ pub enum Fold {
     /// Also soft hyphens, line-break hyphenation, typographic quotes and
     /// dashes, ligatures, ellipsis, full-width ASCII forms, and case.
     Typographic,
+    /// OCR text can retain a discretionary hyphen after flattening a line
+    /// break or represent a single Greek symbol as inline LaTeX.
+    Extracted,
     /// Also LaTeX commands, braces, comments, ties, and math delimiters.
     Latex,
 }
@@ -89,6 +92,48 @@ pub fn fold(input: &str, mode: Fold) -> Folded {
     let mut i = 0;
     while i < chars.len() {
         let (offset, c) = chars[i];
+        if mode == Fold::Extracted {
+            // Only a complete, standalone symbol, never an expression.
+            if c == '$' {
+                let inner = &input[offset + 1..];
+                if let Some(end) = inner.bytes().take(24).position(|b| b == b'$') {
+                    let greek = match inner[..end].trim() {
+                        "\\alpha" => Some('α'),
+                        "\\beta" => Some('β'),
+                        "\\gamma" => Some('γ'),
+                        "\\delta" => Some('δ'),
+                        "\\epsilon" => Some('ε'),
+                        "\\theta" => Some('θ'),
+                        "\\lambda" => Some('λ'),
+                        "\\mu" => Some('μ'),
+                        "\\pi" => Some('π'),
+                        "\\rho" => Some('ρ'),
+                        "\\sigma" => Some('σ'),
+                        "\\tau" => Some('τ'),
+                        "\\phi" => Some('φ'),
+                        "\\psi" => Some('ψ'),
+                        "\\omega" => Some('ω'),
+                        _ => None,
+                    };
+                    if let Some(symbol) = greek {
+                        out.push_char(symbol, offset);
+                        i += inner[..end].chars().count() + 2;
+                        continue;
+                    }
+                }
+            }
+            if c == '-'
+                && i >= 3
+                && i + 3 < chars.len()
+                && chars[i - 3..i]
+                    .iter()
+                    .chain(&chars[i + 1..=i + 3])
+                    .all(|(_, ch)| ch.is_ascii_lowercase())
+            {
+                i += 1;
+                continue;
+            }
+        }
         if latex {
             match c {
                 '%' => {

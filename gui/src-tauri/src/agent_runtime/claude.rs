@@ -12,6 +12,23 @@ use serde_json::{json, Value};
 use std::process::Command;
 use std::time::Duration;
 
+/// Credential folders and files no Claude Code process may read, even when a
+/// selected root contains them. Workspace's Bash sandbox and Review's Read
+/// deny rules both use this one list.
+pub(crate) const SECRET_PATHS: [&str; 11] = [
+    "~/.ssh",
+    "~/.aws",
+    "~/.azure",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.config",
+    "~/.docker",
+    "~/.kube",
+    "~/.claude",
+    "~/.codex",
+    "~/Library/Keychains",
+];
+
 const AUTH_ERROR: &str = "[claude-auth] Claude subscription mode requires your Claude Code subscription sign-in. Run `claude auth login` in Terminal and select your Claude subscription. API keys, Console accounts, cloud providers, and unknown authentication methods are not accepted. No API fallback was attempted.";
 
 /// Billing is selected by the saved connection, never inferred from credentials.
@@ -49,7 +66,8 @@ impl AuthMode {
     }
 }
 
-/// Remove alternative billing paths and configuration injected by the parent.
+/// Remove alternative billing paths and configuration injected by the parent,
+/// and other providers' keys, which Claude Code and its Bash must not see.
 /// Claude Code still owns the user's normal keychain/file-based sign-in.
 pub(crate) fn configure_native_auth(command: &mut Command) {
     let keys = std::env::vars_os()
@@ -57,7 +75,9 @@ pub(crate) fn configure_native_auth(command: &mut Command) {
         .chain(command.get_envs().map(|(key, _)| key.to_owned()))
         .filter(|key| {
             let key = key.to_string_lossy().to_ascii_uppercase();
-            key.starts_with("ANTHROPIC_") || key.starts_with("CLAUDE_")
+            key.starts_with("ANTHROPIC_")
+                || key.starts_with("CLAUDE_")
+                || crate::agent_runtime::process::SECRET_ENVIRONMENT_KEYS.contains(&key.as_str())
         })
         .collect::<Vec<_>>();
     for key in keys {

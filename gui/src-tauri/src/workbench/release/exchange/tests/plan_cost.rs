@@ -1,5 +1,6 @@
 //! Planning an import reads the target project once, not once per package
-//! object, and the import reads no local object while it holds the write lock.
+//! object, and the import reads no local object while it holds the write lock
+//! unless something was saved after planning.
 use super::super::selection::index_builds;
 use super::*;
 use crate::workbench::store::connection_opens;

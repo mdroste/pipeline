@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AdvancedSettings from "./AdvancedSettings";
+import AppVersionSettings from "./AppVersionSettings";
 import { version as appVersion } from "../../../package.json";
 import { makeSettings } from "../../test/settingsFixtures";
 import type { UpdateInfo, UpdateStatus } from "../../lib/updateTypes";
@@ -56,9 +57,13 @@ function respond(
 
 let emitStatus: (payload: UpdateStatus) => void = () => {};
 
+// Advanced and About Pipeline are separate sections; these tests read both.
 function renderSettings() {
   return render(
-    <AdvancedSettings settings={makeSettings()} setSettings={vi.fn()} />,
+    <>
+      <AdvancedSettings settings={makeSettings()} setSettings={vi.fn()} />
+      <AppVersionSettings />
+    </>,
   );
 }
 
@@ -120,7 +125,7 @@ describe("AdvancedSettings updates", () => {
     });
     renderSettings();
     expect(
-      await screen.findByText(/Could not read your update setting/),
+      await screen.findByText(/Couldn’t read your update setting/),
     ).toBeInTheDocument();
   });
 
@@ -140,9 +145,7 @@ describe("AdvancedSettings updates", () => {
       screen.getByRole("button", { name: "Download version 9.0.0" }),
     );
     expect(openUrl).toHaveBeenCalledWith(available.download_url);
-    await user.click(
-      screen.getByRole("button", { name: "View release notes" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Release notes" }));
     expect(openUrl).toHaveBeenCalledWith(available.release_url);
     expect(invoke).not.toHaveBeenCalledWith("check_for_update");
   });
@@ -234,13 +237,13 @@ describe("AdvancedSettings updates", () => {
     respond({ update_status: () => status() });
     const user = userEvent.setup();
     renderSettings();
-    expect(screen.getByText("Checking installed tools…")).toBeVisible();
-    expect(screen.queryByText(/Could not check installed tools/)).toBeNull();
-    await act(async () => reject(new Error("Tool check unavailable")));
     expect(
-      await screen.findByRole("button", { name: "Retry tools check" }),
+      screen.getByRole("status", { name: "Checking installed tools…" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Retry tools check" }));
+    expect(screen.queryByText(/Couldn’t check installed tools/)).toBeNull();
+    await act(async () => reject(new Error("Tool check unavailable")));
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Windows")).toBeVisible();
   });
 });

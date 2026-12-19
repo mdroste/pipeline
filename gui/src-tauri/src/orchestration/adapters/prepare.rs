@@ -262,7 +262,7 @@ pub fn available(action: &Action, scope: &Scope) -> bool {
                 && !scope
                     .workspace_id
                     .as_deref()
-                    .is_some_and(crate::workbench::research::jobs::workspace_active)
+                    .is_some_and(crate::workbench::research::jobs::workspace_busy)
         }
         Action::Review { .. } => crate::commands::orchestration::available(),
         _ => true,

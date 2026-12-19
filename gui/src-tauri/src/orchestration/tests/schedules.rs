@@ -592,6 +592,34 @@ fn a_deleted_schedule_starts_nothing_and_its_runs_stay_in_history() {
 }
 
 #[test]
+fn a_damaged_run_does_not_hold_back_its_schedule() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open(temp.path()).unwrap();
+    s.save_schedule(interval_schedule("weekly", now() - 1), None)
+        .unwrap();
+    s.fire_schedules(now()).unwrap();
+    let id = s.list("active", None, 0).unwrap()[0].id.clone();
+    s.connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET body=json_set(body,'$.id','someone-else') WHERE id=?1",
+            [&id],
+        )
+        .unwrap();
+    // Reading the damaged run sets it aside.
+    assert!(s.get(&id).is_err());
+    assert_eq!(s.storage_issues().unwrap().len(), 1);
+    assert!(s.schedule_views().unwrap()[0].blocking_run.is_none());
+    let due = s.schedules().unwrap()[0].next_due_at.unwrap();
+    assert_eq!(s.next_due().unwrap(), Some(due));
+    s.fire_schedules(due).unwrap();
+    let active = s.list("active", None, 0).unwrap();
+    assert_eq!(active.len(), 1);
+    assert_ne!(active[0].id, id);
+    assert_eq!(active[0].schedule_id.as_deref(), Some("weekly"));
+}
+
+#[test]
 fn one_unreadable_schedule_does_not_hold_back_the_others() {
     let temp = tempfile::tempdir().unwrap();
     let s = Store::open(temp.path()).unwrap();

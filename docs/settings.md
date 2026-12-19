@@ -4,20 +4,21 @@ Open **Settings** to change connections, model defaults, appearance, storage,
 and notifications. Search at the top of the Settings sidebar to find a setting
 by name or purpose.
 
-Opening Settings folds the main sidebar to icons. Leaving Settings restores
-your previous sidebar preference.
+Press Command+, on a Mac or Ctrl+, on Windows and Linux to open Settings. To
+jump to one setting from anywhere, press Command/Ctrl+K and type its name.
 
 | Section | What you can change |
 | --- | --- |
 | General | Theme, text size, spacing, editor font and wrapping, startup page, and guided setup |
+| Models | Your default model, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
-| Models | Your default model, review-stage models, backup provider, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
-| Connections | [Dashboard calendars and GitHub issues](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
 | Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
-| Reviews | Parallel calls, simultaneous reviews, review limits, timeouts, retries, and PDF extraction |
-| Data & Storage | Dropbox sync, research data folder, disk use, retention, cleanup, backups, and Trash |
+| Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, PDF extraction, revision comparison, and review history |
+| Dashboard sources | [Dashboard calendars and GitHub issues](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
+| Data & Storage | Research data folder, Dropbox sync, backups, disk use, cleanup, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
-| Advanced & About | Logging, research tools, command-line tools, diagnostics, app version, and updates |
+| Advanced | Logging, research tools found on this computer, and command-line tools |
+| About Pipeline | App version, updates, and licenses |
 
 ## Save changes
 
@@ -30,7 +31,8 @@ Most settings save as soon as you change them. API keys need **Save**,
 **Cancel** discards an unsaved key, and **Remove** deletes a saved one. Your
 background in **About you** needs **Save background**. A status
 note appears beside each setting you change. If you leave a section with unsaved
-edits, Pipeline asks first. Saving a preference leaves changes to other
+edits, Pipeline asks **Discard unsaved changes?** first; choose **Keep editing**
+to stay. Saving a preference leaves changes to other
 settings in another window intact. If the local server address has changed,
 reopen Settings and check the address before saving its key.
 
@@ -39,8 +41,9 @@ Advanced** to opt into saved stage and workflow model choices. A running review
 keeps the settings it started with.
 
 Choose each conversation’s provider, model, and thinking level with the
-selectors below its message box. **Assistant settings → Manage agent profiles… → Access & inheritance** controls tools and
-file access, including command setup. See
+selectors below its message box. **Assistant settings → Manage assistant
+profiles… → Access & inheritance** controls tools and file access, including
+command setup. See
 [Conversation access](connections.md#conversation-access).
 
 ## About you
@@ -53,7 +56,7 @@ software. It can be up to 4 KiB, about 4,000 characters. Choose
 **Save background** to keep it.
 
 Pipeline sends your background with every conversation, in or outside a
-project, on every connection and with every agent profile, starting with the
+project, on every connection and with every assistant profile, starting with the
 conversation's next message. Reviews don't receive it. After a change, each
 conversation's next message starts a new assistant session, which keeps the
 conversation's history. An automation that continues a conversation stops
@@ -92,9 +95,9 @@ a default model.
 
 ### How assistants use your writing
 
-The **Writing** agent profile uses your style notes and examples whenever you
+The **Writing** assistant profile uses your style notes and examples whenever you
 have added some. Other profiles use them only if you turn on **Your writing**
-under **Assistant settings → Manage agent profiles… → Tools & context**. A copy
+under **Assistant settings → Manage assistant profiles… → Tools & context**. A copy
 of the Writing profile has it turned on. With such a profile, **Assistant
 settings** says what it's using from About you, or suggests adding some. Choose
 **×** to hide the suggestion on this computer.
@@ -135,7 +138,7 @@ account or the OpenAI API. **Set up connection** opens the provider's setup.
 
 - **New review** uses it as Primary for the whole review, including PDF model
   extraction. Add extra reviewers for independent opinions, or use **Advanced**
-  to enable stage choices from **Settings → Models → Review models** and saved
+  to enable stage choices from **Settings → Reviews → Review models** and saved
   workflow pins.
 - A new conversation copies it when it starts. Changing the default leaves
   existing conversations as they are, and you can change any conversation with
@@ -147,7 +150,7 @@ ChatGPT. To set a thinking level, choose a model first. The connection list mark
 any connection that isn't ready as **(not connected)**.
 
 **Settings → Reviews → Step time limit** defaults to 45 minutes per model
-call, including document bundle preparation. Choose a limit from 10 to 120
+call, including reading the document. Choose a limit from 10 to 120
 minutes. **Reviews → PDF extraction → Extraction time limit** separately
 controls PDF reading, including retries, and defaults to 45 minutes. Choose
 a limit from 5 to 120 minutes. Saved limits are preserved when you upgrade.
@@ -189,6 +192,9 @@ their specialized fonts.
 
 Drag the sidebar's right edge to adjust its width. Pipeline remembers the
 width you choose. Double-click the edge to restore the compact default width.
+**Sidebar** chooses **Automatic**, **Expanded**, or **Icons**. **Automatic**
+folds the sidebar to icons in a narrow window; the sidebar button changes it
+only until the window next crosses that width.
 
 Enter sends a message. If you prefer, choose Command+Enter on macOS or
 Ctrl+Enter on Windows and Linux.
@@ -199,18 +205,32 @@ At startup, Pipeline opens **Home** by default. Choose **General → Startup →
 Show Dashboard** to start with your last [Dashboard](projects.md#dashboard) view. To reopen your last project,
 conversation, or review, choose **Continue where I left off** under
 **General → Startup**. With that setting, **Settings** and **Help** still return
-to **Home** on the next launch.
-**General → Startup → Guided setup**, or **Set up Pipeline** on Home, reopens
-the **Get started** guide. It checks your model connections and shows which
-method reviews use to read PDFs, where you can install the Full Parser. It then
-looks for TeX, Stata, R, Python, and other tools that projects can run, and
-ends with the example review and example project. It never changes your
-settings.
+to **Home** on the next launch. If a page could not be displayed, the next launch
+opens **Home** instead of that page.
+**General → Startup → Guided setup**, or **Set up Pipeline** in **Help**, reopens
+the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
+tools that reviews need are missing and below your recent work until you start a
+project or review. It has two steps, and each step's name shows when it
+is done.
+
+**Connect a model** works without leaving the guide. Choose **Sign in to
+ChatGPT**, check a Claude Code sign-in made in Terminal with **Check again**, or
+choose **Add a key** to save an API key. A saved key counts as connected only
+after **Verify API keys** reaches the provider. **Try an example first** opens
+the example review.
+
+**You’re ready** shows where **Model**, **Reading PDFs**, and **Research tools**
+stand. Each row has its own action. You can install the Full Parser in place or
+open **PDF settings**. **Details** lists the TeX, Stata, R, Python, and other
+tools that projects can run. The step ends with the example review and example
+project. Apart from the ChatGPT sign-in and API keys, the guide doesn't change
+your settings.
 
 ## Local PDF parser and graphics cards
 
-In **Reviews → PDF extraction**, install the **PaddleOCR-VL Full Parser** to
-read PDFs on this computer. PaddleOCR-VL 1.8 uses PP-DocLayoutV4 to detect page layout.
+In **Reviews → PDF extraction**, install the **Full Parser** to read PDFs on
+this computer. It uses PaddleOCR-VL 1.8, with PP-DocLayoutV4 to detect page
+layout.
 
 If you have 1.6, you can keep using it, choose **Remove**, or select **Update to 1.8.0**.
 Pipeline keeps 1.6 until it verifies the new installation.
@@ -220,7 +240,7 @@ automatically downloads graphics card support and its recognition model after
 the parser is installed. This can add up to 2 GB to the download. Existing
 parser users receive the same setup after upgrading Pipeline.
 
-**Advanced parser settings → Use graphics card** is on by default. Turn it
+**Full Parser tuning → Use graphics card** is on by default. Turn it
 off before installation to use the processor. Unsupported graphics cards and
 failed optional downloads leave the CPU parser installed. Settings shows the
 setup result and offers **Install** or **Repair** to retry. Cancelled setup and
@@ -326,8 +346,9 @@ record appear under **Sync conflicts**. Expand a record, inspect both versions,
 then choose **Keep this computer** or a version from another computer. Earlier
 versions remain in sync history. A choice is rejected if the record changes
 again before it is applied. Permanent deletions never erase another computer's
-research automatically; use **Archive** to hide a project or conversation
-everywhere, or keep the existing version when reviewing a deletion.
+research automatically. To hide a project everywhere, use **Delete project…**,
+which moves it to **Deleted projects**; to hide a conversation, use **Archive**.
+When reviewing a deletion, you can also keep the existing version.
 
 Missing files, incomplete history, and failed checksums leave affected data
 pending. Retry after Dropbox finishes downloading. Do not edit or prune the
@@ -365,8 +386,9 @@ a backup, set up sync again and review any differences.
 
 ## Storage and cleanup
 
-The storage report under **Data & Storage** shows what uses disk space. Check
-it before you change retention or clean up.
+The storage report under **Data & Storage → Disk use** shows what uses disk
+space. Check it before you change retention or clean up. Report limits are
+under **Reviews → Review history**.
 
 Retention limits save when you press Enter or leave the field. Enter `0` for
 no limit. Press Escape to restore the saved value.
@@ -400,7 +422,7 @@ the **Automations** page. Pipeline won't wake a sleeping computer.
 
 ## Command-line tools
 
-Under **Advanced & About → Command-line tools**, choose **Install command** to
+Under **Advanced → Command-line tools**, choose **Install command** to
 use Pipeline from a terminal or script. This optional launcher uses the installed
 app's engine and PDF tools, without another download. Settings shows commands
 to try it and enable `pipeline-cli` in your terminal. Add `~/.pipeline/bin` to
@@ -413,10 +435,11 @@ and the existing command inside the app. See [Command line](cli.md) for examples
 ## Updates
 
 An installed release checks GitHub for a newer version each time it starts, and
-about once a day while it stays open. When one is available, a banner offers:
+about once a day while it stays open. When one is available, a banner says, for
+example, "Version 1.9.0 is available." and offers:
 
-- **Install update**, which downloads the update while you keep working;
-- **What’s new**, which opens the release notes;
+- **Install version 1.9.0**, which downloads the update while you keep working;
+- **Release notes**, which opens the release notes;
 - **Check automatically**, which turns these checks on or off; and
 - **Dismiss**, which hides the banner until the next version.
 
@@ -429,7 +452,7 @@ On macOS, your computer may ask for an administrator password if your account
 can't change the Applications folder. On Windows, a small installer window shows
 its progress, and then Pipeline reopens.
 
-If Pipeline can't install an update, the banner says why and offers **Try again**
+If Pipeline can't install an update, the banner says why and offers **Retry**
 and **Download instead**, which opens the installer for your computer in your
 browser.
 
@@ -439,7 +462,7 @@ Applications and eject the disk image. Reopen Pipeline from Applications and try
 the update again.
 
 To stop the checks, turn off **Check automatically** in the banner, or
-**Check for updates automatically** under **Advanced & About**. **Check for
+**Check for updates automatically** under **About Pipeline**. **Check for
 updates** checks right away. Each check sends GitHub your IP address and app
 version, and nothing about your research. Copies built from source check only
 when you ask, and you update them by downloading the installer.

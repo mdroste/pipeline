@@ -7,12 +7,12 @@ import {
   projectIntegrations,
   type SubmissionSnapshot,
 } from "../../lib/projectIntegrations";
-import {
-  ErrorNotice,
-  Field,
-  Inspect,
-  useAction,
-} from "../research-studio/shared";
+import { Inspect, useAction } from "../research-studio/shared";
+import { plainLabel } from "../research-panel/format";
+import { displayPath } from "../../lib/displayPath";
+import { dateLabel } from "../../lib/time";
+import { Button, Checkbox, TextField } from "../../ui";
+import ActionError from "./ActionError";
 
 const toggle = (values: string[], key: string) =>
   values.includes(key)
@@ -48,9 +48,16 @@ export default function ProjectSnapshots({
         .join("\n")}\n\n## Reproduce outputs\n\n`,
   );
   const [notice, setNotice] = useState("");
-  const { run, busy, error } = useAction();
+  const action = useAction();
+  const { busy, error } = action;
+  // What the last action was, so a failure can say what didn't happen.
+  const [failed, setFailed] = useState("Couldn't finish this.");
+  const run = (lead: string, work: () => Promise<unknown>) => {
+    setFailed(lead);
+    return action.run(work);
+  };
   const load = () =>
-    void run(async () => {
+    void run("Couldn't load snapshots and evidence.", async () => {
       const [saved, builds, responses] = await Promise.all([
         deskClient.records<SubmissionSnapshot>(workspaceId, "submission"),
         studioClient.records(workspaceId, "build"),
@@ -72,21 +79,19 @@ export default function ProjectSnapshots({
       <p className="text-xs text-ink-muted">
         Save a fixed copy of what you share or submit.
       </p>
-      <button className="ui-button" disabled={busy} onClick={load}>
+      <Button disabled={busy} onClick={load}>
         Load snapshots and evidence
-      </button>
-      <ErrorNotice error={error} />
+      </Button>
+      <ActionError lead={failed} error={error} />
       <details>
         <summary>New snapshot</summary>
         <div className="space-y-3 mt-3">
-          <Field label="Milestone name">
-            <input
-              className="ui-input"
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="Journal submission · November"
-            />
-          </Field>
+          <TextField
+            label="Milestone name"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Journal submission · November"
+          />
           <fieldset>
             <legend>Saved document versions</legend>
             <p className="text-xs">
@@ -96,20 +101,18 @@ export default function ProjectSnapshots({
             {data.papers
               .filter((paper) => paper.revision)
               .map((paper) => (
-                <label className="block text-sm" key={paper.paper.id}>
-                  <input
-                    type="checkbox"
-                    checked={revisions.includes(paper.revision!.id)}
-                    onChange={() =>
-                      setRevisions((ids) => toggle(ids, paper.revision!.id))
-                    }
-                  />{" "}
-                  {paper.paper.title} ·{" "}
-                  {paper.revision!.contentHash.slice(0, 12)}
-                  {paper.revision!.inputKind === "source_tree"
-                    ? " (reference only; select source files below)"
-                    : ""}
-                </label>
+                <Checkbox
+                  key={paper.paper.id}
+                  label={`${paper.paper.title} · ${paper.revision!.contentHash.slice(0, 12)}${
+                    paper.revision!.inputKind === "source_tree"
+                      ? " (reference only; select source files below)"
+                      : ""
+                  }`}
+                  checked={revisions.includes(paper.revision!.id)}
+                  onChange={() =>
+                    setRevisions((ids) => toggle(ids, paper.revision!.id))
+                  }
+                />
               ))}
           </fieldset>
           <details>
@@ -121,36 +124,33 @@ export default function ProjectSnapshots({
               {data.inventory?.body.files
                 .filter((file) => file.hash)
                 .map((file) => (
-                  <label className="block text-sm" key={file.path}>
-                    <input
-                      type="checkbox"
-                      checked={files.includes(file.path)}
-                      onChange={() =>
-                        setFiles((paths) => toggle(paths, file.path))
-                      }
-                    />{" "}
-                    {file.path} · {file.hash?.slice(0, 10)}
-                  </label>
+                  <Checkbox
+                    key={file.path}
+                    label={`${file.path} · ${file.hash?.slice(0, 10)}`}
+                    checked={files.includes(file.path)}
+                    onChange={() =>
+                      setFiles((paths) => toggle(paths, file.path))
+                    }
+                  />
                 ))}
             </div>
           </details>
           <details>
             <summary>Select evidence and checks</summary>
             {evidence.map((record) => (
-              <label className="block text-sm" key={record.id}>
-                <input
-                  type="checkbox"
+              <div key={record.id}>
+                <Checkbox
+                  label={`${plainLabel(record.kind)} · ${record.id} · version ${record.revision}`}
                   checked={selectedEvidence.includes(record.id)}
                   onChange={() =>
                     setSelectedEvidence((ids) => toggle(ids, record.id))
                   }
-                />{" "}
-                {record.kind} · {record.id} · v{record.revision}
+                />
                 <Inspect
                   value={record.body}
                   label="Inspect included evidence"
                 />
-              </label>
+              </div>
             ))}
             {data.executions
               .filter(
@@ -158,13 +158,12 @@ export default function ProjectSnapshots({
                   !["running", "queued"].includes(execution.outcome),
               )
               .map((execution) => (
-                <label className="block text-sm" key={execution.id}>
-                  <input
-                    type="checkbox"
+                <div key={execution.id}>
+                  <Checkbox
+                    label={`${execution.command.join(" ")} · ${plainLabel(execution.outcome)}`}
                     checked={runs.includes(execution.id)}
                     onChange={() => setRuns((ids) => toggle(ids, execution.id))}
-                  />{" "}
-                  {execution.command.join(" ")} · {execution.outcome}
+                  />
                   <Inspect
                     value={{
                       inputs: execution.inputManifest,
@@ -173,28 +172,26 @@ export default function ProjectSnapshots({
                     }}
                     label="Inspect included check metadata"
                   />
-                </label>
+                </div>
               ))}
           </details>
-          <Field label="Handoff note">
-            <textarea
-              className="ui-input w-full"
-              rows={10}
-              value={handoff}
-              onChange={(event) => setHandoff(event.target.value)}
-            />
-          </Field>
+          <TextField
+            multiline
+            label="Handoff note"
+            rows={10}
+            value={handoff}
+            onChange={(event) => setHandoff(event.target.value)}
+          />
           <p className="text-xs">
             Includes {files.length} working files, {revisions.length} saved
             versions, {selectedEvidence.length} evidence records and{" "}
-            {runs.length} checks, plus README.md, evidence.json, and the hash
-            manifest. Inspect selected metadata before sharing.
+            {runs.length} checks, plus README.md, evidence.json, and a list of
+            file hashes. Inspect selected metadata before sharing.
           </p>
-          <button
-            className="ui-button"
+          <Button
             disabled={busy || !title.trim()}
             onClick={() =>
-              void run(async () => {
+              void run("Couldn't save the snapshot.", async () => {
                 const chosen = Object.fromEntries(
                   files.map((path) => [
                     path,
@@ -223,20 +220,19 @@ export default function ProjectSnapshots({
                 );
                 setSnapshots((old) => [snapshot, ...old]);
                 setNotice(
-                  `Saved ${snapshot.title}. Review its file manifest before export.`,
+                  `Saved ${snapshot.title}. Review its file list before exporting it.`,
                 );
               })
             }
           >
-            Save immutable snapshot
-          </button>
+            Save snapshot
+          </Button>
         </div>
       </details>
       {snapshots.map((snapshot) => (
         <details key={snapshot.id}>
           <summary>
-            {snapshot.title} ·{" "}
-            {new Date(snapshot.createdAt).toLocaleDateString()}
+            {snapshot.title} · {dateLabel(snapshot.createdAt)}
           </summary>
           <p className="whitespace-pre-wrap text-sm">{snapshot.body.handoff}</p>
           <ul className="text-xs my-2">
@@ -246,11 +242,10 @@ export default function ProjectSnapshots({
               </li>
             ))}
           </ul>
-          <button
-            className="ui-button"
+          <Button
             disabled={busy}
             onClick={() =>
-              void run(async () => {
+              void run("Couldn't export the snapshot.", async () => {
                 const path = await save({
                   defaultPath: `${snapshot.title.replace(/[^a-zA-Z0-9_-]/g, "-")}.zip`,
                   filters: [{ name: "ZIP package", extensions: ["zip"] }],
@@ -262,12 +257,12 @@ export default function ProjectSnapshots({
                   snapshot.contentHash,
                   path,
                 );
-                setNotice(`Exported ${path}`);
+                setNotice(`Exported to ${displayPath(path)}.`);
               })
             }
           >
             Export this snapshot
-          </button>
+          </Button>
         </details>
       ))}
       {notice && <p role="status">{notice}</p>}

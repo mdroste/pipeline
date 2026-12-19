@@ -444,6 +444,35 @@ fn saved_profile_is_a_five_step_skeleton() {
 }
 
 #[test]
+fn checking_and_ranking_can_use_custom_names_with_a_router() {
+    let mut config = configured_auto_review();
+    for (original, updated) in config.steps.iter_mut().zip(grouped_paper_steps()) {
+        original.output_schema = updated.output_schema;
+        original.prompt = updated.prompt;
+    }
+    config.steps[3].id = "verify_claims".into();
+    let rank = &mut config.steps[4];
+    rank.id = "editor".into();
+    rank.context.include.push(ArtifactSelector::Step {
+        step: "verify_claims".into(),
+        parts: vec![StepArtifactPart::Report],
+        glob: String::new(),
+    });
+    config.outputs.primary_step = "editor".into();
+    config.outputs.findings_step = "editor".into();
+    let materialized = materialize_config(&config, &valid_orientation()).unwrap();
+    crate::pipeline_config::validate_runtime_config(&materialized).unwrap();
+    let checks = &materialized.steps[5];
+    assert_eq!(checks.dependency_policy.required.len(), 3);
+    assert_eq!(checks.dependency_policy.minimum_successes, 2);
+    assert_eq!(crate::findings::review::reports(checks).count(), 5);
+    assert_eq!(
+        crate::findings::review::reports(&materialized.steps[6]).collect::<Vec<_>>(),
+        ["verify_claims"]
+    );
+}
+
+#[test]
 fn materialization_inserts_only_selected_specialists_before_synthesis() {
     let config = configured_auto_review();
     let materialized = materialize_config(&config, &valid_orientation()).unwrap();

@@ -12,7 +12,7 @@
 .workspace-chat-shell button:focus-visible,
 .workspace-chat-shell select:focus-visible {
   outline: 2px solid var(--ui-focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .workspace-desk-area {
@@ -41,7 +41,7 @@
 .workspace-desk-button {
   display: inline-flex;
   align-items: center;
-  gap: 0.4375rem;
+  gap: var(--ui-space-1-5);
   min-height: var(--ui-control-height-sm);
   padding: 0.375rem var(--ui-space-2);
   border-radius: var(--ui-radius-sm);
@@ -53,7 +53,7 @@
 }
 .workspace-desk-toolbar > [role="status"] {
   flex-basis: 100%;
-  padding: 0 0.5rem 0.25rem;
+  padding: 0 var(--ui-space-2) var(--ui-space-1);
   color: var(--ui-text);
   font-size: var(--ui-text-meta);
 }
@@ -61,16 +61,18 @@
   min-width: 0;
   max-width: 36%;
   overflow: hidden;
-  padding: 0.375rem 0.625rem;
+  padding: var(--ui-space-1-5) var(--ui-space-2-5);
   color: var(--ui-text);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The open section's tabs sit in the bar, after the project's name. */
+/* The open section's name, then its views as tabs, after the project's name.
+   Every section draws the same header; the sidebar chooses the section. */
 .workspace-desk-tabs {
   display: flex;
   align-items: center;
+  gap: var(--ui-space-2);
   min-width: 0;
   margin-left: var(--ui-space-1);
   padding-left: var(--ui-space-2);
@@ -79,29 +81,19 @@
 .workspace-desk-tabs:empty {
   display: none;
 }
+.workspace-desk-section {
+  flex-shrink: 0;
+  padding-inline: var(--ui-space-1);
+  color: var(--ui-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
 .workspace-desk-tabs > nav {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ui-space-0-5);
   min-width: 0;
   overflow-x: auto;
-}
-/* The tabs already name the view, so the view button keeps only its arrow. */
-.workspace-desk-tabs:not(:empty) + .workspace-tool-trigger {
-  padding-inline: 0.375rem;
-}
-.workspace-desk-tabs:not(:empty) + .workspace-tool-trigger > span:first-child {
-  display: none;
-}
-.workspace-tool-trigger > span:first-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workspace-tool-trigger {
-  min-width: 0;
-  max-width: 34%;
-  color: var(--ui-muted);
 }
 
 .workspace-desk-panes {
@@ -152,9 +144,9 @@
   z-index: 20;
   top: 0.375rem;
   bottom: 0.375rem;
-  border: 1.5px solid var(--ui-page-accent);
+  border: 1.5px solid var(--ui-action);
   border-radius: var(--ui-radius-md);
-  background: color-mix(in srgb, var(--ui-page-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--ui-action) 12%, transparent);
   pointer-events: none;
 }
 .workspace-dock-hint[data-zone="left"] {
@@ -190,7 +182,7 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--ui-space-2);
   min-height: 3rem;
   padding: var(--ui-space-2) var(--ui-space-4);
   border-bottom: 1px solid var(--ui-border);
@@ -211,7 +203,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 1.5rem;
+  padding: var(--ui-space-6);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
 }

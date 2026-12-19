@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import PdfReader, { type PdfPosition } from "./PdfReader";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Checkbox from "../../ui/Checkbox";
 interface Document {
   id: string;
   title: string;
@@ -121,7 +123,8 @@ export default function PdfComparison({
           `Compared ${count} pages at thumbnail resolution; ${found.length} pages differ. Inspect full-size pages for details.`,
         );
     } catch (e) {
-      if (run === generation.current && mounted.current) setProgress(String(e));
+      if (run === generation.current && mounted.current)
+        setProgress(`Couldn't compare the PDFs. ${workbenchErrorMessage(e)}`);
     } finally {
       if (run === generation.current && mounted.current) setComparing(false);
     }
@@ -138,14 +141,11 @@ export default function PdfComparison({
     <div className="file-workspace">
       {secondary && (
         <div className="file-toolbar">
-          <label>
-            <input
-              type="checkbox"
-              checked={linked}
-              onChange={(e) => setLinked(e.target.checked)}
-            />{" "}
-            Synchronize page, zoom and rotation
-          </label>
+          <Checkbox
+            label="Synchronize page, zoom and rotation"
+            checked={linked}
+            onChange={setLinked}
+          />
           <button
             disabled={
               comparing ||
@@ -161,7 +161,7 @@ export default function PdfComparison({
               onClick={() => {
                 generation.current++;
                 setComparing(false);
-                setProgress("Comparison stopped");
+                setProgress("Comparison stopped.");
               }}
             >
               Stop comparison

@@ -288,15 +288,55 @@ fn auto_review_profile_is_valid_and_compact() {
     assert_eq!(profile.name, "Paper Review");
     assert!(profile.context_cache.enabled);
     assert!(profile.orientation_schema.is_some());
+    use crate::findings::review;
     assert_eq!(profile.steps.len(), 5);
+    assert!(!profile.merge.enabled);
+    assert_eq!(
+        profile
+            .steps
+            .iter()
+            .filter(|s| s.phase == Phase::Parallel)
+            .map(|s| (s.id.as_str(), review::mode(s)))
+            .collect::<Vec<_>>(),
+        [
+            ("auto_consistency", Some("compact")),
+            ("independent_read", Some("challenge")),
+            ("auto_contribution", Some("sources")),
+        ]
+    );
+    let sources = crate::pipeline::structured::resolve_schema_reference(
+        profile.steps[2].output_schema.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert!(sources["properties"]["sources"].is_object());
     assert!(profile.steps.iter().all(|step| step.run_if.is_none()));
     assert_eq!(
         profile.steps.last().map(|step| step.id.as_str()),
         Some("auto_validate")
     );
 
-    // Validation reads the paper plus only the consolidated report, never the
-    // raw parallel reports.
+    // The grouped checks read the original work. Only their report goes to the editor.
+    let check = &profile.steps[3];
+    assert_eq!(
+        review::reports(check).collect::<Vec<_>>(),
+        ["auto_consistency", "independent_read", "auto_contribution"]
+    );
+    assert!(crate::findings::paper::is_consolidation(
+        &crate::pipeline::structured::resolve_schema_reference(
+            check.output_schema.as_ref().unwrap()
+        )
+        .unwrap()
+    ));
+    assert_eq!(crate::findings::review::mode(check), Some("selective"));
+    assert_eq!(
+        crate::findings::review::stage(check),
+        Some(crate::findings::review::CHECK)
+    );
+    assert!(check
+        .context
+        .include
+        .iter()
+        .any(|s| matches!(s, ArtifactSelector::Primary { .. })));
     let validate = profile.steps.last().unwrap();
     let report_inputs = validate
         .context
@@ -308,11 +348,54 @@ fn auto_review_profile_is_valid_and_compact() {
         })
         .collect::<Vec<_>>();
     assert_eq!(report_inputs, ["auto_synthesis"]);
-    assert!(validate
+    assert_eq!(
+        crate::findings::review::stage(validate),
+        Some(crate::findings::review::RANK)
+    );
+    assert!(!validate
         .context
         .include
         .iter()
         .any(|selector| matches!(selector, ArtifactSelector::Primary { .. })));
+}
+
+#[test]
+fn paper_review_limits_search_to_contribution_and_checkers_after_routing() {
+    use crate::findings::review;
+    let plan = serde_json::json!({"review_plan": {
+        "subject_specialist_ids": ["subject_mathematics_pde"],
+        "method_specialist_ids": ["formal_proofs"],
+        "selection_notes": [
+            {"id":"subject_mathematics_pde", "reason":"The paper studies a PDE."},
+            {"id":"formal_proofs", "reason":"Its claim depends on a proof."}
+        ]
+    }});
+    let config = crate::auto_review::materialize_config(&defaults(), &plan).unwrap();
+    let searchers = config
+        .steps
+        .iter()
+        .filter(|s| s.tools.iter().any(|tool| tool == "WebSearch"))
+        .map(|s| s.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(searchers, ["auto_contribution", "auto_synthesis"]);
+    let check = config
+        .steps
+        .iter()
+        .find(|s| review::stage(s) == Some(review::CHECK))
+        .unwrap();
+    assert_eq!(
+        check.dependency_policy.required,
+        ["auto_consistency", "independent_read", "auto_contribution"]
+    );
+    assert_eq!(
+        check.dependency_policy.quorum,
+        ["subject_mathematics_pde", "formal_proofs"]
+    );
+    for id in &check.dependency_policy.quorum {
+        let specialist = config.steps.iter().find(|s| &s.id == id).unwrap();
+        assert_eq!(review::mode(specialist), Some("compact"));
+        assert!(review::reports(check).any(|input| input == id));
+    }
 }
 
 #[test]
@@ -643,7 +726,7 @@ fn retired_fast_review_resolves_to_paper_review_until_a_file_claims_it() {
 }
 
 #[test]
-fn slide_review_reuses_the_paper_reviewers_with_a_pinned_slide_genre() {
+fn slide_review_keeps_its_original_reviewers_and_pinned_slide_genre() {
     let profile = slide_review_profile();
     validate_profile_data(&profile).unwrap();
     assert_eq!(profile.name, "Slide Review");
@@ -654,13 +737,14 @@ fn slide_review_reuses_the_paper_reviewers_with_a_pinned_slide_genre() {
         assert_eq!(step.output_schema, original.output_schema);
     }
     assert_eq!(
-        serde_json::to_value(&profile.steps[..3]).unwrap(),
-        serde_json::to_value(&paper.steps[..3]).unwrap()
+        profile
+            .steps
+            .iter()
+            .filter(|s| s.phase == Phase::Parallel)
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["auto_contribution", "auto_consistency", "auto_exposition"]
     );
-    assert!(!paper.merge.enabled);
-    assert!(crate::findings::paper::is_consolidation(
-        paper.steps[3].output_schema.as_ref().unwrap()
-    ));
     assert_eq!(profile.outputs, paper.outputs);
     assert_eq!(
         profile.orientation_prompt,

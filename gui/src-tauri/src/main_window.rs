@@ -10,6 +10,26 @@ use tauri::{webview::NewWindowResponse, App, Url, WebviewWindowBuilder};
 
 pub const LABEL: &str = "main";
 
+/// The overlay starts at the window's top edge. AppKit measures window
+/// coordinates from the bottom and chooses button geometry for each build.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn traffic_light_center(window: tauri::WebviewWindow) -> Option<f64> {
+    use objc2_app_kit::{NSWindow, NSWindowButton};
+
+    let _main_thread = objc2::MainThreadMarker::new()?;
+    let handle = window.ns_window().ok()?;
+    // SAFETY: Tauri supplies the live NSWindow for this synchronous main-thread
+    // command. Neither the pointer nor the button escapes the call.
+    let native = unsafe { handle.cast::<NSWindow>().as_ref()? };
+    let close = native.standardWindowButton(NSWindowButton::CloseButton)?;
+    let rect = close.convertRect_toView(close.bounds(), None);
+    let center = native.frame().size.height - rect.mid().y;
+    // Leave room for the 24-point toggle and the divider. Ignore offscreen
+    // coordinates when the native controls are hidden.
+    (13.0..=32.0).contains(&center).then_some(center)
+}
+
 pub fn create(app: &App) -> Result<(), Box<dyn std::error::Error>> {
     let config = app
         .config()

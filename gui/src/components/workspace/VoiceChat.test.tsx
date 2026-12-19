@@ -208,7 +208,7 @@ it("requires a manual retry after speech errors or silence", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Check microphone access.",
   );
-  click("Try again");
+  click("Retry");
   await event(1, "final", " ");
   expect(screen.getByRole("alert")).toHaveTextContent("No speech");
   expect(send).not.toHaveBeenCalled();

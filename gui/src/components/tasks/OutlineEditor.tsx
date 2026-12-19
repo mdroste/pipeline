@@ -1,5 +1,9 @@
 import { Icon } from "../../ui/icons";
+import Checkbox from "../../ui/Checkbox";
 import IconButton from "../../ui/IconButton";
+import Tooltip from "../../ui/Tooltip";
+import Select from "../../ui/Select";
+import SelectField from "./SelectField";
 // Structural outline editor for automation chains. Steps are sentences with
 // inline editors; add, reorder, nest, and delete without touching JSON. The
 // exact definition remains visible in the builder's advanced view.
@@ -49,26 +53,21 @@ function AddStepMenu({
   label: string;
 }) {
   return (
-    <select
+    <Select<Step["kind"]>
+      size="sm"
       className="task-add-step"
-      aria-label={label}
+      label={label}
       value=""
-      onChange={(event) => {
-        if (event.target.value) onAdd(event.target.value as Step["kind"]);
-        event.target.value = "";
-      }}
-    >
-      <option value="">+ Add step…</option>
-      {ADD_GROUPS.map(([group, kinds]) => (
-        <optgroup key={group} label={group}>
-          {kinds.map((kind) => (
-            <option key={kind} value={kind}>
-              {STEP_KIND_LABELS[kind]}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
+      placeholder="+ Add step…"
+      onChange={onAdd}
+      options={ADD_GROUPS.flatMap(([group, kinds]) =>
+        kinds.map((kind) => ({
+          value: kind,
+          label: STEP_KIND_LABELS[kind],
+          group,
+        })),
+      )}
+    />
   );
 }
 
@@ -114,6 +113,7 @@ function StepEditor({
       <label className="task-field">
         Step name
         <input
+          className="ui-input"
           value={step.label}
           onChange={(event) => set({ label: event.target.value })}
         />
@@ -122,6 +122,7 @@ function StepEditor({
         <label className="task-field">
           Prompt
           <textarea
+            className="ui-input"
             rows={3}
             value={step.prompt}
             onChange={(event) => set({ prompt: event.target.value })}
@@ -138,20 +139,16 @@ function StepEditor({
             value={step.input}
             onChange={(input) => set({ input })}
           />
-          <label className="task-field">
-            Review design
-            <select
-              value={step.profileId}
-              onChange={(event) => set({ profileId: event.target.value })}
-            >
-              <option value="">Select a review design</option>
-              {shared.profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Review design"
+            placeholder="Select a review design"
+            value={step.profileId}
+            onChange={(profileId) => set({ profileId })}
+            options={shared.profiles.map((profile) => ({
+              value: profile.id,
+              label: profile.name,
+            }))}
+          />
         </>
       )}
       {step.kind === "snapshot" && (
@@ -167,20 +164,16 @@ function StepEditor({
             <label className="task-field">
               File name
               <input
+                className="ui-input"
                 value={step.filename}
                 onChange={(event) => set({ filename: event.target.value })}
               />
             </label>
-            <label className="task-check">
-              <input
-                type="checkbox"
-                checked={step.requireChange ?? false}
-                onChange={(event) =>
-                  set({ requireChange: event.target.checked })
-                }
-              />
-              Only if it changed
-            </label>
+            <Checkbox
+              checked={step.requireChange ?? false}
+              onChange={(checked) => set({ requireChange: checked })}
+              label="Only if it changed"
+            />
           </div>
         </>
       )}
@@ -197,6 +190,7 @@ function StepEditor({
         <label className="task-field">
           Check id
           <input
+            className="ui-input"
             value={step.profileId}
             onChange={(event) => set({ profileId: event.target.value })}
           />
@@ -206,6 +200,7 @@ function StepEditor({
         <label className="task-field">
           Captured plan id
           <input
+            className="ui-input"
             value={step.planId}
             onChange={(event) => set({ planId: event.target.value })}
           />
@@ -215,6 +210,7 @@ function StepEditor({
         <label className="task-field">
           Search for
           <input
+            className="ui-input"
             value={step.query}
             onChange={(event) => set({ query: event.target.value })}
           />
@@ -224,6 +220,7 @@ function StepEditor({
         <label className="task-field">
           Question for you
           <textarea
+            className="ui-input"
             rows={2}
             value={step.prompt}
             onChange={(event) => set({ prompt: event.target.value })}
@@ -242,18 +239,24 @@ function StepEditor({
         </label>
       )}
       {step.kind === "until" && (
-        <label className="task-field">
-          Wait until
-          <input
-            type="datetime-local"
-            title={localDateTimeHint}
-            value={localDateTime(new Date(step.at * 1000))}
-            onChange={(event) => {
-              const at = readLocalDateTime(event.target);
-              if (at !== null) set({ at });
-            }}
-          />
-        </label>
+        <>
+          <label className="task-field">
+            Wait until
+            <input
+              className="ui-input"
+              type="datetime-local"
+              aria-describedby={`${step.id}-until-hint`}
+              value={localDateTime(new Date(step.at * 1000))}
+              onChange={(event) => {
+                const at = readLocalDateTime(event.target);
+                if (at !== null) set({ at });
+              }}
+            />
+          </label>
+          <p className="task-muted" id={`${step.id}-until-hint`}>
+            {localDateTimeHint}
+          </p>
+        </>
       )}
       {step.kind === "if" && (
         <ConditionEditor
@@ -316,6 +319,7 @@ function StepEditor({
         <label className="task-field">
           Group name
           <input
+            className="ui-input"
             value={step.chain.name}
             onChange={(event) =>
               set({ chain: { ...step.chain, name: event.target.value } })
@@ -471,26 +475,28 @@ function StepList({
           <li key={step.id}>
             <div className="task-outline-row">
               <span className="task-step-number">{index + 1}</span>
-              <button
-                type="button"
-                className="task-outline-sentence"
-                aria-expanded={open}
-                onClick={() => shared.toggle(step.id)}
-                title={open ? "Collapse step" : "Edit step"}
-              >
-                <span className="task-outline-label">{step.label}</span>
-                <small>
-                  {describeStep(
-                    shared.chain,
-                    step,
-                    (id) =>
-                      shared.profiles.find((profile) => profile.id === id)
-                        ?.name ?? id,
-                  )}
-                </small>
-              </button>
+              <Tooltip label={open ? "Collapse step" : "Edit step"}>
+                <button
+                  type="button"
+                  className="task-outline-sentence"
+                  aria-expanded={open}
+                  onClick={() => shared.toggle(step.id)}
+                >
+                  <span className="task-outline-label">{step.label}</span>
+                  <small>
+                    {describeStep(
+                      shared.chain,
+                      step,
+                      (id) =>
+                        shared.profiles.find((profile) => profile.id === id)
+                          ?.name ?? id,
+                    )}
+                  </small>
+                </button>
+              </Tooltip>
               <span className="task-outline-tools">
                 <button
+                  className="ui-button ui-button--sm ui-button--quiet"
                   type="button"
                   aria-label={`Move ${step.label} up`}
                   disabled={index === 0}
@@ -506,6 +512,7 @@ function StepList({
                   ↑
                 </button>
                 <button
+                  className="ui-button ui-button--sm ui-button--quiet"
                   type="button"
                   aria-label={`Move ${step.label} down`}
                   disabled={index === steps.length - 1}

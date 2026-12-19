@@ -320,3 +320,32 @@ it("offers Dismiss only for a message waiting for attention", async () => {
     }),
   );
 });
+it("names each follow-up's state in plain words", async () => {
+  mocks.queue.mockResolvedValue([
+    {
+      id: "a",
+      position: 1,
+      revision: 1,
+      request: { text: "Waiting question", context: { items: [] } },
+      state: "queued",
+      fingerprint: "a",
+      result: null,
+    },
+    {
+      id: "b",
+      position: 2,
+      revision: 1,
+      request: { text: "Stuck question", context: { items: [] } },
+      state: "attention",
+      fingerprint: "b",
+      result: null,
+    },
+  ]);
+  render(<Followups {...props} />);
+  expect(await screen.findByText("Queued")).toBeInTheDocument();
+  expect(screen.getByText("Not confirmed")).toBeInTheDocument();
+  expect(screen.queryByText(/budget|turn/)).toBeNull();
+  expect(
+    screen.getAllByRole("button", { name: "Remove from queue" }),
+  ).toHaveLength(1);
+});

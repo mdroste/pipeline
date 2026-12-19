@@ -82,6 +82,19 @@ fn external_change(
         format!("External change detected in {path}; no changes applied")
     }))
 }
+// Leaves the copy of the next direct save behind, as a folder held open by
+// another program would.
+#[cfg(test)]
+thread_local! {
+    pub(in crate::workbench::project) static FAIL_SAVE_TIDY_UP: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+// Leaves every claim of an accepted change in place, as a share that refuses
+// to remove a file would.
+#[cfg(test)]
+thread_local! {
+    static KEEP_CLAIMS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 /// Studio holds the project lock. Assistant tools additionally hold an
 /// agent_locks::admit lease before reaching Studio. A direct editor save
 /// creates its own one-file journal, so it never accepts a pending proposal.
@@ -129,8 +142,21 @@ pub(in crate::workbench::project) fn save_editor_file(
     })();
     match result {
         Ok(applied) => {
-            super::update_task(store, ws, &task.id, task.revision, "completed")?;
-            super::copies::discard_copy(store, ws, &cp)?;
+            // The file has landed and its journal is committed, so the save
+            // succeeded. Closing the task and removing the copy only tidy up;
+            // a copy left behind stays reclaimable with Discard copy.
+            let _ = super::update_task(store, ws, &task.id, task.revision, "completed");
+            let discard = || {
+                #[cfg(test)]
+                if FAIL_SAVE_TIDY_UP.with(|fail| fail.replace(false)) {
+                    return Err(WorkbenchError::storage(
+                        "Failed to remove the copy",
+                        "the folder is in use",
+                    ));
+                }
+                super::copies::discard_copy(store, ws, &cp)
+            };
+            let _ = discard();
             Ok((cp, Some(applied)))
         }
         Err(error) => {
@@ -157,11 +183,9 @@ pub(in crate::workbench::project) fn stage_file(
     let task_root = super::session_task_root(store, ws, cp)?;
     // Capture refuses a copy with a job in it, so check before writing.
     research::jobs::ensure_copy_free(ws, &task_root)?;
+    super::recover_saves(store, ws, cp)?;
     let safe = files::SafeRoot::open(&task_root)?;
-    let mode = safe.executable(path)?;
-    let claim = id("editor")?;
-    safe.replace(path, expected, mode, Some(bytes), mode, &claim)?;
-    safe.clear_claim(path, &claim)
+    super::save_to_copy(store, ws, cp, &safe, path, expected, bytes)
 }
 
 pub(in crate::workbench::project) fn apply(
@@ -447,8 +471,14 @@ fn run_application(
         saved.revision,
         &application,
     )?;
+    // The files have landed and the journal says so, so the acceptance stands.
+    // A claim left behind holds only the replaced original, which Undo clears.
     for f in &application.files {
-        source.clear_claim(&f.path, &f.claim)?;
+        #[cfg(test)]
+        if KEEP_CLAIMS.with(std::cell::Cell::get) {
+            continue;
+        }
+        let _ = source.clear_claim(&f.path, &f.claim);
     }
     Ok(saved)
 }
@@ -637,6 +667,80 @@ mod tests {
         let checkpoint: Checkpoint =
             decode(&record(&f.store, &f.ws, &c.id, "checkpoint").unwrap()).unwrap();
         assert_eq!(checkpoint.state, body.state);
+    }
+
+    fn hidden_claims(folder: &std::path::Path) -> Vec<String> {
+        fs::read_dir(folder)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".pipeline-apply-"))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_save_to_a_copy_puts_the_original_back() {
+        let f = fixture();
+        fs::write(f.root.join("paper.tex"), "original").unwrap();
+        let c = copy(&f, &["paper.tex"]);
+        let body: Checkpoint = decode(&c).unwrap();
+        let task_root = std::path::Path::new(&body.task_root);
+        // The new bytes cannot be flushed, after the original was claimed.
+        crate::safety::simulate_sync_failure(Some((libc::EIO, true)));
+        let saved = stage_file(
+            &f.store,
+            &f.ws,
+            &c.id,
+            "paper.tex",
+            Some(&hash(b"original")),
+            b"edited",
+        );
+        crate::safety::simulate_sync_failure(None);
+        assert!(saved.is_err());
+        assert_eq!(
+            fs::read_to_string(task_root.join("paper.tex")).unwrap(),
+            "original"
+        );
+        assert!(hidden_claims(task_root).is_empty());
+        // Capture sees no change, so the edit proposes no deletion.
+        let captured: Checkpoint =
+            decode(&crate::workbench::project::test_support::capture(&f, &c)).unwrap();
+        assert!(changed(&captured).is_empty(), "{:?}", changed(&captured));
+    }
+
+    #[test]
+    fn a_claim_left_after_an_acceptance_does_not_undo_it() {
+        use crate::workbench::project::test_support::capture;
+        let f = fixture();
+        fs::write(f.root.join("paper.tex"), "original").unwrap();
+        let c = copy(&f, &["paper.tex"]);
+        let body: Checkpoint = decode(&c).unwrap();
+        fs::write(
+            std::path::Path::new(&body.task_root).join("paper.tex"),
+            "proposal",
+        )
+        .unwrap();
+        let c = capture(&f, &c);
+        KEEP_CLAIMS.with(|keep| keep.set(true));
+        let applied = apply(&f.store, &f.ws, &c.id, vec!["paper.tex".into()], c.revision);
+        KEEP_CLAIMS.with(|keep| keep.set(false));
+        let applied = applied.unwrap();
+        assert_eq!(
+            fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+            "proposal"
+        );
+        assert_eq!(hidden_claims(&f.root).len(), 1);
+        let checkpoint: Checkpoint =
+            decode(&record(&f.store, &f.ws, &c.id, "checkpoint").unwrap()).unwrap();
+        assert_eq!(checkpoint.state, "accepted");
+        // Undo still works and removes the leftover claim.
+        undo(&f.store, &f.ws, &applied.id).unwrap();
+        assert_eq!(
+            fs::read_to_string(f.root.join("paper.tex")).unwrap(),
+            "original"
+        );
+        assert!(hidden_claims(&f.root).is_empty());
     }
 
     #[cfg(windows)]

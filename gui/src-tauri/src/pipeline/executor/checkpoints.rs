@@ -1,11 +1,23 @@
 //! Atomic run checkpoints and the bounded output budget.
+//!
+//! A step whose output would exceed the run output limit fails like any other
+//! step, and the files it wrote are set aside, so the Review still assembles a
+//! partial report. Only a checkpoint that cannot be written ends the run.
 use super::paths::step_slug;
 use crate::models::{StepFailure, StepOutput};
+use crate::pipeline_config::{Phase, StepConfig};
 use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Default)]
 pub(super) struct OutputBudget(AtomicUsize);
+
+fn output_bytes(output: &StepOutput) -> usize {
+    output
+        .raw_text
+        .len()
+        .saturating_add(output.rendered_markdown.as_ref().map_or(0, String::len))
+}
 
 impl OutputBudget {
     #[cfg(test)]
@@ -13,11 +25,24 @@ impl OutputBudget {
         Self(AtomicUsize::new(0))
     }
 
+    /// A budget of which `bytes` are already used.
+    #[cfg(test)]
+    pub(super) fn used(bytes: usize) -> Self {
+        Self(AtomicUsize::new(bytes))
+    }
+
     pub(super) fn reserve(&self, output: &StepOutput) -> Result<(), String> {
-        let bytes = output
-            .raw_text
-            .len()
-            .saturating_add(output.rendered_markdown.as_ref().map_or(0, String::len));
+        self.reserve_bytes(output_bytes(output))
+    }
+
+    /// Reserves a step's outputs together, so a refusal reserves none of them.
+    pub(super) fn reserve_all(&self, outputs: &[StepOutput]) -> Result<(), String> {
+        self.reserve_bytes(outputs.iter().fold(0usize, |total, output| {
+            total.saturating_add(output_bytes(output))
+        }))
+    }
+
+    fn reserve_bytes(&self, bytes: usize) -> Result<(), String> {
         let result = self
             .0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
@@ -32,6 +57,85 @@ impl OutputBudget {
             )
         })
     }
+}
+
+/// Sets aside the files of every unit of a step whose output is not kept, as
+/// a rejected unit's are, so no later step or Resume reads them.
+pub(super) async fn set_aside_step_files(
+    app: &crate::emit::EventBus,
+    write_dir: Option<&str>,
+    step_id: &str,
+) {
+    let Some(root) = write_dir else {
+        return;
+    };
+    let step_root = std::path::Path::new(root)
+        .join("by-step")
+        .join(step_slug(step_id));
+    let mut units = std::fs::read_dir(&step_root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| entry.path().to_str().map(str::to_string))
+        .collect::<Vec<_>>();
+    units.sort();
+    for unit in units {
+        if let Err(reason) = crate::pipeline::unit_files::reject_call(&unit).await {
+            crate::pipeline::logging::emit(app, format!("WARNING: {reason}"));
+        }
+    }
+}
+
+/// Resume: checkpoints the parent run's outputs for a reused step from
+/// `start`, its position in the run, like a step that ran. Outputs that would
+/// exceed the run output limit fail the step instead, and the files restored
+/// for it are set aside.
+pub(super) async fn reuse_outputs(
+    app: &crate::emit::EventBus,
+    write_dir: Option<&str>,
+    budget: &OutputBudget,
+    step: &StepConfig,
+    cached: &[StepOutput],
+    start: usize,
+) -> Result<Result<Vec<StepOutput>, StepFailure>, String> {
+    if let Err(error) = budget.reserve_all(cached) {
+        let _ = app.emit_event(
+            "pipeline:pass",
+            serde_json::json!({"name": step.id, "status": "error"}),
+        );
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "WARNING: step '{}' could not reuse its earlier result: {error}.",
+                step.label
+            ),
+        );
+        set_aside_step_files(app, write_dir, &step.id).await;
+        return Ok(Err(StepFailure {
+            step_id: step.id.clone(),
+            step_label: step.label.clone(),
+            phase: match step.phase {
+                Phase::Parallel => "parallel",
+                Phase::Sequential => "sequential",
+            }
+            .to_string(),
+            error,
+            ..Default::default()
+        }));
+    }
+    let mut completed = Vec::with_capacity(cached.len());
+    for output in cached {
+        let output = checkpoint_output(write_dir, start + completed.len(), output.clone()).await?;
+        completed.push(output);
+    }
+    let _ = app.emit_event(
+        "pipeline:pass",
+        serde_json::json!({"name": step.id, "status": "done"}),
+    );
+    checkpoint_wave(write_dir, start, vec![step.id.clone()], completed)
+        .await
+        .map(Ok)
 }
 
 /// Persist each completed output immediately. Finalization still writes the

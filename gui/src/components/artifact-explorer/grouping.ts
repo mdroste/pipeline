@@ -7,17 +7,17 @@ export const GROUPS: { id: string; label: string; description?: string }[] = [
   { id: "figures", label: "Figures" },
   { id: "tables", label: "Tables" },
   { id: "equations", label: "Equations" },
-  { id: "context", label: "Context" },
+  { id: "context", label: "Review inputs" },
   {
     id: "agent_response",
-    label: "Agent reports",
-    description: "Provider responses, including retries and merge calls.",
+    label: "Reviewer responses",
+    description: "Each reviewer’s full response, including retries.",
   },
   {
     id: "step",
-    label: "Step outputs",
+    label: "Combined results by reviewer",
     description:
-      "One result for each review step, combining its reviewers’ responses.",
+      "One result for each reviewer, combining the responses of every model it used.",
   },
   { id: "files", label: "Files" },
 ];

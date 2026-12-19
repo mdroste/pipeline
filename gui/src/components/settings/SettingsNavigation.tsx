@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Icon } from "../../ui/icons";
 import ResizeHandle from "../ResizeHandle";
 import usePersistentPanelWidth from "../../hooks/usePersistentPanelWidth";
-import { type Section, SECTION_INFO } from "./navigation";
+import { type Section, SECTION_INFO, SECTION_ORDER } from "./navigation";
 export function SettingsNavigation({
   section,
   query,
@@ -49,19 +49,7 @@ export function SettingsNavigation({
         </div>
       </div>
       <nav aria-label="Settings categories">
-        {(
-          [
-            "general",
-            "about",
-            "providers",
-            "connections",
-            "conversations",
-            "workflow",
-            "storage",
-            "notifications",
-            "advanced",
-          ] as const
-        ).map((id) => (
+        {SECTION_ORDER.map((id) => (
           <button
             key={id}
             type="button"
@@ -82,7 +70,7 @@ export function SettingsNavigation({
       {showBack && (
         <button
           onClick={handleClose}
-          className="flex items-center gap-2 px-2.5 py-2 text-sm text-gray-500 hover:text-gray-700 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors"
+          className="flex items-center gap-2 px-2.5 py-2 text-sm text-ink-muted hover:text-ink transition-colors"
         >
           <Icon name="arrow-left" className="w-4 h-4" />
           {typeof showBack === "string" ? showBack : "Back"}

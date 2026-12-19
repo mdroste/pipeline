@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import ExampleProject from "./ExampleProject";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 import GetStartedHost from "./GetStartedHost";
 import HomePage from "../HomePage";
 import NavRail from "../NavRail";
@@ -55,7 +56,6 @@ function TutorialRail() {
       activePage={surface?.page ?? "home"}
       transientNavigation={!!surface?.page}
       transientProjectNavigation={surface?.projectNavigation}
-      hasCurrentRun={false}
       dependenciesReady
       dependenciesLoading={false}
       width={216}
@@ -80,7 +80,9 @@ async function advance(
 
 async function reachNotes(user: ReturnType<typeof userEvent.setup>) {
   await advance(user, "Context");
-  await user.click(screen.getByRole("button", { name: "Context" }));
+  await user.click(
+    screen.getByRole("button", { name: "Edit project context" }),
+  );
   expect(
     screen.getByRole("group", { name: "Project context" }),
   ).toHaveTextContent(PROJECT_QUESTION);
@@ -123,9 +125,10 @@ it("walks through the real project controls with local changes and the Reviews p
     "Check whether the event study identifies an employment effect.",
   );
   await user.click(screen.getByRole("button", { name: "Save changes" }));
-  await user.selectOptions(
+  await chooseOption(
+    user,
     screen.getByRole("combobox", { name: "Notes filter" }),
-    "suggested",
+    "Suggested",
   );
   await user.click(screen.getByRole("button", { name: "Open note" }));
   await user.click(screen.getByRole("button", { name: "Accept" }));
@@ -134,9 +137,10 @@ it("walks through the real project controls with local changes and the Reviews p
   ).not.toBeInTheDocument();
   await advance(user, "Action items");
   await user.click(screen.getByRole("button", { name: /Action items/ }));
-  await user.selectOptions(
+  await chooseOption(
+    user,
     screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
-    "investigating",
+    "In progress",
   );
   await user.click(screen.getByRole("button", { name: "Add action item" }));
   await user.type(
@@ -150,11 +154,13 @@ it("walks through the real project controls with local changes and the Reviews p
   await advance(user, "Resume");
   await next(user, "Back");
   expect(
-    screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
-  ).toHaveValue("investigating");
+    selectValue(
+      screen.getByRole("combobox", { name: `Status: ${PROJECT_TASK}` }),
+    ),
+  ).toBe("investigating");
   await advance(user, "Resume");
   await advance(user, "Reviews");
-  await user.click(screen.getByRole("button", { name: "Open report →" }));
+  await user.click(screen.getByRole("button", { name: "Open report" }));
   await advance(user, "Set up your own project", "Explore on your own");
   await user.click(screen.getByRole("tab", { name: /^Findings/ }));
   expect(
@@ -181,7 +187,9 @@ it("reopens the correct panels when backtracking and resets sample changes on re
   await next(user, "Back");
   expect(screen.getByRole("group", { name: "Project context" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Close panel" }));
-  expect(screen.getByRole("button", { name: "Context" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Edit project context" }),
+  ).toBeVisible();
   await next(user, "Restart");
   await next(user, "Skip to project");
   expect(invoke).not.toHaveBeenCalled();

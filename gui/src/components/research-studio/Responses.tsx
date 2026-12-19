@@ -16,18 +16,20 @@ import type { RunSummary } from "../../lib/reviewTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import useReopenCount from "../../hooks/useReopenCount";
 import useReveal from "../../hooks/useReveal";
+import ReportIssueLink from "../ReportIssueLink";
+import { plainLabel } from "../research-panel/format";
+import { dateTimeLabel } from "../../lib/time";
+import { Button, Checkbox, EmptyState, Notice, TextField } from "../../ui";
 import {
-  button,
-  input,
   panel,
   Text,
   Select,
   Field,
-  ErrorNotice,
   Inspect,
   exportText,
   useAction,
   useDraftGuard,
+  useRevealOnError,
   type StudioProps,
 } from "./shared";
 const categories = [
@@ -60,6 +62,7 @@ export default function Responses({
   const [letter, setLetter] = useState<ResponseExport | null>(null);
   const [format, setFormat] = useState("markdown");
   const { error, busy, run, setError } = useAction();
+  const errorRef = useRevealOnError(error);
   const [bridge, setBridge] = useState(false);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [runId, setRunId] = useState("");
@@ -137,12 +140,16 @@ export default function Responses({
     list.includes(id) ? list.filter((i) => i !== id) : [...list, id];
   return (
     <div className="space-y-5">
-      <ErrorNotice error={error} />
+      {error && (
+        <Notice ref={errorRef} tone="error" role="alert">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className={panel}>
           <h2 className="font-semibold">Import referee or editor comments</h2>
-          <button
-            className={button}
+          <Button
             disabled={busy}
             onClick={() =>
               void run(async () => {
@@ -171,7 +178,7 @@ export default function Responses({
             }
           >
             Import local report
-          </button>
+          </Button>
           <Select
             label="Report revision"
             value={report}
@@ -186,8 +193,7 @@ export default function Responses({
                 : [],
             )}
           />
-          <button
-            className={button}
+          <Button
             disabled={!report || busy}
             onClick={() =>
               void run(async () => {
@@ -203,8 +209,8 @@ export default function Responses({
             }
           >
             Preview paragraph split
-          </button>
-          <p className="text-xs text-gray-500">
+          </Button>
+          <p className="text-xs text-ink-muted">
             {splitNotice && `${splitNotice} `}Check the numbering and choose
             which comments to keep. Each comment keeps its original text and
             source location.
@@ -215,10 +221,10 @@ export default function Responses({
                 key={`${c.start}-${c.end}`}
                 className="rounded border p-2 text-xs"
               >
-                <div className="flex gap-2">
-                  <input
-                    aria-label={`Import comment ${i + 1}`}
-                    type="checkbox"
+                <div className="flex items-end gap-2">
+                  <Checkbox
+                    label={`Import comment ${i + 1}`}
+                    hideLabel
                     checked={commentIds.includes(i)}
                     onChange={() =>
                       setCommentIds((old) =>
@@ -228,27 +234,24 @@ export default function Responses({
                       )
                     }
                   />
-                  <Field label="Comment number">
-                    <input
-                      className={input}
-                      value={c.number}
-                      onChange={(e) =>
-                        setComments((old) =>
-                          old.map((v, j) =>
-                            i === j ? { ...v, number: e.target.value } : v,
-                          ),
-                        )
-                      }
-                    />
-                  </Field>
+                  <TextField
+                    label="Comment number"
+                    value={c.number}
+                    onChange={(e) =>
+                      setComments((old) =>
+                        old.map((v, j) =>
+                          i === j ? { ...v, number: e.target.value } : v,
+                        ),
+                      )
+                    }
+                  />
                 </div>
                 <p className="whitespace-pre-wrap">{c.text}</p>
               </div>
             ))}
           </div>
           {comments.length > 0 && (
-            <button
-              className={button}
+            <Button
               disabled={!commentIds.length || busy}
               onClick={() =>
                 void run(async () => {
@@ -263,28 +266,24 @@ export default function Responses({
               }
             >
               Import selected comments
-            </button>
+            </Button>
           )}
         </section>
         <section className={panel}>
-          <label className="flex gap-2 text-sm font-semibold">
-            <input
-              type="checkbox"
-              checked={bridge}
-              onChange={(e) => {
-                setBridge(e.target.checked);
-                if (!e.target.checked) {
-                  setRuns([]);
-                  setFindingPreview(null);
-                }
-              }}
-            />
-            Enable importing review findings
-          </label>
+          <Checkbox
+            label="Import findings from a review"
+            checked={bridge}
+            onChange={(checked) => {
+              setBridge(checked);
+              if (!checked) {
+                setRuns([]);
+                setFindingPreview(null);
+              }
+            }}
+          />
           {bridge && (
             <>
-              <button
-                className={button}
+              <Button
                 disabled={busy}
                 onClick={() =>
                   void run(async () =>
@@ -293,18 +292,19 @@ export default function Responses({
                 }
               >
                 Choose a completed review
-              </button>
+              </Button>
               <Select
                 label="Completed review"
                 value={runId}
                 onChange={setRunId}
                 options={runs.map((r) => ({
                   value: r.run_id,
-                  label: `${r.input_name} · ${r.run_id}`,
+                  label: [r.title || r.input_name, dateTimeLabel(r.created)]
+                    .filter(Boolean)
+                    .join(" · "),
                 }))}
               />
-              <button
-                className={button}
+              <Button
                 disabled={!runId || busy}
                 onClick={() =>
                   void run(async () =>
@@ -313,7 +313,7 @@ export default function Responses({
                 }
               >
                 Preview findings
-              </button>
+              </Button>
               <Field label="Or import a findings exchange JSON file">
                 <input
                   type="file"
@@ -323,7 +323,9 @@ export default function Responses({
                     if (file)
                       void run(async () => {
                         if (file.size > 4 * 1024 * 1024)
-                          throw new Error("Package exceeds 4 MiB");
+                          throw new Error(
+                            "Couldn't import this file. It is larger than 4 MiB.",
+                          );
                         loadPreview(
                           await studioClient.findingPackage(
                             JSON.parse(await file.text()),
@@ -338,25 +340,17 @@ export default function Responses({
                   <p className="text-xs">{findingPreview.notice}</p>
                   <div className="max-h-64 overflow-auto">
                     {findingPreview.package.findings.map((f) => (
-                      <label
-                        key={f.id}
-                        className="flex gap-2 border-b py-2 text-ui-label"
-                      >
-                        <input
-                          type="checkbox"
+                      <div key={f.id} className="border-b border-line py-2">
+                        <Checkbox
+                          label={f.title}
+                          description={f.body}
                           checked={findingIds.includes(f.id)}
                           onChange={() => setFindingIds((v) => toggle(v, f.id))}
                         />
-                        <span>
-                          {f.title}
-                          <br />
-                          {f.body}
-                        </span>
-                      </label>
+                      </div>
                     ))}
                   </div>
-                  <button
-                    className={button}
+                  <Button
                     disabled={!findingIds.length || busy}
                     onClick={() =>
                       void run(async () => {
@@ -370,9 +364,8 @@ export default function Responses({
                     }
                   >
                     Import selected findings
-                  </button>
-                  <button
-                    className={button}
+                  </Button>
+                  <Button
                     onClick={() =>
                       void run(() =>
                         exportText(
@@ -392,12 +385,12 @@ export default function Responses({
                     }
                   >
                     Export selected exchange package
-                  </button>
+                  </Button>
                 </>
               )}
             </>
           )}
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-ink-muted">
             Imported findings keep your existing decisions and link to the
             original reports. Response edits do not change those reports.
           </p>
@@ -440,9 +433,9 @@ export default function Responses({
               {records.map((r) => (
                 <tr key={r.id} className="border-t">
                   <td>
-                    <input
-                      aria-label={`Select response ${r.body.decision.number}`}
-                      type="checkbox"
+                    <Checkbox
+                      label={`Select response ${r.body.decision.number}`}
+                      hideLabel
                       checked={checked.includes(r.id)}
                       onChange={() => setChecked((v) => toggle(v, r.id))}
                     />
@@ -458,19 +451,28 @@ export default function Responses({
                     </button>
                   </td>
                   <td>
-                    {r.body.decision.category.replaceAll("_", " ")} ·{" "}
-                    {r.body.decision.severity}
+                    {plainLabel(r.body.decision.category)} ·{" "}
+                    {plainLabel(r.body.decision.severity)}
                   </td>
-                  <td>{r.body.decision.disposition}</td>
+                  <td>{plainLabel(r.body.decision.disposition)}</td>
                   <td>
-                    {r.body.flags.length
-                      ? `${r.body.flags.length} export flag(s)`
-                      : "Links recorded"}
+                    {r.body.flags.length === 1
+                      ? "1 export flag"
+                      : r.body.flags.length
+                        ? `${r.body.flags.length} export flags`
+                        : "Links recorded"}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {records.length === 0 && (
+            <EmptyState
+              compact
+              title="No responses yet."
+              description="Import referee comments or review findings above."
+            />
+          )}
         </div>
         {current && decision && (
           <div
@@ -490,7 +492,7 @@ export default function Responses({
                 onChange={(s) => set("category", s)}
                 options={categories.map((v) => ({
                   value: v,
-                  label: v.replaceAll("_", " "),
+                  label: plainLabel(v),
                 }))}
               />
               <Select
@@ -499,7 +501,7 @@ export default function Responses({
                 onChange={(s) => set("severity", s)}
                 options={["unspecified", "high", "medium", "low"].map((v) => ({
                   value: v,
-                  label: v,
+                  label: plainLabel(v),
                 }))}
               />
               <Select
@@ -512,7 +514,7 @@ export default function Responses({
                   "deferred",
                   "rejected",
                   "addressed",
-                ].map((v) => ({ value: v, label: v }))}
+                ].map((v) => ({ value: v, label: plainLabel(v) }))}
               />
               <Text
                 label="Intended response / interpretation"
@@ -532,18 +534,12 @@ export default function Responses({
                 value={decision.rationale}
                 onChange={(s) => set("rationale", s)}
               />
-              <label className="flex gap-2 text-ui-label">
-                <input
-                  type="checkbox"
-                  checked={decision.reportsAnalysisAdded}
-                  onChange={(e) =>
-                    set("reportsAnalysisAdded", e.target.checked)
-                  }
-                />
-                This response says an analysis was added
-              </label>
-              <button
-                className={button}
+              <Checkbox
+                label="This response says an analysis was added"
+                checked={decision.reportsAnalysisAdded}
+                onChange={(checked) => set("reportsAnalysisAdded", checked)}
+              />
+              <Button
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
@@ -559,7 +555,7 @@ export default function Responses({
                 }
               >
                 Save response decision
-              </button>
+              </Button>
             </div>
             <div className={panel}>
               <Select
@@ -580,19 +576,18 @@ export default function Responses({
                     ? [
                         {
                           value: p.revision.id,
-                          label: `${p.paper.title} · ${p.revision.contentHash.slice(0, 8)}`,
+                          label: `${p.paper.title} · ${dateTimeLabel(p.revision.capturedAt)}`,
                         },
                       ]
                     : [],
                 )}
               />
               {decision.manuscriptRevisionId && (
-                <button
-                  className={button}
+                <Button
                   onClick={() => onDocument(decision.manuscriptRevisionId!)}
                 >
                   Open linked manuscript
-                </button>
+                </Button>
               )}
               <Select
                 label="Accepted manuscript change"
@@ -600,7 +595,10 @@ export default function Responses({
                 onChange={(s) => set("applicationId", s || null)}
                 options={data.applications
                   .filter((a) => a.body.state === "applied")
-                  .map((a) => ({ value: a.id, label: a.id }))}
+                  .map((a) => ({
+                    value: a.id,
+                    label: a.body.files.map((file) => file.path).join(", "),
+                  }))}
               />
               <Select
                 label="Completed computation / check"
@@ -610,25 +608,33 @@ export default function Responses({
                   .filter((e) => e.outcome === "completed")
                   .map((e) => ({ value: e.id, label: e.command.join(" ") }))}
               />
-              <Field label="Supporting or rejecting evidence">
+              <fieldset className="space-y-1 text-ui-label text-ink-muted">
+                <legend>Supporting or rejecting evidence</legend>
                 <div className="max-h-40 overflow-auto">
                   {data.anchors.map((a) => (
-                    <label key={a.id} className="flex gap-2">
-                      <input
-                        type="checkbox"
-                        checked={decision.evidenceAnchorIds.includes(a.id)}
-                        onChange={() =>
-                          set(
-                            "evidenceAnchorIds",
-                            toggle(decision.evidenceAnchorIds, a.id),
-                          )
-                        }
-                      />
-                      {a.body.selection.quote.slice(0, 130) || a.body.body}
-                    </label>
+                    <Checkbox
+                      key={a.id}
+                      label={
+                        a.body.selection.quote.slice(0, 130) || a.body.body
+                      }
+                      checked={decision.evidenceAnchorIds.includes(a.id)}
+                      onChange={() =>
+                        set(
+                          "evidenceAnchorIds",
+                          toggle(decision.evidenceAnchorIds, a.id),
+                        )
+                      }
+                    />
                   ))}
+                  {data.anchors.length === 0 && (
+                    <EmptyState
+                      compact
+                      title="No saved passages yet."
+                      description="Select text in a document to save a passage."
+                    />
+                  )}
                 </div>
-              </Field>
+              </fieldset>
               <Text
                 label="Disputed premise"
                 multiline
@@ -648,8 +654,7 @@ export default function Responses({
                 onChange={(s) => set("resolvingCheck", s)}
               />
               <Inspect value={current.body.source} label="Imported source" />
-              <button
-                className={button}
+              <Button
                 onClick={() =>
                   void run(async () =>
                     setHistory(
@@ -659,7 +664,7 @@ export default function Responses({
                 }
               >
                 Load decision history
-              </button>
+              </Button>
               {history.length > 0 && (
                 <Inspect
                   value={history}
@@ -681,8 +686,7 @@ export default function Responses({
             { value: "latex", label: "LaTeX" },
           ]}
         />
-        <button
-          className={button}
+        <Button
           disabled={!checked.length || busy}
           onClick={() =>
             void run(async () => {
@@ -697,7 +701,7 @@ export default function Responses({
           }
         >
           Preview selected responses and check links
-        </button>
+        </Button>
         {letter && (
           <>
             {letter.warnings.map((w, i) => (
@@ -709,8 +713,7 @@ export default function Responses({
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
               {letter.text}
             </pre>
-            <button
-              className={button}
+            <Button
               onClick={() =>
                 void run(() =>
                   exportText(
@@ -721,7 +724,7 @@ export default function Responses({
               }
             >
               Export {letter.draft ? "flagged draft" : "letter"}
-            </button>
+            </Button>
           </>
         )}
       </section>
@@ -735,30 +738,23 @@ export default function Responses({
           <div className="max-h-48 overflow-auto">
             {data.anchors.map((a) => (
               <div key={a.id} className="flex gap-3 py-1 text-xs">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={changedAnchors.includes(a.id)}
-                    onChange={() => setChangedAnchors((v) => toggle(v, a.id))}
-                  />{" "}
-                  Changed
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={dependencies.includes(a.id)}
-                    onChange={() => setDependencies((v) => toggle(v, a.id))}
-                  />{" "}
-                  Dependency
-                </label>
+                <Checkbox
+                  label="Changed"
+                  checked={changedAnchors.includes(a.id)}
+                  onChange={() => setChangedAnchors((v) => toggle(v, a.id))}
+                />
+                <Checkbox
+                  label="Dependency"
+                  checked={dependencies.includes(a.id)}
+                  onChange={() => setDependencies((v) => toggle(v, a.id))}
+                />
                 <span>
                   {a.body.selection.quote.slice(0, 180) || a.body.body}
                 </span>
               </div>
             ))}
           </div>
-          <button
-            className={button}
+          <Button
             disabled={!changedAnchors.length || busy}
             onClick={() =>
               void run(async () =>
@@ -774,7 +770,7 @@ export default function Responses({
             }
           >
             Preview review of selected passages
-          </button>
+          </Button>
         </section>
       )}
     </div>

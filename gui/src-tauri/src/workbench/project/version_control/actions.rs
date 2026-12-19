@@ -651,22 +651,35 @@ impl SetAside {
         error
     }
 
-    /// Sends the copies to the Trash, and says whether there were any.
+    /// Sends the copies to the Trash, and says whether there were any. A copy
+    /// the Trash refuses stays where it is, and the error names each one.
     fn trash(self, trash: &dyn Fn(&Path) -> WorkbenchResult<()>) -> WorkbenchResult<bool> {
         let moved = !self.0.is_empty();
+        let (mut failure, mut left) = (None, Vec::new());
         for (original, folder) in self.0 {
-            trash(&Self::held(&original, &folder)).map_err(|mut error| {
-                error.message = format!(
-                    "{} Git restored the files, but your copy of {} is still in {}.",
-                    error.message,
-                    crate::file_viewer::display_path(&original),
-                    crate::file_viewer::display_path(&folder)
-                );
-                error
-            })?;
-            let _ = fs::remove_dir(&folder);
+            match trash(&Self::held(&original, &folder)) {
+                Ok(()) => {
+                    let _ = fs::remove_dir(&folder);
+                }
+                Err(error) => {
+                    failure.get_or_insert(error);
+                    left.push(format!(
+                        "your copy of {} is still in {}",
+                        crate::file_viewer::display_path(&original),
+                        crate::file_viewer::display_path(&folder)
+                    ));
+                }
+            }
         }
-        Ok(moved)
+        let Some(mut error) = failure else {
+            return Ok(moved);
+        };
+        error.message = format!(
+            "{} Git restored the files, but {}.",
+            error.message,
+            left.join("; ")
+        );
+        Err(error)
     }
 }
 
@@ -718,6 +731,16 @@ fn discard(
             .any(|row| row.status != "untracked" && row.status != "added")
     {
         return Err(WorkbenchError::invalid("There is no commit to go back to."));
+    }
+    // A copy set aside on a drive with no Trash could not reach it, so ask
+    // before anything moves. A deleted file has no copy to keep.
+    let held = |path: &str| fs::symlink_metadata(context.git.root.join(path)).is_ok();
+    if chosen.iter().any(|row| {
+        held(&row.path) || (row.status == "renamed" && row.old_path.as_deref().is_some_and(held))
+    }) {
+        file_browser::ensure_trash_available(&context.git.root).map_err(|_| {
+            WorkbenchError::invalid("This drive has no Recycle Bin, so Pipeline can't keep a copy of your changes. Nothing was discarded.")
+        })?;
     }
     let mut aside = SetAside::default();
     let restored = (|| {

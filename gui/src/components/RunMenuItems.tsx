@@ -18,6 +18,9 @@ export interface RunMenuActions {
   /** "Open progress" while the review runs. */
   openLabel?: string;
   compare?: () => void;
+  /** Shows or hides the review's token counts below its row. */
+  usage?: { shown: boolean; toggle: () => void };
+  parsing?: { label: string; run: () => void };
   /** Cancel a running review, or take a queued one out of the queue. */
   stop?: { label: string; run: () => void };
   resume?: Choice;
@@ -34,6 +37,8 @@ export default function RunMenuItems({ actions }: { actions: RunMenuActions }) {
   const {
     open,
     compare,
+    usage,
+    parsing,
     stop,
     resume,
     regenerate,
@@ -54,8 +59,16 @@ export default function RunMenuItems({ actions }: { actions: RunMenuActions }) {
             </MenuItem>
           ),
           compare && <MenuItem onSelect={compare}>Compare with…</MenuItem>,
+          usage && (
+            <MenuItem onSelect={usage.toggle}>
+              {usage.shown ? "Hide usage" : "Show usage"}
+            </MenuItem>
+          ),
         ],
         [
+          parsing && (
+            <MenuItem onSelect={parsing.run}>{parsing.label}</MenuItem>
+          ),
           stop && <MenuItem onSelect={stop.run}>{stop.label}</MenuItem>,
           resume && (
             <MenuItem
@@ -88,8 +101,8 @@ export default function RunMenuItems({ actions }: { actions: RunMenuActions }) {
             </MenuItem>
           ),
           runId && (
-            <MenuItem onSelect={() => void copyText(runId, "run ID")}>
-              Copy run ID
+            <MenuItem onSelect={() => void copyText(runId, "review ID")}>
+              Copy review ID
             </MenuItem>
           ),
         ],

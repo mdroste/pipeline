@@ -2,6 +2,7 @@
 // keeps its own history. This hook only asks for text within that scope.
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -18,6 +19,7 @@ import {
   type ReferencePosition,
   type ReferenceSource,
 } from "../../lib/manuscriptReferences";
+import { Select, Spinner, Tooltip } from "../../ui";
 import "./referenceNavigation.css";
 
 export interface ReferenceNavigation {
@@ -64,6 +66,7 @@ export function useReferenceNavigation(
 ) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(false);
+  const manuscriptLabel = useId();
   const generation = useRef(0);
   const consulted = useRef(new Map<string, string>());
   const close = () => {
@@ -159,31 +162,27 @@ export function useReferenceNavigation(
       <div className="reference-tools">
         <div className="reference-actions">
           {nav.showBack && nav.back && (
-            <button type="button" title="Back (Alt+Left)" onClick={back}>
-              Back
-            </button>
+            <Tooltip label="Back (Alt+Left)">
+              <button type="button" onClick={back}>
+                Back
+              </button>
+            </Tooltip>
           )}
-          <button
-            type="button"
-            title="Preview reference (Alt+F12)"
-            onClick={() => void lookup("preview")}
-          >
-            Preview reference
-          </button>
-          <button
-            type="button"
-            title="Go to definition (F12)"
-            onClick={() => void lookup("definition")}
-          >
-            Go to definition
-          </button>
-          <button
-            type="button"
-            title="Find uses (Shift+F12)"
-            onClick={() => void lookup("uses")}
-          >
-            Find uses
-          </button>
+          <Tooltip label="Preview reference (Alt+F12)">
+            <button type="button" onClick={() => void lookup("preview")}>
+              Preview reference
+            </button>
+          </Tooltip>
+          <Tooltip label="Go to definition (F12)">
+            <button type="button" onClick={() => void lookup("definition")}>
+              Go to definition
+            </button>
+          </Tooltip>
+          <Tooltip label="Find uses (Shift+F12)">
+            <button type="button" onClick={() => void lookup("uses")}>
+              Find uses
+            </button>
+          </Tooltip>
           {(preview || loading) && (
             <button
               type="button"
@@ -196,33 +195,31 @@ export function useReferenceNavigation(
             </button>
           )}
         </div>
-        {loading && <p role="status">Reading manuscript…</p>}
+        {loading && (
+          <p>
+            <Spinner inline label="Reading manuscript…" />
+          </p>
+        )}
         {preview && (
           <section aria-label="Reference preview">
-            <label>
-              Manuscript{" "}
-              <select
+            <div className="reference-root">
+              <span id={manuscriptLabel}>Manuscript</span>
+              <Select
+                size="sm"
+                labelledBy={manuscriptLabel}
                 value={nav.root}
-                onChange={(e) => {
-                  nav.setRoot(e.target.value);
-                  void lookup(
-                    preview.uses ? "uses" : "preview",
-                    e.target.value,
-                  );
+                onChange={(root) => {
+                  nav.setRoot(root);
+                  void lookup(preview.uses ? "uses" : "preview", root);
                 }}
-              >
-                {[
+                options={[
                   ...new Set([
                     nav.root,
                     ...nav.paths.filter((p) => manuscriptRoot.test(p)),
                   ]),
-                ].map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ].map((p) => ({ value: p, label: p }))}
+              />
+            </div>
             {preview.index.warnings.length > 0 && (
               <details>
                 <summary>

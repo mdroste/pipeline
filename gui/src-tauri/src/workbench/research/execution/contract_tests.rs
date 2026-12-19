@@ -501,6 +501,28 @@ fn successful_exit_keeps_unchanged_preexisting_output_unverified() {
 }
 
 #[test]
+fn a_rewrite_that_keeps_the_modified_time_counts_as_produced() {
+    // On a volume with coarse timestamps a quick rewrite can keep the time the
+    // earlier file had. Its new bytes still come from this run.
+    let f = fixture();
+    let out = f.root.join("out.txt");
+    fs::write(&out, b"earlier run").unwrap();
+    let before = fs::metadata(&out).unwrap().modified().unwrap();
+    let prepared = prepare(
+        &f,
+        "touch -r out.txt stamp && printf 'current run' > out.txt && touch -r stamp out.txt",
+        &["out.txt"],
+    );
+    start_execution(&f.store, &prepared.execution_id).unwrap();
+    let output = wait_execution(&prepared);
+    let receipt = finalize_execution(&f.store, prepared, output).unwrap();
+    assert_eq!(fs::metadata(&out).unwrap().modified().unwrap(), before);
+    assert_eq!(fs::read(&out).unwrap(), b"current run");
+    assert_eq!(receipt.outcome, "completed", "{}", receipt.validation);
+    assert_eq!(receipt.validation["unchangedPreexistingOutputs"], json!([]));
+}
+
+#[test]
 fn preview_is_scoped_to_the_run_and_uses_only_verified_saved_bytes() {
     use crate::workbench::project::execution_preview;
     let f = fixture();

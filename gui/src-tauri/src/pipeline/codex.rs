@@ -4,7 +4,7 @@ use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
 
 use super::cli_process::{
-    capture_stderr, emit_stderr_tail, finish_streams, last_stderr_hint, log, track_child_started,
+    capture_stderr, emit_stderr_tail, finish_streams, last_stderr_hint, log, spawn_tracked,
     verbose_log, wait_for_child,
 };
 use crate::agent_runtime::process::build_provider_command;
@@ -337,11 +337,8 @@ async fn call_codex_inner(
         .stderr(Stdio::piped());
 
     crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
-    let mut child = cmd
-        .spawn()
+    let (mut child, registration, start_time) = spawn_tracked(&mut cmd, app, label)
         .map_err(|e| format!("Failed to spawn codex: {e}. Is Codex CLI installed?"))?;
-
-    let (registration, start_time) = track_child_started(&child, app, label);
     let mut prompt_stdin = child
         .stdin
         .take()

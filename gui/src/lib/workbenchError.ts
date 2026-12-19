@@ -10,11 +10,54 @@ function nonEmptyString(value: unknown): string | null {
   return text && text !== "[object Object]" ? text : null;
 }
 
-/**
- * Tauri preserves serializable Rust command errors as objects. Coercing one
- * with String(error) hides its useful message behind "[object Object]".
- */
-export function workbenchErrorMessage(cause: unknown): string {
+/** Storage refusals that reach researchers, in the app's own words. */
+const PLAIN_TEXT: [RegExp, string][] = [
+  [
+    /Cannot (?:create a session for|move a conversation into) an archived workspace\.?/g,
+    "This project is in Deleted projects. Restore it to continue.",
+  ],
+];
+
+/** Rewrite a known internal refusal in plain language; other text is kept. */
+export function plainErrorText(text: string): string {
+  return PLAIN_TEXT.reduce(
+    (current, [pattern, plain]) => current.replace(pattern, plain),
+    text,
+  );
+}
+
+/** The same record with its reason in plain language (unchanged when plain). */
+export function withPlainReason<T extends { reason?: string | null }>(
+  value: T,
+): T {
+  const reason = value?.reason;
+  if (!reason) return value;
+  const plain = plainErrorText(reason);
+  return plain === reason ? value : { ...value, reason: plain };
+}
+
+/** The same event with its detail in plain language (unchanged when plain). */
+export function withPlainDetail<T extends { detail: string }>(value: T): T {
+  if (typeof value?.detail !== "string") return value;
+  const plain = plainErrorText(value.detail);
+  return plain === value.detail ? value : { ...value, detail: plain };
+}
+
+/** Records read for display, with their reasons in plain language. */
+export function withPlainReasons<T extends { reason?: string | null }>(
+  values: T[],
+): T[] {
+  return Array.isArray(values) ? values.map(withPlainReason) : values;
+}
+
+/** Events read for display, with their details in plain language. */
+export function withPlainDetails<T extends { detail: string }>(
+  values: T[],
+): T[] {
+  return Array.isArray(values) ? values.map(withPlainDetail) : values;
+}
+
+function rawWorkbenchErrorMessage(cause: unknown): string {
   if (cause instanceof Error) {
     return (
       nonEmptyString(cause.message) ??
@@ -36,4 +79,12 @@ export function workbenchErrorMessage(cause: unknown): string {
   }
 
   return "Pipeline could not complete this action.";
+}
+
+/**
+ * Tauri preserves serializable Rust command errors as objects. Coercing one
+ * with String(error) hides its useful message behind "[object Object]".
+ */
+export function workbenchErrorMessage(cause: unknown): string {
+  return plainErrorText(rawWorkbenchErrorMessage(cause));
 }

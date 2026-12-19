@@ -4,6 +4,8 @@
 //! run, which calls follow their review model and which do not (a Settings
 //! stage exception, a workflow-pinned step, the usage-limit backup). The
 //! frontend renders it; it never re-derives provider or model inheritance.
+//! A backup that Claude subscription calls may not switch to is left out, or
+//! noted when only some calls could use it.
 
 use crate::auto_review::{adaptive_agent_count_range, specialist_donor};
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
@@ -222,13 +224,11 @@ pub fn model_roster(
                 } else {
                     format!("{low}–{high}")
                 };
-                let note = format!(
-                    "{count} calls per document. Reviewers are selected during document bundle preparation."
-                );
+                let note = format!("{count} calls per document. Selected during preparation.");
                 for provider in &donor.agents {
                     push(RosterEntry {
                         stage: "adaptive",
-                        label: "Adaptive agents".into(),
+                        label: "Subject and method specialists".into(),
                         step_ids: Vec::new(),
                         step_labels: Vec::new(),
                         note: Some(note.clone()),
@@ -254,7 +254,7 @@ pub fn model_roster(
                 provider,
                 model,
                 effort,
-                note: merges_adaptive.then(|| "Also combines adaptive agents’ results".into()),
+                note: merges_adaptive.then(|| "Also combines the specialists’ feedback".into()),
             });
         }
     }
@@ -277,25 +277,58 @@ pub fn model_roster(
     }
 
     if let Some(fallback) = settings.usage_limit_fallback_agent() {
-        let model = effective(
-            settings,
-            fallback,
-            settings.usage_limit_fallback_model_selection(fallback),
-        );
-        push(RosterEntry {
-            stage: "fallback",
-            label: "Usage-limit backup".into(),
-            step_ids: Vec::new(),
-            step_labels: Vec::new(),
-            provider: fallback.to_string(),
-            transport: transport(fallback),
-            model,
-            effort: settings.usage_limit_fallback_effort(fallback),
-            source: "settings",
-            note: Some("Only after a usage limit".into()),
-        });
+        if let Some(note) = usage_limit_backup_note(settings, fallback, &entries) {
+            let model = effective(
+                settings,
+                fallback,
+                settings.usage_limit_fallback_model_selection(fallback),
+            );
+            // A backup line has no steps, so it never joins a neighbour.
+            entries.push(RosterEntry {
+                stage: "fallback",
+                label: "Usage-limit backup".into(),
+                step_ids: Vec::new(),
+                step_labels: Vec::new(),
+                provider: fallback.to_string(),
+                transport: transport(fallback),
+                model,
+                effort: settings.usage_limit_fallback_effort(fallback),
+                source: "settings",
+                note: Some(note.into()),
+            });
+        }
     }
     entries
+}
+
+/// When the usage-limit backup can take over, with the executor's own rule:
+/// a Claude subscription call never switches to an API-billed backup. `None`
+/// when no call in this review could use it, so the list never shows a backup
+/// that would not run.
+fn usage_limit_backup_note(
+    settings: &Settings,
+    fallback: &str,
+    entries: &[RosterEntry],
+) -> Option<&'static str> {
+    use crate::connections::ConnectionId;
+    let backup = ConnectionId::for_review(fallback, settings).ok();
+    let blocked = |provider: &str| {
+        matches!(
+            (ConnectionId::for_review(provider, settings), backup),
+            (Ok(primary), Some(backup)) if !primary.permits_usage_fallback(backup)
+        )
+    };
+    let blocked_calls = entries
+        .iter()
+        .filter(|entry| blocked(&entry.provider))
+        .count();
+    if blocked_calls == 0 {
+        Some("Only after a usage limit")
+    } else if blocked_calls < entries.len() {
+        Some("Only after a usage limit, and never for Claude subscription calls")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

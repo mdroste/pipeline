@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import type { WorkspaceConfig } from "../../lib/workbench/harnessTypes";
-import { fieldError } from "../../ui/classes";
+import { Button, Radio, Switch, TextField } from "../../ui";
 import AssistantAccessChoice, {
   isAssistantAccess,
   type AssistantAccess,
 } from "../AssistantAccessChoice";
-import { button, Card, input, muted } from "./shared";
+import { Card, muted } from "./shared";
 
 /** The project setting sent with every conversation's instructions. */
 const FIELD_CONVENTIONS_KEY = "fieldConventions";
@@ -51,8 +51,6 @@ export default function ProjectAssistantAccess({
   const { harnessClient, researcherClient } = useProjectEnvironment();
   const report = useRef(reportError);
   report.current = reportError;
-  const hintId = useId();
-  const aboutYouHintId = useId();
   const examplesHintId = useId();
   const examplesGroup = useId();
   const [hasProposals, setHasProposals] = useState(false);
@@ -171,57 +169,44 @@ export default function ProjectAssistantAccess({
         disabled={!config || saving}
         hint="Conversations in this project use this from their next message. A conversation that sets its own access in Assistant settings keeps that choice."
       />
-      <label className="mt-4 block text-ui-label">
-        Field and conventions
-        <textarea
-          className={`${input} mt-1`}
-          rows={4}
-          value={conventions}
-          disabled={!config}
-          aria-describedby={hintId}
-          aria-invalid={tooLong || undefined}
-          placeholder="Economics. Use the field's notation; report standard errors clustered as in the paper."
-          onChange={(event) => setConventions(event.target.value)}
-        />
-      </label>
-      {tooLong ? (
-        <p id={hintId} role="alert" className={fieldError}>
-          Text exceeds the 4 KiB limit (about 4,000 English characters). Shorten
-          it to continue.
-        </p>
-      ) : (
-        <p id={hintId} className={muted}>
-          Your field and the conventions assistants should follow. Every
-          conversation in this project follows it from its next message, on
-          every connection and with every agent profile.
-        </p>
-      )}
-      <button
-        type="button"
-        className={`${button} mt-2`}
+      <TextField
+        multiline
+        className="mt-4"
+        label="Field and conventions"
+        rows={4}
+        value={conventions}
+        disabled={!config}
+        placeholder="Economics. Use the field's notation; report standard errors clustered as in the paper."
+        onChange={(event) => setConventions(event.target.value)}
+        help={
+          tooLong
+            ? undefined
+            : "Your field and the conventions assistants should follow. Every conversation in this project follows it from its next message, on every connection and with every assistant profile."
+        }
+        error={
+          tooLong ? (
+            <span role="alert">
+              Text exceeds the 4 KiB limit (about 4,000 English characters).
+              Shorten it to continue.
+            </span>
+          ) : undefined
+        }
+      />
+      <Button
+        className="mt-2"
         disabled={!config || saving || !changed || tooLong}
         onClick={() => void saveConventions()}
       >
         Save field and conventions
-      </button>
-      <label className="mt-4 flex items-start gap-2 text-ui-label">
-        <input
-          type="checkbox"
-          className="mt-0.5"
-          checked={aboutYou}
-          disabled={!config || saving}
-          aria-describedby={aboutYouHintId}
-          onChange={(event) => void saveAboutYou(event.target.checked)}
-        />
-        <span>
-          Use About you in this project
-          <span id={aboutYouHintId} className={`${muted} block`}>
-            Sends your background from Settings → About you with every
-            conversation here, before this project’s field and conventions. Turn
-            it off for work written in someone else’s voice.
-          </span>
-        </span>
-      </label>
+      </Button>
+      <Switch
+        className="mt-4"
+        label="Use About you in this project"
+        description="Sends your background from Settings → About you with every conversation here, before this project’s field and conventions. Turn it off for work written in someone else’s voice."
+        checked={aboutYou}
+        disabled={!config || saving}
+        onChange={(use) => void saveAboutYou(use)}
+      />
       {aboutYou && (hasProposals || examples === "grant") && (
         <fieldset
           className="mt-3 space-y-1.5 pl-6 text-xs"
@@ -230,16 +215,14 @@ export default function ProjectAssistantAccess({
         >
           <legend className="mb-1">Start with</legend>
           {examplesChoices.map(([kind, label]) => (
-            <label key={kind} className="flex items-center gap-2">
-              <input
-                type="radio"
-                name={examplesGroup}
-                value={kind}
-                checked={examples === kind}
-                onChange={() => void saveExamples(kind)}
-              />
-              {label}
-            </label>
+            <Radio
+              key={kind}
+              label={label}
+              name={examplesGroup}
+              value={kind}
+              checked={examples === kind}
+              onChange={(value) => void saveExamples(value)}
+            />
           ))}
           <p id={examplesHintId} className={muted}>
             Conversations here read these writing examples from About you first.

@@ -1,11 +1,21 @@
+// Sources for a report with no saved run: extracted text, the document
+// overview and each step's output. A compact view is the source pane beside
+// the findings and shows only the extracted text.
+import Notice from "../../ui/Notice";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
-import type { ArtifactSelectionRequest } from "../../lib/artifactTypes";
+import type {
+  ArtifactSelectionRequest,
+  SourceReturn,
+} from "../../lib/artifactTypes";
 import {
   renderSpecialistMarkdown,
   renderStructuredMarkdown,
 } from "../../lib/issues";
+import { reviewStepLabel } from "../../lib/autoReview";
 import { renderSurvey } from "../../lib/surveyMarkdown";
 import type { PipelineReport } from "../../lib/reviewTypes";
+import type { QuoteRequest } from "../report-viewer/quoteHighlight";
+import { QuoteBar, ReturnToFinding } from "../artifact-explorer/SourceBars";
 
 const pageHeading = (page: number) => `Page ${page}`;
 
@@ -19,14 +29,20 @@ export default function LocalSources({
   extractedText,
   report,
   selectionRequest = null,
+  compact = false,
+  returnTo = null,
 }: {
   ReportViewer: ComponentType<{
     markdown: string;
     scrollRequest?: { key: number; heading: string } | null;
+    highlightQuote?: QuoteRequest | null;
+    onQuoteResult?: (found: boolean) => void;
   }>;
   extractedText: string;
   report: PipelineReport;
   selectionRequest?: ArtifactSelectionRequest | null;
+  compact?: boolean;
+  returnTo?: SourceReturn | null;
 }) {
   const options = [
     { id: "extracted", label: "Extracted text", markdown: extractedText },
@@ -37,11 +53,11 @@ export default function LocalSources({
     },
     ...report.step_outputs.map((step) => ({
       id: `step:${step.step_id}`,
-      label: step.step_label,
+      label: reviewStepLabel(step.step_id, step.step_label),
       // Specialist findings artifacts render back to their readable referee
       // form; other structured artifacts get a generic schema-aware view.
       // The raw JSON stays inspectable in the artifact explorer.
-      markdown: `# ${step.step_label}\n\n**Phase:** ${step.phase} · **Agent:** ${step.agent || "default"}\n\n---\n\n${
+      markdown: `# ${reviewStepLabel(step.step_id, step.step_label)}\n\n**Phase:** ${step.phase} · **Agent:** ${step.agent || "default"}\n\n---\n\n${
         step.rendered_markdown ??
         renderSpecialistMarkdown(step.raw_text) ??
         (step.structured_json
@@ -75,11 +91,26 @@ export default function LocalSources({
         : null,
     [requestedPage, requestKey, extractedActive],
   );
+  const requestedQuote = selectionRequest?.quote?.trim();
+  const highlightQuote = useMemo(
+    () =>
+      requestedQuote && requestKey !== undefined && extractedActive
+        ? { key: requestKey, quote: requestedQuote }
+        : null,
+    [requestedQuote, requestKey, extractedActive],
+  );
+  const [quoteFound, setQuoteFound] = useState<{
+    key: number;
+    found: boolean;
+  } | null>(null);
 
   return (
     <div className="flex h-full min-h-0">
-      <nav className="w-56 shrink-0 overflow-y-auto border-r border-gray-200 p-3 dark:border-gray-800">
-        <p className="mb-2 px-2 text-ui-meta font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-gray-400">
+      <nav
+        hidden={compact}
+        className="w-56 shrink-0 overflow-y-auto border-r border-line p-3"
+      >
+        <p className="mb-2 px-2 text-ui-label font-semibold text-ink">
           Sources
         </p>
         {options.map((option) => (
@@ -90,7 +121,7 @@ export default function LocalSources({
             className={`mb-0.5 w-full truncate rounded-lg px-2.5 py-1.5 text-left text-ui-label ${
               option.id === active?.id
                 ? "ui-selected"
-                : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                : "text-ink-muted hover:bg-sunken"
             }`}
           >
             {option.label}
@@ -98,13 +129,27 @@ export default function LocalSources({
         ))}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
+        {returnTo && (
+          <div className="file-toolbar bg-surface">
+            <ReturnToFinding returnTo={returnTo} />
+          </div>
+        )}
         {pageMissing && active?.id === "extracted" && (
-          <p
+          <Notice
             role="status"
-            className="shrink-0 border-b border-warning bg-warning-soft px-4 py-2 text-xs text-warning"
+            tone="warning"
+            className="shrink-0 rounded-none border-x-0 border-t-0"
           >
             Page {requestedPage} is not in the extracted text.
-          </p>
+          </Notice>
+        )}
+        {highlightQuote && (
+          <QuoteBar
+            quote={highlightQuote.quote}
+            found={
+              quoteFound?.key === highlightQuote.key ? quoteFound.found : null
+            }
+          />
         )}
         <div className="min-h-0 flex-1">
           {active && (
@@ -112,6 +157,11 @@ export default function LocalSources({
               key={active.id}
               markdown={active.markdown}
               scrollRequest={scrollRequest}
+              highlightQuote={highlightQuote}
+              onQuoteResult={(found) =>
+                highlightQuote &&
+                setQuoteFound({ key: highlightQuote.key, found })
+              }
             />
           )}
         </div>

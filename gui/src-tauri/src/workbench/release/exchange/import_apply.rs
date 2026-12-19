@@ -1,12 +1,19 @@
 //! Existing target resolution, blob staging, and transactional record import.
-use super::authority::{claim_status, evidence_status, note_status, record_body, stamp};
+//! Two questions about one object are the same when both values match as sent
+//! (fingerprints) at the same local revision, so bookkeeping such as evidence
+//! freshness never reopens a settled question. A new project's folder must not
+//! already belong to a project. New blobs take their stored names only while
+//! the import holds the write lock, just before it commits, and are removed
+//! again unless it commits; blobs that were already stored are never touched.
+use super::authority::{as_sent, claim_status, evidence_status, note_status, record_body, stamp};
 use super::conflicts::{taken, write_taken};
 use super::import_plan::{
-    local_artifact, media_kind, plan, remap_artifacts_by_hash, rewrite_ids, Plan,
+    conflicts_unchanged, local_artifact, media_kind, plan, remap_artifacts_by_hash, rewrite_ids,
+    Plan,
 };
 use super::package::extract_blobs_into;
 use super::types::{BlobEntry, ExchangeTarget, ImportExchangeRequest, ImportReport};
-use super::{err, hash_file, json_text, now, random_id, str_of, text};
+use super::{err, fingerprint, hash_file, json_text, now, random_id, str_of, text};
 use crate::workbench::research::{self, imported_mark};
 use crate::workbench::store::{CreateWorkspaceRequest, Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
@@ -30,6 +37,36 @@ pub fn import_exchange(
     apply(store, request, None)
 }
 
+/// New blobs this import stored. Unless the import commits, they are removed:
+/// nothing outside it could have referred to them yet.
+#[derive(Default)]
+struct PlacedBlobs(Vec<PathBuf>);
+
+impl Drop for PlacedBlobs {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once the import is planned, just before it takes the write lock.
+    pub(super) static BEFORE_WRITE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Changes whenever another connection commits to the store.
+fn data_version(conn: &rusqlite::Connection) -> WorkbenchResult<i64> {
+    conn.pragma_query_value(None, "data_version", |row| row.get(0))
+        .map_err(err)
+}
+
+/// The refusal when what the preview showed no longer holds.
+fn preview_again() -> WorkbenchError {
+    WorkbenchError::conflict("The package or target changed. Preview the import again.")
+}
+
 fn apply(
     store: &Store,
     request: ImportExchangeRequest,
@@ -38,18 +75,26 @@ fn apply(
     let blob_dir = store.root_path().join("blobs");
     std::fs::create_dir_all(&blob_dir).map_err(err)?;
     // Blobs stream into temporary files beside the store's own, checked as they
-    // arrive, and are kept below only once the import goes ahead.
+    // arrive, and take their stored names only as the import commits.
     let mut x = extract_blobs_into(&request.path, &blob_dir)?;
+    // The connection that takes the write lock. Its data version changes when
+    // any other connection commits, so an unchanged one at the lock means the
+    // store is still as planning read it.
+    let mut conn = store.connection()?;
+    let planned_version = data_version(&conn)?;
     // A new Workspace is saved with the import, so a failed one leaves nothing.
     let (workspace_id, mut new_workspace) = match &request.target {
         ExchangeTarget::ExistingWorkspace { workspace_id } => {
             let w = store.workspace(workspace_id)?;
             if w.archived_at.is_some() {
-                return Err(WorkbenchError::invalid("Restore this Workspace first"));
+                return Err(WorkbenchError::invalid(
+                    "This project is in Deleted projects. Restore it before importing into it.",
+                ));
             }
             (workspace_id.clone(), None)
         }
         ExchangeTarget::NewWorkspace { name, root } => {
+            refuse_used_folder(store, root.as_deref())?;
             let w = store.prepare_workspace(CreateWorkspaceRequest {
                 name: name.clone(),
                 root: root.clone(),
@@ -62,9 +107,7 @@ fn apply(
     let planned = plan(store, &x, Some(&workspace_id))?;
     if let Some(token) = expected {
         if planned.receipt(&x, &request.target)? != token {
-            return Err(WorkbenchError::conflict(
-                "The package or target changed. Preview the import again.",
-            ));
+            return Err(preview_again());
         }
     }
     let Plan {
@@ -72,9 +115,12 @@ fn apply(
         mut map,
         mut conflict_locals,
         update_revisions,
+        conflict_observed,
         ..
     } = planned;
     let mut blob_paths: HashMap<String, (PathBuf, String, u64)> = HashMap::new();
+    // Flushed staged blobs and the stored names they take just before commit.
+    let mut arriving: Vec<(tempfile::TempPath, PathBuf)> = Vec::new();
     for b in &x.manifest.blobs {
         let name = stored_name(b);
         let destination = blob_dir.join(&name);
@@ -87,33 +133,48 @@ fn apply(
                 )));
             }
         } else {
-            // Its hash was checked as it was written. The name is the hash, so
-            // renaming over a file that appeared meanwhile changes nothing, and
-            // a volume with no exclusive rename can still hold these.
             let path = staged.ok_or_else(|| {
                 WorkbenchError::invalid(format!("Package is missing blob {}", b.archive_path))
             })?;
             // Staged blobs are closed once written, so each is opened again,
-            // one at a time, to flush it before the rename.
+            // one at a time, to flush it before the write lock is taken.
             let file = std::fs::OpenOptions::new()
                 .write(true)
                 .open(&path)
                 .map_err(err)?;
             crate::safety::sync_file(&file).map_err(err)?;
-            let tmp = tempfile::NamedTempFile::from_parts(file, path);
-            crate::safety::persist_file(tmp, &destination).map_err(|e| err(e.error))?;
+            arriving.push((path, destination.clone()));
         }
         blob_paths.insert(
             b.archive_path.clone(),
             (destination, b.sha256.clone(), b.size_bytes),
         );
     }
-    let mut conn = store.connection()?;
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_WRITE.with(|hook| hook.borrow_mut().take()) {
+        hook();
+    }
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(err)?;
+    // Each question records the local copy as planned. With the write lock
+    // held it can no longer change, so if anything was saved since planning,
+    // a copy edited since stops the import here rather than being stored as
+    // the question's local side.
+    if data_version(&tx)? != planned_version
+        && !conflicts_unchanged(store, &workspace_id, &conflict_observed)?
+    {
+        return Err(preview_again());
+    }
     if let Some(workspace) = new_workspace.take() {
-        workspace.insert(&tx)?;
+        // The folder is the only unique field a researcher chooses.
+        workspace.insert(&tx).map_err(|error| {
+            if error.code == "storage_conflict" {
+                folder_in_use(None)
+            } else {
+                error
+            }
+        })?;
     }
     let import_id = random_id("exchange")?;
     let timestamp = now();
@@ -176,11 +237,26 @@ fn apply(
             // An open question belongs to one exact pair of values. Retire
             // obsolete proposals, leaving completed decisions and import history.
             if matches!(d.outcome.as_str(), "updated" | "identical" | "conflict") {
-                let local = conflict_locals
+                let current = conflict_locals
                     .get(&(d.kind.clone(), id.clone()))
-                    .map(Value::to_string);
-                tx.execute("DELETE FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state='open' AND import_id IN (SELECT id FROM exchange_imports WHERE workspace_id=?1 AND source_namespace=?4) AND (?5 IS NULL OR local_json<>?5 OR imported_json<>?6)",
-                    params![workspace_id,d.kind,id,x.manifest.source_namespace,local,value.to_string()]).map_err(err)?;
+                    .map(|local| question_key(&d.kind, local, &value));
+                let asked = recorded_questions(
+                    &tx,
+                    &workspace_id,
+                    &d.kind,
+                    &id,
+                    "open",
+                    &x.manifest.source_namespace,
+                )?;
+                for (question, key) in asked {
+                    if current.as_ref() != Some(&key) {
+                        tx.execute(
+                            "DELETE FROM exchange_conflicts WHERE id=?1 AND state='open'",
+                            [question],
+                        )
+                        .map_err(err)?;
+                    }
+                }
             }
             match d.outcome.as_str() {
                 "identical" => {
@@ -210,7 +286,17 @@ fn apply(
                         .unwrap_or(Value::Null);
                     // Already decided: the researcher kept this local value
                     // against this imported one.
-                    let decided: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state='kept_local' AND local_json=?4 AND imported_json=?5 AND import_id IN (SELECT id FROM exchange_imports WHERE source_namespace=?6))", params![workspace_id, d.kind, id, local.to_string(), value.to_string(),x.manifest.source_namespace], |r| r.get(0)).map_err(err)?;
+                    let key = question_key(&d.kind, &local, &value);
+                    let decided = recorded_questions(
+                        &tx,
+                        &workspace_id,
+                        &d.kind,
+                        &id,
+                        "kept_local",
+                        &x.manifest.source_namespace,
+                    )?
+                    .into_iter()
+                    .any(|(_, kept)| kept == key);
                     if decided {
                         continue;
                     }
@@ -427,7 +513,24 @@ fn apply(
         params![import_id, summary.to_string()],
     )
     .map_err(err)?;
+    // Its hash was checked as it was written, and the name is the hash, so a
+    // file that took the name meanwhile already holds these bytes and is left
+    // as it is, never removed with this import's own.
+    let mut placed = PlacedBlobs::default();
+    for (staged, destination) in arriving {
+        if destination.exists() {
+            continue;
+        }
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&staged)
+            .map_err(err)?;
+        let tmp = tempfile::NamedTempFile::from_parts(file, staged);
+        crate::safety::persist_file(tmp, &destination).map_err(|e| err(e.error))?;
+        placed.0.push(destination);
+    }
     tx.commit().map_err(err)?;
+    placed.0.clear();
     Ok(ImportReport {
         import_id,
         workspace_id,
@@ -443,6 +546,76 @@ fn apply(
 /// The verified hash names the stored file, and the package's own name is ignored:
 /// private blobs are found by name, so a name a package chose could stand in for
 /// content it does not hold. Only the suffix travels, as the file's type.
+/// The refusal for a new project whose folder already belongs to a project.
+pub(super) fn folder_in_use(owner: Option<&str>) -> WorkbenchError {
+    let project = owner.map_or_else(
+        || "a project".to_string(),
+        |name| format!("the project “{name}”"),
+    );
+    WorkbenchError::invalid(format!(
+        "That folder already belongs to {project}. Choose another folder, or open that project and import with Merge into this project."
+    ))
+}
+
+/// Refuses a new-project import into a folder that already has a project.
+pub(super) fn refuse_used_folder(store: &Store, root: Option<&str>) -> WorkbenchResult<()> {
+    let Some(root) = root.filter(|root| !root.trim().is_empty()) else {
+        return Ok(());
+    };
+    // A folder that cannot be resolved is refused by the project checks.
+    match store.workspace_for_folder(root) {
+        Ok(Some(owner)) => Err(folder_in_use(Some(&owner.name))),
+        _ => Ok(()),
+    }
+}
+
+/// What makes two questions about one object the same: both values as sent,
+/// and the local revision a decision is written against. Bookkeeping that
+/// fingerprints ignore, such as evidence freshness, never reopens a settled
+/// question or replaces an open one.
+type QuestionKey = (String, Option<i64>, String);
+
+fn question_key(kind: &str, local: &Value, imported: &Value) -> QuestionKey {
+    let revision = local["revision"].as_i64();
+    let (mut local, mut imported) = (local.clone(), imported.clone());
+    as_sent(kind, &mut local);
+    as_sent(kind, &mut imported);
+    (fingerprint(&local), revision, fingerprint(&imported))
+}
+
+/// This project's questions about one object from one sender, in `state`.
+fn recorded_questions(
+    tx: &rusqlite::Connection,
+    ws: &str,
+    kind: &str,
+    id: &str,
+    state: &str,
+    namespace: &str,
+) -> WorkbenchResult<Vec<(String, QuestionKey)>> {
+    let mut statement = tx
+        .prepare("SELECT id,local_json,imported_json FROM exchange_conflicts WHERE workspace_id=?1 AND object_kind=?2 AND object_id=?3 AND state=?4 AND import_id IN (SELECT id FROM exchange_imports WHERE workspace_id=?1 AND source_namespace=?5)")
+        .map_err(err)?;
+    let rows = statement
+        .query_map(params![ws, kind, id, state, namespace], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rows
+        .into_iter()
+        .map(|(question, local, imported)| {
+            let parse = |json: &str| serde_json::from_str(json).unwrap_or(Value::Null);
+            let key = question_key(kind, &parse(&local), &parse(&imported));
+            (question, key)
+        })
+        .collect())
+}
+
 fn stored_name(blob: &BlobEntry) -> String {
     let suffix = Path::new(&blob.archive_path)
         .extension()

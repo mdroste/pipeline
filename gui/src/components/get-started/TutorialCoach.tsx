@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { Button } from "../../ui";
 import { Icon } from "../../ui/icons";
+import Tooltip from "../../ui/Tooltip";
 import type { IconName } from "../../ui/icons";
 import { useTutorialSpotlight } from "./useTutorialSpotlight";
 
@@ -124,14 +125,15 @@ export default function TutorialCoach({
               <Icon name={icon} />
               {label}
             </span>
-            <button
-              type="button"
-              aria-label={closeLabel ?? "Close example"}
-              title={closeLabel ?? "Close tutorial"}
-              onClick={onClose}
-            >
-              <Icon name="close" />
-            </button>
+            <Tooltip label={closeLabel ?? "Close example"} side="bottom">
+              <button
+                type="button"
+                aria-label={closeLabel ?? "Close example"}
+                onClick={onClose}
+              >
+                <Icon name="close" />
+              </button>
+            </Tooltip>
           </header>
           <div
             className="review-tutorial-meter"

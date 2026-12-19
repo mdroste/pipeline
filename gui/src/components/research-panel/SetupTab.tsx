@@ -2,21 +2,52 @@ import {
   harnessDiagnostic,
   systemPromptNote,
 } from "../harness-editor/harnessCopy";
-import { conversationProvider } from "../../lib/workspaceProviders";
+import {
+  conversationProvider,
+  isApiProvider,
+} from "../../lib/workspaceProviders";
 import WorkspaceAssistantPresetForm from "../WorkspaceAssistantPresetForm";
+import {
+  accessLevel,
+  accessOptions,
+  savedAccessMode,
+  savedApprovalMode,
+} from "../workspace/conversationAccess";
 import YourWritingStatus from "./YourWritingStatus";
+import { useId } from "react";
+import { Button, Notice, Select } from "../../ui";
 import {
   compactAccessSummary,
   compactModuleSummary,
   describePreset,
 } from "../harness-editor/harnessHelpers";
-import { conversationClient } from "../../lib/workbench/conversationClient";
 import { harnessClient } from "../../lib/workbench/harnessClient";
 import { operation } from "./useResearchPanelController";
 import type { useResearchPanelController } from "./useResearchPanelController";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 
 type Panel = ReturnType<typeof useResearchPanelController>;
+
+/**
+ * The conversation's access in the words of the Access control under the
+ * message box, which is where it changes. It reads the same saved settings:
+ * the access mode and, for connections that ask, how requests are approved.
+ */
+export function accessWords(
+  overrides: Record<string, unknown>,
+  mode: "inspect" | "edit",
+): string {
+  const runtime = conversationProvider(overrides.runtime);
+  const approvals = !isApiProvider(runtime);
+  const level = accessLevel(
+    savedAccessMode(overrides) ?? mode,
+    savedApprovalMode(overrides.approvalMode, runtime),
+    approvals,
+  );
+  // The assistant's name appears only in a description, never in a label.
+  return accessOptions("", approvals).find((option) => option.level === level)!
+    .label;
+}
 type Props = Pick<
   Panel,
   "workspaceId" | "busy" | "act" | "patchSession" | "successor"
@@ -40,97 +71,57 @@ export default function SetupTab({
   settingsDisabled,
   onEditHarness,
 }: Props) {
+  const profileLabel = useId();
   return (
     <div className="space-y-4">
-      <label className="block">
-        <span className="text-xs font-medium">
-          Agent profile · This conversation
+      <div className="space-y-1">
+        <span id={profileLabel} className="text-xs font-medium">
+          Assistant profile · This conversation
         </span>
-        <select
+        <Select
+          labelledBy={profileLabel}
+          className="w-full"
           value={snapshot.session.presetId ?? "plain"}
           disabled={busy || settingsDisabled}
-          onChange={(event) => {
-            // React restores a controlled select before `act` resumes, so
-            // read the choice now.
-            const presetId = event.target.value;
+          onChange={(presetId) =>
             void act(async () => {
               await patchSession({ presetId });
-            });
-          }}
-          className="mt-1 w-full rounded border bg-white p-2 dark:bg-neutral-950"
-        >
-          {catalog.presets.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name}
-              {preset.builtIn ? "" : " · custom"}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p
-        data-testid="harness-summary"
-        className="text-xs text-gray-600 dark:text-neutral-300"
-      >
+            })
+          }
+          options={catalog.presets.map((preset) => ({
+            value: preset.id,
+            label: preset.name,
+            badge: preset.builtIn ? undefined : "Custom",
+          }))}
+        />
+      </div>
+      <p data-testid="harness-summary" className="text-xs text-ink-muted">
         {describePreset(effective.preset, catalog.modules)}
       </p>
-      <p
-        data-testid="system-prompt-note"
-        className="text-xs text-gray-600 dark:text-neutral-300"
-      >
+      <p data-testid="system-prompt-note" className="text-xs text-ink-muted">
         {systemPromptNote(
           effective.preset,
           conversationProvider(snapshot.session.overrides.runtime),
         )}
       </p>
       <YourWritingStatus effective={effective} />
-      <label className="block">
-        <span className="text-xs font-medium">Access mode</span>
-        <select
-          aria-label="Access mode"
-          value={
-            typeof snapshot.session.overrides.mode === "string"
-              ? snapshot.session.overrides.mode
-              : ""
-          }
-          disabled={busy || settingsDisabled}
-          onChange={(event) => {
-            const mode = event.target.value;
-            void act(async () => {
-              const latest = await conversationClient.sessionSnapshot(
-                snapshot.session.id,
-              );
-              const overrides = { ...latest.session.overrides };
-              if (mode) overrides.mode = mode;
-              else delete overrides.mode;
-              await patchSession({ overrides });
-            });
-          }}
-          className="mt-1 w-full rounded border bg-white p-2 dark:bg-neutral-950"
-        >
-          <option value="">
-            Use inherited ·{" "}
-            {effective.mode === "inspect" ? "Read only" : "Allow edits"}
-          </option>
-          <option value="inspect">Read only</option>
-          <option value="edit">Allow edits</option>
-        </select>
-      </label>
-      <p className="text-ui-meta text-gray-500">
+      <p className="text-ui-label">
+        Access: {accessWords(snapshot.session.overrides ?? {}, effective.mode)}.
+        Change it with Access below the message box.
+      </p>
+      <p className="text-ui-meta text-ink-muted">
         {compactAccessSummary(effective)} · {compactModuleSummary(effective)}
       </p>
       {successor && (
-        <p className="rounded border border-blue-200 bg-blue-50 p-2 text-xs text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+        <Notice tone="info">
           Your next message starts a new assistant session using the saved
           project context. Earlier messages remain visible.
-        </p>
+        </Notice>
       )}
       {effective.diagnostics.map((item) => (
-        <p
-          key={item}
-          className="rounded border border-warning bg-warning-soft p-2 text-xs text-warning"
-        >
+        <Notice key={item} tone="warning">
           {harnessDiagnostic(item)}
-        </p>
+        </Notice>
       ))}
       <WorkspaceAssistantPresetForm
         key={`${effective.preset.id}:${effective.preset.revision}`}
@@ -159,16 +150,11 @@ export default function SetupTab({
         }
       />
       {onEditHarness && (
-        <div className="border-t border-gray-200 pt-3 dark:border-neutral-800">
-          <button
-            type="button"
-            disabled={busy || settingsDisabled}
-            onClick={onEditHarness}
-            className="rounded border px-3 py-2 text-ui-label font-medium"
-          >
-            Manage agent profiles…
-          </button>
-          <p className="mt-1 text-ui-meta text-gray-500">
+        <div className="border-t border-line pt-3">
+          <Button disabled={busy || settingsDisabled} onClick={onEditHarness}>
+            Manage assistant profiles…
+          </Button>
+          <p className="mt-1 text-ui-meta text-ink-muted">
             Create profiles, view system prompts, and choose allowed tools.
           </p>
         </div>

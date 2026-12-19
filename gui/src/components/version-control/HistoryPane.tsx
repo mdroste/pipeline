@@ -3,11 +3,15 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import {
   Button,
   ContextMenu,
+  EmptyState,
   MenuGroups,
   MenuItem,
+  Notice,
   Spinner,
+  Tag,
   useContextMenu,
 } from "../../ui";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { copyText } from "../../lib/clipboard";
 import {
   commitUrl,
@@ -23,16 +27,6 @@ import {
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import DiffView from "./DiffView";
 import { FileName, StatusMark } from "./fileRows";
-
-const when = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-const format = (date: string, formatter: Intl.DateTimeFormat) => {
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? date : formatter.format(parsed);
-};
 
 function Detail({
   workspaceId,
@@ -69,17 +63,23 @@ function Detail({
   }, [workspaceId, sha, attempt]);
   if (failed)
     return (
-      <div className="vc-diff-message" role="alert">
-        <p>Couldn&rsquo;t read this commit: {failed}</p>
-        <Button onClick={() => setAttempt((count) => count + 1)}>
-          Try again
-        </Button>
-      </div>
+      <Notice
+        tone="error"
+        role="alert"
+        className="vc-notice"
+        action={
+          <Button size="sm" onClick={() => setAttempt((count) => count + 1)}>
+            Retry
+          </Button>
+        }
+      >
+        Couldn&rsquo;t read this commit. {failed}
+      </Notice>
     );
   if (!detail)
     return (
       <div className="vc-diff-message">
-        <Spinner label="Loading" />
+        <Spinner label="Loading commit…" />
       </div>
     );
   const [subject, ...body] = detail.message.split("\n");
@@ -93,7 +93,7 @@ function Detail({
             <p className="vc-commit-body">{body.join("\n").trim()}</p>
           )}
           <p>
-            {detail.author} · {format(detail.date, when)} ·{" "}
+            {detail.author} · {dateTimeLabel(detail.date) || detail.date} ·{" "}
             <code>{detail.sha.slice(0, 7)}</code>
           </p>
         </div>
@@ -287,19 +287,33 @@ export default function HistoryPane({
     <>
       <aside className="vc-list" aria-label="Commits">
         {loadError && (
-          <div className="vc-list-empty" role="alert">
-            <p>Couldn&rsquo;t read the history: {loadError}</p>
-            <Button onClick={() => void loadFirst()}>Try again</Button>
-          </div>
+          <Notice
+            tone="error"
+            role="alert"
+            className="vc-notice"
+            action={
+              <Button size="sm" onClick={() => void loadFirst()}>
+                Retry
+              </Button>
+            }
+          >
+            Couldn&rsquo;t read the history. {loadError}
+          </Notice>
         )}
         {commits === null ? (
           !loadError && (
             <div className="vc-diff-message">
-              <Spinner label="Loading" />
+              <Spinner label="Loading history…" />
             </div>
           )
         ) : commits.length === 0 ? (
-          <p className="vc-list-empty">No commits yet.</p>
+          <div className="vc-list-empty">
+            <EmptyState
+              compact
+              title="No commits yet."
+              description="Commit your changes to start the history."
+            />
+          </div>
         ) : (
           <ul className="vc-commits">
             {commits.map((commit) => (
@@ -316,17 +330,13 @@ export default function HistoryPane({
                 >
                   <span className="vc-commit-subject">{commit.subject}</span>
                   <span className="vc-commit-meta">
-                    {commit.author} · {format(commit.date, day)}
-                    {commit.unpushed && (
-                      <span className="vc-pill">Not pushed</span>
-                    )}
+                    {commit.author} · {relativeTime(commit.date) || commit.date}
+                    {commit.unpushed && <Tag>Not pushed</Tag>}
                     {commit.refs
                       .filter((name) => !name.includes("/"))
                       .slice(0, 2)
                       .map((name) => (
-                        <span key={name} className="vc-pill">
-                          {name}
-                        </span>
+                        <Tag key={name}>{name}</Tag>
                       ))}
                   </span>
                 </button>

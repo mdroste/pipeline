@@ -128,6 +128,35 @@ where
     .await
 }
 
+/// File work under the storage gate on a store the caller already holds, then
+/// one database phase. The gate spans both, so a storage move can't fall
+/// between files copied into private storage and the rows naming them. No
+/// database worker is held while files are read or copied; the caller bounds
+/// how many of these run at once (local jobs hold their queue slot).
+pub(crate) async fn run_gated_files_then_store<Q, T>(
+    store: Store,
+    work: impl FnOnce(&Store) -> WorkbenchResult<Q> + Send + 'static,
+    finish: impl FnOnce(&Store, Q) -> WorkbenchResult<T> + Send + 'static,
+) -> WorkbenchResult<T>
+where
+    Q: Send + 'static,
+    T: Send + 'static,
+{
+    let gate = DATABASE_GATE.read().await;
+    // The gate travels with the workers, so a dropped await can't release it
+    // mid-copy.
+    let worked = blocking(move || {
+        let value = work(&store)?;
+        Ok((store, gate, value))
+    })
+    .await?;
+    database(&DATABASE_WORKERS, move || {
+        let (store, _gate, value) = worked;
+        finish(&store, value)
+    })
+    .await
+}
+
 #[cfg(test)]
 #[path = "storage_phases_tests.rs"]
 mod tests;

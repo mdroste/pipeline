@@ -3,9 +3,11 @@ import {
   filterLogs,
   fmtClock,
   logText,
+  mixesCalls,
   parseRunLog,
   summarizeLogs,
 } from "./consolePresentation";
+import type { LogEntry } from "./reviewRuntimeTypes";
 
 const day = new Date(2026, 11, 4, 15, 30);
 
@@ -121,5 +123,32 @@ describe("filterLogs and logText", () => {
   it("copies lines with or without their times", () => {
     expect(logText(entries.slice(0, 2), false)).toBe("one\ntwo");
     expect(logText(entries.slice(0, 1), true)).toBe("[08:00:00] one");
+  });
+
+  it("names each line's call when the lines mix calls", () => {
+    expect(mixesCalls(entries.slice(0, 2))).toBe(false);
+    expect(mixesCalls(entries)).toBe(true);
+    expect(logText(entries, false)).toBe("A · one\nA · two\nB · three");
+    // A view that mixes calls keeps naming them when a search narrows it.
+    expect(logText(entries.slice(0, 2), false, true)).toBe("A · one\nA · two");
+    expect(
+      filterLogs(entries, "master", "all", "b").map((e) => e.line),
+    ).toEqual(["three"]);
+    expect(filterLogs(entries, 1, "all", "a")).toEqual([]);
+  });
+
+  it("leaves streaming previews out of every view", () => {
+    const live: LogEntry = {
+      ...entries[0],
+      line: "Writing response…",
+      response: { text: "1. A comment", state: "streaming" },
+    };
+    const done: LogEntry = {
+      ...live,
+      line: "Response received (12s)",
+      response: { text: "1. A comment", state: "complete" },
+    };
+    expect(filterLogs([live, done], "master", "all", "")).toEqual([done]);
+    expect(filterLogs([live, done], 1, "all", "")).toEqual([done]);
   });
 });

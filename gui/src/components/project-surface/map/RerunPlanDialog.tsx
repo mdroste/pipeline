@@ -25,6 +25,9 @@ import type {
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { profileFor } from "../ScriptRunControls";
 import OverviewDialog from "../OverviewDialog";
+import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
+import Spinner from "../../../ui/Spinner";
 
 type StepState = "waiting" | "running" | "completed" | "failed" | "skipped";
 interface Step {
@@ -111,7 +114,11 @@ export default function RerunPlanDialog({
         setSteps(found);
       })
       .catch(
-        (cause: unknown) => live && setError(workbenchErrorMessage(cause)),
+        (cause: unknown) =>
+          live &&
+          setError(
+            "Couldn't read what would run. " + workbenchErrorMessage(cause),
+          ),
       );
     return () => {
       live = false;
@@ -178,7 +185,9 @@ export default function RerunPlanDialog({
       } catch (cause) {
         failed = true;
         update(index, { state: "failed" });
-        setError(workbenchErrorMessage(cause));
+        setError(
+          `Couldn't run ${step.script}. ` + workbenchErrorMessage(cause),
+        );
       }
     }
     setRunning(false);
@@ -196,16 +205,12 @@ export default function RerunPlanDialog({
     >
       {/* Not `busy`: that would disable Stop with the rest of the dialog. */}
       {plan === undefined ? (
-        !error && (
-          <p role="status" className="text-xs">
-            Reading what would run…
-          </p>
-        )
+        !error && <Spinner label="Reading what would run…" />
       ) : plan === null ? (
-        <p role="status" className="text-xs">
-          No table or figure is behind its code or data, so there is nothing to
-          run.
-        </p>
+        <EmptyState
+          title="Nothing to run."
+          description="Every table and figure is up to date with its code and data."
+        />
       ) : (
         <div className="rerun-plan">
           <p>
@@ -218,8 +223,8 @@ export default function RerunPlanDialog({
           </p>
           {!plan.ordered && plan.steps.length > 1 && (
             <p className="rerun-warning">
-              Pipeline will not choose an order for you. Run the scripts from
-              their own files, or set the main script that runs them.
+              Pipeline won’t choose an order for you. Run the scripts from their
+              own files, or set the main script that runs them.
             </p>
           )}
           <ol aria-busy={running}>
@@ -247,7 +252,7 @@ export default function RerunPlanDialog({
                 ) : (
                   <p className="rerun-warning">
                     {step.profile
-                      ? "Its command could not be read."
+                      ? "Couldn't read its command."
                       : "No run is set up for it. Open the script and use Run… to set one up."}
                   </p>
                 )}
@@ -272,35 +277,28 @@ export default function RerunPlanDialog({
               {unauthorized.length === 1 ? "it" : "them"} as shown.
             </p>
           )}
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             {running ? (
-              <button
-                type="button"
-                className="ui-button"
+              <Button
                 onClick={() => {
                   stopping.current = true;
                 }}
               >
                 Stop after this script
-              </button>
+              </Button>
             ) : done ? (
-              <button type="button" className="ui-button" onClick={onClose}>
-                Close
-              </button>
+              <Button onClick={onClose}>Close</Button>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="ui-button ui-button--primary"
+                <Button onClick={onClose}>Cancel</Button>
+                <Button
+                  variant="primary"
                   disabled={!ready}
                   onClick={() => void run()}
                 >
                   {unauthorized.length ? "Authorize and run" : "Run"}{" "}
                   {steps.length === 1 ? "1 script" : `${steps.length} scripts`}
-                </button>
-                <button type="button" className="ui-button" onClick={onClose}>
-                  Cancel
-                </button>
+                </Button>
               </>
             )}
           </div>

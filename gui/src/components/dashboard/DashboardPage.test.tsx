@@ -1,5 +1,6 @@
 import { beforeEach, it, expect, vi, afterEach } from "vitest";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -13,6 +14,7 @@ import AddToDashboard from "./AddToDashboard";
 import { defaults, readLayout } from "./layout";
 import { router } from "../../lib/router";
 import { runRoute } from "./data";
+import { appEvents } from "../../lib/appEvents";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -182,9 +184,38 @@ it("opens a meeting brief on demand without visiting a project", async () => {
   await user.click(button("Remove from schedule"));
   expect(screen.queryByText("Coauthor call")).toBeNull();
 });
+it("keeps the meeting prep project through background refreshes", async () => {
+  const { user } = await mount();
+  await user.click(button(/Add meeting/));
+  await user.type(screen.getByLabelText("Meeting title"), "Seminar");
+  await user.click(screen.getByRole("combobox", { name: "Meeting project" }));
+  await user.click(screen.getByRole("option", { name: "No project" }));
+  fireEvent.change(screen.getByLabelText("Starts"), {
+    target: { value: "2033-05-05T09:30" },
+  });
+  await user.click(button("Add meeting"));
+  await user.click(button(/Seminar/));
+  const prep = screen.getByRole("combobox", { name: "Prepare for meeting" });
+  await user.click(prep);
+  await user.click(screen.getByRole("option", { name: "Prices" }));
+  expect(await screen.findByText("Update Table 3")).toBeVisible();
+  const reads = () =>
+    invoke.mock.calls.filter((c) => c[0] === "workbench_project_since").length;
+  const before = reads();
+
+  await act(async () => {
+    appEvents.emit("project-notes-changed", { workspaceId: "p0" });
+  });
+
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  expect(
+    screen.getByRole("combobox", { name: "Prepare for meeting" }),
+  ).toHaveTextContent("Prices");
+  expect(screen.getByText("Update Table 3")).toBeVisible();
+});
 it("connects an issue list for the session without persisting the source link", async () => {
   const { user } = await mount();
-  await user.click(button("Connections"));
+  await fromMenu(user, "Show sources");
   const address = "https://github.com/team/paper";
   fireEvent.change(screen.getByLabelText("Source link"), {
     target: { value: address },
@@ -214,7 +245,7 @@ it("leaves an unreadable plan intact while loading the rest of the view", async 
   localStorage.setItem(key + ".plan", "broken");
   await mount();
   expect(screen.getByRole("alert")).toHaveTextContent(
-    /Could not read the local schedule/,
+    /Couldn.t read the local schedule/,
   );
   expect(localStorage.getItem(key + ".plan")).toBe("broken");
 });
@@ -238,6 +269,14 @@ it("creates an action item in a chosen project via the native operation", async 
     }),
   );
 });
+/** Open the header's "⋯" menu and choose an item. */
+const fromMenu = async (
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) => {
+  await user.click(button("Dashboard options"));
+  await user.click(screen.getByRole("menuitem", { name }));
+};
 const mount = async () => {
   const onConversation = vi.fn();
   const view = render(<DashboardPage onConversation={onConversation} />);
@@ -266,7 +305,7 @@ it("reads lightweight sources and opens the owning conversation and discovery ru
 });
 it("shares commit entries across projects and distinguishes account allowance from review totals", async () => {
   const { user } = await mount();
-  await user.click(screen.getByRole("radio", { name: "Activity" }));
+  await user.click(screen.getByRole("tab", { name: "Activity" }));
   await screen.findByText("Update Table 3");
   await waitFor(() =>
     expect(screen.getByText(/Prices, Credit · Lisa/)).toBeVisible(),
@@ -283,12 +322,12 @@ it("reorders and duplicates cards, cancels changes, and restores the saved view"
   await user.click(button("Remove Schedule"));
   await user.click(button("Cancel"));
   expect(screen.getByText("Repeat checks")).toBeVisible();
-  await user.click(button("Duplicate view"));
+  await fromMenu(user, "Duplicate view");
   const input = screen.getByRole("textbox", { name: "View name" });
   await user.clear(input);
   await user.type(input, "Monday");
   await user.click(button("Move Schedule earlier"));
-  await user.click(screen.getByRole("combobox", { name: "Add module" }));
+  await user.click(screen.getByRole("combobox", { name: "Add section" }));
   await user.click(screen.getByRole("option", { name: "Conversations" }));
   await user.click(button("Save layout"));
   expect(screen.getAllByRole("region", { name: "Conversations" })).toHaveLength(
@@ -304,7 +343,10 @@ it("reorders and duplicates cards, cancels changes, and restores the saved view"
   ]);
   view.unmount();
   render(<DashboardPage onConversation={vi.fn()} />);
-  expect(await screen.findByRole("radio", { name: "Monday" })).toBeChecked();
+  expect(await screen.findByRole("tab", { name: "Monday" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 it("saves the No project list and query and keeps it pinned through project switches", async () => {
   const add = render(
@@ -398,4 +440,132 @@ it("does not silently fall back to all projects when a saved scope disappears", 
   expect(invoke.mock.calls.map((c) => c[0])).not.toContain(
     "workbench_conversation_index",
   );
+});
+it("names a deleted project instead of showing its ID", async () => {
+  const gone = "7b0c4d1e-5f2a-4c3b-9d8e-1a2b3c4d5e6f";
+  const data = defaults();
+  data.views[0].projects = [gone];
+  data.views[0].tiles = data.views[0].tiles.map((t) =>
+    t.kind === "chats" ? { ...t, scope: gone } : t,
+  );
+  localStorage.setItem(key, JSON.stringify(data));
+  render(<DashboardPage onConversation={vi.fn()} />);
+  await screen.findByText(/Some selected projects are unavailable/);
+  expect(
+    screen.getByRole("combobox", { name: "Dashboard projects" }),
+  ).toHaveTextContent("Unavailable project");
+  expect(
+    screen.getByRole("combobox", { name: "Conversations scope" }),
+  ).toHaveTextContent("Unavailable project");
+  expect(document.body).not.toHaveTextContent(gone);
+});
+it("moves focus into the layout editor and back to Customize", async () => {
+  const { user } = await mount();
+  await user.click(button("Customize"));
+  expect(screen.getByRole("textbox", { name: "View name" })).toHaveFocus();
+  await user.click(button("Cancel"));
+  expect(button("Customize")).toHaveFocus();
+
+  await fromMenu(user, "New view");
+  const name = screen.getByRole("textbox", { name: "View name" });
+  expect(name).toHaveFocus();
+  await user.clear(name);
+  await user.type(name, "Grants");
+  await user.click(screen.getByRole("combobox", { name: "Add section" }));
+  await user.click(screen.getByRole("option", { name: "Conversations" }));
+  await user.click(button("Save layout"));
+  expect(button("Customize")).toHaveFocus();
+});
+it("refreshes on return at most once a minute and reads allowances at most every five minutes", async () => {
+  const { user } = await mount();
+  await user.click(screen.getByRole("tab", { name: "Activity" }));
+  expect(await screen.findByText("68% left")).toBeVisible();
+  const count = (command: string) =>
+    invoke.mock.calls.filter((c) => c[0] === command).length;
+  const reads = () => ({
+    history: count("list_runs"),
+    claude: count("workbench_claude_rate_limits"),
+  });
+  await waitFor(() => expect(reads().history).toBeGreaterThan(0));
+  const start = reads();
+  const realNow = Date.now();
+  let later = 0;
+  const now = vi.spyOn(Date, "now").mockImplementation(() => realNow + later);
+  const focus = () =>
+    act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+  try {
+    // Switching back right away leaves every tile as it is.
+    later = 30_000;
+    await focus();
+    expect(reads()).toEqual(start);
+    // After a minute, data reads again, but allowances wait longer.
+    later = 61_000;
+    await focus();
+    await waitFor(() => expect(reads().history).toBe(start.history + 1));
+    expect(reads().claude).toBe(start.claude);
+    later = 5 * 60_000 + 1_000;
+    await focus();
+    await waitFor(() => expect(reads().claude).toBe(start.claude + 1));
+    // Refresh reads everything at once.
+    const before = reads();
+    await fromMenu(user, "Refresh");
+    await waitFor(() =>
+      expect(reads()).toEqual({
+        history: before.history + 1,
+        claude: before.claude + 1,
+      }),
+    );
+  } finally {
+    now.mockRestore();
+  }
+});
+it("refreshes once for a burst of conversation events", async () => {
+  const { user } = await mount();
+  await user.click(screen.getByRole("tab", { name: "Activity" }));
+  expect(await screen.findByText("68% left")).toBeVisible();
+  const reads = () => invoke.mock.calls.filter((c) => c[0] === "list_runs");
+  await waitFor(() => expect(reads().length).toBeGreaterThan(0));
+  const before = reads().length;
+  const claude = () =>
+    invoke.mock.calls.filter((c) => c[0] === "workbench_claude_rate_limits")
+      .length;
+  const allowances = claude();
+  act(() => {
+    appEvents.emit("conversations-changed", {});
+    appEvents.emit("project-notes-changed", { workspaceId: "p0" });
+    appEvents.emit("conversations-changed", {});
+  });
+  expect(reads()).toHaveLength(before);
+  await waitFor(() => expect(reads()).toHaveLength(before + 1));
+  await act(() => new Promise((done) => setTimeout(done, 600)));
+  expect(reads()).toHaveLength(before + 1);
+  expect(claude()).toBe(allowances);
+});
+it("keeps saved views as tabs however many there are and shows the date under the title", async () => {
+  const data = defaults();
+  expect(data.views.map((v) => v.name)).toEqual([
+    "Today",
+    "Activity",
+    "Automations",
+  ]);
+  for (const name of ["Grant applications and reports", "Teaching", "Refs"])
+    data.views.push({ id: name, name, projects: [], tiles: [] });
+  localStorage.setItem(key, JSON.stringify(data));
+  const { user } = await mount();
+  expect(screen.getAllByRole("tab")).toHaveLength(6);
+  expect(screen.queryByRole("combobox", { name: "Saved views" })).toBeNull();
+  expect(
+    screen.getByText(
+      new Date().toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      }),
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Teaching" }));
+  expect(readLayout(key).active).toBe("Teaching");
+  expect(screen.getByRole("tabpanel", { name: "Teaching" })).toBeVisible();
 });

@@ -1,41 +1,62 @@
-import {
-  BatchReadinessError,
-  prepareBatchDocuments,
-} from "../../lib/batchReview";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   normalizeAuthorNote,
   authorNoteLength,
   AUTHOR_NOTE_MAX_CHARS,
 } from "../../lib/authorNote";
 import { router } from "../../lib/router";
-import { appClient } from "../../lib/appClient";
-import { settingsClient } from "../../lib/settingsClient";
-import {
-  needsReviewTeam,
-  primaryReview,
-  withoutCombiningOverride,
-} from "../../lib/reviewTeam";
-import {
-  configForRunPreview,
-  type PendingRun,
-  type PreparedLaunch,
-} from "../../lib/appRunPreparation";
+import type { PendingRun, PreparedLaunch } from "../../lib/appRunPreparation";
 import type { PrimaryInputSelection } from "../../lib/workflowTypes";
 import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
-import type { ExecutionPlanStage } from "../../lib/pipelineHelpers";
+import type { DepsReport } from "../../lib/settingsTypes";
 import { notify } from "../../components/DialogService";
 import type { usePipeline } from "../usePipeline";
 import { confirmRerunRequirements } from "./rerunRequirements";
 import type { ReviewSetup } from "./useReviewSetup";
 import type { AppNavigation } from "./useAppNavigation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { rememberBatch } from "../../lib/reviewBatch";
+import { confirmationReasons } from "../../components/review-setup/estimateSummary";
+import {
+  BatchReadinessError,
+  draftSignature,
+  estimableDraft,
+  prepareReviewPlan,
+  snapshotSignature,
+} from "./reviewLaunchPlan";
 
 type ReviewQueue = Pick<
   ReturnType<typeof usePipeline>,
   "enqueue" | "enqueueBatch" | "enqueueRerun"
 >;
+
+/** The quiet estimate behind New review's summary bar, for one draft. */
+export type ReviewEstimate =
+  | { status: "preparing"; key: string }
+  | { status: "blocked"; key: string; readiness: DepsReport }
+  | { status: "failed"; key: string; message: string };
+
+/** What New review needs to show the estimate, Review details, and Start. */
+export interface ReviewLaunchSummary {
+  /** The plan prepared for the current draft, if any. */
+  prepared: PreparedLaunch | null;
+  /** The estimate in progress or what stopped it, for the current draft. */
+  estimate: ReviewEstimate | null;
+  /** Set while the current draft can be estimated without asking anything. */
+  estimateKey: string | null;
+  onEstimate: () => void;
+  onShowReadiness: () => void;
+  detailsOpen: boolean;
+  /** Review details opened to confirm this start. */
+  confirming: boolean;
+  /** Why the prepared start needs confirming in Review details. */
+  confirmReasons: string[];
+  onDetails: () => void;
+  onCloseDetails: () => void;
+  onStartPrepared: () => void;
+  onEditAuthorNote: () => void;
+}
 
 /** A launch that failed after the workflow setup loaded. When run options
  *  were filled in, they are kept so the options can reopen with them. */
@@ -66,6 +87,8 @@ export function useReviewLaunch(
     setInputSelection,
     inputMode,
     runConfigLoading,
+    runConfigError,
+    runProfile,
     runProfileConfigSnapshotId,
     parallelOverrides,
     setParallelOverrides,
@@ -80,11 +103,46 @@ export function useReviewLaunch(
     setPendingRun,
     setSelectionKey,
   } = setup;
-  const [runPlans, setRunPlans] = useState<
-    Record<string, ExecutionPlanStage[]>
-  >({});
   const [preparingRun, setPreparingRun] = useState(false);
-  const [runPreview, setRunPreview] = useState<PreparedLaunch | null>(null);
+  // The plan prepared for a draft, with that draft's signature. The summary
+  // bar shows it, Review details lists it, and Start review starts it while
+  // the draft still matches.
+  const [prepared, setPrepared] = useState<{
+    launch: PreparedLaunch;
+    key: string;
+  } | null>(null);
+  const runPreview = prepared?.launch ?? null;
+  const [estimate, setEstimate] = useState<ReviewEstimate | null>(null);
+  const [details, setDetails] = useState({ open: false, confirm: false });
+  const estimateRequest = useRef(0);
+  const reviewDraft = {
+    runProfile,
+    runConfigLoading,
+    runConfigError,
+    inputMode,
+    paperPath,
+    inputSelection,
+    parallelOverrides,
+    authorNote,
+    matchWriting,
+    setupInputs,
+  };
+  const signature = draftSignature(reviewDraft);
+  const estimateKey =
+    estimableDraft(reviewDraft) && !preparingRun ? signature : null;
+  const signatureRef = useRef(signature);
+  signatureRef.current = signature;
+  const estimateKeyRef = useRef(estimateKey);
+  estimateKeyRef.current = estimateKey;
+  // A reloaded setup (Settings, connections, the design) can change what the
+  // last plan said, so neither it nor a stopped estimate stays current.
+  useEffect(() => {
+    estimateRequest.current += 1;
+    setEstimate(null);
+    setPrepared((current) => (details.open ? current : null));
+    // Only a reload clears; opening details must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runProfile]);
   // Separate from the setup error: a refused launch leaves the workflow
   // usable, so it neither blocks Start review nor discards entered values.
   const [launchError, setLaunchError] = useState<LaunchFailure | null>(null);
@@ -198,6 +256,9 @@ export function useReviewLaunch(
   ) => {
     if (launchActive.current) return;
     launchActive.current = true;
+    // A quiet estimate still on its way must not replace this plan.
+    estimateRequest.current += 1;
+    const key = snapshotSignature(snapshot, parallelOverrides, extraInputs);
     if (extraInputs) setSetupInputs(extraInputs);
     if (variables || extraInputs)
       optionDraft.current = {
@@ -208,105 +269,35 @@ export function useReviewLaunch(
     setLaunchError(null);
     setPreparingRun(true);
     try {
-      // Read the editable profile immediately before asking the backend to
-      // bind the immutable execution snapshot. If the active profile changed,
-      // the expected fingerprint below rejects the launch rather than showing
-      // a preview for mixed configurations.
-      // A fast preview can beat the inspector's initial settings read. Fetch
-      // its default model alongside the editable profile when needed.
-      const [config, defaults] = await Promise.all([
-        workflowProfileClient.config(),
-        needsReviewTeam(parallelOverrides) ? settingsClient.load() : null,
-      ]);
-      const modelOverrides = defaults
-        ? primaryReview(defaults.settings, parallelOverrides)
-        : withoutCombiningOverride(parallelOverrides);
-      if (snapshot.inputSelection?.interpretation === "batch") {
-        let paths = snapshot.inputSelection.paths;
-        if (snapshot.inputSelection.selectionKind === "folder") {
-          paths = await appClient.inputFiles(snapshot.inputSelection.paths[0]);
-        }
-        if (paths.length === 0) {
-          throw new Error(
-            "No PDF, LaTeX, Word, or PowerPoint documents were found in the selected folder.",
-          );
-        }
-        const batchDocuments = await prepareBatchDocuments(paths, (paperPath) =>
-          appClient.executionPlan({
-            authorNote: snapshot.authorNote ?? null,
-            matchWriting: snapshot.matchWriting === true,
-            variables: variables ?? null,
-            extraInputs: extraInputs ?? null,
-            expectedProfileConfigSnapshotId: snapshot.profileConfigSnapshotId,
-            diff: false,
-            paperPath,
-            inputInterpretation: "document",
-            ...(modelOverrides ? { runParallelOverrides: modelOverrides } : {}),
-          }),
-        );
-        const plan = batchDocuments[0].plan;
-        setRunPreview({
-          snapshot,
-          variables,
-          extraInputs,
-          plan,
-          config: configForRunPreview(
-            config,
-            plan.parallelAgents ?? [],
-            modelOverrides,
-            plan.mergeAgent,
-            plan.sequentialAgent,
-          ),
-          parallelOverrides: modelOverrides,
-          batchDocuments,
-        });
-        return;
-      }
-      const plan = await appClient.executionPlan({
-        authorNote: snapshot.authorNote ?? null,
-        matchWriting: snapshot.matchWriting === true,
-        variables: variables ?? null,
-        extraInputs: extraInputs ?? null,
-        expectedProfileConfigSnapshotId: snapshot.profileConfigSnapshotId,
-        diff: false,
-        paperPath: snapshot.paperPath,
-        inputInterpretation: snapshot.inputSelection?.interpretation ?? null,
-        ...(modelOverrides ? { runParallelOverrides: modelOverrides } : {}),
-      });
-      // A launch probes only the selected providers. Keep the full setup
-      // report for the model picker unless we need to explain a blocker.
-      if (!plan.readiness.ready) {
-        setDepsReport(plan.readiness);
+      const result = await prepareReviewPlan(
+        snapshot,
+        parallelOverrides,
+        variables,
+        extraInputs,
+      );
+      if (result.kind === "blocked") {
+        setDepsReport(result.readiness);
         setDepsScope("review");
         setShowDeps(true);
         return;
       }
-      setRunPreview({
-        snapshot,
-        variables,
-        extraInputs,
-        plan,
-        config: configForRunPreview(
-          config,
-          plan.parallelAgents ?? [],
-          modelOverrides,
-          plan.mergeAgent,
-          plan.sequentialAgent,
-        ),
-        parallelOverrides: modelOverrides,
-      });
+      // The researcher has not seen this estimate yet: Review details opens
+      // with the start in its footer.
+      setPrepared({ launch: result.prepared, key });
+      setEstimate(null);
+      setDetails({ open: true, confirm: true });
     } catch (error) {
       if (error instanceof BatchReadinessError) {
         setDepsReport(error.readiness);
         setShowDeps(true);
         setDepsScope("review");
-        setLaunchError({ message: error.message });
+        setLaunchError({
+          message: `Couldn't prepare the reviews. ${error.message}`,
+        });
         return;
       }
       await rejectLaunch(
-        `The review plan could not be prepared: ${workbenchErrorMessage(
-          error,
-        )}`,
+        `Couldn't prepare the review. ${workbenchErrorMessage(error)}`,
         snapshot,
         variables,
         extraInputs,
@@ -317,75 +308,144 @@ export function useReviewLaunch(
     }
   };
 
+  /** Prepare the current draft quietly for the summary bar's estimate. */
+  const prepareEstimate = async () => {
+    const key = estimateKeyRef.current;
+    if (!key || !runProfile || launchActive.current) return;
+    const request = ++estimateRequest.current;
+    setEstimate({ status: "preparing", key });
+    const slots = runProfile.inputSlots.length > 0;
+    const snapshot: PendingRun = {
+      ...runProfile,
+      paperPath: inputMode === "none" ? "" : (paperPath ?? ""),
+      inputSelection,
+      authorNote: normalizeAuthorNote(authorNote),
+      matchWriting: matchWriting && runProfile.matchWritingAvailable === true,
+    };
+    try {
+      const result = await prepareReviewPlan(
+        snapshot,
+        parallelOverrides,
+        slots ? {} : undefined,
+        slots ? setupInputs : undefined,
+      );
+      if (request !== estimateRequest.current) return;
+      if (result.kind === "blocked") {
+        setEstimate({ status: "blocked", key, readiness: result.readiness });
+        return;
+      }
+      setPrepared({ launch: result.prepared, key });
+      setEstimate(null);
+    } catch (error) {
+      if (request !== estimateRequest.current) return;
+      setEstimate({
+        status: "failed",
+        key,
+        message: workbenchErrorMessage(error),
+      });
+    }
+  };
+
   const startPreparedLaunch = async () => {
-    const prepared = runPreview;
-    if (!prepared || launchActive.current) return;
+    const current = prepared;
+    if (!current || launchActive.current) return;
+    // The draft changed after this plan was prepared: prepare it again.
+    if (current.key !== signatureRef.current) {
+      setDetails({ open: false, confirm: false });
+      await handleGenerate();
+      return;
+    }
+    const preparedLaunch = current.launch;
     launchActive.current = true;
-    // Keep the preview visible in its queueing state until the run has a key.
+    // Keep the details visible in their starting state until the run has a key.
     setPreparingRun(true);
     try {
-      const overrides = prepared.parallelOverrides
-        ? { runParallelOverrides: prepared.parallelOverrides }
+      const overrides = preparedLaunch.parallelOverrides
+        ? { runParallelOverrides: preparedLaunch.parallelOverrides }
         : {};
       // Every document becomes its own queued review; they start as slots
       // free up and each stays reachable from the sidebar.
-      const queued = prepared.batchDocuments
+      const queued = preparedLaunch.batchDocuments
         ? await enqueueBatch({
-            authorNote: prepared.snapshot.authorNote ?? null,
-            matchWriting: prepared.snapshot.matchWriting === true,
-            paths: prepared.batchDocuments.map((doc) => doc.path),
-            expectedProfileSnapshotId: prepared.plan.profileSnapshotId,
-            variables: prepared.variables ?? null,
-            extraInputs: prepared.extraInputs ?? null,
+            authorNote: preparedLaunch.snapshot.authorNote ?? null,
+            matchWriting: preparedLaunch.snapshot.matchWriting === true,
+            paths: preparedLaunch.batchDocuments.map((doc) => doc.path),
+            expectedProfileSnapshotId: preparedLaunch.plan.profileSnapshotId,
+            variables: preparedLaunch.variables ?? null,
+            extraInputs: preparedLaunch.extraInputs ?? null,
             expectedProfileConfigSnapshotId:
-              prepared.plan.profileConfigSnapshotId,
-            reviewHandoffId: prepared.snapshot.inputSelection?.reviewHandoffId,
+              preparedLaunch.plan.profileConfigSnapshotId,
+            reviewHandoffId:
+              preparedLaunch.snapshot.inputSelection?.reviewHandoffId,
             ...overrides,
           })
         : [
             await enqueue({
-              authorNote: prepared.snapshot.authorNote ?? null,
-              matchWriting: prepared.snapshot.matchWriting === true,
-              paperPath: prepared.snapshot.paperPath,
+              authorNote: preparedLaunch.snapshot.authorNote ?? null,
+              matchWriting: preparedLaunch.snapshot.matchWriting === true,
+              paperPath: preparedLaunch.snapshot.paperPath,
               inputInterpretation:
-                prepared.snapshot.inputSelection?.interpretation ?? null,
+                preparedLaunch.snapshot.inputSelection?.interpretation ?? null,
               diff: false,
-              variables: prepared.variables ?? null,
-              extraInputs: prepared.extraInputs ?? null,
-              expectedProfileSnapshotId: prepared.plan.profileSnapshotId,
+              variables: preparedLaunch.variables ?? null,
+              extraInputs: preparedLaunch.extraInputs ?? null,
+              expectedProfileSnapshotId: preparedLaunch.plan.profileSnapshotId,
               reviewHandoffId:
-                prepared.snapshot.inputSelection?.reviewHandoffId,
+                preparedLaunch.snapshot.inputSelection?.reviewHandoffId,
               ...overrides,
             }),
           ];
       noteEditPreview.current = null;
       optionDraft.current = null;
-      setRunPlans((plans) => {
-        const next = { ...plans };
-        queued.forEach((run, index) => {
-          next[run.key] = (
-            prepared.batchDocuments?.[index]?.plan ?? prepared.plan
-          ).stages;
+      setPrepared(null);
+      setDetails({ open: false, confirm: false });
+      if (preparedLaunch.batchDocuments)
+        rememberBatch({
+          keys: queued.map((run) => run.key),
+          startedAt: Date.now(),
         });
-        return next;
-      });
-      setRunPreview(null);
-      // Open the new review unless the user moved on while it was queued.
-      const current = router.route;
-      if (queued[0] && current.page === "main" && !current.runKey)
-        router.apply({ page: "main", runKey: queued[0].key });
+      // Open the new review, or the batch's progress, unless the user moved
+      // on while it was queued.
+      const route = router.route;
+      if (queued[0] && route.page === "main" && !route.runKey)
+        router.apply(
+          preparedLaunch.batchDocuments
+            ? { page: "batch" }
+            : { page: "main", runKey: queued[0].key },
+        );
     } catch (error) {
-      setRunPreview(null);
+      setPrepared(null);
+      setDetails({ open: false, confirm: false });
       await rejectLaunch(
-        `The review could not be queued: ${workbenchErrorMessage(error)}`,
-        prepared.snapshot,
-        prepared.variables,
-        prepared.extraInputs,
+        `Couldn't queue the review. ${workbenchErrorMessage(error)}`,
+        preparedLaunch.snapshot,
+        preparedLaunch.variables,
+        preparedLaunch.extraInputs,
       );
     } finally {
       launchActive.current = false;
       setPreparingRun(false);
     }
+  };
+
+  /** Start review: start the plan the summary bar describes, confirm it in
+   *  Review details when it needs a second look, or prepare it first. */
+  const handleStart = async () => {
+    const current = prepared?.key === signature ? prepared.launch : null;
+    if (current && !launchActive.current) {
+      const reasons = confirmationReasons(
+        current.batchDocuments?.map((document) => document.plan) ?? [
+          current.plan,
+        ],
+      );
+      if (reasons.length > 0 && !(details.open && details.confirm)) {
+        setDetails({ open: true, confirm: true });
+        return;
+      }
+      await startPreparedLaunch();
+      return;
+    }
+    await handleGenerate();
   };
 
   const handleGenerate = async () => {
@@ -524,7 +584,10 @@ export function useReviewLaunch(
     setAuthorNoteFocusKey(0);
     setPaperPath(null);
     setInputSelection(null);
-    setRunPreview(null);
+    estimateRequest.current += 1;
+    setPrepared(null);
+    setEstimate(null);
+    setDetails({ open: false, confirm: false });
     clearHistorySourceSelection();
     setPendingRun(null);
     setLaunchError(null);
@@ -540,7 +603,7 @@ export function useReviewLaunch(
       const run = await enqueueRerun(runId, { onlyFailed, ...confirmed });
       await openRun(run.key);
     } catch (error) {
-      notify(`The re-run could not be queued: ${workbenchErrorMessage(error)}`);
+      notify(`Couldn't queue the re-run. ${workbenchErrorMessage(error)}`);
     }
   };
 
@@ -565,31 +628,61 @@ export function useReviewLaunch(
         ? { ...matchingDraft, message: undefined }
         : null;
 
+  const current = prepared?.key === signature ? prepared.launch : null;
+  const summary: ReviewLaunchSummary = {
+    prepared: current,
+    estimate: estimate?.key === signature ? estimate : null,
+    estimateKey,
+    onEstimate: () => void prepareEstimate(),
+    onShowReadiness: () => {
+      if (estimate?.status !== "blocked") return;
+      setDepsReport(estimate.readiness);
+      setDepsScope("review");
+      setShowDeps(true);
+    },
+    detailsOpen: details.open,
+    confirming: details.open && details.confirm,
+    confirmReasons: current
+      ? confirmationReasons(
+          current.batchDocuments?.map((document) => document.plan) ?? [
+            current.plan,
+          ],
+        )
+      : [],
+    onDetails: () => {
+      setDetails({ open: true, confirm: false });
+      if (
+        estimateKey &&
+        !current &&
+        estimate?.key !== estimateKey &&
+        !launchActive.current
+      )
+        void prepareEstimate();
+    },
+    onCloseDetails: () => {
+      noteEditPreview.current = null;
+      setDetails({ open: false, confirm: false });
+    },
+    onStartPrepared: () => void startPreparedLaunch(),
+    onEditAuthorNote: () => {
+      noteEditPreview.current = runPreview;
+      setDetails({ open: false, confirm: false });
+      setAuthorNoteFocusKey((key) => key + 1);
+    },
+  };
+
   return {
     preparingRun,
-    runPreview,
-    backFromPreview: () => {
-      noteEditPreview.current = null;
-      // File-only designs collect their inputs directly on the setup page.
-      if (runPreview?.snapshot.variables.length)
-        setPendingRun(runPreview.snapshot);
-      setRunPreview(null);
-    },
+    summary,
     launchError: launchError?.message ?? null,
     launchRetry,
     clearLaunchError: () => setLaunchError(null),
     launch,
+    handleStart,
     startPreparedLaunch,
-    editPreviewAuthorNote: () => {
-      noteEditPreview.current = runPreview;
-      setRunPreview(null);
-      setAuthorNoteFocusKey((key) => key + 1);
-    },
-    handleGenerate,
     handleWorkspaceReviewHandoff,
     handleNewRun,
     rerunReview,
     openRun,
-    runPlans,
   };
 }

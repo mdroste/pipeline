@@ -1,5 +1,7 @@
-//! A pass copies stored files within its budget and remembers each as it
-//! lands, and a computer that received files never reads them to export them.
+//! The copying before a pass copies stored files within its budget and
+//! remembers each as it lands; the pass itself reads no file. A computer that
+//! received files never reads them to export them, and refuses a received
+//! source folder whose names macOS or Windows would treat as one.
 use super::super::tests::{seed, Device};
 use super::super::{cycle, export_files, records, status, ResolveRequest};
 use super::*;
@@ -87,6 +89,7 @@ fn files_copied_before_a_failed_pass_stay_remembered() {
     let a = Device::new(folder.path(), "A");
     seed(&a);
     add_artifact(&a, "figure", b"copied before the pass failed");
+    export_files(&a.store).unwrap();
     // A stale conflict choice fails the pass after its files were copied.
     let error = cycle(
         &a.store,
@@ -213,4 +216,186 @@ fn nothing_is_copied_ahead_while_sync_is_unset_or_paused() {
     export_files(&a.store).unwrap();
     assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 0);
     assert_eq!(fs::read_dir(root(&a).join("blobs")).unwrap().count(), 0);
+}
+
+/// The pass holds the database and every conversation, so it copies nothing
+/// that the copying before it left for later: those records wait.
+#[test]
+fn a_pass_reads_no_file_that_was_not_copied_ahead() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    for id in ["one", "three", "two"] {
+        add_artifact(&a, id, id.repeat(10_000).as_bytes());
+    }
+    // The copying ahead has room for the first two files only.
+    let connection = a.store.connection().unwrap();
+    let mut exporter = Exporter::new(&a.store, &root(&a)).unwrap();
+    exporter.spent = MAX_EXPORT_BYTES - 100_000;
+    records::export_files(&mut exporter, &connection).unwrap();
+    drop(connection);
+    assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 2);
+
+    let result = cycle(&a.store, json!({}), None).unwrap();
+    assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 2);
+    let two = super::super::protocol::digest("two".repeat(10_000).as_bytes());
+    assert!(!root(&a).join("blobs").join(&two).exists());
+    // Routine catching up is progress, not a problem needing attention.
+    assert!(result.pending.is_empty(), "{:?}", result.pending);
+    assert!(
+        result
+            .progress
+            .iter()
+            .any(|p| p.contains("1 records will sync once their files are copied")),
+        "{:?}",
+        result.progress
+    );
+    assert_eq!(
+        count(
+            &a,
+            "SELECT COUNT(*) FROM sync_versions WHERE kind='artifacts'"
+        ),
+        2
+    );
+
+    // The next Sync now copies it ahead, and its pass sends the record.
+    let result = a.run();
+    assert!(result.progress.is_empty(), "{:?}", result.progress);
+    assert!(root(&a).join("blobs").join(&two).exists());
+    assert_eq!(
+        count(
+            &a,
+            "SELECT COUNT(*) FROM sync_versions WHERE kind='artifacts'"
+        ),
+        3
+    );
+}
+
+/// A file the copying ahead could not read is reported by the pass with its
+/// reason, not left looking like routine waiting.
+#[cfg(unix)]
+#[test]
+fn a_file_that_could_not_be_copied_ahead_is_reported_by_the_pass() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    add_artifact(&a, "locked", b"unreadable here");
+    let blob = a.store.root_path().join("blobs/locked.bin");
+    fs::set_permissions(&blob, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&blob).is_ok() {
+        // A superuser reads it anyway; nothing to prove.
+        return;
+    }
+    let result = a.run();
+    fs::set_permissions(&blob, fs::Permissions::from_mode(0o644)).unwrap();
+    let pending = result.pending.join("\n");
+    assert!(pending.contains("can't be read"), "{pending}");
+    assert!(result.progress.is_empty(), "{:?}", result.progress);
+    // Readable again, the next Sync now copies and sends it.
+    let result = a.run();
+    assert!(result.pending.is_empty(), "{:?}", result.pending);
+}
+
+/// The pass reports only what the latest copying into its Dropbox folder found:
+/// a file that copying left for a later budget waits, rather than showing the
+/// reason an earlier copying failed, and another folder never inherits it.
+#[cfg(unix)]
+#[test]
+fn an_old_copy_failure_is_not_reported_for_a_file_the_copying_did_not_reach() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    add_artifact(&a, "locked", b"unreadable here");
+    let blob = a.store.root_path().join("blobs/locked.bin");
+    let text = blob.to_string_lossy().into_owned();
+    let lock = |mode| fs::set_permissions(&blob, fs::Permissions::from_mode(mode)).unwrap();
+    lock(0o000);
+    if fs::read(&blob).is_ok() {
+        // A superuser reads it anyway; nothing to prove.
+        lock(0o644);
+        return;
+    }
+    let connection = a.store.connection().unwrap();
+    let reported = |root: &Path| {
+        Exporter::remembered_only(&a.store, root)
+            .unwrap()
+            .reference(&connection, &text)
+            .unwrap_err()
+    };
+    export_files(&a.store).unwrap();
+    assert!(reported(&root(&a)).message.contains("can't be read"));
+    // Readable again, but this copying runs out of budget before the file.
+    lock(0o644);
+    let mut exporter = Exporter::new(&a.store, &root(&a)).unwrap();
+    exporter.spent = MAX_EXPORT_BYTES;
+    records::export_files(&mut exporter, &connection).unwrap();
+    assert_eq!(reported(&root(&a)).code, WAITING);
+
+    // Another Dropbox folder starts with no reasons of its own, and copying
+    // into it drops the old folder's.
+    lock(0o000);
+    export_files(&a.store).unwrap();
+    assert!(reported(&root(&a)).message.contains("can't be read"));
+    let other = tempfile::tempdir().unwrap();
+    fs::create_dir(other.path().join("blobs")).unwrap();
+    assert_eq!(reported(other.path()).code, WAITING);
+    Exporter::new(&a.store, other.path()).unwrap();
+    lock(0o644);
+    assert_eq!(reported(&root(&a)).code, WAITING);
+}
+
+/// Writes a source folder manifest and its files into `root`'s blobs folder,
+/// returning the manifest's hash.
+fn received_tree(root: &Path, paths: &[&str]) -> String {
+    let blobs = root.join("blobs");
+    fs::create_dir_all(&blobs).unwrap();
+    let files = paths
+        .iter()
+        .map(|path| {
+            let bytes = path.as_bytes();
+            let sha256 = super::super::protocol::digest(bytes);
+            fs::write(blobs.join(&sha256), bytes).unwrap();
+            json!({"path": path, "sha256": sha256, "size": bytes.len()})
+        })
+        .collect::<Vec<_>>();
+    let manifest = serde_json::to_vec(&json!({ "files": files })).unwrap();
+    let hash = super::super::protocol::digest(&manifest);
+    fs::write(blobs.join(&hash), manifest).unwrap();
+    hash
+}
+
+#[test]
+fn a_received_source_folder_with_names_differing_only_by_case_is_refused_by_name() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open_at(&temp.path().join("library")).unwrap();
+    let connection = store.connection().unwrap();
+    let root = temp.path().join("dropbox");
+    let destination = temp.path().join("synced");
+    fs::create_dir_all(&destination).unwrap();
+    for paths in [
+        ["Results", "results/table.tex"],
+        ["notes/r\u{e9}sum\u{e9}.md", "notes/re\u{301}sume\u{301}.md"],
+        ["\u{212a}.tex", "k.tex"],
+    ] {
+        let hash = received_tree(&root, &paths);
+        let error = import_tree(&connection, &root, &destination, &hash).unwrap_err();
+        assert!(
+            error.message.contains("differ only by letter case"),
+            "{paths:?}: {}",
+            error.message
+        );
+        assert!(!destination.join(format!("source-tree-{hash}")).exists());
+    }
+    let hash = received_tree(&root, &["main.tex", "main.tex"]);
+    let error = import_tree(&connection, &root, &destination, &hash).unwrap_err();
+    assert!(
+        error.message.contains("unsafe or repeated"),
+        "{}",
+        error.message
+    );
+    let hash = received_tree(&root, &["Results.tex", "results/table.tex"]);
+    let local = import_tree(&connection, &root, &destination, &hash).unwrap();
+    assert!(Path::new(&local).join("results/table.tex").is_file());
 }

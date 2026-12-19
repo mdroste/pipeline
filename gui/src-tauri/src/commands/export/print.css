@@ -1,0 +1,123 @@
+/* Self-contained Review typography. The native helper uses these print
+   metrics on screen too, before it measures tables and equations. */
+:root {
+  --ink: #181f2a;
+  --muted: #525e70;
+  --rule: #cfd6e0;
+  --blue: #214dbb;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color-scheme: light;
+  font-family: "Source Serif 4", "Iowan Old Style", Georgia, "Times New Roman", serif;
+}
+* { box-sizing: border-box; }
+html { background: #f3f5f8; }
+body { margin: 0; color: #262a31; font-size: 10.4pt; line-height: 1.36; font-variant-ligatures: none; overflow-wrap: anywhere; }
+.report-document { width: min(54rem, 100%); margin: 2rem auto; padding: 4rem; background: white; box-shadow: 0 6px 32px #181f2a12; }
+h1, h2, h3, .comment-header { color: var(--ink); break-after: avoid; break-inside: avoid; }
+h1 { margin: 0 0 10pt; font-size: 16pt; font-weight: 620; line-height: 1.2; letter-spacing: -0.02em; }
+h2 { margin: 18pt 0 9pt; font: 650 13pt/1.25 var(--sans); }
+h3 { margin: 14pt 0 6pt; font: 650 10.5pt/1.35 var(--sans); }
+p { margin: 0 0 6pt; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 10pt; padding-left: 16pt; }
+li { margin-bottom: 4pt; padding-left: 2pt; }
+li > p { margin-bottom: 4pt; }
+a { color: var(--blue); text-underline-offset: 0.16em; }
+strong { color: var(--ink); font-weight: 660; }
+hr { margin: 16pt 0; border: 0; border-top: 0.6pt solid var(--rule); }
+/* The masthead and index share the same left and right edges. */
+.report-masthead { break-inside: avoid; margin-bottom: 7pt; }
+.report-masthead .identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12pt;
+  margin: 0 0 13pt;
+  padding-bottom: 8pt;
+  border-bottom: .75pt solid var(--rule);
+}
+.identity strong {
+  display: flex;
+  align-items: center;
+  gap: 5pt;
+  font: 700 11.5pt/1.2 var(--sans);
+  letter-spacing: -.035em;
+}
+.identity strong::before {
+  content: "";
+  width: 13pt;
+  height: 13pt;
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23214dbb'%3E%3Cpath d='M4 3Q13 3 16 10Q13 17 4 17' fill='none' stroke='%23214dbb' stroke-width='1.6'/%3E%3Ccircle cx='4' cy='3.2' r='3.2'/%3E%3Ccircle cx='16' cy='10' r='3.2'/%3E%3Ccircle cx='4' cy='16.8' r='3.2'/%3E%3C/svg%3E");
+}
+.review-kind, .contents-page { font: 600 7.6pt/1.3 var(--sans); letter-spacing: .12em; text-transform: uppercase; text-align: right; color: var(--muted); }
+.report-masthead h1 { margin-bottom: 0; font-size: 15.5pt; letter-spacing: -.015em; }
+.report-body > :first-child { margin-top: 0; }
+blockquote { margin: 10pt 0; padding-left: 11pt; border-left: 2pt solid var(--rule); color: var(--muted); break-inside: avoid; }
+.review-status { margin: 0 0 17pt; border: 0; padding: 0; font: 400 9pt/1.45 var(--sans); }
+.review-status .completed { font-weight: 530; }
+.review-status .completed::before { content: ""; display: inline-block; width: 5pt; height: 5pt; margin: 0 5pt 1pt 0; border-radius: 50%; background: #287559; }
+.review-status .with-notes { padding-right: 9pt; margin-right: 9pt; border-right: .75pt solid var(--rule); }
+.contents { margin-bottom: 14pt; }
+.contents h2 { display: flex; align-items: baseline; gap: 10pt; margin: 0 0 3pt; padding-bottom: 7pt; border-bottom: 1pt solid #8796ad; font-size: 12pt; letter-spacing: -.015em; }
+.comment-count { color: var(--muted); font: 450 8.8pt/1.3 var(--sans); letter-spacing: normal; }
+.contents-page { margin-left: auto; }
+.contents-entry { display: block; position: relative; text-wrap: balance; padding: 3.8pt 28pt 3.8pt 24pt; color: var(--ink); text-decoration: none; font: 420 9.3pt/1.25 var(--sans); break-inside: avoid; }
+.contents-entry .comment-num { position: absolute; left: 0; }
+.contents-entry:nth-of-type(4n+5) { border-top: .6pt solid #dce2ea; }
+.contents-entry:hover { color: var(--blue); }
+.finding { padding: 8pt 0; break-inside: avoid; }
+.finding > :last-child, .quality > :last-child { margin-bottom: 0; }
+.comment-header { display: flex; align-items: baseline; gap: 9pt; margin-bottom: 8pt; font: 650 12.5pt/1.22 var(--sans); letter-spacing: -0.012em; }
+.comment-num { white-space: nowrap; flex: none; color: var(--blue); font-variant-numeric: tabular-nums; font-weight: 650; text-decoration: none; min-width: 18pt; }
+.comment-title { min-width: 0; }
+.finding .label { font: 640 9.25pt/1.25 var(--sans); margin-right: 3pt; }
+.finding .action { padding: 7pt 10pt; border-left: 2pt solid var(--blue); background: #eff5ff; break-inside: avoid; }
+.action > .label { display: block; margin-bottom: 3pt; color: var(--blue); }
+.quality, .run-details { margin-top: 13pt; padding-top: 11pt; break-inside: avoid; }
+.quality h2 { margin-top: 0; }
+.quality, .run-details { font: 400 9.5pt/1.55 var(--sans); }
+.run-details { border-top: .6pt solid var(--rule); }
+.run-details p { margin-bottom: 3pt; }
+code { background: #f3f5f8; font: 0.83em ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+pre { padding: 12pt; background: #f3f5f8; white-space: pre-wrap; break-inside: avoid; }
+table { width: 100%; margin: 12pt 0 14pt; border-collapse: collapse; font: 400 9.5pt/1.4 var(--sans); font-variant-numeric: tabular-nums; }
+th, td { padding: 5pt; border-bottom: .5pt solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+th { border-top: .9pt solid var(--muted); color: var(--muted); font-size: 8pt; font-weight: 650; text-transform: uppercase; }
+th[align="right"], td[align="right"] { text-align: right; }
+th[align="center"], td[align="center"] { text-align: center; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+.pipeline-display-equation, .katex-display { break-before: avoid; break-inside: avoid; }
+.katex { font-size: 1em; }
+.pipeline-math { display: inline-block; max-width: 100%; min-width: 0; overflow: hidden; vertical-align: middle; padding: 0.07em 0; text-indent: 0; }
+.pipeline-math-display { display: block; margin: 8pt 0; text-align: center; break-inside: avoid; }
+.finding p .pipeline-math-display { font-size: 1.12em; }
+.pipeline-math .katex { display: inline-block; white-space: nowrap; }
+.pipeline-math .katex-display { margin: 0; }
+img { max-width: 100%; height: auto; }
+@page { margin: 0 0 0.28in; }
+@page { @bottom-center { content: counter(page) " / " counter(pages); color: #525e70; font: 8pt Arial, sans-serif; } }
+@media screen and (max-width: 640px) {
+  .report-document { padding: 1.4rem; margin: 0; }
+}
+@media print {
+  html, body { background: white; }
+  body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .report-document { width: 100%; max-width: none; margin: 0; padding: 0.72in 0.82in 0.7in; box-shadow: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .report-body > p, .finding p {
+    text-align: justify;
+    -webkit-hyphens: auto;
+    hyphens: auto;
+    -webkit-hyphenate-limit-before: 3;
+    -webkit-hyphenate-limit-after: 3;
+    -webkit-hyphenate-limit-lines: 2;
+    hyphenate-limit-chars: 7 3 3;
+  }
+  .pipeline-math, code { -webkit-hyphens: none; hyphens: none; }
+  .pipeline-math-wrap, .pipeline-math-wrap .katex {
+    display: inline;
+    vertical-align: baseline;
+    white-space: normal;
+  }
+  a { text-decoration: none; }
+}
+.contents.compact .contents-entry { font-size: 8.8pt; letter-spacing: -.008em; padding-block: 2.45pt; }

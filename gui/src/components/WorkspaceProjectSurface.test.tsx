@@ -8,7 +8,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import WorkspaceProjectSurface from "./WorkspaceProjectSurface";
+import { chooseOption } from "../test/selectHelpers";
 import { appEvents } from "../lib/appEvents";
 import { makeProjectHome as home } from "../test/projectSurfaceFixtures";
 import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
@@ -93,13 +95,11 @@ it("preserves legacy desk preferences without making the project content own ass
 it("opens signed-out project state without a model call or choosing reference results", async () => {
   const conversation = vi.fn();
   await mount(conversation);
-  fireEvent.click(screen.getByRole("button", { name: "Options" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Full project settings →" }),
-  );
-  expect(screen.getByLabelText("Reference version of the paper")).toHaveValue(
-    "",
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+  expect(screen.getByRole("button", { name: "Rename project…" })).toBeVisible();
+  expect(
+    screen.getByRole("combobox", { name: "Reference version" }),
+  ).toHaveAttribute("data-value", "");
   expect(screen.getByText("research")).toBeInTheDocument();
   expect(mocks.mutate).not.toHaveBeenCalled();
   expect(conversation).not.toHaveBeenCalled();
@@ -120,10 +120,12 @@ it("uses plain-language section names instead of provenance vocabulary", async (
     expect(sections.getByRole("button", { name: label })).toBeInTheDocument();
   // The Overview section holds the page, the project's checks and its journal.
   expect(
-    within(screen.getByRole("navigation", { name: "overview destinations" }))
+    within(screen.getByRole("navigation", { name: "Overview views" }))
       .getAllByRole("button")
       .map((tab) => tab.textContent),
-  ).toEqual(["Overview", "Checks", "Journal"]);
+  ).toEqual(["Summary", "Checks", "Journal"]);
+  // Sections are chosen in one place; there is no second view picker.
+  expect(screen.queryByRole("combobox", { name: "Project view" })).toBeNull();
   expect(screen.queryByText(/accepted research state/i)).toBeNull();
   expect(screen.queryByText(/computational baseline/i)).toBeNull();
   expect(screen.queryByText(/isolated task copy/i)).toBeNull();
@@ -161,7 +163,8 @@ it("starts an edit from a task and copies only the explicitly selected files", a
   fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Action items" }));
   fireEvent.click(screen.getByRole("button", { name: "Start an edit" }));
-  expect(screen.getByLabelText("Action item for this edit")).toHaveValue(
+  expect(screen.getByLabelText("Action item for this edit")).toHaveAttribute(
+    "data-value",
     "task",
   );
   expect(
@@ -188,7 +191,7 @@ it("explains that a folder is needed before an edit can start", async () => {
     revision: 1,
   });
   await mount();
-  expect(screen.getByText("No folder attached")).toBeInTheDocument();
+  expect(screen.getAllByText("No folder attached").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Changes" }));
   expect(
     screen.getByText(/Attach a folder in Project settings first/),
@@ -197,9 +200,14 @@ it("explains that a folder is needed before an edit can start", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Go to Project settings" }),
   );
+  // The tab names the page, and the page header carries its one action.
   expect(
-    await screen.findByRole("heading", { name: "Project settings" }),
-  ).toBeInTheDocument();
+    await screen.findByRole("button", { name: "General" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("button", { name: "Rename project…" })).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Project settings" }),
+  ).toBeNull();
 });
 it("opens a research conversation only when explicitly requested", async () => {
   const conversation = vi.fn().mockResolvedValue(undefined);
@@ -211,7 +219,11 @@ it("opens a research conversation only when explicitly requested", async () => {
 it("keeps an unsaved project note when changing project destinations", async () => {
   await mount();
   expect(screen.queryByLabelText("New note")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Context" }));
+  const context = () =>
+    screen.getByRole("button", {
+      name: "Add the research question and context",
+    });
+  fireEvent.click(context());
   fireEvent.click(screen.getByRole("button", { name: "Add note" }));
   const draft = screen.getByLabelText("New note");
   fireEvent.change(draft, {
@@ -221,7 +233,7 @@ it("keeps an unsaved project note when changing project destinations", async () 
   expect(draft).not.toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Overview" }));
-  fireEvent.click(screen.getByRole("button", { name: "Context" }));
+  fireEvent.click(context());
   expect(draft).toBeVisible();
   expect(draft).toHaveValue("Retain the aggregation assumptions");
   expect(mocks.mutate).not.toHaveBeenCalled();
@@ -262,9 +274,7 @@ it("resumes the latest active conversation in this project without generating a 
       ]}
     />,
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Resume conversation →" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
   await waitFor(() => expect(resume).toHaveBeenCalledWith("resume-this"));
   expect(conversation).not.toHaveBeenCalled();
 });
@@ -291,21 +301,27 @@ it("keeps proposed research questions out of the brief while showing their pendi
   await mount();
   // The page lays out its cards once the folder's first reading settles.
   expect(
-    await screen.findByRole("region", { name: "Attention" }),
+    await screen.findByRole("region", { name: "Next step" }),
   ).toHaveTextContent("An unaccepted claim");
-  fireEvent.click(screen.getByRole("button", { name: "Context" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Add the research question and context",
+    }),
+  );
   expect(
     screen.getByRole("dialog", { name: "Project context" }),
   ).not.toHaveTextContent("An unaccepted claim");
-  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
-    target: { value: "suggested" },
-  });
+  await chooseOption(
+    userEvent.setup(),
+    screen.getByRole("combobox", { name: "Notes filter" }),
+    "Suggested",
+  );
   expect(
     screen.getByRole("dialog", { name: "Project context" }),
   ).toHaveTextContent("An unaccepted claim");
 });
 
-it("asks for the conversation first only when a project has nothing but conversations", async () => {
+it("keeps the overview and shares the brief for conversation-only projects", async () => {
   const thread = {
     id: "thread",
     workspaceId: "workspace",
@@ -319,7 +335,6 @@ it("asks for the conversation first only when a project has nothing but conversa
     revision: 1,
     archivedAt: null,
   } satisfies WorkbenchSession;
-  const first = vi.fn();
   const brief = vi.fn();
   const surface = (key: string) => (
     <WorkspaceProjectSurface
@@ -327,7 +342,6 @@ it("asks for the conversation first only when a project has nothing but conversa
       workspaceId="workspace"
       onConversation={vi.fn()}
       onWorkspaceChanged={vi.fn()}
-      onConversationFirst={first}
       onProjectBrief={brief}
       sessions={[thread]}
     />
@@ -335,7 +349,6 @@ it("asks for the conversation first only when a project has nothing but conversa
   // A folder is attached: the overview has state to show.
   const view = render(surface("with-folder"));
   await screen.findByRole("heading", { name: "Local research" });
-  expect(first).not.toHaveBeenCalled();
 
   const data = home();
   data.inventory = null;
@@ -363,59 +376,14 @@ it("asks for the conversation first only when a project has nothing but conversa
   });
   view.rerender(surface("conversation-only"));
   await screen.findByRole("heading", { name: "Idea notebook" });
-  await waitFor(() => expect(first).toHaveBeenCalledOnce());
+  expect(screen.getByRole("button", { name: "Overview" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   expect(brief).toHaveBeenLastCalledWith(
     "Do minimum wages reduce teen employment?",
   );
 });
-
-it.each([
-  ["overview", 1],
-  ["documents", 0],
-] as const)(
-  "opens a thin project on its conversation only when the page passes the overview (%s)",
-  async (destination, calls) => {
-    const thread = {
-      id: "thread",
-      workspaceId: "workspace",
-      title: "Idea",
-      updatedAt: "2026-09-03",
-      createdAt: "2026-09-03",
-      paperId: null,
-      presetId: null,
-      overrides: {},
-      draft: "",
-      revision: 1,
-      archivedAt: null,
-    } satisfies WorkbenchSession;
-    const data = home();
-    data.inventory = null;
-    mocks.home.mockResolvedValue(data);
-    mocks.getWorkspace.mockResolvedValue({
-      id: "workspace",
-      name: "Idea notebook",
-      root: null,
-      revision: 1,
-    });
-    const first = vi.fn();
-    render(
-      <WorkspaceProjectSurface
-        workspaceId="workspace"
-        destination={destination}
-        onConversation={vi.fn()}
-        onWorkspaceChanged={vi.fn()}
-        onConversationFirst={first}
-        sessions={[thread]}
-      />,
-    );
-    await waitFor(() => expect(mocks.home).toHaveBeenCalled());
-    if (calls) await waitFor(() => expect(first).toHaveBeenCalledOnce());
-    else {
-      await act(async () => {});
-      expect(first).not.toHaveBeenCalled();
-    }
-  },
-);
 
 it("offers another try when a project fails to open", async () => {
   mocks.home.mockRejectedValueOnce({ message: "The project store is busy." });
@@ -429,8 +397,11 @@ it("offers another try when a project fails to open", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The project store is busy.",
   );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn't open this project.",
+  );
   expect(screen.queryByText("Opening project…")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByRole("heading", { name: "Local research" });
   expect(screen.queryByRole("alert")).toBeNull();
 });

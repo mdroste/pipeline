@@ -10,6 +10,7 @@ import type {
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import RunModelChoice from "./RunModelChoice";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -231,7 +232,7 @@ describe("following the Settings default model", () => {
         effort: "",
       }),
     );
-    expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
       "claude",
     );
   });
@@ -243,10 +244,7 @@ describe("following the Settings default model", () => {
     mockWorkflow({ steps: [step("review")] });
     const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
     const picker = await screen.findByLabelText("Review models ChatGPT model");
-    const model = await within(picker).findByRole("option", {
-      name: "GPT-5.6 Sol",
-    });
-    await user.selectOptions(picker, model);
+    await chooseOption(user, picker, "GPT-5.6 Sol");
     await waitFor(() => expect(value?.review?.model).toBe("gpt-5.6-sol"));
 
     mockWorkflow({ steps: [step("review")] }, roster, claudeDefault);
@@ -257,19 +255,19 @@ describe("following the Settings default model", () => {
       model: "gpt-5.6-sol",
       effort: "",
     });
-    expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
       "codex",
     );
   });
 });
 
 describe("Review models", () => {
-  it("starts with one model for every stage and keeps backup details in Advanced", async () => {
+  it("starts with one model for every stage and keeps backup details in Per-step models", async () => {
     mockWorkflow({ steps: [step("review")] });
     render(<Harness />);
     expect(
-      await screen.findByLabelText("Review models 1 provider"),
-    ).toHaveValue("codex");
+      selectValue(await screen.findByLabelText("Review models 1 provider")),
+    ).toBe("codex");
     await waitFor(() =>
       expect(calls.at(-1)).toMatchObject({
         review: { provider: "codex", model: "", effort: "" },
@@ -291,7 +289,7 @@ describe("Review models", () => {
     expect(screen.queryByText("Your default model")).not.toBeInTheDocument();
     await userEvent
       .setup()
-      .click(screen.getByRole("tab", { name: "Advanced" }));
+      .click(screen.getByRole("tab", { name: "Per-step models" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Next models" }));
@@ -304,17 +302,20 @@ describe("Review models", () => {
     render(<Harness />);
     await user.click(await screen.findByRole("button", { name: /Add model/ }));
     await user.click(screen.getByRole("menuitem", { name: "Claude" }));
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Review models Claude model"),
-      "pinned:claude-opus-5-5",
+      "Opus 5.5",
     );
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Review models ChatGPT model"),
-      "pinned:gpt-5.6-sol",
+      "GPT-5.6 Sol",
     );
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Review models ChatGPT thinking"),
-      "max",
+      "Max",
     );
     expect(calls.at(-1)).toMatchObject({
       review: { provider: "codex", model: "gpt-5.6-sol", effort: "max" },
@@ -325,9 +326,10 @@ describe("Review models", () => {
     });
     expect(calls.at(-1)?.model_overrides).not.toHaveProperty("codex:cli");
     expect(calls.at(-1)?.merge_agent).toBeUndefined();
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Review models 1 provider"),
-      "antigravity",
+      /^Gemini/,
     );
     expect(calls.at(-1)).toMatchObject({
       review: { provider: "antigravity", model: "", effort: "" },
@@ -351,12 +353,13 @@ describe("Review models", () => {
     }
     expect(screen.getByRole("button", { name: /Add model/ })).toBeDisabled();
     expect(screen.getByLabelText("Review models 3 provider")).toHaveFocus();
+    await user.click(screen.getByLabelText("Review models 2 provider"));
     expect(
-      within(screen.getByLabelText("Review models 2 provider")).getByRole(
-        "option",
-        { name: "ChatGPT" },
-      ),
-    ).toBeDisabled();
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: "ChatGPT",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Remove model 2" }));
     expect(calls.at(-1)?.agents).toEqual(["codex", "antigravity"]);
     expect(screen.getByRole("button", { name: /Add model/ })).toHaveFocus();
@@ -366,7 +369,7 @@ describe("Review models", () => {
       model_overrides: {},
       effort_overrides: {},
     });
-    expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
       "codex",
     );
   });
@@ -396,10 +399,12 @@ describe("Review models", () => {
     );
     expect(
       await screen.findByText(
-        "Primary leads the review and combines feedback.",
+        "Each added model reviews the paper independently; the first model combines their comments.",
       ),
     ).toBeVisible();
-    await user.click(await screen.findByRole("tab", { name: "Advanced" }));
+    await user.click(
+      await screen.findByRole("tab", { name: "Per-step models" }),
+    );
     expect(
       screen.queryByRole("checkbox", { name: "Customize combining model" }),
     ).not.toBeInTheDocument();
@@ -407,9 +412,10 @@ describe("Review models", () => {
       screen.queryByLabelText("Combine results 1 provider"),
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Models" }));
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Review models 1 provider"),
-      "antigravity",
+      /^Gemini/,
     );
     expect(calls.at(-1)).toMatchObject({
       review: { provider: "antigravity", model: "", effort: "" },
@@ -446,8 +452,8 @@ describe("Review models", () => {
       />,
     );
     expect(
-      await screen.findByLabelText("Review models 1 provider"),
-    ).toHaveValue("codex");
+      selectValue(await screen.findByLabelText("Review models 1 provider")),
+    ).toBe("codex");
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         review: { provider: "codex", model: "", effort: "" },
@@ -473,14 +479,18 @@ describe("Review models", () => {
         }}
       />,
     );
-    await user.click(await screen.findByRole("tab", { name: "Advanced" }));
+    await user.click(
+      await screen.findByRole("tab", { name: "Per-step models" }),
+    );
     await user.click(
       screen.getByRole("checkbox", {
-        name: "Use saved Settings model choices",
+        name: "Keep model choices from Settings",
       }),
     );
     await user.click(
-      screen.getByRole("checkbox", { name: "Use design-pinned models" }),
+      screen.getByRole("checkbox", {
+        name: "Keep models chosen by this design",
+      }),
     );
     expect(calls.at(-1)).toMatchObject({
       clear_settings_exceptions: false,
@@ -489,7 +499,7 @@ describe("Review models", () => {
     await user.click(screen.getByRole("tab", { name: "Models" }));
     expect(
       screen.getByRole("button", {
-        name: "Custom model assignments · Advanced",
+        name: "Some steps use their own models · Per-step models",
       }),
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Reset" }));
@@ -502,7 +512,7 @@ describe("Review models", () => {
     });
   });
 
-  it("retains older separate parallel choices in Advanced until explicitly reset", async () => {
+  it("retains older separate parallel choices in Per-step models until explicitly reset", async () => {
     const user = userEvent.setup();
     mockWorkflow({ steps: [step("review")] });
     const initial: RunModelOverrides = {
@@ -516,16 +526,20 @@ describe("Review models", () => {
     render(<Harness initial={initial} />);
     await user.click(
       await screen.findByRole("button", {
-        name: "Custom model assignments · Advanced",
+        name: "Some steps use their own models · Per-step models",
       }),
     );
     expect(
-      screen.getByLabelText("Custom review models Claude model"),
-    ).toHaveValue("pinned:older-saved-model");
+      selectValue(
+        screen.getByLabelText("Independent reviewer models Claude model"),
+      ),
+    ).toBe("pinned:older-saved-model");
     expect(
       calls.every((value) => JSON.stringify(value) === JSON.stringify(initial)),
     ).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Use primary model" }));
+    await user.click(
+      screen.getByRole("button", { name: "Use the first model" }),
+    );
     expect(calls.at(-1)?.agents).toEqual([]);
   });
 
@@ -537,9 +551,11 @@ describe("Review models", () => {
     expect(screen.getByRole("button", { name: /Add model/ })).toBeDisabled();
     tab.focus();
     await userEvent.setup().keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Advanced" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Per-step models" })).toHaveFocus();
     expect(
-      screen.getByRole("checkbox", { name: "Use design-pinned models" }),
+      screen.getByRole("checkbox", {
+        name: "Keep models chosen by this design",
+      }),
     ).toBeDisabled();
   });
 
@@ -567,13 +583,11 @@ it("keeps failed model resolution visible and retries it", async () => {
     "model service unavailable",
   );
   failing = false;
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: "Retry model check" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() =>
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
-  expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+  expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
     "codex",
   );
 });
@@ -635,7 +649,7 @@ it("replaces disconnected model controls with a concise connection action and re
     />,
   );
   expect(screen.queryByText("No models connected")).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Review models 1 provider")).toHaveValue(
+  expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
     "codex",
   );
 });

@@ -721,3 +721,121 @@ async fn an_author_in_the_title_or_a_partial_title_cannot_confirm_a_retraction()
         assert!(!whole_report(&output).contains("has been retracted"));
     }
 }
+
+#[tokio::test]
+async fn name_particles_and_suffixes_still_confirm_a_retraction() {
+    let cases = [
+        ("Van Reenen, John", None, "Van Reenen"),
+        ("J. Van Reenen", None, "Van Reenen"),
+        ("Reenen, John", Some("Reenen"), "Van Reenen"),
+        ("De Loecker, Jan", None, "De Loecker"),
+        ("Loecker, Jan", Some("Loecker"), "De Loecker"),
+        ("Lucas Jr., Robert E.", None, "Lucas"),
+        ("de Chaisemartin, Clement", None, "de Chaisemartin"),
+    ];
+    for (author, parsed, family) in cases {
+        for by_doi in [true, false] {
+            let api = fake_crossref(move |target| {
+                let work = record("10.1/real", TITLE, family, 2013, "journal-article");
+                if target.contains("filter=updates") {
+                    (200, retraction_of("10.1/real"))
+                } else if by_doi {
+                    (200, json!({"message": work}))
+                } else {
+                    (200, json!({"message": {"items": [work]}}))
+                }
+            });
+            let text = format!("{author}. 2013. {TITLE}. American Economic Review.");
+            let mut item = listed(&text, by_doi.then_some("10.1/real"));
+            if let Some(parsed) = parsed {
+                item.first_author = Some(parsed.into());
+            }
+            let output = report(vec![item], LocalChecks::default(), &options(10), &api)
+                .await
+                .unwrap();
+            assert_eq!(
+                output["references"][0]["status"], "retracted",
+                "{author} against {family}, by DOI: {by_doi}"
+            );
+        }
+    }
+
+    let api = fake_crossref(|target| {
+        if target.contains("filter=updates") {
+            (200, json!({"message": {"items": []}}))
+        } else {
+            (
+                200,
+                json!({"message": record("10.1/real", TITLE, "Müller", 2013, "journal-article")}),
+            )
+        }
+    });
+    let text = format!("Miller, Ana. 2013. {TITLE}. American Economic Review.");
+    let output = report(
+        vec![listed(&text, Some("10.1/real"))],
+        LocalChecks::default(),
+        &options(10),
+        &api,
+    )
+    .await
+    .unwrap();
+    assert_eq!(output["references"][0]["status"], "metadata_mismatch");
+}
+
+#[tokio::test]
+async fn a_doi_cut_at_a_line_break_is_joined_before_it_is_reported_missing() {
+    let joined = "10.1016/j.jfineco.2019.03.012";
+    let api = fake_crossref(move |target| {
+        if target.contains("filter=updates") {
+            (200, json!({"message": {"items": []}}))
+        } else if target.ends_with("j.jfineco.2019.03.012") {
+            (
+                200,
+                json!({"message": record(joined, TITLE, "Rivera", 2013, "journal-article")}),
+            )
+        } else if target.starts_with("/works?") {
+            (200, json!({"message": {"items": []}}))
+        } else {
+            (404, json!({}))
+        }
+    });
+    let text = format!(
+        "Rivera, Ana. 2013. {TITLE}. Journal of Financial Economics. https://doi.org/10.1016/j.jfineco.2019. 03.012"
+    );
+    let item = listed(&text, bibliography::doi(&text).as_deref());
+    assert_eq!(item.doi.as_deref(), Some("10.1016/j.jfineco.2019"));
+    let output = report(vec![item], LocalChecks::default(), &options(10), &api)
+        .await
+        .unwrap();
+    assert_eq!(output["references"][0]["status"], "matched");
+    assert_eq!(output["references"][0]["doi"], joined);
+}
+
+#[tokio::test]
+async fn an_unknown_doi_falls_back_to_a_search_by_the_entry_details() {
+    let api = fake_crossref(|target| {
+        if target.contains("filter=updates") {
+            (200, json!({"message": {"items": []}}))
+        } else if target.starts_with("/works?") {
+            (
+                200,
+                json!({"message": {"items": [record("10.1/real", TITLE, "Rivera", 2013, "journal-article")]}}),
+            )
+        } else {
+            (404, json!({}))
+        }
+    });
+    let output = report(
+        vec![listed(CITED, Some("10.1/wrong"))],
+        LocalChecks::default(),
+        &options(10),
+        &api,
+    )
+    .await
+    .unwrap();
+    let reference = &output["references"][0];
+    assert_eq!(reference["status"], "metadata_mismatch");
+    let reason = reference["reason"].as_str().unwrap();
+    assert!(reason.contains("not registered with Crossref"), "{reason}");
+    assert!(reason.contains("10.1/real"), "{reason}");
+}

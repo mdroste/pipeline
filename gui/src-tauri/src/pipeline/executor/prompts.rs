@@ -16,10 +16,15 @@ pub(super) fn output_format_block(
     }
 }
 
+/// Tells the model what the shared context already holds. The full shared
+/// text is complete, so the model should not read the staged copy again. The
+/// compact review view omits material, so its readers consult the original
+/// for visual keys and anything left unresolved.
 pub(super) fn append_shared_context_note(
     mut prompt: String,
     includes_primary_text: bool,
     includes_survey: bool,
+    compact: bool,
 ) -> Result<String, String> {
     let material = match (includes_primary_text, includes_survey) {
         (true, true) => "extracted input text and survey",
@@ -27,12 +32,17 @@ pub(super) fn append_shared_context_note(
         (false, true) => "survey",
         (false, false) => "selected shared material",
     };
+    let reread = if compact {
+        "Consult the staged original for visual key lookups or unresolved details."
+    } else {
+        "Do not read its staged file again."
+    };
     crate::safety::push_str_limited(
         &mut prompt,
         &format!(
             "\n\nSHARED CONTEXT NOTE:\n\
              The selected {material} is already present in the shared context for this call. \
-             Do not read its staged file again. You may still use the other artifacts listed \
+             {reread} You may still use the other artifacts listed \
              in this step's artifact context."
         ),
         crate::safety::MAX_EXPANDED_PROMPT_BYTES,

@@ -10,11 +10,14 @@ import {
   type WritingSample,
   type WritingSampleUpdate,
 } from "../../lib/researcherClient";
-import { button, fieldError, input, muted } from "../../ui/classes";
+import { fieldError, input, muted } from "../../ui/classes";
 import { confirmDialog } from "../DialogService";
 import ReportIssueLink from "../ReportIssueLink";
-import { SectionHeader, SettingsCard } from "./controls";
+import { SectionHeader, SettingSelect, SettingsCard } from "./controls";
 import { SaveFeedback, useSettingsOperation } from "./SaveState";
+import Button from "../../ui/Button";
+import Skeleton from "../../ui/Skeleton";
+import Notice from "../../ui/Notice";
 
 const KINDS: { value: WritingKind; label: string }[] = [
   { value: "paper", label: "Paper" },
@@ -52,18 +55,16 @@ export default function AboutYouSettings() {
     return (
       <SettingsCard id="about-you-background">
         <SectionHeader title="Background" />
-        <p role="alert" className="settings-error">
-          About you could not be loaded: {loadError}
+        <Notice tone="error" role="alert">
+          <p>Couldn’t load About you. {loadError}</p>
           <ReportIssueLink />
-        </p>
+        </Notice>
       </SettingsCard>
     );
   if (!profile)
     return (
       <SettingsCard id="about-you-background">
-        <p role="status" className="text-sm">
-          Loading About you…
-        </p>
+        <Skeleton label="Loading About you…" lines={4} />
       </SettingsCard>
     );
   return (
@@ -147,7 +148,7 @@ function NoteCard({
       setDraft((current) => (current === draft ? next[note.note] : current));
       setSaved(true);
     } catch (cause) {
-      setError(`Could not save ${note.title}: ${message(cause)}`);
+      setError(`Couldn’t save ${note.title}: ${message(cause)}`);
     } finally {
       setSaving(false);
     }
@@ -178,35 +179,27 @@ function NoteCard({
         </p>
       ) : (
         note.hint && (
-          <p
-            id={hintId}
-            className={`${muted} mt-1`}
-            title="View what is shared in the conversation’s Context menu."
-          >
+          <p id={hintId} className={`${muted} mt-1`}>
             {note.hint}
           </p>
         )
       )}
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={button}
+        <Button
           disabled={saving || !changed || tooLong}
           onClick={() => void save()}
         >
           {note.save}
-        </button>
+        </Button>
         {changed && !saving && (
-          <button
-            type="button"
-            className={button}
+          <Button
             onClick={() => {
               setDraft(savedText);
               setError(null);
             }}
           >
             Cancel
-          </button>
+          </Button>
         )}
         <SaveFeedback
           pending={saving}
@@ -254,7 +247,7 @@ function StyleDraftPanel({
     try {
       setResult(await researcherClient.draftStyle());
     } catch (cause) {
-      setError(`Could not draft style notes: ${message(cause)}`);
+      setError(`Couldn’t draft style notes: ${message(cause)}`);
     } finally {
       setDrafting(false);
     }
@@ -262,14 +255,12 @@ function StyleDraftPanel({
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={button}
+        <Button
           disabled={drafting || examples === 0}
           onClick={() => void request()}
         >
           {drafting ? "Drafting…" : "Draft from my papers"}
-        </button>
+        </Button>
         <span className={muted} role={drafting ? "status" : undefined}>
           {examples === 0
             ? "Mark a paper in Your writing as a style example to draft from it."
@@ -297,23 +288,15 @@ function StyleDraftPanel({
           </p>
           <p className="mt-2 whitespace-pre-wrap text-sm">{result.text}</p>
           <div className="mt-3 flex flex-wrap gap-3">
-            <button
-              type="button"
-              className={button}
+            <Button
               onClick={() => {
                 onUse(result.text);
                 setResult(null);
               }}
             >
               Use draft
-            </button>
-            <button
-              type="button"
-              className={button}
-              onClick={() => setResult(null)}
-            >
-              Discard
-            </button>
+            </Button>
+            <Button onClick={() => setResult(null)}>Discard</Button>
           </div>
         </section>
       )}
@@ -376,8 +359,12 @@ function Writing({
   };
   const remove = async (sample: WritingSample) => {
     const confirmed = await confirmDialog(
-      `Remove “${sample.title}” from Your writing? Pipeline deletes its copy. Your own file isn’t touched.`,
-      { confirmLabel: "Remove", destructive: true },
+      "Pipeline deletes its copy. Your own file isn’t touched.",
+      {
+        title: `Remove “${sample.title}” from Your writing?`,
+        confirmLabel: "Remove",
+        destructive: true,
+      },
     );
     if (confirmed)
       await run(() => researcherClient.removeSample({ id: sample.id }));
@@ -404,14 +391,9 @@ function Writing({
         </ul>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          className={button}
-          disabled={busy || full}
-          onClick={() => void add()}
-        >
+        <Button disabled={busy || full} onClick={() => void add()}>
           {busy ? "Working…" : "Add paper…"}
-        </button>
+        </Button>
         <span className={muted}>
           {full
             ? `Your writing holds up to ${profile.maxSamples} items. Remove one to add another.`
@@ -499,21 +481,14 @@ function SampleRow({
               void save({ title: title.trim() });
           }}
         />
-        <select
-          className="ui-input"
-          aria-label={`Kind of ${sample.title}`}
+        <SettingSelect
+          label={`Kind of ${sample.title}`}
+          className=""
           value={sample.kind}
           disabled={disabled}
-          onChange={(event) =>
-            void save({ kind: event.target.value as WritingKind })
-          }
-        >
-          {KINDS.map((kind) => (
-            <option key={kind.value} value={kind.value}>
-              {kind.label}
-            </option>
-          ))}
-        </select>
+          onChange={(kind) => void save({ kind })}
+          options={KINDS}
+        />
         <input
           className="ui-input"
           style={{ width: "5.5rem" }}
@@ -529,15 +504,13 @@ function SampleRow({
             else if (year.trim() !== savedYear) void save({ year: yearValue });
           }}
         />
-        <button
-          type="button"
-          className={button}
+        <Button
           disabled={disabled}
           aria-label={`Remove ${sample.title}`}
           onClick={onRemove}
         >
           Remove
-        </button>
+        </Button>
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <label className="flex items-center gap-2 text-ui-label">

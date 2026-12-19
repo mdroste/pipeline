@@ -120,13 +120,33 @@ describe("stepActivity", () => {
 });
 
 describe("latestLines", () => {
-  it("skips request and response records when picking a step's latest line", () => {
+  it("skips request summaries when picking a step's latest line", () => {
     const latest = latestLines(logs);
     expect(latest.byPass.get("technical/claude")).toBe(
       "Retrying after a timeout",
     );
     expect(latest.byPass.has("technical/codex")).toBe(false);
     expect(latest.byStage.get("extracting")).toBe("Extracting the PDF");
+  });
+
+  it("shows a step that is only writing its response as writing", () => {
+    const codex = { ...request, provider: "codex", provider_label: "Codex" };
+    const latest = latestLines([
+      line("LLM request · Codex", {
+        session: 4,
+        pass: "validate",
+        stage: "validate",
+        request: codex,
+      }),
+      // Snapshots can lack the pass; their session still names it.
+      line("Writing response…", {
+        session: 4,
+        stage: "validate",
+        response: { text: "Checking comment 1", state: "streaming" },
+      }),
+    ]);
+    expect(latest.byPass.get("validate")).toBe("Writing response…");
+    expect(latest.byStage.get("validate")).toBe("Writing response…");
   });
 });
 
@@ -173,14 +193,14 @@ describe("findSelection", () => {
       kind: "pass",
       key: "technical/claude",
     });
-    expect(found?.stage.label).toBe("Reviewers working together");
+    expect(found?.stage.label).toBe("Independent reviewers");
     expect(found?.item?.label).toBe("Technical (Claude)");
   });
 
   it("finds a preparation row by its runtime stage", () => {
     expect(
       findSelection(stages, { kind: "stage", id: "extracting" })?.item?.label,
-    ).toBe("Creating document bundle");
+    ).toBe("Reading the document");
   });
 
   it("finds nothing for a pass the schedule no longer has", () => {

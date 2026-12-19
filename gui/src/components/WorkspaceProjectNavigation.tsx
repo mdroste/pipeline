@@ -1,41 +1,45 @@
-import type { ReactNode } from "react";
+/** The open project's sections in the expanded sidebar, from the one section
+ * registry, so they match the collapsed rail's order and names. */
 import {
   workspaceDestinations,
   workspaceSections,
   type WorkspaceDestination,
 } from "../lib/workspaceNavigation";
+import Tooltip from "../ui/Tooltip";
 
 export default function WorkspaceProjectNavigation({
+  sections = workspaceSections,
   destination,
   disabled,
   onNavigate,
-  conversations,
 }: {
-  destination: WorkspaceDestination;
+  /** The sidebar lists conversations separately, below these rows. */
+  sections?: readonly (typeof workspaceSections)[number][];
+  /** null when no section is the current place, as when a conversation fills
+   *  the page. */
+  destination: WorkspaceDestination | null;
   disabled: boolean;
   onNavigate: (destination: WorkspaceDestination) => void;
-  /** Shown after the Conversations row, as when one is replying elsewhere. */
-  conversations?: ReactNode;
 }) {
   return (
     <nav aria-label="Project sections" className="nav-slot">
-      {workspaceSections.map((section) => (
-        <button
-          key={section.id}
-          type="button"
-          className="nav-child"
-          disabled={disabled}
-          aria-current={
-            workspaceDestinations[destination].section === section.id
-              ? "page"
-              : undefined
-          }
-          title={section.description}
-          onClick={() => onNavigate(section.destination)}
-        >
-          <span className="nav-row-label">{section.label}</span>
-          {section.id === "conversations" && conversations}
-        </button>
+      {sections.map((section) => (
+        <Tooltip key={section.id} label={section.description} side="right">
+          <button
+            type="button"
+            className="nav-child"
+            disabled={disabled}
+            aria-current={
+              destination &&
+              workspaceDestinations[destination].section === section.id
+                ? "page"
+                : undefined
+            }
+            onClick={() => onNavigate(section.destination)}
+          >
+            <span className="nav-row-label">{section.label}</span>
+          </button>
+        </Tooltip>
       ))}
     </nav>
   );

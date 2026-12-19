@@ -1,3 +1,9 @@
+import {
+  reviewStage,
+  reviewMode,
+  reviewStages,
+  MAX_REVIEW_GROUPS,
+} from "../../lib/reviewStages";
 import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
 import type {
   PipelineConfig,
@@ -103,12 +109,19 @@ export function describeStep(
   const receives = inputs.length
     ? `Receives ${naturalList(inputs)}.`
     : "Receives no review files.";
-  const output = isIssuesSchema(step.output_schema)
-    ? "Produces structured issues JSON."
-    : step.output_schema
-      ? "Produces schema-validated JSON."
-      : "Produces a report.";
-  const maxUnits = step.for_each?.max ?? 1;
+  const stage = reviewStage(step);
+  const output = stage
+    ? (reviewMode(step.output_schema?.["x-pipeline-review-mode"])
+        ?.description ?? reviewStages[stage].description)
+    : isIssuesSchema(step.output_schema)
+      ? "Produces structured issues JSON."
+      : step.output_schema
+        ? "Produces schema-validated JSON."
+        : "Produces a report.";
+  const maxUnits =
+    stage === "checked-findings"
+      ? MAX_REVIEW_GROUPS
+      : (step.for_each?.max ?? 1);
   const agentCount = Math.max(1, step.agents.length);
   const maxCalls = maxUnits * agentCount;
   const fanOutSource = step.for_each?.artifact;
@@ -118,9 +131,11 @@ export function describeStep(
       ? ` Runs once per item from ${stepLabel(fanOutSource.step, config)}, up to ${step.for_each.max} items.`
       : ` Runs once per file matching ${step.for_each.glob}, up to ${step.for_each.max} files.`;
   const calls =
-    maxCalls === 1
-      ? "One provider call before retries."
-      : `Up to ${maxCalls} provider calls before retries.`;
+    stage === "ranked-findings"
+      ? "One provider call if there are findings to rank."
+      : maxCalls === 1
+        ? "One provider call before retries."
+        : `Up to ${maxCalls} provider calls before retries.`;
   const disabled = step.enabled ? "" : "Disabled. ";
 
   return {

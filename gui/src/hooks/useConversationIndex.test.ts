@@ -67,6 +67,71 @@ it("stops at the newest page for a caller that shows only those", async () => {
 });
 
 const reads = () => mocks.index.mock.calls.length;
+const ids = (rows: Array<{ session: { id: string } }>) =>
+  rows.map(({ session }) => session.id);
+
+it("keeps the pages added with Load more when the list reads again", async () => {
+  const { result, unmount } = renderHook(() => useConversationIndex());
+  await waitFor(() => expect(mocks.listeners).toHaveLength(1));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.conversations).toHaveLength(2));
+  const before = reads();
+  act(() => mocks.listeners[0]({ payload: { kind: "turnCompleted" } }));
+  // Both pages are read again from the start before the list is replaced.
+  await waitFor(() => expect(reads()).toBe(before + 2));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(mocks.index.mock.calls.slice(before).map((call) => call[4])).toEqual([
+    null,
+    { updatedAt: "2026-02-01", id: "newest" },
+  ]);
+  expect(ids(result.current.conversations)).toEqual(["newest", "older"]);
+  expect(result.current.more).toBe(false);
+  unmount();
+});
+
+it("starts from the first page again when the filters change", async () => {
+  const { result, rerender } = renderHook(
+    ({ archived }) => useConversationIndex({ archived }),
+    { initialProps: { archived: false } },
+  );
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.conversations).toHaveLength(2));
+  const before = reads();
+  rerender({ archived: true });
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(reads()).toBe(before + 1);
+  expect(ids(result.current.conversations)).toEqual(["newest"]);
+});
+
+it("keeps the loaded rows and reports a failed Load more beside the control", async () => {
+  const firstPage = mocks.index.getMockImplementation()!;
+  const { result } = renderHook(() => useConversationIndex());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  mocks.index.mockImplementationOnce(async () => {
+    throw new Error("The conversation list could not be read.");
+  });
+  act(() => result.current.loadMore());
+  await waitFor(() =>
+    expect(result.current.moreError).toBe(
+      "The conversation list could not be read.",
+    ),
+  );
+  expect(result.current.loading).toBe(false);
+  expect(result.current.error).toBeNull();
+  expect(ids(result.current.conversations)).toEqual(["newest"]);
+  // The same control tries the same page again.
+  expect(result.current.more).toBe(true);
+  mocks.index.mockImplementation(firstPage);
+  act(() => result.current.loadMore());
+  await waitFor(() => expect(result.current.conversations).toHaveLength(2));
+  expect(result.current.moreError).toBeNull();
+  expect(mocks.index.mock.calls.at(-1)?.[4]).toEqual({
+    updatedAt: "2026-02-01",
+    id: "newest",
+  });
+});
 
 it.each(["sessionTitleUpdated", "turnCompleted"])(
   "reads the list again after %s",

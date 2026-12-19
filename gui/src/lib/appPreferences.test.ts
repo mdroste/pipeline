@@ -8,6 +8,7 @@ import {
   shouldSendMessage,
   startupRoute,
 } from "./appPreferences";
+import { clearRouteFailure, markRouteFailed, router } from "./router";
 
 beforeEach(() => localStorage.clear());
 it("opens Home by default for missing or corrupt preferences", () => {
@@ -125,4 +126,23 @@ it("continues research pages when restore is selected", () => {
     projectId: "monetary",
     surface: "chat",
   });
+});
+
+it("opens Home instead of a destination that failed to render", () => {
+  saveAppPreferences({ startup: "restore" });
+  localStorage.setItem("pipeline.ui.route", "#/project/monetary?surface=chat");
+  markRouteFailed({ page: "workspace", projectId: "monetary" });
+  expect(startupRoute(localStorage)).toEqual({ page: "home" });
+
+  // A startup page that failed is skipped as well.
+  saveAppPreferences({ startup: "dashboard" });
+  markRouteFailed({ page: "dashboard" });
+  expect(startupRoute(localStorage)).toEqual({ page: "home" });
+
+  // Any later visit clears the failure; trying again does too.
+  router.apply({ page: "history" });
+  expect(startupRoute(localStorage)).toEqual({ page: "dashboard" });
+  markRouteFailed({ page: "dashboard" });
+  clearRouteFailure();
+  expect(startupRoute(localStorage)).toEqual({ page: "dashboard" });
 });

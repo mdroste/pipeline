@@ -73,16 +73,130 @@ describe("HistoryPage", () => {
 
     await screen.findByText("one.pdf");
     expect(screen.queryByText("degraded")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Filters" }));
-    const filter = screen.getByRole("combobox", { name: "Filter by status" });
+    const status = screen.getByRole("group", { name: "Filter by status" });
     expect(
-      within(filter).queryByRole("option", { name: "degraded" }),
-    ).not.toBeInTheDocument();
+      within(status)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual([
+      "All3",
+      "Running0",
+      "Needs attention1",
+      "Finished2",
+      "Stopped0",
+    ]);
 
-    await user.selectOptions(filter, "done");
+    await user.click(within(status).getByRole("button", { name: /Finished/ }));
+    expect(
+      within(status).getByRole("button", { name: /Finished/ }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText("one.pdf")).toBeVisible();
     expect(screen.getByText("two.pdf")).toBeVisible();
     expect(screen.queryByText("three.pdf")).not.toBeInTheDocument();
+  });
+
+  it("does not offer a project's Revision list as a collection filter", async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === "list_runs")
+        return Promise.resolve([run({ run_id: "one", input_name: "one.pdf" })]);
+      if (command === "runs_disk_usage")
+        return Promise.resolve({ count: 1, bytes: 100 });
+      if (command === "list_projects")
+        return Promise.resolve({
+          projects: [
+            { id: "mine", name: "Submitted version", run_ids: ["one"] },
+            {
+              id: "kept",
+              name: "Draft findings",
+              run_ids: ["one"],
+              revision_list: { workspace_id: "ws" },
+            },
+          ],
+          warnings: [],
+        });
+      return Promise.reject(new Error(`unexpected command: ${command}`));
+    });
+    const user = userEvent.setup();
+    render(<HistoryPage onClose={vi.fn()} />);
+    await screen.findByText("one.pdf");
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    await user.click(
+      screen.getByRole("combobox", { name: "Filter by review collection" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Submitted version" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Draft findings" })).toBeNull();
+  });
+
+  it("follows the page pattern: one main action, the rest in its ⋯ menu", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "list_runs" || command === "list_trashed_runs"
+        ? command === "list_runs"
+          ? [run({})]
+          : []
+        : command === "runs_disk_usage"
+          ? { count: 1, bytes: 2_000_000 }
+          : { projects: [] },
+    );
+    const user = userEvent.setup();
+    render(<HistoryPage onClose={vi.fn()} showClose={false} />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Review history" }),
+    ).toBeVisible();
+    expect(await screen.findByText("1 review · 2.0 MB on disk")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New review" })).toHaveClass(
+      "ui-button--primary",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "More history actions" }),
+    );
+    expect(
+      within(screen.getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Show usage", "Review collections", "Show Trash", "Refresh"]);
+    await user.click(screen.getByRole("menuitem", { name: "Show Trash" }));
+    expect(screen.getByRole("region", { name: "Trash" })).toBeVisible();
+  });
+
+  it("keeps the document visible under a renamed review and names an unknown design", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "list_runs"
+        ? [
+            run({
+              title: "Final draft",
+              input_name: "labor-paper.pdf",
+              profile_name: "",
+              profile_id: "custom-3f2a",
+              status: "partial",
+              failed_steps: ["methods"],
+              resumable: true,
+            }),
+          ]
+        : command === "runs_disk_usage"
+          ? { count: 1, bytes: 1024 }
+          : command === "list_trashed_runs"
+            ? []
+            : { projects: [] },
+    );
+    render(<HistoryPage onClose={vi.fn()} onRerun={vi.fn()} />);
+    const row = (
+      await screen.findByRole("button", { name: "Final draft" })
+    ).closest("tr") as HTMLElement;
+    expect(within(row).getByText("labor-paper.pdf")).toBeVisible();
+    expect(within(row).getByText("Unknown design")).toBeVisible();
+    expect(row).not.toHaveTextContent("custom-3f2a");
+    expect(within(row).getByText("1 step failed")).not.toHaveClass(
+      "text-warning",
+    );
+    const resume = within(row).getByRole("button", { name: "Resume" });
+    expect(resume).toHaveClass("ui-button");
+    expect(resume).not.toHaveClass("text-warning");
+    // Usage is in the row's ⋯ menu, not a menu of its own on every row.
+    expect(
+      within(row).queryByRole("button", { name: /^Usage/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows run rows while disk accounting and collections are still pending", async () => {
@@ -95,7 +209,10 @@ describe("HistoryPage", () => {
     });
     render(<HistoryPage onClose={vi.fn()} />);
     expect(await screen.findByText("Ready immediately")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "More history actions" }));
+    expect(screen.getByRole("menuitem", { name: "Refresh" })).toBeEnabled();
   });
 
   it("counts new cache writes as uncached input and shows output separately", async () => {
@@ -122,36 +239,36 @@ describe("HistoryPage", () => {
     render(<HistoryPage onClose={vi.fn()} />);
 
     const user = userEvent.setup();
-    const toggle = await screen.findByRole("button", {
-      name: "Usage for paper.pdf",
-      expanded: false,
+    const more = await screen.findByRole("button", {
+      name: "More actions for paper.pdf",
     });
-    expect(screen.queryByText("Total Input")).not.toBeInTheDocument();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText("Total input")).not.toBeInTheDocument();
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Show usage" }));
     const input = screen.getByLabelText("Input tokens");
     expect(
       within(input)
         .getAllByRole("term")
         .map((term) => term.textContent),
-    ).toEqual(["Uncached Input", "Cached Input", "Total Input"]);
+    ).toEqual(["Uncached input", "Cached input", "Total input"]);
     expect(
       within(input)
         .getAllByRole("definition")
         .map((item) => item.textContent),
     ).toEqual(["10,000", "+40,000", "=50,000"]);
     expect(
-      screen.getByText("Total Output").nextElementSibling,
+      screen.getByText("Total output").nextElementSibling,
     ).toHaveTextContent("2,000");
     expect(
       screen.getByText("Model calls").nextElementSibling,
     ).toHaveTextContent("7");
     expect(screen.queryByText(/tool calls/i)).not.toBeInTheDocument();
-    await user.click(toggle);
-    expect(screen.queryByText("Total Input")).not.toBeInTheDocument();
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Hide usage" }));
+    expect(screen.queryByText("Total input")).not.toBeInTheDocument();
   });
 
-  it("shows only available usage and resets individual expansions from View options", async () => {
+  it("offers usage only where it was reported and shows a Usage column on request", async () => {
     const noTokens = { input_tokens: 0, output_tokens: 0 };
     const runs = [
       run({ run_id: "tokens", title: "Tokens" }),
@@ -168,37 +285,43 @@ describe("HistoryPage", () => {
       if (command === "runs_disk_usage") return { count: 3, bytes: 1024 };
       return { projects: [] };
     });
+    localStorage.removeItem("pipeline.history.usage");
     const user = userEvent.setup();
     render(<HistoryPage onClose={vi.fn()} />);
-    const calls = await screen.findByRole("button", {
-      name: "Usage for Calls",
-    });
-    expect(
-      screen.queryByRole("button", { name: "Usage for Empty" }),
-    ).toBeNull();
-    await user.click(calls);
+    await user.click(
+      await screen.findByRole("button", { name: "More actions for Empty" }),
+    );
+    expect(screen.queryByRole("menuitem", { name: "Show usage" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "More actions for Calls" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Show usage" }));
     expect(screen.getByText("Model calls")).toBeVisible();
-    expect(screen.queryByText("Total Input")).toBeNull();
+    expect(screen.queryByText("Total input")).toBeNull();
 
-    const options = screen.getByRole("button", {
-      name: "History view options",
-    });
-    await user.click(options);
-    await user.click(screen.getByText("Show usage details"));
     expect(
-      screen.getByText("Uncached Input").nextElementSibling,
-    ).toHaveTextContent("100");
+      screen.queryByRole("columnheader", { name: "Usage" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "More history actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Show usage" }));
+    expect(screen.getByRole("columnheader", { name: "Usage" })).toBeVisible();
+    const usageCells = screen
+      .getAllByRole("row")
+      .slice(1)
+      .filter((row) => within(row).queryAllByRole("cell").length > 1)
+      .map((row) => within(row).getAllByRole("cell").at(-2)?.textContent);
+    expect(usageCells).toEqual(["100 in · 20 out", "1 model call", "—"]);
+    expect(localStorage.getItem("pipeline.history.usage")).toBe("true");
+    await user.click(
+      screen.getByRole("button", { name: "More history actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Hide usage" }));
     expect(
-      screen.getByText("Cached Input").nextElementSibling,
-    ).toHaveTextContent("+0");
-    expect(
-      screen.getByText("Total Input").nextElementSibling,
-    ).toHaveTextContent("=100");
-    expect(screen.getByText("Model calls")).toBeVisible();
-    await user.click(options);
-    await user.click(screen.getByText("Reset view"));
-    expect(screen.queryByText("Total Input")).toBeNull();
-    expect(screen.queryByText("Model calls")).toBeNull();
+      screen.queryByRole("columnheader", { name: "Usage" }),
+    ).not.toBeInTheDocument();
   });
 
   it("offers Resume only for runs with a durable restart point", async () => {
@@ -258,9 +381,10 @@ describe("HistoryPage", () => {
     expect(fromButton).toEqual([
       "Open report",
       "Compare with…",
+      "Show usage",
       "Regenerate",
       "Copy input path",
-      "Copy run ID",
+      "Copy review ID",
       "Rename and tag…",
       "Move to Trash",
     ]);
@@ -289,11 +413,8 @@ describe("HistoryPage", () => {
     await user.click(screen.getByRole("button", { name: /More actions for/ }));
     const regenerate = screen.getByRole("menuitem", { name: /Regenerate/ });
     expect(resume).toBeDisabled();
+    expect(resume).not.toHaveClass("text-warning");
     expect(regenerate).toBeDisabled();
-    expect(resume).toHaveAttribute(
-      "title",
-      "A report is already being generated",
-    );
     expect(regenerate).toHaveTextContent("A report is already being generated");
 
     await user.click(resume);
@@ -401,7 +522,10 @@ describe("HistoryPage", () => {
     render(<HistoryPage onClose={vi.fn()} />);
 
     await waitFor(() => expect(listResolvers).toHaveLength(1));
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await user.click(
+      screen.getByRole("button", { name: "More history actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
     await waitFor(() => expect(listResolvers).toHaveLength(2));
 
     await act(async () => {
@@ -438,34 +562,26 @@ describe("HistoryPage", () => {
     expect(await screen.findByText("Page 1 of 2")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Needs attention9" }));
     await user.click(screen.getByRole("button", { name: "Filters" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter by status" }),
-      "partial",
-    );
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Filter by provider" }),
-      "codex",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Filter by model" }));
+    await user.click(screen.getByRole("option", { name: "ChatGPT" }));
     expect(screen.getByText("5 matching")).toBeVisible();
-    const calls = invoke.mock.calls.length;
-    await user.click(screen.getByRole("button", { name: "Filters (2)" }));
+    // Each status counts what it would show with the other filters.
     expect(
-      screen.queryByRole("combobox", { name: "Filter by status" }),
+      screen.getByRole("button", { name: "Needs attention5" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const calls = invoke.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Filters (1)" }));
+    expect(
+      screen.queryByRole("combobox", { name: "Filter by model" }),
     ).toBeNull();
     expect(
-      screen.getByRole("button", {
-        name: "Remove filter: Status: Partial result",
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Remove filter: Provider: codex" }),
+      screen.getByRole("button", { name: "Remove filter: Model: ChatGPT" }),
     ).toBeVisible();
     expect(invoke.mock.calls).toHaveLength(calls);
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Sort reports" }),
-      "name",
-    );
+    await user.click(screen.getByRole("combobox", { name: "Sort reports" }));
+    await user.click(screen.getByRole("option", { name: "Name" }));
     const reportButtons = screen.getAllByRole("button", {
       name: /^Report \d+$/,
     });
@@ -492,9 +608,11 @@ describe("HistoryPage", () => {
     render(<HistoryPage onClose={vi.fn()} onRerun={vi.fn()} />);
 
     expect(await screen.findByText("Live review")).toBeVisible();
-    expect(screen.getByText("Running", { selector: "span" })).toHaveClass(
-      "ui-status--running",
-    );
+    expect(
+      within(screen.getByRole("table")).getByText("Running", {
+        selector: "span",
+      }),
+    ).toHaveClass("ui-status--running");
     expect(
       screen.queryByRole("button", { name: "Live review" }),
     ).not.toBeInTheDocument();
@@ -510,8 +628,7 @@ describe("HistoryPage", () => {
     expect(
       screen.getByLabelText("More actions for Finished review"),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Filters" }));
-    expect(screen.getByRole("option", { name: "Running" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Running1" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Compare" }));
     expect(
@@ -579,7 +696,7 @@ describe("HistoryPage", () => {
       screen.getAllByRole("button", { name: /^Report \d+$/ })[1],
     );
     await user.click(
-      await screen.findByRole("button", { name: "Back to history" }),
+      await screen.findByRole("button", { name: "Review history" }),
     );
     await screen.findByText("Page 1 of 2");
     expect(list().scrollTop).toBe(450);
@@ -699,7 +816,7 @@ describe("HistoryPage", () => {
       await user.click(
         await screen.findByRole("button", { name: "First report" }),
       );
-      await screen.findByRole("button", { name: "Back to history" });
+      await screen.findByRole("button", { name: "Review history" });
       expect(savedRoute()).toContain("first");
 
       act(() => router.apply({ page: "history" }));
@@ -707,7 +824,7 @@ describe("HistoryPage", () => {
         await screen.findByRole("button", { name: "Second report" }),
       ).toBeVisible();
       expect(
-        screen.queryByRole("button", { name: "Back to history" }),
+        screen.queryByRole("button", { name: "Review history" }),
       ).not.toBeInTheDocument();
     });
 
@@ -716,7 +833,7 @@ describe("HistoryPage", () => {
       const user = userEvent.setup();
       render(<RoutedHistory />);
       await user.click(
-        await screen.findByRole("button", { name: "Back to history" }),
+        await screen.findByRole("button", { name: "Review history" }),
       );
       await screen.findByRole("button", { name: "First report" });
       // A closed report must not reopen on the next launch.
@@ -724,7 +841,7 @@ describe("HistoryPage", () => {
 
       act(() => router.apply({ page: "history", runId: "first" }));
       expect(
-        await screen.findByRole("button", { name: "Back to history" }),
+        await screen.findByRole("button", { name: "Review history" }),
       ).toBeVisible();
     });
 

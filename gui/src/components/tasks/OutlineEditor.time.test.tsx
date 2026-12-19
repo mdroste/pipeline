@@ -22,7 +22,7 @@ it("displays the deadline using its own offset instead of today's DST offset", (
       },
     ];
     render(<OutlineEditor chain={chain} profiles={[]} onChange={vi.fn()} />);
-    fireEvent.click(screen.getByTitle("Edit step"));
+    fireEvent.click(screen.getByRole("button", { name: /^Deadline/ }));
     expect(screen.getByLabelText("Wait until")).toHaveValue("2026-11-21T09:00");
   } finally {
     offset.mockRestore();

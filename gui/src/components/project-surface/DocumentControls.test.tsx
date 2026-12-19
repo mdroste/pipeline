@@ -82,39 +82,96 @@ beforeEach(() => {
   }));
   api.updateDocument.mockResolvedValue(docs[1]);
 });
-it("browses and filters multiple decks without listing archived documents by default", async () => {
+function ListHarness() {
+  const [revisionId, onSelect] = useState<string | null>(null);
+  return (
+    <>
+      <output>{revisionId}</output>
+      <DocumentControls
+        data={{ ...makeProjectHome(), papers: docs }}
+        workspaceId="ws"
+        revisionId={revisionId}
+        onSelect={onSelect}
+        listing={!revisionId}
+        run={async (work) => {
+          await work();
+        }}
+        reportError={error}
+        onImport={vi.fn()}
+      />
+    </>
+  );
+}
+it("lists the documents on the page, filters them and opens the chosen one", async () => {
+  render(<ListHarness />);
+  const table = screen.getByRole("table", { name: "Documents" });
+  expect(within(table).getAllByRole("row")).toHaveLength(4);
+  expect(within(table).queryByText("Last year's talk")).toBeNull();
+  expect(await within(table).findAllByRole("cell", { name: "2" })).toHaveLength(
+    3,
+  );
+  fireEvent.click(
+    screen.getByRole("combobox", { name: "Filter document type" }),
+  );
+  fireEvent.click(screen.getByRole("option", { name: "Slides" }));
+  expect(
+    within(table).queryByRole("button", { name: "Main paper" }),
+  ).toBeNull();
+  expect(within(table).getAllByRole("button")).toHaveLength(2);
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Search documents" }),
+    {
+      target: { value: "conference" },
+    },
+  );
+  fireEvent.click(
+    within(table).getByRole("button", { name: "Conference deck" }),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("conference-2");
+  expect(screen.queryByRole("table")).toBeNull();
+  await waitFor(() =>
+    expect(api.documentVersions).toHaveBeenLastCalledWith("ws", "conference"),
+  );
+});
+it("offers Clear filters when nothing matches", () => {
+  render(<ListHarness />);
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Search documents" }),
+    {
+      target: { value: "nothing like this" },
+    },
+  );
+  expect(screen.getByText("No matches.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(
+    within(screen.getByRole("table", { name: "Documents" })).getAllByRole(
+      "row",
+    ),
+  ).toHaveLength(4);
+});
+it("switches documents from the reader without listing archived ones", () => {
   render(<Harness />);
   fireEvent.click(
     screen.getByRole("button", { name: "Choose document and version" }),
   );
   const browser = screen.getByRole("region", { name: "Document browser" });
-  fireEvent.change(screen.getByLabelText("Filter document type"), {
-    target: { value: "slides" },
-  });
-  expect(
-    within(browser).queryByRole("button", { name: /Main paper/ }),
-  ).toBeNull();
-  expect(within(browser).getAllByRole("button")).toHaveLength(3);
-  fireEvent.change(screen.getByLabelText("Search documents"), {
-    target: { value: "conference" },
-  });
-  fireEvent.click(
-    within(browser).getByRole("button", { name: /Conference deck/ }),
-  );
-  expect(screen.getByRole("status")).toHaveTextContent("conference-2");
-  await waitFor(() =>
-    expect(api.documentVersions).toHaveBeenLastCalledWith("ws", "conference"),
-  );
+  expect(within(browser).queryByText("Last year's talk")).toBeNull();
+  fireEvent.click(within(browser).getByRole("button", { name: /Main paper/ }));
+  expect(screen.getByRole("status")).toHaveTextContent("paper-2");
 });
 it("keeps document identity while reading an old version and selecting it as current", async () => {
   render(<Harness />);
   fireEvent.click(
     screen.getByRole("button", { name: "Choose document and version" }),
   );
-  await screen.findByRole("option", { name: /Nov 1, 2026/ });
-  fireEvent.change(screen.getByLabelText("Document version"), {
-    target: { value: "seminar-1" },
+  const version = await screen.findByRole("combobox", {
+    name: "Version of Seminar deck",
   });
+  await waitFor(() => expect(version).toHaveTextContent("Version 2"));
+  fireEvent.click(version);
+  fireEvent.click(
+    screen.getByRole("option", { name: /Version 1 · Earlier · Nov 1, 2026/ }),
+  );
   expect(
     screen.getByRole("button", { name: "Choose document and version" }),
   ).toHaveTextContent("Seminar deck");
@@ -140,9 +197,8 @@ it("edits title and document type without creating a new document or revision", 
   fireEvent.change(screen.getByLabelText("Document name"), {
     target: { value: "Response to referees" },
   });
-  fireEvent.change(screen.getByLabelText("Document type"), {
-    target: { value: "response" },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "Document type" }));
+  fireEvent.click(screen.getByRole("option", { name: "Response letter" }));
   fireEvent.click(screen.getByRole("button", { name: "Save details" }));
   await waitFor(() =>
     expect(api.updateDocument).toHaveBeenCalledWith(
@@ -315,14 +371,13 @@ function openImportedOutputs(papers: PaperWithRevision[]) {
       revisionId={papers[0].revision!.id}
       onSelect={onSelect}
       onImport={onImport}
+      listing
+      onToggleList={vi.fn()}
       reportError={error}
       run={async (work) => {
         await work();
       }}
     />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Choose document and version" }),
   );
   return { onSelect, onImport };
 }
@@ -356,9 +411,10 @@ it("locks the archived talks in a collection of 20 imported decks with one write
   const scan = vi.spyOn(discovery, "discoverOutputs");
   try {
     const { onSelect, onImport } = openImportedOutputs(talks);
-    fireEvent.change(screen.getByLabelText("Filter document type"), {
-      target: { value: "slides" },
-    });
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Filter document type" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Slides" }));
     fireEvent.change(screen.getByLabelText("Search documents"), {
       target: { value: "Talk" },
     });
@@ -373,9 +429,9 @@ it("locks the archived talks in a collection of 20 imported decks with one write
     expect(
       dialog.getByLabelText("Search outputs by title or path"),
     ).toHaveValue("Talk");
-    expect(dialog.getByLabelText("Filter by output type")).toHaveValue(
-      "slides",
-    );
+    expect(
+      dialog.getByRole("combobox", { name: "Filter by output type" }),
+    ).toHaveAttribute("data-value", "slides");
     const all = await dialog.findByLabelText("Select all matching outputs (9)");
     expect(
       dialog.getByLabelText("Lock Talk 0 · venue0/main.tex"),
@@ -530,7 +586,7 @@ it("lets the user retry a failed pair lookup before locking a manually imported 
     await dialog.findByText("PDF only · seminar/slides.pdf");
     fireEvent.click(dialog.getByLabelText("Lock Seminar · seminar/slides.pdf"));
     expect(dialog.getByRole("button", { name: "Lock 1 file" })).toBeEnabled();
-    fireEvent.click(dialog.getByRole("button", { name: "Retry lookup" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Retry" }));
     const lock = await dialog.findByRole("button", { name: "Lock 2 files" });
     expect(api.setOutputLocks).not.toHaveBeenCalled();
     fireEvent.click(lock);

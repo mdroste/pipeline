@@ -140,6 +140,7 @@ fn legacy_products_do_not_promote_structured_specialist_reports() {
         step_outputs: vec![output(
             r#"{"findings":[{"title":"T","in_the_paper":"Claim","problem":"Problem","consequence":"Consequence","what_would_help":"Fix","evidence":[]}]}"#,
         )],
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: RunProducts::default(),
         quality: Default::default(),

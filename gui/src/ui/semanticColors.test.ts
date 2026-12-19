@@ -95,5 +95,24 @@ describe.each(
       contrast(color("--ui-selection"), color("--ui-selection-soft")),
       "selection text",
     ).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ["--ui-surface", "--ui-raised", "--ui-sunken"]) {
+      const background = color(surface);
+      expect(
+        contrast(color("--ui-focus"), background),
+        `focus ring on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrast(
+          color("--ui-accent-text", background),
+          color("--ui-accent-soft", background),
+        ),
+        `accent text on accent-soft over ${surface}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      // WCAG 1.4.11: a text field or select is found by its outline.
+      expect(
+        contrast(color("--ui-control-border", background), background),
+        `control border on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
   });
 });

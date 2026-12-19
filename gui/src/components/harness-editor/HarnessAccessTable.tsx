@@ -1,5 +1,9 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
 import IconButton from "../../ui/IconButton";
+import Select from "../../ui/Select";
+import Tooltip from "../../ui/Tooltip";
 // Access settings as an inheritance table: one row per value, one column per
 // scope. The winning cell is highlighted; "Inherit" removes an override rather
 // than copying the parent's value.
@@ -40,7 +44,7 @@ interface Props {
 }
 
 const controlClass =
-  "rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200";
+  "ui-input min-h-[var(--ui-control-height-sm)] px-1.5 py-0.5 text-ui-label";
 
 function DomainInput({
   value,
@@ -98,33 +102,34 @@ function Cell({
   const body = (() => {
     if (scope === "builtIn")
       return (
-        <span className="text-gray-600 dark:text-gray-300">
-          {formatAccessValue(row, value)}
-        </span>
+        <span className="text-ink-muted">{formatAccessValue(row, value)}</span>
       );
     if (unavailable)
       return (
-        <span className="text-gray-400" title={unavailable}>
-          —
-        </span>
+        <Tooltip label={unavailable}>
+          <span className="text-ink-muted">
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{unavailable}</span>
+          </span>
+        </Tooltip>
       );
     if (!editable)
       return (
-        <span className="text-gray-400">
+        <span className="text-ink-muted">
           {value === undefined ? "inherits" : formatAccessValue(row, value)}
         </span>
       );
     if (value === undefined) {
       return (
-        <button
-          type="button"
+        <Button
+          size="sm"
           disabled={busy}
           aria-label={`Override ${row.label} for ${scopeLabel}`}
           onClick={() => onSet(scope, row.key, effectiveValue)}
-          className="rounded border border-dashed border-gray-300 px-2 py-0.5 text-ui-label text-gray-500 hover:border-gray-400 hover:text-gray-700 dark:border-gray-600 dark:text-gray-400"
+          className="border-dashed text-ink-muted"
         >
           inherits · set
-        </button>
+        </Button>
       );
     }
     const control =
@@ -136,35 +141,31 @@ function Cell({
           save={(value) => onSet(scope, row.key, value)}
         />
       ) : row.kind === "boolean" ? (
-        <label className="inline-flex items-center gap-1 text-ui-label">
-          <input
-            type="checkbox"
-            aria-label={`${row.label} (${scopeLabel})`}
-            checked={value === true}
-            disabled={busy}
-            onChange={(event) => onSet(scope, row.key, event.target.checked)}
-          />
-          {formatAccessValue(row, value)}
-        </label>
-      ) : (
-        <select
+        <Checkbox
+          label={formatAccessValue(row, value)}
           aria-label={`${row.label} (${scopeLabel})`}
+          checked={value === true}
+          disabled={busy}
+          onChange={(checked) => onSet(scope, row.key, checked)}
+        />
+      ) : (
+        <Select
+          size="sm"
+          label={`${row.label} (${scopeLabel})`}
           value={String(value)}
           disabled={busy}
-          onChange={(event) => {
+          options={(row.options ?? []).map((option) => ({
+            value: String(option.value),
+            label: option.label,
+          }))}
+          onChange={(next) => {
             const option = row.options?.find(
-              (candidate) => String(candidate.value) === event.target.value,
+              (candidate) => String(candidate.value) === next,
             );
-            if (option) onSet(scope, row.key, option.value);
+            if (option && option.value !== value)
+              onSet(scope, row.key, option.value);
           }}
-          className={controlClass}
-        >
-          {row.options?.map((option) => (
-            <option key={String(option.value)} value={String(option.value)}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        />
       );
     return (
       <span className="inline-flex items-center gap-1">
@@ -184,13 +185,9 @@ function Cell({
   return (
     <td
       data-winning={winning || undefined}
-      className={`px-2 py-2 align-top ${winning ? "rounded bg-success-soft ring-1 ring-inset ring-success" : ""}`}
+      className={`px-2 py-2 align-top ${winning ? "bg-selection-soft shadow-[inset_0_0_0_1px_var(--ui-border-strong)]" : ""}`}
     >
-      {winning && (
-        <div className="mb-0.5 text-ui-meta font-semibold uppercase tracking-wide text-success">
-          In effect
-        </div>
-      )}
+      {winning && <div className="ui-section-label mb-0.5">In effect</div>}
       {body}
     </td>
   );
@@ -213,17 +210,17 @@ function HarnessAccessTable({
   };
   return (
     <div className="space-y-3">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-ink-muted">
         Settings on the right override those on the left. Global applies to all
-        conversations; Workspace applies to{" "}
+        conversations; Project applies to{" "}
         {workspaceName ? <strong>{workspaceName}</strong> : "this project"}.
         Choose Inherit to follow the setting to the left, including future
         changes.
       </p>
-      <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full min-w-[40rem] text-left text-xs">
           <thead>
-            <tr className="border-b border-gray-200 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">
+            <tr className="ui-section-label border-b border-line">
               <th scope="col" className="px-3 py-2">
                 Setting
               </th>
@@ -234,7 +231,7 @@ function HarnessAccessTable({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+          <tbody className="divide-y divide-line">
             {ACCESS_ROWS.map((row) => {
               const winner = row.locked
                 ? "builtIn"
@@ -243,10 +240,10 @@ function HarnessAccessTable({
               return (
                 <tr key={row.key}>
                   <th scope="row" className="px-3 py-2 align-top font-normal">
-                    <div className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                    <div className="text-sm font-medium text-ink">
                       {row.label}
                     </div>
-                    <div className="text-ui-meta text-gray-500 dark:text-gray-400">
+                    <div className="text-ui-meta text-ink-muted">
                       {row.description}
                     </div>
                     {row.locked && (
@@ -282,7 +279,7 @@ function HarnessAccessTable({
       {isApiProvider(conversationProvider(conversationOverrides.runtime)) && (
         <ShellSetup disabled={busy} />
       )}
-      <p className="text-ui-meta text-gray-500 dark:text-gray-400">
+      <p className="text-ui-meta text-ink-muted">
         Access changes apply to your next message. Current permissions:{" "}
         <span className="font-mono">{effective.permissionProfile}</span>.
         {successor &&

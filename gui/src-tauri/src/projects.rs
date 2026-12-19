@@ -1,6 +1,10 @@
 //! Local project records group immutable Pipeline runs without changing their
 //! manifests. Projects are intentionally small metadata files: deleting one
 //! never deletes a run or any source artifact.
+//!
+//! A record with `revision_list` holds one Workspace project document's
+//! Revision list (see revisions.rs). Pipeline maintains its runs; researchers
+//! cannot add or remove runs by hand or move it to Trash.
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -8,6 +12,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 pub(crate) mod ledger;
+pub(crate) mod revisions;
 pub use ledger::{ProjectIssue, ProjectIssueEvidence, ProjectIssueLedger, ProjectIssueOccurrence};
 
 const PROJECT_SCHEMA_VERSION: u32 = 1;
@@ -18,6 +23,16 @@ const MAX_PROJECT_RUNS: usize = 2_000;
 
 fn default_schema_version() -> u32 {
     PROJECT_SCHEMA_VERSION
+}
+
+/// The Workspace project document whose Revision list a collection holds.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub struct RevisionListKey {
+    pub workspace_id: String,
+    /// The saved document's id; empty for project-folder reviews that are not
+    /// linked to a saved document.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub document_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -32,7 +47,14 @@ pub struct Project {
     pub updated: String,
     #[serde(default)]
     pub run_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_list: Option<RevisionListKey>,
 }
+
+const REVISION_LIST_RUNS: &str =
+    "Pipeline adds reviews to a project's Revision list automatically.";
+const REVISION_LIST_TRASH: &str =
+    "This collection holds a project's Revision list, so it stays with the project. Open the project's Reviews to work with its findings.";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectsResponse {
@@ -172,6 +194,9 @@ fn validate_project(project: &Project) -> Result<(), String> {
     if project.run_ids.len() > MAX_PROJECT_RUNS {
         return Err(format!("Project '{}' contains too many runs", project.name));
     }
+    if let Some(key) = &project.revision_list {
+        validate_revision_list_key(key)?;
+    }
     let mut seen = std::collections::HashSet::new();
     for run_id in &project.run_ids {
         crate::runs::validate_run_id(run_id)?;
@@ -181,6 +206,23 @@ fn validate_project(project: &Project) -> Result<(), String> {
                 project.name
             ));
         }
+    }
+    Ok(())
+}
+
+fn valid_record_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 200
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+fn validate_revision_list_key(key: &RevisionListKey) -> Result<(), String> {
+    if !valid_record_id(&key.workspace_id)
+        || (!key.document_id.is_empty() && !valid_record_id(&key.document_id))
+    {
+        return Err("Invalid revision list".to_string());
     }
     Ok(())
 }
@@ -239,6 +281,16 @@ fn list_projects_from(dir: &Path) -> Result<ProjectsResponse, String> {
 fn create_project_in(dir: &Path, name: &str, description: &str) -> Result<Project, String> {
     let (name, description) = validate_text(name, description)?;
     let _lock = lock_projects(dir)?;
+    create_locked(dir, name, description, Vec::new(), None)
+}
+
+fn create_locked(
+    dir: &Path,
+    name: String,
+    description: String,
+    run_ids: Vec<String>,
+    revision_list: Option<RevisionListKey>,
+) -> Result<Project, String> {
     let base = {
         let slug = crate::pipeline_config::slugify(&name);
         if slug.is_empty() {
@@ -266,7 +318,8 @@ fn create_project_in(dir: &Path, name: &str, description: &str) -> Result<Projec
         description,
         created: now.clone(),
         updated: now,
-        run_ids: Vec::new(),
+        run_ids,
+        revision_list,
     };
     // A prior interrupted deletion may have left an orphaned ledger for this
     // deterministic id. A newly created project must never inherit it.
@@ -304,6 +357,9 @@ fn set_project_run_in(
     }
     let _lock = lock_projects(dir)?;
     let mut project = load_project_from(dir, project_id)?;
+    if project.revision_list.is_some() {
+        return Err(REVISION_LIST_RUNS.to_string());
+    }
     if included {
         if !project.run_ids.iter().any(|value| value == run_id) {
             if project.run_ids.len() >= MAX_PROJECT_RUNS {
@@ -380,7 +436,9 @@ pub async fn delete_project(id: String) -> Result<(), String> {
 fn delete_project_in(dir: &Path, id: &str) -> Result<(), String> {
     let _lock = lock_projects(dir)?;
     let source = project_path(dir, id)?;
-    let _ = load_project_from(dir, id)?;
+    if load_project_from(dir, id)?.revision_list.is_some() {
+        return Err(REVISION_LIST_TRASH.to_string());
+    }
     let trash = project_trash_dir(dir)?
         .canonicalize()
         .map_err(|error| format!("Failed to resolve project Trash: {error}"))?;

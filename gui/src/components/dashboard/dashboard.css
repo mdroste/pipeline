@@ -1,17 +1,13 @@
-/* Dashboard uses the same surface and type scale as the project desk. */
+/* Dashboard is a standard page (ui/page.css): PageHeader, one toolbar, then
+   quiet cards on .ui-page-card. Rows are text with a status label and time;
+   no icon tiles. */
 .dash {
-  min-height: 100%;
   container-type: inline-size;
-  background: color-mix(in srgb, var(--ui-sunken) 65%, var(--ui-surface));
-  color: var(--ui-text);
   font-size: var(--ui-text-label);
-  line-height: 1.45;
+  line-height: var(--ui-leading-snug);
 }
-.dash-bar,
-.dash-heading,
 .dash-cardhead,
-.dash-tools,
-.dash-welcome {
+.dash-tools {
   display: flex;
   gap: var(--ui-space-2);
   align-items: center;
@@ -21,21 +17,8 @@
   min-width: 0;
   max-width: 100%;
 }
-.dash-bar,
-.dash-heading,
 .dash-cardhead {
   justify-content: space-between;
-}
-.dash-bar {
-  padding: var(--ui-space-3) var(--ui-page-gutter);
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-border);
-}
-.dash-bar h1 {
-  font-size: var(--ui-text-title);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  margin-right: var(--ui-space-2);
 }
 .dash .ui-select-trigger {
   max-width: min(100%, 16rem);
@@ -53,18 +36,9 @@
   flex-wrap: wrap;
 }
 .dash-body {
-  max-width: 80rem;
-  margin-inline: auto;
-  padding: var(--ui-page-gutter);
   display: grid;
   gap: var(--ui-section-gap);
   grid-template-columns: minmax(0, 1fr);
-}
-.dash-heading h2 {
-  font-size: var(--ui-text-page);
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  overflow-wrap: anywhere;
 }
 .dash-grid {
   display: grid;
@@ -73,11 +47,6 @@
   align-items: stretch;
 }
 .dash-card {
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-lg);
-  box-shadow: var(--ui-shadow-1);
-  min-width: 0;
   padding: var(--ui-space-4) var(--ui-space-6);
   overflow-wrap: anywhere;
 }
@@ -92,18 +61,14 @@
   min-height: var(--ui-control-height-sm);
   margin-bottom: var(--ui-space-2);
 }
-.dash-cardhead h3,
+.dash-cardhead h2,
 .dash-sources h2 {
-  display: flex;
-  gap: var(--ui-space-2);
-  align-items: center;
-  font-size: var(--ui-text-title);
+  margin: 0;
+  font-size: var(--ui-text-body);
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
 }
-.dash-cardhead svg,
-.dash-meta,
-.dash-empty {
+.dash-meta {
   color: var(--ui-muted);
 }
 .dash-meta,
@@ -113,17 +78,18 @@
   font-size: var(--ui-text-meta);
   color: var(--ui-muted);
 }
-.dash-empty {
-  display: grid;
-  justify-items: start;
-  align-content: center;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-6) 0;
-}
 .dash-error {
   color: var(--ui-danger);
   overflow-wrap: anywhere;
   padding-block: var(--ui-space-2);
+}
+.dash-end {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: var(--ui-space-1);
+  max-width: 45%;
+  text-align: right;
 }
 .dash-error summary {
   cursor: pointer;
@@ -143,9 +109,9 @@
 .dash-target {
   flex: 1;
   text-align: left;
-  min-height: 4.4rem;
+  min-height: 3rem;
   padding-block: var(--ui-row-padding);
-  border-radius: var(--ui-radius-md);
+  border-radius: var(--ui-radius-sm);
 }
 .dash-target:hover {
   background: var(--ui-sunken);
@@ -161,9 +127,8 @@
 }
 .dash-copy strong,
 .dash-meter strong {
-  font-size: var(--ui-text-body);
+  font-size: var(--ui-text-label);
   font-weight: 500;
-  letter-spacing: -0.012em;
 }
 .dash-copy strong,
 .dash-copy > span {
@@ -179,24 +144,6 @@
 .dash-meter + .dash-meter,
 .dash-meter + .dash-row {
   border-top: 1px solid var(--ui-border);
-}
-.dash-symbol {
-  width: var(--ui-control-height);
-  height: var(--ui-control-height);
-  display: grid;
-  place-items: center;
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-sunken);
-  color: var(--ui-muted);
-  flex: none;
-}
-.dash-symbol.warning {
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning);
-}
-.dash-symbol.running {
-  background: var(--ui-running-soft);
-  color: var(--ui-running);
 }
 .dash-detail {
   background: var(--ui-sunken);
@@ -216,12 +163,6 @@
 .dash-detail label input {
   flex: 1;
   max-width: 100%;
-}
-.dash-check {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--ui-action);
-  cursor: pointer;
 }
 .dash-path {
   text-align: left;
@@ -304,7 +245,6 @@
   background: var(--ui-running);
 }
 @container (max-width:52rem) {
-  .dash-body,
   .dash-card {
     padding: var(--ui-space-4);
   }
@@ -316,15 +256,12 @@
   .dash-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .dash-bar {
-    padding: var(--ui-space-3);
-  }
 }
 
 .dash-sources {
   color: var(--ui-text);
   font-size: var(--ui-text-label);
-  line-height: 1.45;
+  line-height: var(--ui-leading-snug);
 }
 .dash-connect-form,
 .dash-connection {
@@ -344,9 +281,6 @@
 }
 .dash-connection-info strong {
   font-weight: 600;
-}
-.dash-connected {
-  color: var(--ui-success);
 }
 .dash-connect-form {
   border-radius: var(--ui-radius-md);

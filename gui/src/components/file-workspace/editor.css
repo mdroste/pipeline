@@ -1,0 +1,317 @@
+/* Viewer toolbars, syntax colors, the source editor and its status line,
+   and notices inside a pane. */
+/* Viewer toolbars: plain text and icons, with no box around each control */
+.file-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-height: var(--ui-control-height);
+  padding: var(--ui-space-1) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.file-toolbar button:not(.ui-select-trigger) {
+  min-height: var(--ui-control-height-sm);
+  padding: var(--ui-space-0-5) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+}
+.file-toolbar button:not(.ui-select-trigger):hover:not(:disabled) {
+  background: var(--ui-sunken);
+  color: var(--ui-text);
+}
+.file-toolbar button[aria-pressed="true"] {
+  background: var(--ui-sunken);
+  color: var(--ui-text);
+}
+.file-toolbar select,
+.file-toolbar input:not([type="checkbox"]) {
+  height: 1.625rem;
+  padding: var(--ui-space-0-5) var(--ui-space-1-5);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: var(--ui-text);
+}
+.file-toolbar button:disabled {
+  opacity: 0.4;
+}
+.file-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+}
+
+/* Syntax colors, shared by the editor and every read-only code view. */
+.file-source-editor,
+.file-code-block,
+.file-syntax {
+  --file-syntax-keyword: var(--syntax-keyword, #85499a);
+  --file-syntax-type: var(--syntax-type, #2e6c8e);
+  --file-syntax-string: var(--syntax-string, #3b7650);
+  --file-syntax-number: var(--syntax-number, #96661a);
+  --file-syntax-comment: var(--syntax-comment, #868980);
+}
+
+/* Editor */
+.file-source-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 5.5rem;
+  height: 100%;
+  overflow: hidden;
+}
+.file-editor-host {
+  flex: 1;
+  min-height: 0;
+}
+.file-source-editor .cm-editor {
+  background: transparent;
+  color: var(--ui-text);
+}
+.file-source-editor .cm-editor.cm-focused {
+  outline: 0;
+}
+.file-source-editor .cm-editor .cm-scroller {
+  font-family: var(--file-mono);
+  line-height: var(--ui-leading-relaxed);
+}
+.file-source-editor .cm-editor .cm-content {
+  padding: var(--ui-space-2-5) 0 var(--ui-space-6);
+}
+.file-source-editor .cm-editor .cm-gutters {
+  border: 0;
+  background: transparent;
+  color: var(--ui-muted);
+}
+.file-source-editor .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 2.125rem;
+  padding: 0 var(--ui-space-2-5) 0 var(--ui-space-3);
+  opacity: 0.7;
+}
+.file-source-editor .cm-editor .cm-activeLine {
+  background: var(--ui-sunken);
+}
+.file-source-editor .cm-editor .cm-activeLineGutter {
+  background: transparent;
+  color: var(--ui-text);
+}
+.file-statusbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--ui-space-3);
+  overflow: hidden;
+  white-space: nowrap;
+  min-height: 1.625rem;
+  padding: var(--ui-space-0-5) var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+/* The language reads as status text beside the cursor position, without the
+   field border or chevron of a standard ui/Select. */
+.file-language-anchor {
+  display: inline-flex;
+  min-width: 0;
+}
+.file-statusbar .file-language {
+  min-width: 0;
+  min-height: 0;
+  max-width: 8.125rem;
+  margin-right: -0.375rem;
+  padding: 0.0625rem 0.375rem;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+.file-statusbar .file-language > svg {
+  display: none;
+}
+:root .file-statusbar .file-language:hover:not(:disabled) {
+  background-color: var(--ui-sunken);
+  color: var(--ui-text);
+}
+:root .file-statusbar .file-language:focus-visible {
+  outline-offset: 0;
+}
+/* ui/Checkbox reads as status or toolbar text here. */
+:is(.file-statusbar, .file-toolbar) .ui-check {
+  align-items: center;
+  gap: var(--ui-space-1);
+  font-size: inherit;
+}
+:is(.file-statusbar, .file-toolbar) .ui-check-input {
+  margin: 0;
+}
+:is(.file-statusbar, .file-toolbar) .ui-choice-label {
+  color: inherit;
+}
+.file-statusbar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  margin-left: auto;
+}
+.file-line-input {
+  width: 3.875rem;
+  border: 0;
+  outline-offset: 2px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-align: right;
+  appearance: textfield;
+}
+.file-line-input::placeholder {
+  color: var(--ui-muted);
+}
+.file-line-input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.file-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.file-code-block {
+  position: relative;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  overflow: hidden;
+  margin: var(--ui-space-2) 0;
+}
+.file-code-block pre {
+  margin: 0 !important;
+  padding: var(--ui-space-3) !important;
+  overflow: auto;
+  font: 12px/1.65 var(--ui-font-mono);
+  white-space: pre;
+  background: var(--ui-sunken) !important;
+  color: var(--ui-text);
+}
+.file-code-toolbar {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--ui-space-1) var(--ui-space-2-5);
+  background: var(--ui-sunken);
+  font-size: var(--ui-text-meta);
+}
+:is(.file-code-block, .file-syntax) :is(.hljs-keyword, .hljs-selector-tag) {
+  color: var(--file-syntax-keyword);
+}
+:is(.file-code-block, .file-syntax) :is(.hljs-string, .hljs-regexp) {
+  color: var(--file-syntax-string);
+}
+:is(.file-code-block, .file-syntax) :is(.hljs-number, .hljs-literal) {
+  color: var(--file-syntax-number);
+}
+:is(.file-code-block, .file-syntax)
+  :is(
+    .hljs-title,
+    .hljs-built_in,
+    .hljs-type,
+    .hljs-name,
+    .hljs-section,
+    .hljs-symbol,
+    .hljs-variable,
+    .hljs-template-variable,
+    .hljs-attr,
+    .hljs-attribute
+  ) {
+  color: var(--file-syntax-type);
+}
+:is(.file-code-block, .file-syntax) .hljs-comment {
+  color: var(--file-syntax-comment);
+  font-style: italic;
+}
+:is(.file-code-block, .file-syntax) .hljs-meta {
+  color: var(--file-syntax-comment);
+}
+.file-panes {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  gap: var(--ui-space-2);
+}
+.file-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  outline: 0;
+}
+.file-error {
+  padding: var(--ui-space-2) var(--ui-space-3);
+  color: var(--ui-danger);
+  font-size: var(--ui-text-meta);
+}
+.file-status {
+  padding: var(--ui-space-1-5) var(--ui-space-3);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+/* A ui/Notice inside a pane: a problem with the open file or the list. */
+.file-pane-notice {
+  flex-shrink: 0;
+  margin: var(--ui-space-2) var(--ui-space-3);
+}
+.file-empty {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  align-items: safe center;
+  justify-content: center;
+  min-height: 0;
+}
+.file-missing-image {
+  display: inline-block;
+  border: 1px dashed var(--ui-border-strong);
+  padding: var(--ui-space-2-5);
+  font-size: var(--ui-text-meta);
+}
+.dark .file-source-editor,
+.dark .file-code-block,
+.dark .file-syntax {
+  --file-syntax-keyword: var(--syntax-keyword, #d3a6e0);
+  --file-syntax-type: var(--syntax-type, #8fc1e3);
+  --file-syntax-string: var(--syntax-string, #a6d3a6);
+  --file-syntax-number: var(--syntax-number, #e4c27b);
+  --file-syntax-comment: var(--syntax-comment, #919191);
+}
+.dark .file-source-editor .cm-cursor {
+  border-left-color: white;
+}
+/* Keep editor selections and completion/search chrome in the chosen palette.
+   The default light theme retains CodeMirror's own selection color. */
+:is(.dark, :root[data-color-theme]:not([data-color-theme="default"]))
+  .file-source-editor
+  .cm-selectionBackground {
+  background: rgb(var(--color-accent-400) / 0.35) !important;
+}
+:is(.dark, :root[data-color-theme]:not([data-color-theme="default"]))
+  .file-source-editor
+  :is(.cm-panels, .cm-tooltip) {
+  background: var(--ui-raised);
+  color: var(--ui-text);
+}
+
+.file-tab-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.file-tab-panel[hidden] {
+  display: none;
+}

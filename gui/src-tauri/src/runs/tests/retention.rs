@@ -316,6 +316,28 @@ fn trash_lists_the_recorded_deletion_time_and_restore_clears_it() {
 }
 
 #[test]
+fn only_a_run_folder_still_in_trash_counts_as_trashed() {
+    let temp = tempfile::tempdir().unwrap();
+    let trash = temp.path().join("trash/runs");
+    let missing = temp.path().join("never-created");
+    trashed_run(&trash, "abc123_run");
+    // A time record alone is left behind by a deletion that could not remove it.
+    record_trashed_at(&trash, "gone_run", chrono::Utc::now()).unwrap();
+
+    assert!(is_in_trash_at(&trash, "abc123_run"));
+    assert!(!is_in_trash_at(&trash, "gone_run"));
+    assert!(!is_in_trash_at(&trash, "gone_run.trashed-at"));
+    assert!(!is_in_trash_at(&trash, "../trash"));
+    assert!(!is_in_trash_at(&missing, "abc123_run"));
+    // It only reads, so a missing Trash folder stays missing.
+    assert!(!missing.exists());
+
+    // Emptied from Trash.
+    fs::remove_dir_all(trash.join("abc123_run")).unwrap();
+    assert!(!is_in_trash_at(&trash, "abc123_run"));
+}
+
+#[test]
 fn run_folder_usage_counts_run_folders_but_not_loose_records() {
     let temp = tempfile::tempdir().unwrap();
     let trash = temp.path().join("trash/runs");

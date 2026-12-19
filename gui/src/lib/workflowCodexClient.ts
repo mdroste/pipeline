@@ -21,4 +21,6 @@ export const workflowCodexClient = {
     }>("workflow_codex_reconcile_attempt", args),
   acknowledge: (args: Attempt) =>
     invoke<void>("workflow_codex_acknowledge_attempt", args),
+  /** Shows the attempt's saved record in the file manager, by identity. */
+  reveal: (id: string) => invoke<void>("workflow_codex_reveal_attempt", { id }),
 };

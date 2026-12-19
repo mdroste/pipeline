@@ -5,8 +5,9 @@ import { confirmDialog } from "./DialogService";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import type { EngineDownloadProgress, EngineStatus } from "../lib/engineTypes";
 import EngineInstallStatus, { type PhaseStatus } from "./EngineInstallStatus";
-import InfoButton from "./InfoButton";
 import ReportIssueLink from "./ReportIssueLink";
+import { workbenchErrorMessage } from "../lib/workbenchError";
+import { Badge, Button, Notice, Skeleton } from "../ui";
 
 /** Cap the streamed install log kept in memory. */
 const MAX_LOG_LINES = 200;
@@ -15,8 +16,10 @@ const MAX_LOG_LINES = 200;
 const BACKGROUND_POLL_MS = 2500;
 
 /**
- * Installable native extraction engines. Everything lands under
- * ~/.pipeline/native/ and is removed by Uninstall.
+ * Installable native extraction engines: the Full Parser and, on Windows, its
+ * graphics card recognition. Everything lands under ~/.pipeline/native/ and
+ * is removed by Uninstall. Researchers know the parser only as the Full
+ * Parser; engines.rs names the PaddleOCR-VL model once, in its description.
  */
 export default function EnginesPanel({
   onSystemChange,
@@ -75,9 +78,9 @@ export default function EnginesPanel({
         if (refreshGeneration.current !== generation) return;
         setEngines([]);
         onEngineStatusChange?.([]);
-        const detail =
-          reason instanceof Error ? reason.message : String(reason);
-        setEngineStatusError(`Could not check the local parser: ${detail}`);
+        setEngineStatusError(
+          `Couldn’t check the Full Parser: ${workbenchErrorMessage(reason)}`,
+        );
       },
     );
     void Promise.allSettled([engineRequest]).then(() => {
@@ -91,8 +94,9 @@ export default function EnginesPanel({
     try {
       await storageClient.openDirectory();
     } catch (e) {
-      const detail = e instanceof Error ? e.message : String(e);
-      setOpenDirError(`Could not open ~/.pipeline/: ${detail}`);
+      setOpenDirError(
+        `Couldn’t open ~/.pipeline/: ${workbenchErrorMessage(e)}`,
+      );
     } finally {
       setOpeningPipelineDir(false);
     }
@@ -140,11 +144,9 @@ export default function EnginesPanel({
         registered.forEach((unlisten) => unlisten());
         if (live && failed) {
           setListenerError(
-            `Could not track install progress: ${
-              failed.reason instanceof Error
-                ? failed.reason.message
-                : String(failed.reason)
-            }. Retry before you install or uninstall the parser.`,
+            `Couldn’t follow install progress: ${workbenchErrorMessage(
+              failed.reason,
+            )}. Retry before you install or uninstall the parser.`,
           );
         }
         return;
@@ -173,7 +175,7 @@ export default function EnginesPanel({
       onSystemChange?.();
       if (repairLabel) setRepaired(repairLabel);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(null);
       setDownload(null);
@@ -184,9 +186,9 @@ export default function EnginesPanel({
   const uninstall = async (id: string) => {
     if (
       !(await confirmDialog(
-        "Uninstall this parser and remove its installed software and model files?",
+        "This removes its installed software and model files. You can install it again later.",
         {
-          title: "Uninstall parser",
+          title: "Uninstall the Full Parser?",
           confirmLabel: "Uninstall",
           destructive: true,
         },
@@ -205,7 +207,7 @@ export default function EnginesPanel({
       await engineClient.uninstall({ engineId: id });
       onSystemChange?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(null);
       setUninstalling(false);
@@ -219,8 +221,7 @@ export default function EnginesPanel({
     try {
       await engineClient.cancelInstall();
     } catch (caught) {
-      const detail = caught instanceof Error ? caught.message : String(caught);
-      setError(`Could not cancel the install: ${detail}`);
+      setError(`Couldn’t stop the install: ${workbenchErrorMessage(caught)}`);
     }
   };
 
@@ -251,244 +252,209 @@ export default function EnginesPanel({
     );
     if (failed && !cancelRequested.current)
       setError(
-        `${failed.label} didn’t finish installing. Choose Install to try again.`,
+        `Couldn’t finish installing ${failed.label}. Choose Install to retry.`,
       );
     cancelRequested.current = false;
   }, [busy, engines, onSystemChange]);
 
   return (
-    <div>
-      <div className="mb-3 flex items-center gap-1.5">
-        <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Local parser
-        </h4>
-        <InfoButton label="Local parser">
-          The parser is installed in{" "}
+    <div className="space-y-3">
+      {openDirError && (
+        <Notice tone="error" role="alert">
+          {openDirError}
+          <ReportIssueLink />
+        </Notice>
+      )}
+
+      {engineStatusError && (
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            <Button size="sm" onClick={refresh}>
+              Retry
+            </Button>
+          }
+        >
+          {engineStatusError}
+          <ReportIssueLink />
+        </Notice>
+      )}
+
+      {listenerError && (
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            <Button
+              size="sm"
+              onClick={() => setListenerAttempt((attempt) => attempt + 1)}
+            >
+              Retry
+            </Button>
+          }
+        >
+          {listenerError}
+          <ReportIssueLink />
+        </Notice>
+      )}
+
+      {engines.map((engine) => {
+        const isBusy =
+          busy === engine.id || (engine.installing && busy === null);
+        const actionBlocked = !listenersReady || backendBusy || busy !== null;
+        const available = engine.available !== false;
+        // Managed releases have long internal names; only a short version
+        // number is worth showing.
+        const version =
+          engine.version && !engine.version.startsWith("paddleocr-")
+            ? ` · ${engine.version}`
+            : "";
+        return (
+          <section
+            key={engine.id}
+            aria-label={engine.label}
+            className="space-y-3 rounded-ui-md border border-line p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-ui-label font-semibold text-ink">
+                  {engine.label}
+                </h4>
+                {!available ? (
+                  <Badge showLabel kind="attention" label="Unavailable" />
+                ) : engine.installed ? (
+                  <Badge showLabel kind="ok" label={`Installed${version}`} />
+                ) : (
+                  <Badge showLabel kind="idle" label="Not installed" />
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {isBusy ? (
+                  <Button size="sm" onClick={cancel}>
+                    Stop
+                  </Button>
+                ) : engine.installed || engine.update_version ? (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        install(
+                          engine.id,
+                          engine.update_version ? undefined : engine.label,
+                        )
+                      }
+                      disabled={actionBlocked || !available}
+                    >
+                      {engine.update_version
+                        ? `Update to ${engine.update_version}`
+                        : "Repair"}
+                    </Button>
+                    {allowUninstall && (
+                      <Button
+                        size="sm"
+                        onClick={() => uninstall(engine.id)}
+                        disabled={actionBlocked}
+                      >
+                        {engine.update_version ? "Remove" : "Uninstall"}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => install(engine.id)}
+                    disabled={actionBlocked || !available}
+                  >
+                    Install (~{(engine.est_download_mb / 1000).toFixed(1)} GB)
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <p className="text-ui-meta leading-relaxed text-ink-muted">
+              {engine.description}
+            </p>
+
+            {!available && engine.unavailable_reason && (
+              <Notice tone="warning">{engine.unavailable_reason}</Notice>
+            )}
+
+            {engine.setup_message && !isBusy && (
+              <Notice tone="warning" role="status">
+                {engine.setup_message}
+              </Notice>
+            )}
+
+            {engine.installed && engine.managed_stack_mb > 0 && (
+              <p className="text-ui-meta text-ink-muted">
+                Disk usage: {(engine.managed_stack_mb / 1000).toFixed(1)} GB
+              </p>
+            )}
+
+            {uninstalling && isBusy ? (
+              <p className="text-ui-meta text-ink-muted" role="status">
+                Removing {engine.label}…
+              </p>
+            ) : (
+              <>
+                {isBusy && (
+                  <Notice role="status">
+                    Installation continues in the background if you leave this
+                    page.
+                  </Notice>
+                )}
+                {(isBusy || (error && logLines.length > 0)) && (
+                  <EngineInstallStatus
+                    active={isBusy}
+                    phases={phases}
+                    download={download}
+                    logLines={logLines}
+                  />
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
+
+      {refreshingStatus && engines.length === 0 && !engineStatusError && (
+        <Skeleton label="Loading Full Parser status…" lines={2} />
+      )}
+      {!refreshingStatus && !engineStatusError && engines.length === 0 && (
+        <p className="text-ui-meta text-ink-muted">
+          The Full Parser isn’t available to install on this computer.
+        </p>
+      )}
+
+      {engines.length > 0 && (
+        <p className="text-ui-meta text-ink-muted">
+          Installed in{" "}
           <button
             type="button"
             onClick={openPipelineDir}
             disabled={openingPipelineDir}
             aria-busy={openingPipelineDir || undefined}
-            className="font-mono text-blue-600 hover:underline dark:text-blue-400"
+            className="font-mono underline underline-offset-2 hover:text-ink"
           >
             ~/.pipeline/
           </button>
           .
-        </InfoButton>
-      </div>
-
-      {openDirError && (
-        <p role="alert" className="mb-3 text-xs text-danger">
-          {openDirError}
-          <ReportIssueLink />
-        </p>
-      )}
-
-      {engineStatusError && (
-        <div
-          role="alert"
-          className="mb-3 flex items-start gap-3 rounded-lg border border-danger bg-danger-soft p-3 text-xs text-danger"
-        >
-          <span className="flex-1">
-            {engineStatusError}
-            <ReportIssueLink />
-          </span>
-          <button
-            type="button"
-            onClick={refresh}
-            className="shrink-0 rounded border border-danger px-2 py-1 font-medium"
-          >
-            Retry status
-          </button>
-        </div>
-      )}
-
-      {listenerError && (
-        <div
-          role="alert"
-          className="mb-3 flex items-start gap-3 rounded-lg border border-danger bg-danger-soft p-3 text-xs text-danger"
-        >
-          <span className="flex-1">
-            {listenerError}
-            <ReportIssueLink />
-          </span>
-          <button
-            type="button"
-            onClick={() => setListenerAttempt((attempt) => attempt + 1)}
-            className="shrink-0 rounded border border-danger px-2 py-1 font-medium"
-          >
-            Retry connection
-          </button>
-        </div>
-      )}
-
-      <div className="space-y-3">
-        {engines.map((engine) => {
-          const isBusy =
-            busy === engine.id || (engine.installing && busy === null);
-          const actionBlocked = !listenersReady || backendBusy || busy !== null;
-          const available = engine.available !== false;
-          return (
-            <div
-              key={engine.id}
-              className="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    {engine.label}
-                  </span>
-                  {!available ? (
-                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-warning-soft text-warning">
-                      unavailable
-                    </span>
-                  ) : engine.installed ? (
-                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-success-soft text-success">
-                      installed
-                      {engine.version &&
-                      !engine.version.startsWith("paddleocr-")
-                        ? ` v${engine.version}`
-                        : ""}
-                    </span>
-                  ) : (
-                    <span className="text-ui-meta uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                      not installed
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {isBusy ? (
-                    <button
-                      type="button"
-                      onClick={cancel}
-                      className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                    >
-                      Cancel
-                    </button>
-                  ) : engine.installed || engine.update_version ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          install(
-                            engine.id,
-                            engine.update_version ? undefined : engine.label,
-                          )
-                        }
-                        disabled={actionBlocked || !available}
-                        className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                      >
-                        {engine.update_version
-                          ? `Update to ${engine.update_version}`
-                          : "Repair"}
-                      </button>
-                      {allowUninstall && (
-                        <button
-                          type="button"
-                          onClick={() => uninstall(engine.id)}
-                          disabled={actionBlocked}
-                          className="text-ui-label py-1.5 px-3 rounded-lg border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                        >
-                          {engine.update_version ? "Remove" : "Uninstall"}
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => install(engine.id)}
-                      disabled={actionBlocked || !available}
-                      className="ui-button ui-button--primary ui-button--sm"
-                    >
-                      Install (~{(engine.est_download_mb / 1000).toFixed(1)} GB)
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
-                {engine.description}
-              </p>
-
-              {!available && engine.unavailable_reason && (
-                <p className="text-xs text-warning leading-relaxed">
-                  {engine.unavailable_reason}
-                </p>
-              )}
-
-              {engine.setup_message && !isBusy && (
-                <p
-                  role="status"
-                  className="text-xs text-warning leading-relaxed"
-                >
-                  {engine.setup_message}
-                </p>
-              )}
-
-              {engine.installed && engine.managed_stack_mb > 0 && (
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Disk usage: {(engine.managed_stack_mb / 1000).toFixed(1)} GB
-                </p>
-              )}
-
-              {uninstalling && isBusy ? (
-                <p
-                  className="text-xs text-gray-500 dark:text-gray-400"
-                  role="status"
-                >
-                  Removing {engine.label}…
-                </p>
-              ) : (
-                <>
-                  {isBusy && (
-                    <p
-                      className="text-xs text-blue-700 dark:text-blue-300"
-                      role="status"
-                    >
-                      Installation continues in the background if you leave this
-                      page.
-                    </p>
-                  )}
-                  {(isBusy || (error && logLines.length > 0)) && (
-                    <EngineInstallStatus
-                      active={isBusy}
-                      phases={phases}
-                      download={download}
-                      logLines={logLines}
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {refreshingStatus && engines.length === 0 && !engineStatusError && (
-        <p role="status" className="text-xs text-gray-500 dark:text-gray-400">
-          Loading local parser status…
-        </p>
-      )}
-      {!refreshingStatus && !engineStatusError && engines.length === 0 && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          No local parsers are available to install.
         </p>
       )}
 
       {repaired && (
-        <p
-          className="mt-3 text-xs text-gray-500 dark:text-gray-400"
-          role="status"
-        >
+        <p className="text-ui-meta text-ink-muted" role="status">
           {repaired} is checked and ready.
         </p>
       )}
 
       {error && (
-        <p className="mt-3 text-xs text-danger" role="alert">
+        <Notice tone="error" role="alert">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
     </div>
   );

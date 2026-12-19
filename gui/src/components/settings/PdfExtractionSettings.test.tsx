@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EngineStatus } from "../../lib/engineTypes";
 import { paddleEngine, makeSettings } from "../../test/settingsFixtures";
 import { ExtractionSection } from "./PdfExtractionSettings";
+import { chooseOption } from "../../test/selectHelpers";
 
 let engines: EngineStatus[] = [];
 
@@ -26,7 +27,9 @@ describe("processor cores setting", () => {
     render(
       <ExtractionSection settings={makeSettings()} setSettings={vi.fn()} />,
     );
-    expect(screen.queryByLabelText("PaddleOCR-VL processor cores")).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Processor cores" }),
+    ).toBeNull();
   });
 
   it("saves the chosen number of cores", async () => {
@@ -38,10 +41,12 @@ describe("processor cores setting", () => {
     const settings = makeSettings();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
 
-    await userEvent.click(screen.getByText("PaddleOCR settings"));
-    await userEvent.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL processor cores"),
-      "8",
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Full Parser tuning"));
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Processor cores" }),
+      "8 cores",
     );
 
     expect(setSettings).toHaveBeenCalledWith({
@@ -69,7 +74,7 @@ describe("graphics card setting", () => {
     const settings = makeSettings();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
 
-    await userEvent.click(screen.getByText("PaddleOCR settings"));
+    await userEvent.click(screen.getByText("Full Parser tuning"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Use graphics card" }),
     );
@@ -88,7 +93,7 @@ describe("graphics card setting", () => {
     const settings = makeSettings();
     const setSettings = vi.fn();
     render(<ExtractionSection settings={settings} setSettings={setSettings} />);
-    await userEvent.click(screen.getByText("PaddleOCR settings"));
+    await userEvent.click(screen.getByText("Full Parser tuning"));
     await userEvent.click(
       screen.getByRole("switch", { name: "Use graphics card" }),
     );
@@ -100,14 +105,33 @@ describe("graphics card setting", () => {
   });
 });
 
-describe("dark mode colors", () => {
-  it("draws the quality scale without green", () => {
+describe("quality labels", () => {
+  it("names the Full Parser and labels quality with quiet tags", () => {
     engines = [];
     const { container } = render(
       <ExtractionSection settings={makeSettings()} setSettings={vi.fn()} />,
     );
-    const best = screen.getByText("Best quality");
-    expect(best.className).toContain("dark:bg-neutral-300");
-    expect(container.innerHTML).not.toMatch(/emerald|green-|teal|lime-/);
+    expect(screen.getByText("Best quality")).toHaveClass("ui-tag");
+    expect(
+      screen.getByRole("radio", { name: "Full Parser — Best quality" }),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/PaddleOCR/);
+    expect(container.innerHTML).not.toMatch(
+      /emerald|green-|teal|lime-|uppercase/,
+    );
+  });
+
+  it("keeps the extraction cache switch with the PDF settings", async () => {
+    engines = [];
+    const setSettings = vi.fn();
+    const settings = makeSettings();
+    render(<ExtractionSection settings={settings} setSettings={setSettings} />);
+    await userEvent.click(
+      screen.getByRole("switch", { name: "Reuse earlier PDF extractions" }),
+    );
+    expect(setSettings).toHaveBeenCalledWith({
+      ...settings,
+      reuse_pdf_extraction_cache: !settings.reuse_pdf_extraction_cache,
+    });
   });
 });

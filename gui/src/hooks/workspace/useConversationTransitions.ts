@@ -7,7 +7,9 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { turnFailureReason, withReason } from "../../lib/workspaceTurnLabels";
 import { reportConnectionWarning, reportProblem } from "./reportProblem";
 import { addTurnText } from "./turnText";
+import { observeLiveActivity } from "./liveActivity";
 import { REQUEST_EVENT_KINDS } from "./pendingRequests";
+import { streamFlushDelay } from "./streamStore";
 import { terminalKey, useAdoptedSubmission } from "./useAdoptedSubmission";
 import { turnIn } from "./useActiveTurn";
 import type { SessionSnapshot } from "../../lib/workbench/sessionTypes";
@@ -15,14 +17,9 @@ import type { WorkspaceConversationRuntime } from "./useWorkspaceConversationRun
 import type { PendingSubmission } from "./conversationRuntimeTypes";
 
 // Private event bridge: registration stays separate so the page preserves effect order.
-const STREAM_FLUSH_MS = 50;
-const MAX_STREAM_FLUSH_MS = 300;
 const FILE_CHANGE_LIMIT = 32;
 /** Running turns whose answer so far is kept for a return to their conversation. */
 const TURN_TEXT_LIMIT = 16;
-/** Each flush parses the whole answer, so a long answer flushes less often. */
-const streamFlushDelay = (length: number) =>
-  Math.min(MAX_STREAM_FLUSH_MS, Math.max(STREAM_FLUSH_MS, length / 64));
 
 /** A plain sentence for a response that ended without completing. */
 function endedMessage(status: string, reason?: string | null) {
@@ -468,6 +465,13 @@ export function useConversationTransitions({
         );
       }
 
+      // The step the streamed response is taking, under its last message.
+      observeLiveActivity(streamStore, payload, {
+        record: matchesThread(payload.threadId) && (!ownerHere || ownsHere),
+        sessionId: sessionRef.current,
+        root: selectedSnapshot?.workspace?.root,
+      });
+
       if (
         (payload.kind === "itemStarted" || payload.kind === "itemCompleted") &&
         payload.itemKind === "fileChange" &&
@@ -543,13 +547,16 @@ export function useConversationTransitions({
         if (itemId) streamItemRef.current = itemId;
         streamBufferRef.current += separator + String(payload.delta ?? "");
         if (streamFlushRef.current === null)
-          streamFlushRef.current = window.setTimeout(() => {
-            const delta = streamBufferRef.current;
-            streamBufferRef.current = "";
-            streamFlushRef.current = null;
-            if (delta && sessionRef.current === selectedSnapshot?.session.id)
-              setStream((old) => old + delta);
-          }, streamFlushDelay(streamStore.get().length));
+          streamFlushRef.current = window.setTimeout(
+            () => {
+              const delta = streamBufferRef.current;
+              streamBufferRef.current = "";
+              streamFlushRef.current = null;
+              if (delta && sessionRef.current === selectedSnapshot?.session.id)
+                setStream((old) => old + delta);
+            },
+            streamFlushDelay(streamStore.get().length, streamStore.renderMs()),
+          );
       }
 
       if (payload.kind === "turnCompleted") {

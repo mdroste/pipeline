@@ -5,7 +5,12 @@ import { appEvents } from "../../lib/appEvents";
 import { router } from "../../lib/router";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { workStatus } from "../../lib/workStatus";
-import { automationKindLabel } from "../../lib/automationClient";
+import { relativeTime } from "../../lib/time";
+import WorkStatus from "../../ui/WorkStatus";
+import {
+  automationFilterLabels,
+  automationTypeLabel,
+} from "../../lib/automationClient";
 import { newOperation } from "../../lib/workspaceSessionState";
 import {
   conversationClient,
@@ -13,7 +18,7 @@ import {
 } from "../../lib/workbench/conversationClient";
 import { MoveConversationDialog } from "../WorkspaceConversationActions";
 import { actions, chats, commits, runRoute, runs, useRows } from "./data";
-import { Action, date, List, project, quiet, Row, type Props } from "./Rows";
+import { Action, List, project, quiet, Row, type Props } from "./Rows";
 import { loadAttentionPreferences } from "../../lib/project-overview/attention";
 import { Commit } from "./commit";
 
@@ -24,8 +29,9 @@ export function Projects({ projects, tile }: Props) {
         <Row
           key={p.id}
           title={p.name}
-          icon="folder"
-          meta={p.nextTask?.title ?? p.activity?.title ?? date(p.updatedAt)}
+          meta={
+            p.nextTask?.title ?? p.activity?.title ?? relativeTime(p.updatedAt)
+          }
           onClick={() => project(p.id, "overview")}
         />
       ))}
@@ -101,9 +107,10 @@ export function Conversations({
             key={session.id}
             title={session.title}
             meta={
-              (projectName || "No project") + " · " + date(session.updatedAt)
+              (projectName || "No project") +
+              " · " +
+              relativeTime(session.updatedAt)
             }
-            icon="assistant"
             onClick={() => onConversation(session.id)}
             extra={
               all.length > 0 && (
@@ -236,9 +243,8 @@ export function Automations({
           <Row
             key={p.id}
             title="Recover interrupted edits"
-            icon="warning"
-            tone="warning"
             meta={p.name}
+            status={<WorkStatus state="attention" />}
             onClick={() => project(p.id, "edits")}
           />
         ))
@@ -248,33 +254,25 @@ export function Automations({
       .flatMap((r) => r.data ?? [])
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .map((r) => {
-        const state = workStatus(r.state);
+        const state = workStatus(r.state, r.kind);
         const name =
           projects.find((p) => p.id === r.workspaceId)?.name ?? r.projectName;
         const choose =
           r.kind === "discovery" && r.state === "awaitingSelection";
-        const label = choose ? "Choose projects to develop" : state.label;
         return (
           <Row
             key={r.kind + r.id}
-            title={choose ? label : r.name}
-            icon={r.kind === "discovery" ? "search" : "tasks"}
-            tone={
-              state.group === "attention"
-                ? "warning"
-                : state.group === "running"
-                  ? "running"
-                  : undefined
-            }
+            title={choose ? "Choose projects to develop" : r.name}
             meta={[
               name,
-              automationKindLabel(r.kind),
-              choose ? r.name : label,
+              automationTypeLabel(r),
+              choose ? r.name : state.detail,
               r.shortlistCount ? r.shortlistCount + " shortlisted" : null,
-              date(r.updatedAt * 1000),
             ]
               .filter(Boolean)
               .join(" · ")}
+            status={<WorkStatus state={r.state} />}
+            time={relativeTime(r.updatedAt * 1000)}
             onClick={() => void router.navigate(runRoute(r, i === 1))}
           />
         );
@@ -299,7 +297,6 @@ export function Automations({
               key={t.id}
               title={t.body.objective}
               meta={p.name + " · Pinned for today"}
-              icon="check"
               onClick={() => project(p.id, "tasks")}
             />
           ));
@@ -313,7 +310,6 @@ export function Automations({
                   : "Review suggested notes (" + p.proposedNotes + ")"
               }
               meta={p.name}
-              icon="notes"
               onClick={() => project(p.id, "memory")}
             />,
           );
@@ -326,11 +322,8 @@ export function Automations({
         <p className="dash-meta">
           {[
             filter.view === "active" ? "Active" : "History",
-            filter.kind &&
-              automationKindLabel(
-                filter.kind as "task" | "research" | "discovery",
-              ),
-            filter.state && workStatus(filter.state).label,
+            automationFilterLabels(filter.view, filter).type,
+            automationFilterLabels(filter.view, filter).status,
             filter.project,
             filter.query,
           ]
@@ -346,9 +339,9 @@ export function Automations({
         rows={[...recovery, ...summaries, ...notes]}
         empty={
           attention
-            ? "No pending decisions."
+            ? "Nothing needs you right now."
             : kind === "discovery"
-              ? "No research discovery runs yet."
+              ? "No discoveries yet."
               : "No automations yet."
         }
         more={

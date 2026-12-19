@@ -1,6 +1,9 @@
 //! Run-level mutable execution state and completion ordering.
 use super::analyzer_step::{analyzer_result, AnalyzerInputs};
-use super::checkpoints::{checkpoint_failures, checkpoint_output, checkpoint_wave, OutputBudget};
+use super::checkpoints::{
+    checkpoint_failures, checkpoint_output, checkpoint_wave, reuse_outputs, set_aside_step_files,
+    OutputBudget,
+};
 use super::contracts::{ExecutionRequest, ExecutionSources};
 use super::findings::collapse_findings_fan_out;
 use super::outputs::{effective_output_schema, enforce_merge_output_schemas};
@@ -9,7 +12,7 @@ use super::schedule::{
     base_id, dependency_policy_failure, emit_skip, mark_steps_done, ready_indices,
     resolve_dependencies, skip_output,
 };
-use super::sequential::{run_sequential_step, SequentialArtifacts};
+use super::sequential::{run_sequential_step, SequentialArtifacts, SequentialFailure};
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline::merge;
@@ -57,6 +60,7 @@ async fn stop_at_budget(
             }
             .to_string(),
             error: format!("{} {reason}.", super::budget::BUDGET_STOP_PREFIX),
+            ..Default::default()
         })
         .collect::<Vec<_>>();
     for step in steps {
@@ -111,7 +115,7 @@ fn emit_unstarted_waves(
                 serde_json::json!({
                     "stage": "synthesizing",
                     "id": format!("wave-{schedule_index}-sequential"),
-                    "label": "Sequential agent wave",
+                    "label": super::schedule::step_stage_label(step),
                     "stepIds": [step.id.clone()],
                     "stepLabels": [if step.label.is_empty() {
                         format!("Sequential step {sequential_number}")
@@ -412,6 +416,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                         step_label: step.label.clone(),
                         phase: "parallel".to_string(),
                         error,
+                        ..Default::default()
                     };
                     let _ = app.emit_event(
                         "pipeline:pass",
@@ -425,36 +430,21 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 // Resume: a preloaded step reuses the parent run's output.
                 if let Some(cached) = preloaded.get(&step.id) {
                     let start = state.all_outputs.len();
-                    let mut completed = Vec::with_capacity(cached.len());
-                    for output in cached {
-                        if let Err(error) = output_budget.reserve(output) {
-                            let _ = app.emit_event(
-                                "pipeline:pass",
-                                serde_json::json!({"name": step.id, "status": "error"}),
-                            );
-                            return Err(error);
+                    match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await?
+                    {
+                        Ok(completed) => {
+                            Arc::make_mut(&mut state.all_outputs).extend(completed);
+                            if !cached.is_empty() {
+                                state.successful.insert(step.id.clone());
+                            }
                         }
-                        let output =
-                            checkpoint_output(write_dir, start + completed.len(), output.clone())
+                        Err(failure) => {
+                            checkpoint_failures(app, write_dir, std::slice::from_ref(&failure))
                                 .await?;
-                        completed.push(output);
+                            state.failed_steps.push(failure);
+                        }
                     }
-                    let _ = app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({"name": step.id, "status": "done"}),
-                    );
-                    let completed = checkpoint_wave(
-                        write_dir,
-                        start + completed.len(),
-                        vec![step.id.clone()],
-                        completed,
-                    )
-                    .await?;
-                    Arc::make_mut(&mut state.all_outputs).extend(completed);
                     state.done.insert(step.id.clone());
-                    if !cached.is_empty() {
-                        state.successful.insert(step.id.clone());
-                    }
                     continue;
                 }
                 if let Some(cond) = &step.run_if {
@@ -492,9 +482,16 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 let mut ordinal = state.all_outputs.len();
                 let mut results = Vec::with_capacity(analyzer_steps.len());
                 for step in &analyzer_steps {
-                    match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
+                    match analyzer_result(
+                        app,
+                        step,
+                        &analyzer_inputs,
+                        &state.all_outputs,
+                        &output_budget,
+                    )
+                    .await?
+                    {
                         Ok(output) => {
-                            output_budget.reserve(&output)?;
                             let output = checkpoint_output(write_dir, ordinal, output).await?;
                             let _ = app.emit_event(
                                 "pipeline:pass",
@@ -620,7 +617,10 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     )
                     .await
                     {
-                        Ok(mut merged) => {
+                        Ok(merge::MergedOutputs {
+                            outputs: mut merged,
+                            responses,
+                        }) => {
                             for output in &merged {
                                 if let Some(reason) =
                                     output.coverage_note.as_deref().filter(|note| {
@@ -634,6 +634,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                                         step_label: output.step_label.clone(),
                                         phase: "merge".into(),
                                         error: reason.into(),
+                                        ..Default::default()
                                     };
                                     checkpoint_failures(
                                         app,
@@ -644,7 +645,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                                     state.failed_steps.push(failure);
                                 }
                             }
-                            enforce_merge_output_schemas(
+                            let rejected = enforce_merge_output_schemas(
                                 app,
                                 &to_run,
                                 &wave_outputs,
@@ -671,6 +672,15 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                                     break;
                                 }
                             }
+                            merge::close_merge_responses(
+                                app,
+                                responses,
+                                &rejected,
+                                reserve_failure.is_some().then_some(
+                                    "Not used: the merged reports would exceed the run output limit, so the unmerged analyses were kept.",
+                                ),
+                            )
+                            .await;
                             match reserve_failure {
                                 None => wave_outputs = merged,
                                 Some(error) => {
@@ -737,7 +747,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
             serde_json::json!({
                 "stage": "synthesizing",
                 "id": format!("wave-{schedule_index}-sequential"),
-                "label": "Sequential agent wave",
+                "label": super::schedule::step_stage_label(step),
                 "stepIds": [step.id.clone()],
                 "stepLabels": [if step.label.is_empty() {
                     format!("Sequential step {sequential_number}")
@@ -754,6 +764,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 step_label: step.label.clone(),
                 phase: "sequential".to_string(),
                 error,
+                ..Default::default()
             };
             let _ = app.emit_event(
                 "pipeline:pass",
@@ -768,36 +779,30 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         // Resume: a preloaded step reuses the parent run's output.
         if let Some(cached) = preloaded.get(&step.id) {
             let start = state.all_outputs.len();
-            let mut completed = Vec::with_capacity(cached.len());
-            for output in cached {
-                if let Err(error) = output_budget.reserve(output) {
-                    let _ = app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({"name": step.id, "status": "error"}),
-                    );
-                    return Err(error);
-                }
-                let output =
-                    checkpoint_output(write_dir, start + completed.len(), output.clone()).await?;
-                completed.push(output);
-            }
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({"name": step.id, "status": "done"}),
-            );
-            let completed = checkpoint_wave(
-                write_dir,
-                start + completed.len(),
-                vec![step.id.clone()],
-                completed,
-            )
-            .await?;
-            Arc::make_mut(&mut state.all_outputs).extend(completed);
             state.done.insert(step.id.clone());
-            if !cached.is_empty() {
-                state.successful.insert(step.id.clone());
+            match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await? {
+                Ok(completed) => {
+                    Arc::make_mut(&mut state.all_outputs).extend(completed);
+                    if !cached.is_empty() {
+                        state.successful.insert(step.id.clone());
+                    }
+                    continue;
+                }
+                Err(failure) => {
+                    checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
+                    state.failed_steps.push(failure);
+                    emit_unstarted_waves(
+                        app,
+                        config.merge.enabled,
+                        &enabled,
+                        &deps,
+                        &state.remaining,
+                        &state.done,
+                        (schedule_index, parallel_number, sequential_number),
+                    );
+                    break;
+                }
             }
-            continue;
         }
 
         if let Some(cond) = &step.run_if {
@@ -822,9 +827,16 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         }
 
         if step.kind == StepKind::Analyzer {
-            match analyzer_result(app, step, &analyzer_inputs, &state.all_outputs).await? {
+            match analyzer_result(
+                app,
+                step,
+                &analyzer_inputs,
+                &state.all_outputs,
+                &output_budget,
+            )
+            .await?
+            {
                 Ok(output) => {
-                    output_budget.reserve(&output)?;
                     let output =
                         checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
                     let _ = app.emit_event(
@@ -891,14 +903,26 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         .await;
         if outcome
             .as_ref()
-            .is_err_and(|error| is_cancellation_error(error))
+            .is_err_and(|failure| is_cancellation_error(&failure.error))
             && crate::cancellation::is_cancelled()
         {
             return Err("Pipeline cancelled".into());
         }
+        // A report over the run output limit fails this step like a provider
+        // error; its files are set aside, as a rejected unit's are.
+        let outcome = match outcome.map(|output| (output_budget.reserve(&output), output)) {
+            Ok((Ok(()), output)) => Ok(output),
+            Ok((Err(error), output)) => {
+                set_aside_step_files(app, write_dir, &step.id).await;
+                Err(SequentialFailure {
+                    error,
+                    calls: output.calls,
+                })
+            }
+            Err(failure) => Err(failure),
+        };
         match outcome {
             Ok(output) => {
-                output_budget.reserve(&output)?;
                 let output = checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
                 let _ = app.emit_event(
                     "pipeline:pass",
@@ -916,7 +940,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 ledger.record(std::slice::from_ref(&output), settings);
                 Arc::make_mut(&mut state.all_outputs).push(output);
             }
-            Err(e) => {
+            Err(SequentialFailure { error: e, calls }) => {
                 let _ = app.emit_event(
                     "pipeline:pass",
                     serde_json::json!({"name": step.id, "status": "error"}),
@@ -925,11 +949,15 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     "pipeline:log",
                     serde_json::json!({ "line": format!("WARNING: step '{}' failed: {e}. Returning prior outputs.", step.label) }),
                 );
+                ledger.record_failed_calls(&calls, settings);
+                // The step's calls go with its failure, so the report shows
+                // what it spent.
                 let failure = StepFailure {
                     step_id: step.id.clone(),
                     step_label: step.label.clone(),
                     phase: "sequential".to_string(),
                     error: e,
+                    calls,
                 };
                 checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
                 state.failed_steps.push(failure);

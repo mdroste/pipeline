@@ -50,6 +50,19 @@ export function reviewConnectionId(
   );
 }
 
+/**
+ * Whether a usage-limit backup may take over a call on `primary`. A Claude
+ * subscription call never switches to a backup that bills an API or a custom
+ * server; only another subscription can take it over (native
+ * `ConnectionId::permits_usage_fallback`).
+ */
+export function permitsUsageFallback(
+  primary: ConnectionId,
+  backup: ConnectionId,
+): boolean {
+  return primary !== "claude" || backup === "claude" || backup === "codex";
+}
+
 export type ConnectionAvailability = "ready" | "missing" | "unknown";
 
 /**

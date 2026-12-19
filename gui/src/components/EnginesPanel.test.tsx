@@ -19,7 +19,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 function engine(overrides: Partial<EngineStatus> = {}): EngineStatus {
   return {
     id: "paddleocr-vl-parser",
-    label: "PaddleOCR-VL 1.8 Full Parser",
+    label: "Full Parser",
     description: "Layout-aware local extraction.",
     installed: false,
     version: "",
@@ -49,10 +49,8 @@ describe("EnginesPanel", () => {
   it("lists engines with an Install button and size estimate", async () => {
     invoke.mockResolvedValue([engine()]);
     render(<EnginesPanel />);
-    expect(
-      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("not installed")).toBeInTheDocument();
+    expect(await screen.findByText("Full Parser")).toBeInTheDocument();
+    expect(screen.getByText("Not installed")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Install \(~2\.9 GB\)/ }),
     ).toBeInTheDocument();
@@ -62,13 +60,13 @@ describe("EnginesPanel", () => {
     invoke.mockResolvedValue([
       engine({
         id: "paddleocr-vl-parser",
-        label: "PaddleOCR-VL 1.8 Full Parser",
+        label: "Full Parser",
         available: false,
         unavailable_reason: "The official runtime has no Intel macOS wheel.",
       }),
     ]);
     render(<EnginesPanel />);
-    expect(await screen.findByText("unavailable")).toBeInTheDocument();
+    expect(await screen.findByText("Unavailable")).toBeInTheDocument();
     expect(screen.getByText(/no Intel macOS wheel/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Install/ })).toBeDisabled();
   });
@@ -78,7 +76,7 @@ describe("EnginesPanel", () => {
       engine({ installed: true, version: "3.8.0", managed_stack_mb: 3800 }),
     ]);
     render(<EnginesPanel />);
-    expect(await screen.findByText("installed v3.8.0")).toBeInTheDocument();
+    expect(await screen.findByText("Installed · 3.8.0")).toBeInTheDocument();
     expect(screen.getByText(/Disk usage: 3\.8 GB/)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Uninstall" }),
@@ -87,7 +85,7 @@ describe("EnginesPanel", () => {
 
   it("offers an in-place legacy update and refreshes the installed model", async () => {
     let status = engine({
-      label: "PaddleOCR-VL 1.6 Full Parser (legacy)",
+      label: "Full Parser 1.6 (older version)",
       installed: true,
       update_version: "1.8.0",
     });
@@ -96,7 +94,9 @@ describe("EnginesPanel", () => {
       if (cmd === "install_engine") status = engine({ installed: true });
     });
     render(<EnginesPanel />);
-    expect(await screen.findByText(/1.6 Full Parser .legacy/)).toBeVisible();
+    expect(
+      await screen.findByText("Full Parser 1.6 (older version)"),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
     await userEvent.click(
       screen.getByRole("button", { name: "Update to 1.8.0" }),
@@ -108,16 +108,14 @@ describe("EnginesPanel", () => {
       "uninstall_engine",
       expect.anything(),
     );
-    expect(
-      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
-    ).toBeVisible();
+    expect(await screen.findByText("Full Parser")).toBeVisible();
     expect(screen.getByRole("button", { name: "Repair" })).toBeVisible();
   });
 
   it("keeps the legacy parser removable after a failed update", async () => {
     const legacy = engine({
       installed: true,
-      label: "PaddleOCR-VL 1.6 Full Parser (legacy)",
+      label: "Full Parser 1.6 (older version)",
       update_version: "1.8.0",
     });
     invoke.mockImplementation(async (cmd: string) => {
@@ -142,7 +140,7 @@ describe("EnginesPanel", () => {
   it("offers Repair but not Uninstall where removal is not allowed", async () => {
     invoke.mockResolvedValue([engine({ installed: true, version: "3.8.0" })]);
     render(<EnginesPanel allowUninstall={false} />);
-    expect(await screen.findByText("installed v3.8.0")).toBeInTheDocument();
+    expect(await screen.findByText("Installed · 3.8.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Repair" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Uninstall" }),
@@ -160,7 +158,7 @@ describe("EnginesPanel", () => {
     await screen.findByText("Graphics card recognition");
     current = [engine({ installed: true }), { ...gpu, installing: true }];
     await act(async () => handlers.get("engines:changed")!({ payload: {} }));
-    expect(screen.getByRole("button", { name: /Cancel/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Repair" })).toBeDisabled();
     current = [
       engine({ installed: true }),
@@ -193,13 +191,11 @@ describe("EnginesPanel", () => {
     render(<EnginesPanel />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not check the local parser: engine catalog unavailable",
+      "Couldn’t check the Full Parser: engine catalog unavailable",
     );
-    await user.click(screen.getByRole("button", { name: "Retry status" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(
-      await screen.findByText("PaddleOCR-VL 1.8 Full Parser"),
-    ).toBeVisible();
+    expect(await screen.findByText("Full Parser")).toBeVisible();
     await waitFor(() =>
       expect(
         screen.queryByText(/engine catalog unavailable/),
@@ -218,16 +214,11 @@ describe("EnginesPanel", () => {
     const user = userEvent.setup();
     render(<EnginesPanel />);
 
-    await screen.findByText("PaddleOCR-VL 1.8 Full Parser");
-    await user.click(
-      screen.getByRole("button", {
-        name: "More information about Local parser",
-      }),
-    );
+    await screen.findByText("Full Parser");
     await user.click(screen.getByRole("button", { name: "~/.pipeline/" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open ~/.pipeline/: shell integration unavailable",
+      "Couldn’t open ~/.pipeline/: shell integration unavailable",
     );
   });
 
@@ -270,7 +261,7 @@ describe("EnginesPanel", () => {
       "step",
     );
     expect(screen.getByText("Installing the layout model…")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
 
     await act(async () => {
       resolveInstall();
@@ -422,7 +413,7 @@ describe("EnginesPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Installation continues in the background if you leave this page.",
     );
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     expect(
       invoke.mock.calls.filter(([command]) => command === "install_engine"),
     ).toHaveLength(1);
@@ -451,15 +442,13 @@ describe("EnginesPanel", () => {
           onEngineStatusChange={onEngineStatusChange}
         />,
       );
-      expect(
-        await screen.findByRole("button", { name: "Cancel" }),
-      ).toBeEnabled();
+      expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
 
       status = engine({ installed: true, version: "3.8.0" });
       await act(() => vi.advanceTimersByTimeAsync(2500));
 
-      expect(await screen.findByText("installed v3.8.0")).toBeVisible();
-      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(await screen.findByText("Installed · 3.8.0")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
       expect(onSystemChange).toHaveBeenCalledTimes(1);
       expect(onEngineStatusChange).toHaveBeenLastCalledWith([status]);
       const polls = invoke.mock.calls.length;
@@ -478,11 +467,11 @@ describe("EnginesPanel", () => {
         cmd === "list_engines" ? Promise.resolve([status]) : Promise.resolve(),
       );
       render(<EnginesPanel />);
-      await screen.findByRole("button", { name: "Cancel" });
+      await screen.findByRole("button", { name: "Stop" });
       status = engine();
       await act(() => vi.advanceTimersByTimeAsync(2500));
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "PaddleOCR-VL 1.8 Full Parser didn’t finish installing.",
+        "Couldn’t finish installing Full Parser.",
       );
       expect(
         screen.getByRole("button", { name: /Install \(~2\.9 GB\)/ }),
@@ -502,7 +491,7 @@ describe("EnginesPanel", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /Install/ }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(invoke).toHaveBeenCalledWith("cancel_engine_install");
   });
 
@@ -518,10 +507,10 @@ describe("EnginesPanel", () => {
     const user = userEvent.setup();
     render(<EnginesPanel />);
     await user.click(await screen.findByRole("button", { name: /Install/ }));
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not cancel the install: cancellation channel unavailable",
+      "Couldn’t stop the install: cancellation channel unavailable",
     );
   });
 
@@ -592,7 +581,7 @@ describe("EnginesPanel", () => {
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Removing PaddleOCR-VL 1.8 Full Parser…",
+      "Removing Full Parser…",
     );
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
@@ -700,8 +689,28 @@ describe("EnginesPanel", () => {
     );
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: /Install/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+});
+
+describe("EnginesPanel styling", () => {
+  beforeEach(() => {
+    invoke.mockReset();
+    listen.mockReset();
+    listen.mockImplementation(() => Promise.resolve(() => {}));
+  });
+
+  it("uses sentence-case status labels and no blue text", async () => {
+    invoke.mockImplementation((cmd: string) =>
+      cmd === "list_engines"
+        ? Promise.resolve([engine({ installing: true })])
+        : Promise.resolve(),
+    );
+    const { container } = render(<EnginesPanel />);
     expect(
-      screen.getByRole("button", { name: "Retry connection" }),
-    ).toBeEnabled();
+      await screen.findByText(/Installation continues in the background/),
+    ).toBeVisible();
+    expect(screen.getByText("Not installed")).toBeVisible();
+    expect(container.innerHTML).not.toMatch(/blue-|uppercase/);
   });
 });

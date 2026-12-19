@@ -8,6 +8,7 @@ import {
   type ProviderFamily,
 } from "../../lib/connections";
 import { withAccessMode } from "../../lib/providers";
+import Select from "../../ui/Select";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import { selectClass } from "./controls";
 import { focusSettingsTarget } from "./navigation";
@@ -87,23 +88,21 @@ export function ModelConnectionField({
   return (
     <div className="min-w-0 text-xs">
       {choices.length > 1 ? (
-        <label className="flex min-w-0 flex-col gap-1 text-gray-600 dark:text-neutral-400">
+        <label className="flex min-w-0 flex-col gap-1 text-ink-muted">
           Connection
-          <select
-            aria-label={ariaLabel}
-            aria-describedby={`${id}-description`}
-            title={label}
+          <Select<ConnectionId>
+            label={ariaLabel}
+            describedBy={`${id}-description`}
             className={selectClass}
             value={selected}
-            onChange={(event) => onChange(event.target.value as ConnectionId)}
-          >
-            {choices.map((connection) => (
-              <option key={connection.id} value={connection.id}>
-                {PRESENTATION[connection.id].label}
-                {missing(connection.id) ? " (not connected)" : ""}
-              </option>
-            ))}
-          </select>
+            onChange={onChange}
+            options={choices.map((connection) => ({
+              value: connection.id,
+              label: `${PRESENTATION[connection.id].label}${
+                missing(connection.id) ? " (not connected)" : ""
+              }`,
+            }))}
+          />
         </label>
       ) : (
         <p className="settings-row-label">{label}</p>

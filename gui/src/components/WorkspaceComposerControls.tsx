@@ -1,4 +1,3 @@
-import SegmentedControl from "../ui/SegmentedControl";
 import {
   conversationProviders,
   providerName,
@@ -9,25 +8,28 @@ import { describeSelection, effortLabel } from "../lib/modelSelection";
 import type { SecondChoice } from "../lib/secondModel";
 import ModelIdField from "./ModelIdField";
 import SecondModelSettings from "./workspace/SecondModelSettings";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import Popover from "../ui/Popover";
-import Select, { type SelectOption } from "../ui/Select";
+import Tooltip from "../ui/Tooltip";
+import Select from "../ui/Select";
 import WorkspaceModelList from "./WorkspaceModelList";
 import "./WorkspaceModelPicker.css";
 import Skeleton from "../ui/Skeleton";
 import { Icon } from "../ui/icons";
-import { moveFocusInList } from "../ui/listKeys";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
-import { workbenchErrorMessage } from "../lib/workbenchError";
+import { dateLabel, dateTimeLabel } from "../lib/time";
+import AccessControl, {
+  AccessChoices,
+  useInheritedMode,
+  type AccessProps,
+} from "./workspace/AccessControl";
+import {
+  BusyNote,
+  ComposerChip,
+  MODEL_CHIP_ATTRIBUTE,
+} from "./workspace/composerChoices";
 import type { AppPreferences } from "../lib/appPreferences";
 import type {
-  ChatApprovalMode,
   ClaudeRateLimit,
   WorkspaceAccountState,
   WorkspaceModel,
@@ -72,11 +74,7 @@ const resetsText = (resetsAt: number | null) => {
   // The account services report seconds; tolerate milliseconds.
   const at = new Date(resetsAt < 1e12 ? resetsAt * 1000 : resetsAt);
   const soon = at.getTime() - Date.now() < 24 * 60 * 60 * 1000;
-  return ` · resets ${
-    soon
-      ? clockTime(at)
-      : at.toLocaleDateString([], { month: "short", day: "numeric" })
-  }`;
+  return ` · resets ${soon ? clockTime(at) : dateLabel(at)}`;
 };
 
 export const usageLine = (
@@ -137,43 +135,18 @@ export const claudeUsageLine = (
   return `Within your usage limit${resets}`;
 };
 
-const APPROVAL_MODES: ChatApprovalMode[] = ["ask", "auto", "sandbox"];
-const APPROVAL_LABELS: Record<ChatApprovalMode, string> = {
-  ask: "Ask",
-  auto: "Auto",
-  sandbox: "Sandbox only",
-};
-/** The composer selector names the mode on its own, without its menu. */
-const APPROVAL_CHIPS: Record<ChatApprovalMode, string> = {
-  ask: "Ask first",
-  auto: "Auto approvals",
-  sandbox: "Sandbox only",
-};
-/** Narrow message boxes show the shortest name for each selector. */
-const APPROVAL_COMPACT: Record<ChatApprovalMode, string> = {
-  ask: "Ask",
-  auto: "Auto",
-  sandbox: "Sandbox",
-};
-
-const approvalDescription = (
-  mode: ChatApprovalMode,
+/** The model selector names the model and, when it has one, its thinking. */
+export const modelChipText = (
   runtime: ConversationProvider,
+  modelName: string,
+  effort: string,
 ) =>
-  mode === "sandbox"
-    ? "Runs allowed commands in the sandbox without approval prompts."
-    : mode === "auto"
-      ? "The provider reviews tool approvals for you."
-      : runtime === "claude" || runtime === "claude-code-api"
-        ? "Asks before running a sandboxed shell command."
-        : "ChatGPT can ask you to approve a command or additional access.";
-
-const thinkingChipLabel = (effort: string) =>
-  !effort
-    ? "Default thinking"
-    : effort === "none"
-      ? "No thinking"
-      : `${effortLabel(effort)} thinking`;
+  [
+    modelName === "Auto" ? `${providerName(runtime)} · Auto` : modelName,
+    effort ? effortLabel(effort) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 interface Props {
   /** Separate selectors (the default), or every choice in one menu. */
@@ -187,19 +160,19 @@ interface Props {
   loadClaudeUsage?: () => Promise<ClaudeRateLimit | null>;
   runtime?: ConversationProvider;
   onRuntimeChange?: (runtime: ConversationProvider) => void;
-  approvalMode?: ChatApprovalMode;
-  onApprovalModeChange?: (mode: ChatApprovalMode) => void;
-  onClearApprovals?: () => Promise<void>;
+  /** The Access selector; absent where the conversation cannot be changed. */
+  access?: Omit<AccessProps, "disabled">;
   /** The model that gives second opinions. Null when none is chosen. */
   second?: SecondChoice | null;
   onSecondChange?: (second: SecondChoice | null) => void;
 }
 
 /**
- * The conversation's provider, model, thinking level and tool approvals,
- * shared by Send and follow-ups. By default each has its own selector beside
- * the message field; a preference folds them into one menu. Saved choices stay
- * visible as warnings and are never silently replaced.
+ * The conversation's provider, model, thinking level and access, shared by
+ * Send and follow-ups. By default the model selector holds the model and its
+ * thinking, and Access has its own selector beside it; a preference folds
+ * every choice into one menu. Saved choices stay visible as warnings and are
+ * never silently replaced.
  */
 export default function WorkspaceComposerControls({
   layout = "separate",
@@ -293,7 +266,7 @@ function AccountDetails({
                   </div>
                   <div className="text-ui-meta text-ink-muted">
                     Reported by Claude Code at{" "}
-                    {new Date(window.observedAt).toLocaleString()}.
+                    {dateTimeLabel(window.observedAt)}.
                   </div>
                 </div>
               ))}
@@ -328,8 +301,7 @@ function AccountDetails({
                 )}
                 {summary?.limits?.observedAt && (
                   <div className="text-ui-meta text-ink-muted">
-                    Reported{" "}
-                    {new Date(summary.limits.observedAt).toLocaleString()}
+                    Reported {dateTimeLabel(summary.limits.observedAt)}
                     {summary.limits.cached ? "; refresh unavailable." : "."}
                   </div>
                 )}
@@ -338,17 +310,6 @@ function AccountDetails({
           </details>
         )}
     </>
-  );
-}
-
-function BusyNote() {
-  return (
-    <p
-      role="note"
-      className="border-b border-line px-3 py-2 text-ui-meta text-ink-muted"
-    >
-      Wait for the response to finish before changing these settings.
-    </p>
   );
 }
 
@@ -378,7 +339,7 @@ function ModelPanel({
         <span className="font-medium">Model</span>
         {onRuntimeChange ? (
           <Select
-            label="Conversation provider"
+            label="Connection"
             value={runtime}
             disabled={disabled}
             options={[...conversationProviders]}
@@ -417,45 +378,43 @@ function ModelPanel({
   );
 }
 
-function ClearApprovals({
+/** Thinking levels for the selected model, inside the model menu. */
+function ThinkingChoice({
+  selection,
+  model,
+  effort,
   disabled,
-  onClearApprovals,
+  onChange,
 }: {
+  selection: ReturnType<typeof describeSelection>;
+  model: string;
+  effort: string;
   disabled: boolean;
-  onClearApprovals: () => Promise<void>;
+  onChange: (model: string, effort: string) => void;
 }) {
-  const [clearing, setClearing] = useState(false);
-  const [result, setResult] = useState("");
   return (
-    <>
-      <button
-        type="button"
-        className="mt-2 text-ui-label text-ink-muted underline"
-        disabled={disabled || clearing}
-        onClick={async () => {
-          setClearing(true);
-          try {
-            await onClearApprovals();
-            setResult("Saved approvals cleared.");
-          } catch (cause) {
-            setResult(workbenchErrorMessage(cause));
-          } finally {
-            setClearing(false);
-          }
-        }}
-      >
-        Clear saved approvals
-      </button>
-      {result && (
-        <p role="status" className="mt-1 text-ui-meta">
-          {result}
+    <div className="border-t border-line px-3 py-2.5">
+      <div className="workspace-model-thinking">
+        <span className="text-ui-label font-medium">Thinking</span>
+        <Select
+          label="Thinking"
+          className="workspace-model-effort"
+          value={effort}
+          disabled={disabled || !selection.supported.length}
+          onChange={(value) => onChange(model, value)}
+          options={selection.effortOptions}
+        />
+      </div>
+      {selection.thinkingHint && (
+        <p className="mt-2 text-ui-meta text-ink-muted">
+          {selection.thinkingHint}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
-/** The earlier single menu, kept as a preference. */
+/** Every choice in one menu, kept as a preference. */
 function CombinedControls({
   models,
   model,
@@ -466,9 +425,7 @@ function CombinedControls({
   loadClaudeUsage,
   runtime = "codex",
   onRuntimeChange,
-  approvalMode,
-  onApprovalModeChange,
-  onClearApprovals,
+  access,
   second = null,
   onSecondChange,
 }: ControlProps) {
@@ -481,7 +438,7 @@ function CombinedControls({
     loadClaudeUsage,
   );
   const selection = describeSelection(models, model, effort, runtime);
-  const { unknownModel, unknownEffort, shownEffort, thinkingHint } = selection;
+  const { unknownModel, unknownEffort, shownEffort } = selection;
   const chip = [
     providerName(runtime),
     selection.modelName,
@@ -492,25 +449,35 @@ function CombinedControls({
   const choose = (next: string) => {
     if (!disabled && next !== model) onChange(next, "");
   };
+  // The menu holds Access too; its inherited mode is read when it opens.
+  const savedMode = access?.savedMode ?? null;
+  const inherited = useInheritedMode(
+    open,
+    access?.scope ?? "",
+    savedMode,
+    access?.loadInheritedMode,
+  );
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Model and thinking: ${chip}`}
-        title={chip}
-        data-warning={unknownModel || unknownEffort || undefined}
-        onClick={() => setOpen((value) => !value)}
-        className="workspace-model-chip"
-      >
-        {(unknownModel || unknownEffort) && (
-          <Icon name="warning" className="h-4 w-4 shrink-0" />
-        )}
-        <span>{chip}</span>
-        <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-      </button>
+      <Tooltip label={chip}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Model and thinking: ${chip}`}
+          data-warning={unknownModel || unknownEffort || undefined}
+          {...{ [MODEL_CHIP_ATTRIBUTE]: "" }}
+          onClick={() => setOpen((value) => !value)}
+          className="workspace-model-chip"
+        >
+          {(unknownModel || unknownEffort) && (
+            <Icon name="warning" className="h-4 w-4 shrink-0" />
+          )}
+          <span>{chip}</span>
+          <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      </Tooltip>
       <Popover
         open={open}
         onClose={() => setOpen(false)}
@@ -530,22 +497,13 @@ function CombinedControls({
           onChange={onChange}
           onChoose={choose}
         />
-        <div className="border-t border-line px-3 py-2.5">
-          <div className="workspace-model-thinking">
-            <span className="text-ui-label font-medium">Thinking</span>
-            <Select
-              label="Thinking"
-              className="workspace-model-effort"
-              value={effort}
-              disabled={disabled || !selection.supported.length}
-              onChange={(value) => onChange(model, value)}
-              options={selection.effortOptions}
-            />
-          </div>
-          {thinkingHint && (
-            <p className="mt-2 text-ui-meta text-ink-muted">{thinkingHint}</p>
-          )}
-        </div>
+        <ThinkingChoice
+          selection={selection}
+          model={model}
+          effort={effort}
+          disabled={disabled}
+          onChange={onChange}
+        />
         {onSecondChange && (
           <SecondModelSettings
             runtime={runtime}
@@ -560,30 +518,13 @@ function CombinedControls({
           loadClaudeUsage={loadClaudeUsage}
           details={details}
         />
-        {!isApiProvider(runtime) && approvalMode && onApprovalModeChange && (
-          <div className="border-b border-line px-3 py-2.5">
-            <div className="mb-1.5 text-ui-meta font-medium text-ink-muted">
-              Tool approvals
-            </div>
-            <SegmentedControl<ChatApprovalMode>
-              label="Tool approvals"
-              value={approvalMode}
+        {access && (
+          <div className="border-t border-line">
+            <AccessChoices
+              {...access}
+              inherited={inherited}
               disabled={disabled}
-              options={APPROVAL_MODES.map((value) => ({
-                value,
-                label: APPROVAL_LABELS[value],
-              }))}
-              onChange={onApprovalModeChange}
             />
-            <p className="mt-2 text-ui-meta text-ink-muted">
-              {approvalDescription(approvalMode, runtime)}
-            </p>
-            {onClearApprovals && (
-              <ClearApprovals
-                disabled={disabled}
-                onClearApprovals={onClearApprovals}
-              />
-            )}
           </div>
         )}
       </Popover>
@@ -591,9 +532,7 @@ function CombinedControls({
   );
 }
 
-type Menu = "model" | "thinking" | "approvals";
-
-/** One selector per choice: model, thinking, and tool approvals. */
+/** The model selector, with thinking inside it, and the Access selector. */
 function SeparateControls({
   models,
   model,
@@ -604,47 +543,24 @@ function SeparateControls({
   loadClaudeUsage,
   runtime = "codex",
   onRuntimeChange,
-  approvalMode,
-  onApprovalModeChange,
-  onClearApprovals,
+  access,
   second = null,
   onSecondChange,
 }: ControlProps) {
   const modelChip = useRef<HTMLButtonElement>(null);
-  const thinkingChip = useRef<HTMLButtonElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => {
-    const bar = modelChip.current?.closest(".workspace-composer-actions");
-    if (!bar || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry)
-        setNarrow(
-          entry.contentRect.width <
-            26 *
-              parseFloat(getComputedStyle(document.documentElement).fontSize),
-        );
-    });
-    observer.observe(bar);
-    return () => observer.disconnect();
-  }, []);
-  const approvalChip = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<Menu | null>(null);
+  const [open, setOpen] = useState(false);
   const details = useAccountDetails(
-    menu === "model",
+    open,
     runtime,
     loadAccount,
     loadClaudeUsage,
   );
   const selection = describeSelection(models, model, effort, runtime);
-  const toggle = (next: Menu) =>
-    setMenu((current) => (current === next ? null : next));
-  // A choice closes its menu and returns focus to its selector.
-  const done = (anchor: RefObject<HTMLButtonElement | null>) => {
-    setMenu(null);
-    anchor.current?.focus();
-  };
-  const modelText = `${providerName(runtime)} · ${selection.modelName}`;
-  const thinkingText = thinkingChipLabel(selection.shownEffort);
+  const modelText = modelChipText(
+    runtime,
+    selection.modelName,
+    selection.shownEffort,
+  );
   return (
     <>
       <ComposerChip
@@ -652,15 +568,21 @@ function SeparateControls({
         label={`Model: ${modelText}`}
         text={modelText}
         compact={selection.modelName}
-        warning={selection.unknownModel || (narrow && selection.unknownEffort)}
-        open={menu === "model"}
-        onClick={() => toggle("model")}
+        title={
+          selection.thinkingHint
+            ? `${modelText}. ${selection.thinkingHint}`
+            : modelText
+        }
+        warning={selection.unknownModel || selection.unknownEffort}
+        open={open}
+        marker={MODEL_CHIP_ATTRIBUTE}
+        onClick={() => setOpen((value) => !value)}
       />
       <Popover
-        open={menu === "model"}
-        onClose={() => setMenu(null)}
+        open={open}
+        onClose={() => setOpen(false)}
         anchorRef={modelChip}
-        label="Model"
+        label="Model and thinking"
         side="top"
         align="start"
         width={360}
@@ -674,26 +596,18 @@ function SeparateControls({
           unknownModel={selection.unknownModel}
           onChange={onChange}
           onChoose={(next) => {
-            if (disabled) return;
-            if (next !== model) onChange(next, "");
-            done(modelChip);
+            if (disabled || next === model) return;
+            // A new model resets thinking, so the menu stays open to set it.
+            onChange(next, "");
           }}
         />
-        {narrow && (
-          <div className="border-t border-line px-3 py-2">
-            <label className="text-ui-label">Thinking</label>
-            <Select
-              label="Thinking"
-              value={effort}
-              disabled={disabled || !selection.supported.length}
-              onChange={(value) => onChange(model, value)}
-              options={selection.effortOptions}
-            />
-            {selection.thinkingHint && (
-              <p className="text-ui-meta">{selection.thinkingHint}</p>
-            )}
-          </div>
-        )}
+        <ThinkingChoice
+          selection={selection}
+          model={model}
+          effort={effort}
+          disabled={disabled}
+          onChange={onChange}
+        />
         {onSecondChange && (
           <SecondModelSettings
             runtime={runtime}
@@ -709,227 +623,7 @@ function SeparateControls({
           details={details}
         />
       </Popover>
-      {(!narrow || menu === "thinking") && (
-        <ComposerChip
-          buttonRef={thinkingChip}
-          label={thinkingText}
-          text={thinkingText}
-          compact={
-            selection.shownEffort
-              ? effortLabel(selection.shownEffort)
-              : "Thinking"
-          }
-          title={selection.thinkingHint ?? thinkingText}
-          warning={selection.unknownEffort}
-          fixed
-          open={menu === "thinking"}
-          onClick={() => toggle("thinking")}
-        />
-      )}
-      <Popover
-        open={menu === "thinking"}
-        onClose={() => setMenu(null)}
-        anchorRef={thinkingChip}
-        label="Thinking"
-        side="top"
-        align="start"
-        width={280}
-      >
-        <ChoicePanel
-          title="Thinking"
-          meta={model ? selection.modelName : undefined}
-          disabled={disabled}
-          value={effort}
-          options={selection.effortOptions}
-          onChoose={(next) => {
-            if (next !== effort) onChange(model, next);
-            done(thinkingChip);
-          }}
-        >
-          {selection.thinkingHint && (
-            <p className="px-3 pb-2.5 text-ui-meta text-ink-muted">
-              {selection.thinkingHint}
-            </p>
-          )}
-        </ChoicePanel>
-      </Popover>
-      {!isApiProvider(runtime) && approvalMode && onApprovalModeChange && (
-        <>
-          <ComposerChip
-            buttonRef={approvalChip}
-            label={`Tool approvals: ${APPROVAL_CHIPS[approvalMode]}`}
-            text={APPROVAL_CHIPS[approvalMode]}
-            compact={APPROVAL_COMPACT[approvalMode]}
-            fixed
-            open={menu === "approvals"}
-            onClick={() => toggle("approvals")}
-          />
-          <Popover
-            open={menu === "approvals"}
-            onClose={() => setMenu(null)}
-            anchorRef={approvalChip}
-            label="Tool approvals"
-            side="top"
-            align="start"
-            width={300}
-          >
-            <ChoicePanel<ChatApprovalMode>
-              title="Tool approvals"
-              disabled={disabled}
-              value={approvalMode}
-              options={APPROVAL_MODES.map((value) => ({
-                value,
-                label: APPROVAL_LABELS[value],
-                description: approvalDescription(value, runtime),
-              }))}
-              onChoose={(next) => {
-                if (next !== approvalMode) onApprovalModeChange(next);
-                done(approvalChip);
-              }}
-            >
-              {onClearApprovals && (
-                <div className="border-t border-line px-3 pb-2.5">
-                  <ClearApprovals
-                    disabled={disabled}
-                    onClearApprovals={onClearApprovals}
-                  />
-                </div>
-              )}
-            </ChoicePanel>
-          </Popover>
-        </>
-      )}
-    </>
-  );
-}
-
-function ComposerChip({
-  buttonRef,
-  label,
-  text,
-  compact,
-  title = text,
-  warning,
-  fixed = false,
-  open,
-  onClick,
-}: {
-  buttonRef: RefObject<HTMLButtonElement | null>;
-  /** Accessible name; it contains both the full and the compact text. */
-  label: string;
-  text: string;
-  /** Shown instead of the text when the message box is narrow. */
-  compact: string;
-  title?: string;
-  warning?: boolean;
-  /** Keeps its full width; only the model selector truncates. */
-  fixed?: boolean;
-  open: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-label={label}
-      title={title}
-      data-warning={warning || undefined}
-      onClick={onClick}
-      className={`workspace-model-chip workspace-composer-chip${
-        fixed ? " workspace-composer-chip--fixed" : ""
-      }`}
-    >
-      {warning && <Icon name="warning" className="h-4 w-4 shrink-0" />}
-      <span>
-        <span className="workspace-chip-full">{text}</span>
-        <span className="workspace-chip-compact">{compact}</span>
-      </span>
-      <Icon
-        name="chevron-down"
-        className="workspace-chip-chevron h-3.5 w-3.5 shrink-0"
-      />
-    </button>
-  );
-}
-
-const OPTION = '[role="option"]:not([aria-disabled="true"])';
-
-/** A short single-choice list with each option's description in view. */
-function ChoicePanel<T extends string = string>({
-  title,
-  meta,
-  disabled,
-  value,
-  options,
-  onChoose,
-  children,
-}: {
-  title: string;
-  meta?: string;
-  disabled: boolean;
-  value: T | "";
-  options: SelectOption<T>[];
-  onChoose: (value: T) => void;
-  children?: ReactNode;
-}) {
-  const focusable = options.some((option) => option.value === value)
-    ? value
-    : options[0]?.value;
-  return (
-    <>
-      <div className="workspace-model-picker-header">
-        <span className="font-medium">{title}</span>
-        {meta && (
-          <span className="min-w-0 truncate text-ui-meta text-ink-muted">
-            {meta}
-          </span>
-        )}
-      </div>
-      {disabled && <BusyNote />}
-      <div
-        role="listbox"
-        aria-label={title}
-        className="workspace-model-list"
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            (document.activeElement as HTMLElement | null)?.click();
-          } else moveFocusInList(event, OPTION);
-        }}
-      >
-        {options.map((option) => (
-          <div
-            key={option.value}
-            role="option"
-            tabIndex={!disabled && option.value === focusable ? 0 : -1}
-            aria-selected={option.value === value}
-            aria-disabled={disabled || undefined}
-            data-label={option.label}
-            data-autofocus={option.value === focusable ? "" : undefined}
-            onClick={() => {
-              if (!disabled) onChoose(option.value);
-            }}
-            className="workspace-model-option"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{option.label}</span>
-              {option.description && (
-                <span className="workspace-choice-description">
-                  {option.description}
-                </span>
-              )}
-            </span>
-            <span className="w-4 shrink-0">
-              {option.value === value && (
-                <Icon name="check" className="h-4 w-4" />
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-      {children}
+      {access && <AccessControl {...access} disabled={disabled} />}
     </>
   );
 }

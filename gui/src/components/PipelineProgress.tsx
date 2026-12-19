@@ -1,12 +1,15 @@
 import { Icon } from "../ui/icons";
-import { useState, useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { moveFocusInList } from "../ui/listKeys";
 import {
   buildProgressStages,
-  fmtElapsed,
+  displayStatusState,
+  passStatusState,
+  type DisplayPassStatus,
   type DisplayStatus,
   type DisplaySubitem,
 } from "../lib/progressStages";
+import { workStatus } from "../lib/workStatus";
 import {
   inlinePassOf,
   sameSelection,
@@ -16,12 +19,12 @@ import {
 } from "../lib/runInspector";
 import type {
   PipelineState,
-  PassStatus,
   PassTiming,
   RuntimeStage,
   ReviewRoutingSummary,
 } from "../lib/reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
+import Elapsed from "./review-run/Elapsed";
 
 interface Props {
   state: PipelineState;
@@ -29,8 +32,8 @@ interface Props {
   plan?: ExecutionPlanStage[];
   stageHistory?: RuntimeStage[];
   reviewRouting?: ReviewRoutingSummary | null;
-  /** The clock for elapsed times. Without it the list keeps its own. */
-  now?: number;
+  /** Elapsed times still advance. Without it, they do until the run ends. */
+  active?: boolean;
   /** The row shown on the right of the run page. */
   selection?: RunSelection;
   /** Makes started rows open their step. */
@@ -39,26 +42,38 @@ interface Props {
 
 function StageMarker({
   status,
+  cancelled,
   number,
 }: {
   status: DisplayStatus;
+  /** A failed row the researcher stopped: neutral, not an error. */
+  cancelled?: boolean;
   number: number | null;
 }) {
   const base =
-    "relative z-[1] grid h-6 w-6 flex-none place-items-center rounded-full text-[0.75rem] font-semibold tabular-nums";
+    "relative z-ui-raised grid h-6 w-6 flex-none place-items-center rounded-full text-ui-meta font-semibold tabular-nums";
   if (status === "done") {
     return (
       <span
         className={`${base} bg-[var(--ui-success-soft)] text-[var(--ui-success)]`}
       >
-        <Icon name="check" className="h-3 w-3" />
+        <Icon name="check" className="h-3.5 w-3.5" />
+      </span>
+    );
+  }
+  if (status === "failed" && cancelled) {
+    return (
+      <span
+        className={`${base} border border-line-strong bg-surface text-ink-muted`}
+      >
+        <Icon name="stop" className="h-3.5 w-3.5" />
       </span>
     );
   }
   if (status === "failed") {
     return (
       <span className={`${base} bg-[var(--ui-danger-soft)] text-danger`}>
-        <Icon name="close" className="h-3 w-3" />
+        <Icon name="close" className="h-3.5 w-3.5" />
       </span>
     );
   }
@@ -74,7 +89,7 @@ function StageMarker({
   if (status === "active") {
     // The halo sits outside the marker so it pulses around it, not over it.
     return (
-      <span className="relative z-[1] grid h-6 w-6 flex-none place-items-center">
+      <span className="relative z-ui-raised grid h-6 w-6 flex-none place-items-center">
         <span className="absolute -inset-1 rounded-full border border-line-strong" />
         <span
           className={`${base} border border-running bg-running-soft text-running`}
@@ -93,36 +108,34 @@ function StageMarker({
   );
 }
 
-/** A pass's state as a dot; the word stays for screen readers. */
-export function StatusDot({ status }: { status: PassStatus }) {
+/** A pass's state as a dot; the word stays for screen readers. A stopped
+ *  pass is a small gray square, like the stop glyph. */
+export function StatusDot({ status }: { status: DisplayPassStatus }) {
   const shape =
     status === "running"
-      ? "bg-running shadow-[0_0_0_3px_var(--ui-running-soft)] animate-pulse motion-reduce:animate-none"
+      ? "rounded-full bg-running shadow-[0_0_0_3px_var(--ui-running-soft)] animate-pulse motion-reduce:animate-none"
       : status === "done"
-        ? "bg-success"
+        ? "rounded-full bg-success"
         : status === "error"
-          ? "bg-danger"
-          : "border-[1.5px] border-line-strong";
+          ? "rounded-full bg-danger"
+          : status === "stopped"
+            ? "rounded-[1.5px] bg-ink-muted"
+            : "rounded-full border-[1.5px] border-line-strong";
   return (
-    <span
-      aria-hidden="true"
-      className={`h-[7px] w-[7px] flex-none rounded-full ${shape}`}
-    />
+    <span aria-hidden="true" className={`h-[7px] w-[7px] flex-none ${shape}`} />
   );
 }
 
-function PassStatusText({ status }: { status: PassStatus }) {
+function PassStatusText({ status }: { status: DisplayPassStatus }) {
+  const label = workStatus(passStatusState(status)).label;
   switch (status) {
     case "error":
-      return <span className="text-danger text-xs">failed</span>;
+      return <span className="text-danger text-xs">{label}</span>;
     case "skipped":
-      return <span className="text-ink-muted text-xs italic">skipped</span>;
-    case "running":
-      return <span className="sr-only">running</span>;
-    case "done":
-      return <span className="sr-only">done</span>;
+    case "stopped":
+      return <span className="text-ink-muted text-xs">{label}</span>;
     default:
-      return <span className="sr-only">pending</span>;
+      return <span className="sr-only">{label}</span>;
   }
 }
 
@@ -149,7 +162,7 @@ function Row({
       data-nav-item
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect(target)}
-      className={`${layout} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ui-selection-indicator)] ${
+      className={`${layout} transition-colors focus-visible:-outline-offset-2 ${
         selected ? "bg-selection-soft text-selection" : "hover:bg-sunken"
       }`}
     >
@@ -166,27 +179,13 @@ export default function PipelineProgress({
   stageHistory = [],
   passTimes,
   reviewRouting,
-  now: clock,
+  active,
   selection,
   onSelect,
 }: Props) {
-  // Without a clock from the page, tick once a second while the run is
-  // active so elapsed times update live.
-  const running = state.kind !== "error" && state.kind !== "done";
-  const [ownNow, setOwnNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running || clock !== undefined) return;
-    const id = setInterval(() => setOwnNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [running, clock]);
-  const now = clock ?? ownNow;
-
-  // Elapsed time for one pass: end−start if finished, else now−start if active.
-  const passElapsed = (subitem: DisplaySubitem): string | null => {
-    const t = subitem.passKey ? passTimes?.[subitem.passKey] : undefined;
-    if (!t) return null;
-    return fmtElapsed((t.end ?? now) - t.start);
-  };
+  // Elapsed times tick once a second, in their own text, while the run is
+  // active.
+  const running = active ?? (state.kind !== "error" && state.kind !== "done");
 
   const { stages, announcement } = buildProgressStages({
     state,
@@ -196,11 +195,14 @@ export default function PipelineProgress({
   });
 
   const passMeta = (subitem: DisplaySubitem) => {
-    const elapsed = passElapsed(subitem);
+    // Elapsed time for one pass: end−start if finished, else now−start.
+    const t = subitem.passKey ? passTimes?.[subitem.passKey] : undefined;
     return (
       <span className="ml-auto flex flex-none items-center gap-2 text-xs">
-        {elapsed && (
-          <span className="tabular-nums text-ink-muted">{elapsed}</span>
+        {t && (
+          <span className="tabular-nums text-ink-muted">
+            <Elapsed start={t.start} end={t.end} running={running} />
+          </span>
         )}
         <PassStatusText status={subitem.status} />
       </span>
@@ -221,6 +223,10 @@ export default function PipelineProgress({
       >
         {stages.map((stage, index) => {
           const status = stage.status;
+          const stopped = status === "failed" && stage.cancelled;
+          const statusLabel = workStatus(
+            displayStatusState(status, stage.cancelled),
+          ).label;
           const last = index === stages.length - 1;
           const inlinePass = inlinePassOf(stage);
           return (
@@ -241,7 +247,11 @@ export default function PipelineProgress({
                     }`}
                   />
                 )}
-                <StageMarker status={status} number={stage.number ?? null} />
+                <StageMarker
+                  status={status}
+                  cancelled={stage.cancelled}
+                  number={stage.number ?? null}
+                />
               </div>
               <div className={`min-w-0 flex-1 ${last ? "" : "pb-3"}`}>
                 <Row
@@ -249,29 +259,33 @@ export default function PipelineProgress({
                   selection={selection}
                   onSelect={onSelect}
                   className={`text-sm ${
-                    status === "failed"
-                      ? "text-danger font-medium"
-                      : status === "active"
-                        ? "text-ink font-medium"
-                        : status === "done"
-                          ? "text-ink"
-                          : "text-ink-muted"
+                    stopped
+                      ? "text-ink-muted"
+                      : status === "failed"
+                        ? "text-danger font-medium"
+                        : status === "active"
+                          ? "text-ink font-medium"
+                          : status === "done"
+                            ? "text-ink"
+                            : "text-ink-muted"
                   }`}
                 >
                   <span className="min-w-0">{stage.label}</span>
                   {status === "failed" && (
-                    <span className="text-danger text-xs ml-auto">
-                      {stage.cancelled ? "cancelled" : "failed"}
+                    <span
+                      className={`text-xs ml-auto ${stopped ? "text-ink-muted" : "text-danger"}`}
+                    >
+                      {statusLabel}
                     </span>
                   )}
                   {status === "active" && stage.subitems.length === 0 && (
                     <span className="text-running text-xs animate-pulse motion-reduce:animate-none ml-auto">
-                      running…
+                      {statusLabel}
                     </span>
                   )}
                   {status === "skipped" && (
                     <span className="text-ink-muted text-xs ml-auto">
-                      skipped
+                      {statusLabel}
                     </span>
                   )}
                   {inlinePass &&
@@ -288,9 +302,10 @@ export default function PipelineProgress({
                           target={subitemSelection(subitem)}
                           selection={selection}
                           onSelect={onSelect}
-                          className={`text-[0.8125rem] ${
+                          className={`text-ui-label ${
                             subitem.status === "pending" ||
-                            subitem.status === "skipped"
+                            subitem.status === "skipped" ||
+                            subitem.status === "stopped"
                               ? "text-ink-muted"
                               : "text-ink"
                           }`}

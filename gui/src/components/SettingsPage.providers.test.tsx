@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 import SettingsPageComponent from "./SettingsPage";
 import type { ComponentProps } from "react";
 // Existing Review behavior tests enter Reviews explicitly after the navigation redesign.
@@ -52,15 +53,19 @@ describe("SettingsPage providers", () => {
     expect(
       await screen.findByRole("button", { name: "Sign in to ChatGPT" }),
     ).toBeVisible();
-    const selector = screen.getByLabelText("Reviews Codex backend");
-    expect(selector).toHaveValue("app_server");
+    const selector = screen.getByRole("combobox", {
+      name: "Reviews connection",
+      hidden: true,
+    });
+    expect(selectValue(selector)).toBe("app_server");
+    expect(selector).toHaveTextContent("Standard (recommended)");
     expect(selector).not.toBeVisible();
     expect(selector.closest("details")).not.toHaveAttribute("open");
     expect(screen.queryByText(/Run.*codex login/)).not.toBeInTheDocument();
 
     await user.click(screen.getByText("Advanced connection settings"));
     expect(selector).toBeVisible();
-    await user.selectOptions(selector, "legacy_cli");
+    await chooseOption(user, selector, "Terminal sign-in (older)");
     expect(
       screen.getByRole("group", { name: "ChatGPT account" }),
     ).toBeInTheDocument();
@@ -74,7 +79,7 @@ describe("SettingsPage providers", () => {
       }),
     );
 
-    await user.selectOptions(selector, "app_server");
+    await chooseOption(user, selector, "Standard (recommended)");
     expect(
       await screen.findByRole("group", { name: "ChatGPT account" }),
     ).toBeVisible();
@@ -102,12 +107,15 @@ describe("SettingsPage providers", () => {
         initialSection="providers"
       />,
     );
+    expect((await screen.findAllByText("Not checked"))[0]).toBeVisible();
     expect(
-      (await screen.findAllByText("Sign-in not checked"))[0],
-    ).toBeVisible();
-    expect(screen.getByLabelText("Reviews Codex backend")).toHaveValue(
-      "legacy_cli",
-    );
+      selectValue(
+        screen.getByRole("combobox", {
+          name: "Reviews connection",
+          hidden: true,
+        }),
+      ),
+    ).toBe("legacy_cli");
     expect(invoke).not.toHaveBeenCalledWith("workflow_codex_status");
   });
 
@@ -148,15 +156,25 @@ describe("SettingsPage providers", () => {
       />,
     );
     await waitFor(() => expect(onSystemChange).toHaveBeenCalledTimes(1));
+    // The OpenAI card's pill follows the same ChatGPT account reader.
+    const openai = () =>
+      document.getElementById("openai-provider")!.querySelector("header")!;
+    expect(within(openai()).getByText("Sign-in needed")).toHaveClass(
+      "ui-status--attention",
+    );
     signedIn = true;
     const connection = screen.getByRole("group", {
       name: "ChatGPT account",
     });
     await user.click(
-      within(connection).getByRole("button", { name: "Refresh" }),
+      within(connection).getByRole("button", { name: "More account actions" }),
     );
+    await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
     await waitFor(() => expect(onSystemChange).toHaveBeenCalledTimes(2));
     expect(screen.getByText("Signed in")).toBeVisible();
+    expect(within(openai()).getByText("Connected")).toHaveClass(
+      "ui-status--ok",
+    );
     expect(
       invoke.mock.calls.some(
         ([cmd]) => cmd === "workbench_save_title_preferences",
@@ -234,24 +252,24 @@ describe("SettingsPage providers", () => {
       ).getByRole("button", { name: "Models" }),
     );
     expect(screen.getByRole("heading", { name: "Models" })).toBeVisible();
-    expect(screen.queryByLabelText("Claude API Key")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("OpenAI API Key")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Gemini API Key")).toBeVisible();
-    expect(screen.getByLabelText("Local API Key")).toBeVisible();
+    expect(screen.queryByLabelText("Claude API key")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("OpenAI API key")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Gemini API key")).toBeVisible();
+    expect(screen.getByLabelText("Local API key")).toBeVisible();
     const connection = screen.getByLabelText("Anthropic connection");
-    expect(connection).toHaveValue("claude");
-    await user.selectOptions(connection, "claude-code-api");
-    expect(connection).toHaveValue("claude-code-api");
+    expect(selectValue(connection)).toBe("claude");
+    await chooseOption(user, connection, /^Claude Code · Console billing/);
+    expect(selectValue(connection)).toBe("claude-code-api");
     expect(screen.getByText("claude auth login --console")).toBeVisible();
-    expect(screen.queryByLabelText("Claude API Key")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Claude API key")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: expect.objectContaining({ claude_access_mode: "code_api" }),
       }),
     );
-    await user.selectOptions(connection, "anthropic-api");
-    expect(connection).toHaveValue("anthropic-api");
-    expect(screen.getByLabelText("Claude API Key")).toBeVisible();
+    await chooseOption(user, connection, /^Direct API · API key/);
+    expect(selectValue(connection)).toBe("anthropic-api");
+    expect(screen.getByLabelText("Claude API key")).toBeVisible();
   });
 
   it("presents Google as Gemini with API-only access", async () => {
@@ -274,7 +292,7 @@ describe("SettingsPage providers", () => {
     expect(
       screen.queryByRole("radiogroup", { name: "Gemini connection mode" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Gemini API Key")).toBeVisible();
+    expect(screen.getByLabelText("Gemini API key")).toBeVisible();
     expect(screen.getByText(/Gemini uses the Google API key/)).toBeVisible();
   });
 
@@ -330,21 +348,21 @@ describe("SettingsPage providers", () => {
     );
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Models" }),
+      await screen.findByRole("button", { name: "Reviews" }),
     );
     await screen.findByRole("heading", { name: "Review models" });
     for (const label of [
-      "Document bundle preparation",
-      "Parallel steps",
-      "Combine results",
-      "Sequential steps",
+      "Reading the document",
+      "Specialist reviewers",
+      "Combining reviewer findings",
+      "Follow-up steps",
     ])
       await userEvent.click(screen.getAllByText(label)[0]);
     for (const label of [
-      "Document bundle preparation",
-      "Parallel steps",
-      "Combine results",
-      "Sequential steps",
+      "Reading the document",
+      "Specialist reviewers",
+      "Combining reviewer findings",
+      "Follow-up steps",
     ]) {
       const picker = screen.getByRole("combobox", {
         name: `${label} Claude model`,
@@ -376,15 +394,12 @@ describe("SettingsPage providers", () => {
         await screen.findByRole("navigation", { name: "Settings categories" }),
       ).getByRole("button", { name: "Models" }),
     );
-    await user.click(
-      await screen.findByRole("button", {
-        name: "More information about Server setup",
-      }),
-    );
-    await user.click(screen.getByRole("link", { name: "Ollama" }));
+    // The setup steps are in view, not behind an info button.
+    expect(screen.getByText("ollama pull llama3.3")).toBeVisible();
+    await user.click(await screen.findByRole("link", { name: "Ollama" }));
 
     expect(
-      await screen.findByText("Could not open ollama.com: no browser"),
+      await screen.findByText("Couldn’t open ollama.com. no browser"),
     ).toBeVisible();
   });
 
@@ -423,7 +438,7 @@ describe("SettingsPage providers", () => {
         screen.getByRole("navigation", { name: "Settings categories" }),
       ).getByRole("button", { name: "Models" }),
     );
-    await user.type(screen.getByLabelText("Local API Key"), "s");
+    await user.type(screen.getByLabelText("Local API key"), "s");
     expect(
       invoke.mock.calls.some(([command]) => command === "save_settings"),
     ).toBe(false);
@@ -501,13 +516,14 @@ describe("SettingsPage providers", () => {
         await screen.findByRole("navigation", { name: "Settings categories" }),
       ).getByRole("button", { name: "Models" }),
     );
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByLabelText("Anthropic connection"),
-      "anthropic-api",
+      /^Direct API · API key/,
     );
-    await user.type(screen.getByLabelText("Claude API Key"), "sk-complete-key");
+    await user.type(screen.getByLabelText("Claude API key"), "sk-complete-key");
     await user.click(
-      screen.getByRole("button", { name: "Save Claude API Key" }),
+      screen.getByRole("button", { name: "Save Claude API key" }),
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {

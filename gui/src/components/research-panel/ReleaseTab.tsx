@@ -1,5 +1,7 @@
 import WorkspaceReleasePanel from "../WorkspaceReleasePanel";
-import { compactHash } from "./format";
+import { useId } from "react";
+import { dateTimeLabel } from "../../lib/time";
+import Select from "../../ui/Select";
 import type { useResearchPanelController } from "./useResearchPanelController";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
@@ -32,31 +34,33 @@ export default function ReleaseTab({
   onError,
   onReviewHandoff,
 }: Props) {
+  const documentLabel = useId();
   return (
     <>
       {(releaseView === "all" || releaseView === "review") && (
-        <label className="mb-4 block text-ui-label">
-          Document to review
-          <select
-            aria-label="Document to review"
-            className="mt-2 block w-full rounded border bg-transparent p-2"
+        <div className="mb-4 space-y-2 text-ui-label">
+          <span id={documentLabel} className="ui-field-label">
+            Document to review
+          </span>
+          <Select
+            labelledBy={documentLabel}
+            className="w-full"
             value={selectedPaper?.paper.id ?? ""}
             disabled={busy}
-            onChange={(event) => setProjectPaperId(event.target.value)}
-          >
-            <option value="">Choose a document…</option>
-            {papers.map((item) => (
-              <option key={item.paper.id} value={item.paper.id}>
-                {item.paper.title}
-              </option>
-            ))}
-          </select>
+            placeholder="Choose a document…"
+            onChange={setProjectPaperId}
+            options={papers.map((item) => ({
+              value: item.paper.id,
+              label: item.paper.title,
+            }))}
+          />
           {selectedPaper?.revision && (
-            <span className="mt-2 block text-gray-500">
-              Saved revision · {compactHash(selectedPaper.revision.contentHash)}
+            <span className="block text-ink-muted">
+              Saved version from{" "}
+              {dateTimeLabel(selectedPaper.revision.capturedAt)}
             </span>
           )}
-        </label>
+        </div>
       )}
       <WorkspaceReleasePanel
         snapshot={snapshot}

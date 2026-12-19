@@ -8,7 +8,7 @@ import {
   hasTokenUsage,
   isError,
 } from "../../lib/consolePresentation";
-import { buildProgressStages, fmtElapsed } from "../../lib/progressStages";
+import { buildProgressStages } from "../../lib/progressStages";
 import {
   NOW,
   findSelection,
@@ -27,19 +27,20 @@ import type {
 } from "../../lib/reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "../../lib/pipelineHelpers";
 import type { QueuedRun } from "../../lib/reviewTypes";
+import { PARSING_PAUSED_LABEL } from "../../lib/reviewRuns";
 import { EMPTY_USAGE } from "../../lib/runViews";
 import PipelineProgress, { StatusDot } from "../PipelineProgress";
 import SavedResponses from "../console/SavedResponses";
 import "../console/console.css";
 import ActivityLog from "./ActivityLog";
+import Elapsed from "./Elapsed";
 import NowView from "./NowView";
 import StepInspector, { BackToNow } from "./StepInspector";
 
 /** Below this width the step list and the inspector take turns. */
 const TWO_COLUMNS_FROM = 720;
 
-const eyebrow =
-  "text-ui-meta font-semibold uppercase tracking-wide text-ink-muted";
+const eyebrow = "ui-section-label";
 
 /**
  * The page for a review that is running, or that stopped: the step list on
@@ -58,6 +59,7 @@ export default function ReviewRunWorkspace({
   logs = [],
   usage = EMPTY_USAGE,
   allowPassCancellation = true,
+  onModelSettings,
 }: {
   run: QueuedRun;
   state: PipelineState;
@@ -69,6 +71,8 @@ export default function ReviewRunWorkspace({
   logs?: LogEntry[];
   usage?: UsageState;
   allowPassCancellation?: boolean;
+  /** Opens model settings from a failure about sign-in or a usage limit. */
+  onModelSettings?: () => void;
 }) {
   const [selection, setSelection] = useState<RunSelection>(NOW);
   const [activityView, setActivityView] = useState<"log" | "saved">("log");
@@ -79,19 +83,13 @@ export default function ReviewRunWorkspace({
 
   const failed = state.kind === "error";
   const active = run.status === "running" && !failed && state.kind !== "done";
-  // A stopped review's retained responses, as the console used to offer them.
+  // A stopped review's saved outputs: every model response it retained.
   const savedRunId = !active && run.runId ? run.runId : null;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [active]);
+  // The run clock ticks in its own text, so the page does not redraw each second.
   const runElapsed =
-    runStartedAt != null
-      ? fmtElapsed((run.finishedAt ?? now) - runStartedAt)
-      : null;
+    runStartedAt != null ? (
+      <Elapsed start={runStartedAt} end={run.finishedAt} running={active} />
+    ) : null;
 
   const progress = useMemo(
     () =>
@@ -160,9 +158,11 @@ export default function ReviewRunWorkspace({
   const activeStage = stages.find((stage) => stage.status === "active");
   const nowSummary = failed
     ? cancelled
-      ? "Review cancelled"
+      ? "Review stopped"
       : "Review failed"
-    : (activeStage?.label ?? "Starting");
+    : run.paddlePaused
+      ? PARSING_PAUSED_LABEL
+      : (activeStage?.label ?? "Starting");
 
   const navigator = (
     <PipelineProgress
@@ -171,7 +171,7 @@ export default function ReviewRunWorkspace({
       stageHistory={stageHistory}
       passTimes={passTimes}
       reviewRouting={reviewRouting}
-      now={now}
+      active={active}
       selection={shown}
       onSelect={select}
     />
@@ -181,14 +181,14 @@ export default function ReviewRunWorkspace({
       type="button"
       aria-current={shown.kind === "activity" ? "true" : undefined}
       onClick={() => select({ kind: "activity" })}
-      className={`flex w-full items-center gap-2.5 rounded-ui-md px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ui-selection-indicator)] ${
+      className={`flex w-full items-center gap-2.5 rounded-ui-md px-3 py-2 text-left text-sm transition-colors focus-visible:-outline-offset-2 ${
         shown.kind === "activity"
           ? "bg-selection-soft text-selection"
           : "text-ink hover:bg-sunken"
       }`}
     >
       <Icon name="activity" className="h-4 w-4 text-ink-muted" />
-      All activity
+      Activity log
       <span className="ml-auto text-xs tabular-nums text-ink-muted">
         {errorLines > 0 && (
           <span className="mr-2 text-danger">
@@ -203,11 +203,12 @@ export default function ReviewRunWorkspace({
   const nowView = (
     <NowView
       runKey={run.key}
+      paddlePaused={run.paddlePaused}
       state={state}
       cancelled={cancelled}
       stages={stages}
       runElapsed={runElapsed}
-      now={now}
+      active={active}
       passTimes={passTimes}
       latest={latest}
       providers={providers}
@@ -222,6 +223,7 @@ export default function ReviewRunWorkspace({
             }
           : undefined
       }
+      onModelSettings={onModelSettings}
     />
   );
 
@@ -235,7 +237,6 @@ export default function ReviewRunWorkspace({
         stage={found.stage}
         item={found.item}
         activity={activity}
-        now={now}
         passTimes={passTimes}
         runActive={active}
         allowPassCancellation={allowPassCancellation && active}
@@ -249,8 +250,8 @@ export default function ReviewRunWorkspace({
         <header className="px-6 pb-3 pt-4">
           <BackToNow onBack={goNow} />
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold leading-6 text-ink">
-              All activity
+            <h2 className="text-ui-title font-semibold leading-6 text-ink">
+              Activity log
             </h2>
             {savedRunId && (
               <SegmentedControl
@@ -258,7 +259,7 @@ export default function ReviewRunWorkspace({
                 value={activityView}
                 options={[
                   { value: "log", label: "Log" },
-                  { value: "saved", label: "Saved responses" },
+                  { value: "saved", label: "Saved outputs" },
                 ]}
                 onChange={setActivityView}
               />
@@ -306,7 +307,7 @@ export default function ReviewRunWorkspace({
               type="button"
               aria-current={shown.kind === "now" ? "true" : undefined}
               onClick={goNow}
-              className={`mx-3 mb-2 mt-3 flex items-center gap-2.5 rounded-ui-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-selection-indicator)] ${
+              className={`mx-3 mb-2 mt-3 flex items-center gap-2.5 rounded-ui-lg border px-3 py-2 text-left transition-colors ${
                 shown.kind === "now"
                   ? "border-[color-mix(in_srgb,var(--ui-selection-indicator)_45%,var(--ui-border))] bg-selection-soft"
                   : "border-line bg-surface hover:bg-sunken"
@@ -314,11 +315,13 @@ export default function ReviewRunWorkspace({
             >
               <StatusDot
                 status={
-                  active
+                  active && !run.paddlePaused
                     ? "running"
                     : failed && !cancelled
                       ? "error"
-                      : "skipped"
+                      : cancelled
+                        ? "stopped"
+                        : "skipped"
                 }
               />
               <span className="min-w-0 flex-1">

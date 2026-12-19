@@ -1,5 +1,9 @@
 import { useId, useState } from "react";
-import useModalDialog from "../../hooks/useModalDialog";
+import Button from "../../ui/Button";
+import Dialog from "../../ui/Dialog";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
 import ReportIssueLink from "../ReportIssueLink";
 
 export default function AgentProfileDialog({
@@ -23,84 +27,77 @@ export default function AgentProfileDialog({
 }) {
   const [name, setName] = useState(defaultName);
   const [scope, setScope] = useState(workspaceId ?? "global");
-  const titleId = useId();
-  const ref = useModalDialog<HTMLDivElement>(() => {
-    if (!busy) onCancel();
-  });
+  const scopeLabelId = useId();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="w-96 max-w-[90vw] rounded-xl bg-white p-5 text-gray-900 shadow-xl dark:bg-gray-800 dark:text-gray-100"
-      >
-        <h2 id={titleId} className="text-sm font-semibold">
-          {title}
-        </h2>
-        {error && (
-          <p role="alert" className="mt-3 text-xs text-danger">
-            {error}
-            <ReportIssueLink />
-          </p>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!busy && name.trim())
-              onSubmit(name.trim(), scope === "global" ? null : scope);
-          }}
+    <Dialog
+      open
+      onClose={onCancel}
+      dismissible={!busy}
+      size="sm"
+      title={title}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && name.trim())
+          onSubmit(name.trim(), scope === "global" ? null : scope);
+      }}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !name.trim()}
+          >
+            Create profile
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <Notice
+          tone="error"
+          role="alert"
+          className="mb-4"
+          title="Couldn't create the profile."
         >
-          <fieldset disabled={busy}>
-            <label className="mt-4 block text-ui-label">
-              Profile name
-              <input
-                autoFocus
-                data-autofocus
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={300}
-                className="mt-1 w-full rounded border border-gray-300 bg-transparent p-2 dark:border-gray-600"
-              />
-            </label>
-            <label className="mt-3 block text-ui-label">
-              Available in
-              <select
-                value={scope}
-                onChange={(event) => setScope(event.target.value)}
-                className="mt-1 w-full rounded border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-800"
-              >
-                {workspaceId && (
-                  <option value={workspaceId}>{workspaceName}</option>
-                )}
-                <option value="global">All conversations</option>
-              </select>
-            </label>
-            <p className="mt-3 text-xs text-gray-500">
-              The new profile will be selected for this conversation. Edit its
-              prompt and tools in the next screen.
-            </p>
-            <div className="mt-4 flex justify-end gap-2 text-xs">
-              <button
-                type="button"
-                onClick={onCancel}
-                className="rounded px-3 py-2"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!name.trim()}
-                className="ui-button ui-button--primary ui-button--sm"
-              >
-                Create profile
-              </button>
-            </div>
-          </fieldset>
-        </form>
-      </div>
-    </div>
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
+      <fieldset disabled={busy} className="space-y-4">
+        <TextField
+          label="Profile name"
+          autoFocus
+          data-autofocus
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={300}
+        />
+        <div>
+          <p id={scopeLabelId} className="ui-field-label">
+            Available in
+          </p>
+          <Select
+            labelledBy={scopeLabelId}
+            className="mt-1 w-full"
+            value={scope}
+            disabled={busy}
+            options={[
+              ...(workspaceId
+                ? [{ value: workspaceId, label: workspaceName }]
+                : []),
+              { value: "global", label: "All conversations" },
+            ]}
+            onChange={setScope}
+          />
+        </div>
+        <p className="ui-field-help">
+          The new profile will be selected for this conversation. Edit its
+          prompt and tools in the next screen.
+        </p>
+      </fieldset>
+    </Dialog>
   );
 }

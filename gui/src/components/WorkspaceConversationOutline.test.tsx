@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { chooseOption } from "../test/selectHelpers";
 import WorkspaceConversationOutline, {
   type ConversationEntry,
 } from "./WorkspaceConversationOutline";
@@ -34,7 +36,8 @@ it("distinguishes unread pages from a completed search and preserves the query o
   ).toBeInTheDocument();
 });
 
-it("pages a large outline and searches response bodies beyond the visible page", () => {
+it("pages a large outline and searches response bodies beyond the visible page", async () => {
+  const user = userEvent.setup();
   const entries: ConversationEntry[] = Array.from(
     { length: 302 },
     (_, index) => ({
@@ -61,16 +64,17 @@ it("pages a large outline and searches response bodies beyond the visible page",
   expect(nav.getAllByRole("button")).toHaveLength(100);
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(nav.getAllByRole("button")).toHaveLength(100);
-  fireEvent.change(screen.getByLabelText("Outline message type"), {
-    target: { value: "assistant" },
-  });
+  const messageType = () =>
+    screen.getByRole("combobox", { name: "Outline message type" });
+  await chooseOption(user, messageType(), "Responses only");
   fireEvent.change(screen.getByLabelText("Search prompts and responses"), {
     target: { value: "DISTINCTIVE" },
   });
   fireEvent.click(nav.getByRole("button", { name: /302 · Response/ }));
   expect(jump).toHaveBeenCalledWith("301");
-  fireEvent.change(screen.getByLabelText("Outline message type"), {
-    target: { value: "You" },
-  });
-  expect(screen.getByText("No matching messages.")).toBeInTheDocument();
+  await chooseOption(user, messageType(), "Prompts only");
+  expect(screen.getByText("No matches.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByLabelText("Search prompts and responses")).toHaveValue("");
+  expect(nav.getAllByRole("button")).toHaveLength(100);
 });

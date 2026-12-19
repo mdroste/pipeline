@@ -119,7 +119,7 @@ impl Store {
     /// Schedules with the unfinished run, if any, that holds back their next one.
     pub fn schedule_views(&self) -> Result<Vec<ScheduleView>> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT id,state FROM runs WHERE schedule_id=?1 AND state NOT IN ('finished','cancelled','failed') ORDER BY updated_at DESC,id LIMIT 1").map_err(err)?;
+        let mut q=c.prepare("SELECT id,state FROM runs WHERE schedule_id=?1 AND state NOT IN ('finished','cancelled','failed','unreadable') ORDER BY updated_at DESC,id LIMIT 1").map_err(err)?;
         self.schedules()?
             .into_iter()
             .map(|schedule| {
@@ -183,7 +183,7 @@ impl Store {
 
     pub fn fire_schedules(&self, time: i64) -> Result<()> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT s.id,s.revision,s.next_due_at,s.enabled,s.body FROM schedules s WHERE s.enabled=1 AND s.next_due_at<=?1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed')) ORDER BY s.next_due_at,s.id LIMIT 32").map_err(err)?;
+        let mut q=c.prepare("SELECT s.id,s.revision,s.next_due_at,s.enabled,s.body FROM schedules s WHERE s.enabled=1 AND s.next_due_at<=?1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed','unreadable')) ORDER BY s.next_due_at,s.id LIMIT 32").map_err(err)?;
         let rows = q
             .query_map([time], schedule_row)
             .map_err(err)?
@@ -236,7 +236,7 @@ impl Store {
                 latest
             }
         };
-        let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE schedule_id=?1 AND state NOT IN ('finished','cancelled','failed'))",[&schedule.id],|r|r.get(0)).map_err(err)?;
+        let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runs WHERE schedule_id=?1 AND state NOT IN ('finished','cancelled','failed','unreadable'))",[&schedule.id],|r|r.get(0)).map_err(err)?;
         if active {
             return Ok(());
         } // Keep the overdue cursor as the single coalesced pending occurrence.

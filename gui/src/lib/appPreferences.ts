@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { restoreRoute, type AppRoute } from "./router";
+import { failedRoutePage, restoreRoute, type AppRoute } from "./router";
 import { typefaceOption, type Typeface } from "./typefaces";
 
 /** Device presentation preferences. Never part of a Review or conversation runtime. */
@@ -157,6 +157,10 @@ export function shouldSendMessage(
 
 export function startupRoute(storage: Pick<Storage, "getItem">): AppRoute {
   const preferences = parsePreferences(storage.getItem(PREFERENCES_KEY));
-  if (preferences.startup !== "restore") return { page: preferences.startup };
-  return restoreRoute(storage) ?? { page: "home" };
+  const route: AppRoute =
+    preferences.startup !== "restore"
+      ? { page: preferences.startup }
+      : (restoreRoute(storage) ?? { page: "home" });
+  // A page that failed to render last time would fail again: open Home.
+  return route.page === failedRoutePage(storage) ? { page: "home" } : route;
 }

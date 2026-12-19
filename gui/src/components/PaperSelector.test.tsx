@@ -37,7 +37,7 @@ describe("PaperSelector", () => {
   it("renders the default placeholder when nothing is selected", () => {
     render(<PaperSelector onPathChange={() => {}} disabled={false} />);
     expect(
-      screen.getByRole("button", { name: /select file/i }),
+      screen.getByRole("button", { name: /choose file/i }),
     ).toBeInTheDocument();
   });
 
@@ -61,7 +61,7 @@ describe("PaperSelector", () => {
     );
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /select file/i }));
+      .click(screen.getByRole("button", { name: /choose file/i }));
 
     expect(openDialog).toHaveBeenCalledWith({
       multiple: true,
@@ -91,7 +91,7 @@ describe("PaperSelector", () => {
     render(<PaperSelector onPathChange={onPathChange} disabled={false} />);
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /select file/i }));
+      .click(screen.getByRole("button", { name: /choose file/i }));
 
     expect(onPathChange).not.toHaveBeenCalled();
   });
@@ -101,7 +101,7 @@ describe("PaperSelector", () => {
     const onPathChange = vi.fn();
     render(<PaperSelector onPathChange={onPathChange} disabled={false} />);
 
-    const folderBtn = screen.getByTitle("Select folder");
+    const folderBtn = screen.getByRole("button", { name: "Choose folder…" });
     await userEvent.setup().click(folderBtn);
 
     expect(openDialog).toHaveBeenCalledWith({
@@ -133,14 +133,16 @@ describe("PaperSelector", () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /select files/i }));
+      .click(screen.getByRole("button", { name: /choose files/i }));
 
     expect(onSelectionChange).toHaveBeenCalledWith({
       paths: ["/papers/a.pdf", "/papers/b.docx"],
       interpretation: "batch",
       selectionKind: "file",
     });
-    expect(screen.getByText("Batch · 2 independent reviews")).toBeVisible();
+    expect(
+      screen.getByText("2 documents · each gets its own review"),
+    ).toBeVisible();
     expect(
       screen.queryByRole("combobox", { name: "Input interpretation" }),
     ).not.toBeInTheDocument();
@@ -157,7 +159,7 @@ describe("PaperSelector", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(screen.getByTitle("Select folder"));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
     await user.click(screen.getByRole("button", { name: "Input options" }));
     await user.click(
       screen.getByRole("menuitemradio", { name: /^Browsable source folder/ }),
@@ -177,11 +179,11 @@ describe("PaperSelector", () => {
     render(<PaperSelector onPathChange={onPathChange} disabled={false} />);
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: /select file/i }));
+      .click(screen.getByRole("button", { name: /choose file/i }));
 
     expect(onPathChange).not.toHaveBeenCalled();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open the file picker: dialog plugin unavailable",
+      "Couldn't open the file picker. dialog plugin unavailable",
     );
   });
 
@@ -190,7 +192,7 @@ describe("PaperSelector", () => {
     openDialog.mockResolvedValueOnce("/papers/first.pdf");
     render(<PaperSelector onPathChange={onPathChange} disabled={false} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /select file/i }));
+    await user.click(screen.getByRole("button", { name: /choose file/i }));
     await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(onPathChange).toHaveBeenLastCalledWith(null);
     expect(screen.queryByText("Recent input")).not.toBeInTheDocument();
@@ -198,7 +200,7 @@ describe("PaperSelector", () => {
       screen.queryByRole("combobox", { name: "Choose a recent input" }),
     ).not.toBeInTheDocument();
     openDialog.mockResolvedValueOnce("/papers/first.pdf");
-    await user.click(screen.getByRole("button", { name: /select file/i }));
+    await user.click(screen.getByRole("button", { name: /choose file/i }));
     openDialog.mockResolvedValueOnce("/papers/replacement.pdf");
     await user.click(screen.getByRole("button", { name: "Replace" }));
     expect(onPathChange).toHaveBeenLastCalledWith("/papers/replacement.pdf");
@@ -236,7 +238,7 @@ describe("PaperSelector", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: /select files/i }),
+      screen.getByRole("button", { name: /choose files/i }),
     ).toBeInTheDocument();
   });
 
@@ -255,7 +257,7 @@ describe("PaperSelector", () => {
     await dropFiles(["/papers/a.pdf"], screen.getByTestId("elsewhere"));
     expect(onSelectionChange).not.toHaveBeenCalled();
 
-    const inputs = screen.getByRole("button", { name: "Select files..." });
+    const inputs = screen.getByRole("button", { name: "Choose files…" });
     await dropFiles(["/papers/notes.txt"], inputs);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Only PDF, LaTeX, Word, and PowerPoint files can be dropped here.",
@@ -300,10 +302,10 @@ describe("PaperSelector", () => {
         disabled={false}
       />,
     );
-    const inputs = screen.getByRole("button", { name: "Select folder..." });
+    const inputs = screen.getByRole("button", { name: "Choose folder…" });
     await dropFiles(["/projects/readme.md"], inputs);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Drop one folder, or use Select folder.",
+      "Drop one folder, or choose one.",
     );
     await dropFiles(["/projects/code"], inputs);
     expect(onSelectionChange).toHaveBeenLastCalledWith({
@@ -318,12 +320,12 @@ describe("PaperSelector", () => {
     render(<PaperSelector onPathChange={onPathChange} disabled={true} />);
     await dropFiles(
       ["/papers/a.pdf"],
-      screen.getByRole("button", { name: "Select files..." }),
+      screen.getByRole("button", { name: "Choose files…" }),
     );
     expect(onPathChange).not.toHaveBeenCalled();
   });
 
-  it("keeps single-file batching in the input menu instead of a Use as field", async () => {
+  it("reviews one selected file as one document, with no batch option", async () => {
     const onSelectionChange = vi.fn();
     openDialog.mockResolvedValueOnce("/papers/a.pdf");
     render(
@@ -334,26 +336,17 @@ describe("PaperSelector", () => {
       />,
     );
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Select files..." }));
+    await user.click(screen.getByRole("button", { name: "Choose files…" }));
     expect(screen.queryByText("Use as")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Input options" }));
-    await user.click(
-      screen.getByRole("menuitemradio", { name: "One-item batch" }),
-    );
-    expect(onSelectionChange).toHaveBeenLastCalledWith({
-      paths: ["/papers/a.pdf"],
-      selectionKind: "file",
-      interpretation: "batch",
-    });
-    await user.click(screen.getByRole("button", { name: "Input options" }));
-    await user.click(
-      screen.getByRole("menuitemradio", { name: "One document" }),
-    );
     expect(onSelectionChange).toHaveBeenLastCalledWith({
       paths: ["/papers/a.pdf"],
       selectionKind: "file",
       interpretation: "document",
     });
+    expect(
+      screen.queryByRole("button", { name: "Input options" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/One-item batch/)).not.toBeInTheDocument();
   });
 });

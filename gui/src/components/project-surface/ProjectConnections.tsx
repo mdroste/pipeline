@@ -7,8 +7,19 @@ import {
 } from "../../lib/studioClient";
 import type { ProjectRecord } from "../../lib/projectClient";
 import { displayPath } from "../../lib/displayPath";
-import { button, input, muted, type SurfaceApi } from "./shared";
+import { muted, type SurfaceApi } from "./shared";
 import type { RepositoryStatus } from "../../lib/repositoryClient";
+import { Button, Select, TextField } from "../../ui";
+
+/** Each way to connect a folder, as the researcher chooses it. */
+const PROVIDERS: { value: ConnectionSettings["provider"]; label: string }[] = [
+  { value: "git", label: "Git" },
+  { value: "overleaf", label: "Overleaf Git" },
+  { value: "github", label: "GitHub" },
+  { value: "dropbox", label: "Dropbox local folder" },
+];
+const providerLabel = (provider: string) =>
+  PROVIDERS.find((option) => option.value === provider)?.label ?? provider;
 
 export default function ProjectConnections({
   workspaceId,
@@ -115,8 +126,8 @@ export default function ProjectConnections({
         <>
           <p>
             {connection.body.provider === "dropbox"
-              ? "Dropbox local folder"
-              : `${connection.body.provider} · ${connection.body.remoteName}`}
+              ? providerLabel("dropbox")
+              : `${providerLabel(connection.body.provider)} · ${connection.body.remoteName}`}
           </p>
           <p className={muted}>{connection.body.basis}</p>
           <p className={muted}>
@@ -124,22 +135,17 @@ export default function ProjectConnections({
             to files does not add them to assistant context.
           </p>
           {connection.body.webUrl && (
-            <button
-              className={button}
+            <Button
               onClick={() =>
                 void open(connection.body.webUrl!).catch(reportError)
               }
             >
               Open connected project
-            </button>
+            </Button>
           )}
-          <button
-            className={button}
-            disabled={busy}
-            onClick={() => void save(false)}
-          >
+          <Button disabled={busy} onClick={() => void save(false)}>
             Disconnect
-          </button>
+          </Button>
           <p className={muted}>
             Disconnecting preserves your files, saved versions, and research
             history.
@@ -147,59 +153,48 @@ export default function ProjectConnections({
         </>
       ) : (
         <>
-          <label className="block text-ui-label">
-            Connect this folder through
-            <select
-              className={input}
+          <div className="text-ui-label">
+            <span className="block">Connect this folder through</span>
+            <Select
+              label="Connect this folder through"
+              className="mt-1 w-full"
               value={provider}
-              onChange={(event) =>
-                setProvider(
-                  event.target.value as ConnectionSettings["provider"],
-                )
-              }
-            >
-              <option value="git">Git</option>
-              <option value="overleaf">Overleaf Git</option>
-              <option value="github">GitHub</option>
-              <option value="dropbox">Dropbox local folder</option>
-            </select>
-          </label>
+              onChange={setProvider}
+              options={PROVIDERS}
+            />
+          </div>
           {provider !== "git" && (
-            <label className="block text-ui-label">
-              Project link (optional)
-              <input
-                type="url"
-                className={input}
-                value={webUrl}
-                onChange={(event) => setWebUrl(event.target.value)}
-                placeholder={
-                  provider === "dropbox"
-                    ? "https://www.dropbox.com/…"
-                    : provider === "overleaf"
-                      ? "https://www.overleaf.com/project/…"
-                      : "https://github.com/owner/repository"
-                }
-              />
-            </label>
+            <TextField
+              type="url"
+              label="Project link (optional)"
+              value={webUrl}
+              onChange={(event) => setWebUrl(event.target.value)}
+              placeholder={
+                provider === "dropbox"
+                  ? "https://www.dropbox.com/…"
+                  : provider === "overleaf"
+                    ? "https://www.overleaf.com/project/…"
+                    : "https://github.com/owner/repository"
+              }
+            />
           )}
           <p className={muted}>
             {provider === "dropbox"
               ? "Choose a local Dropbox folder and make its files available offline. Check sync status in Dropbox."
               : `Use an existing clone and select its remote in Version control. ${repository?.remote ? `Selected: ${repository.remote.name}.` : "No remote selected."}`}
           </p>
-          <button
-            className={button}
+          <Button
             disabled={busy || !loaded || !workspace?.root}
             onClick={() => void save(true)}
           >
             Connect existing folder
-          </button>
+          </Button>
         </>
       )}
       {provider !== "dropbox" && (
-        <button className={button} onClick={() => setTab("version-control")}>
+        <Button onClick={() => setTab("version-control")}>
           Open version control
-        </button>
+        </Button>
       )}
       {provider === "overleaf" && (
         <div className={muted}>

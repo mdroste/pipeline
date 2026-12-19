@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import IconButton from "../../ui/IconButton";
+import { comboAria, comboLabel } from "../app/shortcuts";
 import { Icon } from "../../ui/icons";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../../ui/Menu";
 
@@ -110,7 +111,7 @@ export default function PdfToolbar(props: Props) {
           onClick={() => setMenu(menu === "zoom" ? null : "zoom")}
         >
           {scaleLabel}
-          <Icon name="chevron-down" className="h-3 w-3" />
+          <Icon name="chevron-down" className="h-3.5 w-3.5" />
         </button>
         <IconButton
           className="pdf-zoom-step"
@@ -126,7 +127,8 @@ export default function PdfToolbar(props: Props) {
         <IconButton
           ref={props.findButton}
           label="Find text"
-          tooltip="Find text (⌘/Ctrl+F)"
+          tooltip={`Find text (${comboLabel(["mod", "F"])})`}
+          aria-keyshortcuts={comboAria(["mod", "F"])}
           aria-expanded={props.finding}
           onClick={props.onFind}
         >

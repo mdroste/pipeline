@@ -717,3 +717,103 @@ fn queueing_a_job_marks_this_process_alive_to_a_second_launch() {
         research::jobs::instance_lock_path(&f.store, research::jobs::process_instance()).unwrap();
     assert!(fs::File::open(&path).unwrap().try_lock().is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_idle_files_session_lets_jobs_edits_and_locks_go_ahead() {
+    let _gate = JOB_TEST_GATE.lock().await;
+    let f = fixture();
+    let root = crate::workbench::project::root(&f.store, &f.ws).unwrap();
+    fs::write(f.root.join("notes.md"), "notes").unwrap();
+    let session = f
+        .store
+        .create_session(crate::workbench::store::CreateSessionRequest {
+            workspace_id: Some(f.ws.clone()),
+            title: "Assistant".into(),
+            operation_id: "idle-console-session".into(),
+        })
+        .unwrap()
+        .record;
+    f.store
+        .update_session(crate::workbench::store::UpdateSessionRequest {
+            session_id: session.id.clone(),
+            expected_revision: session.revision,
+            operation_id: "idle-console-edit".into(),
+            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            draft: None,
+            title: None,
+            archived: None,
+            preset_id: None,
+            paper_id: None,
+            clear_paper: None,
+        })
+        .unwrap();
+    let create = |path: &str| {
+        crate::workbench::project::assistant_files::call(
+            &f.store,
+            &session.id,
+            "project_create",
+            &json!({"path":path,"content":"draft"}),
+            &id("assistant").unwrap(),
+        )
+    };
+    let p = profile(&f, "printf ran > ran.out", vec![], vec!["ran.out".into()]);
+    let receipts = || -> i64 {
+        f.store
+            .connection()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM research_executions WHERE workspace_id=?1",
+                [&f.ws],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+
+    // While a command runs, a job is refused by name before any receipt exists.
+    {
+        let _running = research::console::open_test_session(&f.ws, &root, true);
+        let refused = research::jobs::queue(
+            &f.store,
+            research::RunExecutionRequest {
+                plan_id: None,
+                profile_id: p.id.clone(),
+                session_id: None,
+                test_only: true,
+                operation_id: id("job").unwrap(),
+            },
+            "detached",
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            refused
+                .message
+                .starts_with("The Files interpreter session in this project is running a command"),
+            "{refused:?}"
+        );
+        assert!(refused.transient);
+        assert_eq!(receipts(), 0);
+        let refused = create("busy.md").unwrap_err();
+        assert!(
+            refused.message.contains("\"Files interpreter session\""),
+            "{refused:?}"
+        );
+        let refused = agent_locks::set(&f.store, &f.ws, "notes.md", true).unwrap_err();
+        assert!(
+            refused.message.contains("Files interpreter session"),
+            "{refused:?}"
+        );
+    }
+
+    // An idle session runs nothing and claims no files.
+    let _idle = research::console::open_test_session(&f.ws, &root, false);
+    assert!(!research::jobs::workspace_busy(&f.ws));
+    create("idle.md").unwrap();
+    assert_eq!(fs::read_to_string(f.root.join("idle.md")).unwrap(), "draft");
+    agent_locks::set(&f.store, &f.ws, "notes.md", true).unwrap();
+    let queued = job(&f, p);
+    research::jobs::launch_pending();
+    wait_until(|| !matches!(outcome(&f, &queued.id).as_str(), "queued" | "running")).await;
+    assert_eq!(outcome(&f, &queued.id), "completed");
+    assert_eq!(fs::read_to_string(f.root.join("ran.out")).unwrap(), "ran");
+}

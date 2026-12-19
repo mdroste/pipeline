@@ -1,8 +1,16 @@
 import ChoosePassageSource from "./ChoosePassageSource";
 import RevisionEditor from "./PassageRevisionEditor";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
-import { Sheet } from "../../ui";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  Button,
+  EmptyState,
+  Notice,
+  Select,
+  Sheet,
+  Skeleton,
+  Tooltip,
+} from "../../ui";
 import {
   locatePassage,
   reviewClient,
@@ -45,16 +53,17 @@ export default function PassageReview(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className="file-action"
-        aria-haspopup="dialog"
-        title="Comment on or revise source text"
-        onClick={() => setOpen(true)}
-      >
-        {props.selection ? "Review passage" : "Comments"}
-      </button>
+      <Tooltip label="Comment on or revise source text">
+        <Button
+          ref={trigger}
+          size="sm"
+          variant="quiet"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          {props.selection ? "Review passage" : "Comments"}
+        </Button>
+      </Tooltip>
       {(open || props.requested) && (
         <ReviewSheet
           {...props}
@@ -106,20 +115,22 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
         }
       })
       .catch((e) => {
-        if (live) setFailure(workbenchErrorMessage(e));
+        if (live)
+          setFailure(`Couldn't load comments. ${workbenchErrorMessage(e)}`);
       });
     return () => {
       live = false;
     };
   }, [doc.workspaceId, doc.key, reload]);
-  const act = async (fn: () => Promise<void>) => {
+  /** Runs one action; a failure reads "Couldn't <what>. <reason>". */
+  const act = async (fn: () => Promise<void>, what = "find the source") => {
     setBusy(true);
     setFailure("");
     setMessage("");
     try {
       await fn();
     } catch (e) {
-      setFailure(workbenchErrorMessage(e));
+      setFailure(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }
@@ -189,8 +200,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
   const canRevise =
     pdfOnly || chosen || (src && offset !== null && props.onApply);
   const [host] = useState(() => props.host);
+  const matchesLabel = useId();
   return createPortal(
-    <div className={host ? "passage-host" : "fixed inset-0 z-50"}>
+    <div className={host ? "passage-host" : "fixed inset-0 z-ui-pane-overlay"}>
       <Sheet open onClose={onClose} title="Comments" width={480}>
         <div className="passage-review">
           <button type="button" className="back-to-passage" onClick={onClose}>
@@ -228,8 +240,9 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                     />
                   </label>
                   <div className="review-actions">
-                    <button
-                      className="file-action primary"
+                    <Button
+                      size="sm"
+                      variant="primary"
                       disabled={busy || !note.trim()}
                       onClick={() =>
                         void act(async () => {
@@ -237,14 +250,14 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                           setNote("");
                           setMessage("Comment saved.");
                           setReload((n) => n + 1);
-                        })
+                        }, "save the comment")
                       }
                     >
                       Save comment
-                    </button>
+                    </Button>
                     {canRevise && (
-                      <button
-                        className="file-action"
+                      <Button
+                        size="sm"
                         disabled={busy}
                         onClick={() => {
                           setMessage("");
@@ -254,11 +267,11 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                         }}
                       >
                         {pdfOnly ? "Propose wording" : "Revise passage"}
-                      </button>
+                      </Button>
                     )}
                     {"page" in target && props.findSource && (
-                      <button
-                        className="file-action"
+                      <Button
+                        size="sm"
                         disabled={busy}
                         onClick={() =>
                           void act(async () => {
@@ -267,7 +280,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                         }
                       >
                         {busy && matches === null ? "Working…" : "Find source"}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </>
@@ -298,24 +311,21 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
               {matches &&
                 (matches.length > 1 || (matches.length === 1 && !chosen)) &&
                 !revising && (
-                  <label>
-                    Matching source passages
-                    <select
+                  <div className="review-field">
+                    <span id={matchesLabel}>Matching source passages</span>
+                    <Select
+                      labelledBy={matchesLabel}
+                      placeholder="Choose a match…"
                       value={chosen ? String(matches.indexOf(chosen)) : ""}
-                      onChange={(e) =>
-                        setChosen(matches[Number(e.target.value)] ?? null)
+                      onChange={(value) =>
+                        setChosen(matches[Number(value)] ?? null)
                       }
-                    >
-                      <option disabled value="">
-                        Choose a match…
-                      </option>
-                      {matches.map((m, i) => (
-                        <option key={i} value={i}>
-                          {m.source.path} · line {m.anchor.line} · {m.method}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={matches.map((m, i) => ({
+                        value: String(i),
+                        label: `${m.source.path} · line ${m.anchor.line} · ${m.method}`,
+                      }))}
+                    />
+                  </div>
                 )}
               {chosen && !revising && (
                 <div className="review-match">
@@ -326,15 +336,16 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                   <pre>{chosen.anchor.quote}</pre>
                   {props.openSource &&
                     (props.canOpenSource?.(chosen) ?? true) && (
-                      <button
-                        className="file-action"
+                      <Button
+                        size="sm"
+                        className="justify-self-start"
                         onClick={() => {
                           props.openSource!(chosen);
                           onClose();
                         }}
                       >
                         Open source
-                      </button>
+                      </Button>
                     )}
                 </div>
               )}
@@ -496,38 +507,48 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
             <p role="status">
               {message}{" "}
               {copy && props.onEdits && (
-                <button
-                  className="file-action"
+                <Button
+                  size="sm"
+                  variant="link"
                   onClick={() => {
                     props.onEdits!(copy);
                     onClose();
                   }}
                 >
-                  Review edits
-                </button>
+                  Assistant edits
+                </Button>
               )}
             </p>
           )}
           {failure && (
-            <p role="alert">
-              {failure}{" "}
-              {!loaded && (
-                <button
-                  className="file-action"
-                  onClick={() => {
-                    setFailure("");
-                    setReload((n) => n + 1);
-                  }}
-                >
-                  Retry
-                </button>
-              )}
-            </p>
+            <Notice
+              tone="error"
+              role="alert"
+              action={
+                !loaded && (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setFailure("");
+                      setReload((n) => n + 1);
+                    }}
+                  >
+                    Retry
+                  </Button>
+                )
+              }
+            >
+              {failure}
+            </Notice>
           )}
           <section aria-label="Saved comments">
             <h3>All comments{loaded && " (" + comments.length + ")"}</h3>
-            {!loaded && !failure && <p role="status">Loading comments…</p>}
-            {loaded && !comments.length && <p>No comments yet.</p>}
+            {!loaded && !failure && (
+              <Skeleton label="Loading comments…" lines={2} />
+            )}
+            {loaded && !comments.length && (
+              <EmptyState compact title="No comments yet." />
+            )}
             {comments.map((c) => (
               <article
                 key={c.id}
@@ -545,18 +566,20 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                 )}
                 <div className="review-actions">
                   {!props.readOnly && (
-                    <button
-                      className="file-action"
+                    <Button
+                      size="sm"
+                      variant="quiet"
                       disabled={busy || revising}
                       onClick={() => {
                         select(c.anchor, c.body, c.id);
                       }}
                     >
                       Use as guidance
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    className="file-action"
+                  <Button
+                    size="sm"
+                    variant="quiet"
                     disabled={busy || revising}
                     onClick={() => {
                       props.onReveal(c.anchor);
@@ -564,7 +587,7 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
                     }}
                   >
                     Show passage
-                  </button>
+                  </Button>
                 </div>
               </article>
             ))}

@@ -44,7 +44,7 @@ export function repositoryBlock(
   if (repository.conflicts)
     rows.push({
       id: "conflicts",
-      text: `${plural(repository.conflicts, "file")} ${repository.conflicts === 1 ? "has" : "have"} merge conflicts`,
+      text: `${plural(repository.conflicts, "file")} ${repository.conflicts === 1 ? "has" : "have"} conflicting changes`,
       attention: true,
       lane: "needs",
       action: { kind: "tab", label: "Resolve", tab: "version-control" },
@@ -103,5 +103,5 @@ export function repositoryBlock(
         action: { kind: "fetch", label: `Check ${host}` },
       });
   }
-  return block("repository", "Repository", rows);
+  return block("repository", "Version control", rows);
 }

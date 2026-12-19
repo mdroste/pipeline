@@ -443,6 +443,8 @@ pub(in crate::workbench::project) fn capture_changes(
     }
     let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
     research::jobs::ensure_copy_free(ws, &task_root)?;
+    // A file an unfinished save left set aside must not read as deleted.
+    super::recover_saves(store, ws, checkpoint_id)?;
     let inventory = capture_inventory_at(&task_root, &[])?;
     if !inventory.complete {
         return Err(WorkbenchError::invalid("Task contains unsupported/large files or exceeds capture limits; remove them or narrow the task before review"));

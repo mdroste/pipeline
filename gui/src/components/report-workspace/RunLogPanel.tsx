@@ -1,3 +1,8 @@
+import Spinner from "../../ui/Spinner";
+import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import Notice from "../../ui/Notice";
+import Tooltip from "../../ui/Tooltip";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import IconButton from "../../ui/IconButton";
 import SegmentedControl from "../../ui/SegmentedControl";
@@ -5,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import LogLines from "../console/LogLines";
 import ReportIssueLink from "../ReportIssueLink";
 import { artifactClient } from "../../lib/artifactClient";
+import { reviewStepLabel } from "../../lib/autoReview";
 import type { RunManifest } from "../../lib/artifactTypes";
 import { CLIPBOARD_FAILED, copyToClipboard } from "../../lib/clipboard";
 import {
@@ -15,6 +21,7 @@ import {
   isError,
   isWarn,
   logText,
+  mixesCalls,
   parseRunLog,
   sessionName,
   summarizeLogs,
@@ -22,6 +29,7 @@ import {
   type LogLevelFilter,
 } from "../../lib/consolePresentation";
 import { formatRunDuration, type RunProvenance } from "../../lib/runProvenance";
+import { Stat } from "./DetailParts";
 import type { LogEntry } from "../../lib/reviewRuntimeTypes";
 import { LOG_MAX } from "../../lib/runViews";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
@@ -59,25 +67,6 @@ function elapsed(ms: number): string {
 
 const counted = (count: number, one: string) =>
   `${count} ${count === 1 ? one : `${one}s`}`;
-
-function Stat({
-  value,
-  label,
-  title,
-}: {
-  value: React.ReactNode;
-  label: string;
-  title?: string;
-}) {
-  return (
-    <div title={title}>
-      <div className="text-[17px] font-semibold leading-6 tabular-nums text-ink">
-        {value}
-      </div>
-      <div className="text-ui-meta text-ink-muted">{label}</div>
-    </div>
-  );
-}
 
 /**
  * The finished run's log: what each step did and when. A run that just
@@ -185,6 +174,19 @@ export default function RunLogPanel({
         byName.set(output.step_label.trim().toLowerCase(), output);
     return byName;
   }, [report]);
+  // The log names steps by their saved labels. Show the last Paper Review
+  // steps under the names the preview and progress views used.
+  const displayName = useMemo(() => {
+    const aliases = (report?.step_outputs ?? []).flatMap((output) => {
+      const alias = reviewStepLabel(output.step_id, output.step_label);
+      return alias === output.step_label ? [] : [[output.step_label, alias]];
+    });
+    return (name: string) => {
+      for (const [saved, alias] of aliases)
+        if (name.startsWith(saved)) return alias + name.slice(saved.length);
+      return name;
+    };
+  }, [report]);
   const sessionsPerStep = useMemo(() => {
     const counts = new Map<string, number>();
     for (const session of sessions) {
@@ -220,6 +222,11 @@ export default function RunLogPanel({
     () => filterLogs(logs ?? [], activeSession, level, search),
     [logs, activeSession, level, search],
   );
+  // As in the live console: name each line's call in the all-sessions view.
+  const labelled = useMemo(
+    () => activeSession === "master" && mixesCalls(logs ?? []),
+    [activeSession, logs],
+  );
   const filterKey = JSON.stringify([activeSession, level, search.trim()]);
   const [page, setPage] = useState({ key: filterKey, count: LOG_PAGE });
   const shown = page.key === filterKey ? page.count : LOG_PAGE;
@@ -247,35 +254,33 @@ export default function RunLogPanel({
   if (!logs) {
     if (loaded.status === "error")
       return (
-        <div className="flex h-full items-center justify-center p-8 text-center">
-          <div role="alert" className="max-w-md text-sm text-ink-muted">
-            <p className="font-medium text-ink">Couldn't read the run log.</p>
-            <p className="mt-1 text-xs">{loaded.message}</p>
-            <button
-              type="button"
-              className="ui-button ui-button--sm mt-3"
-              onClick={() => setAttempt((count) => count + 1)}
-            >
-              Retry
-            </button>
-            <ReportIssueLink />
-          </div>
+        <div className="flex h-full flex-col items-center justify-center p-8">
+          <Notice
+            role="alert"
+            tone="error"
+            title="Couldn't read the activity log."
+            className="max-w-md"
+            action={
+              <Button
+                size="sm"
+                onClick={() => setAttempt((count) => count + 1)}
+              >
+                Retry
+              </Button>
+            }
+          >
+            <p>{loaded.message}</p>
+          </Notice>
+          <ReportIssueLink />
         </div>
       );
     if (loaded.status === "loading" || (savedLog && runId))
-      return (
-        <div
-          role="status"
-          className="flex h-full items-center justify-center text-sm text-ink-muted"
-        >
-          Loading run log…
-        </div>
-      );
+      return <Spinner label="Loading activity log…" />;
   }
   if (!logs?.length)
     return (
-      <div className="flex h-full items-center justify-center p-8 text-center text-sm text-ink-muted">
-        This review didn't save a run log.
+      <div className="flex h-full items-center justify-center p-8">
+        <EmptyState title="This review didn't save an activity log." />
       </div>
     );
 
@@ -358,7 +363,7 @@ export default function RunLogPanel({
           type="button"
           aria-pressed={on}
           onClick={() => setSelected(id)}
-          className={`flex h-8 w-full items-center gap-3 rounded-md px-2.5 text-left text-ui-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-400 ${
+          className={`flex h-8 w-full items-center gap-3 rounded-md px-2.5 text-left text-ui-label transition-colors focus-visible:-outline-offset-2 ${
             on
               ? "bg-sunken font-medium text-ink"
               : "text-ink-muted hover:bg-sunken hover:text-ink"
@@ -419,7 +424,7 @@ export default function RunLogPanel({
             <>
               {errorCount}
               {timing.warnings > 0 && (
-                <span className="text-[13px] font-medium text-warning">
+                <span className="text-ui-label font-medium text-warning">
                   {" "}
                   · {counted(timing.warnings, "warning")}
                 </span>
@@ -436,9 +441,8 @@ export default function RunLogPanel({
           />
         )}
         <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            className="ui-button ui-button--sm"
+          <Button
+            size="sm"
             onClick={() =>
               void copy(
                 !useLive && loaded.status === "ready"
@@ -449,32 +453,25 @@ export default function RunLogPanel({
             }
           >
             {copied === "all" ? "Copied" : "Copy full log"}
-          </button>
+          </Button>
           {runId && savedLog && (
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
-              onClick={reveal}
-            >
+            <Button size="sm" onClick={reveal}>
               <Icon name="folder-open" className="h-3.5 w-3.5" />
               {SHOW_IN_FOLDER}
-            </button>
+            </Button>
           )}
         </div>
       </div>
       {(problem ||
         (!useLive && loaded.status === "ready" && loaded.truncated)) && (
-        <div
+        <Notice
           role={problem ? "alert" : "status"}
-          className={`shrink-0 border-b px-[var(--ui-page-gutter)] py-1.5 text-xs ${
-            problem
-              ? "border-danger bg-danger-soft text-danger"
-              : "border-line bg-sunken text-ink-muted"
-          }`}
+          tone={problem ? "error" : "info"}
+          className="shrink-0 rounded-none border-x-0 border-t-0 px-[var(--ui-page-gutter)] text-ui-meta"
         >
           {problem ??
             `This log is long, so only its first part is shown. ${SHOW_IN_FOLDER} opens the whole file.`}
-        </div>
+        </Notice>
       )}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
@@ -482,7 +479,7 @@ export default function RunLogPanel({
           aria-label="Steps"
           className="max-h-56 shrink-0 overflow-auto border-b border-line p-2 md:max-h-none md:w-[400px] md:border-b-0 md:border-r"
         >
-          <div className="flex items-center gap-3 px-2.5 pb-1.5 text-ui-meta font-medium uppercase tracking-wide text-ink-muted">
+          <div className="flex items-center gap-3 px-2.5 pb-1.5 text-ui-meta font-medium text-ink-muted">
             <span className="flex-1">Step</span>
             <span className="hidden w-28 shrink-0 justify-between sm:flex">
               <span>0:00</span>
@@ -504,7 +501,7 @@ export default function RunLogPanel({
               return stepRow(
                 s.id,
                 // The heading names the provider; the list has no room.
-                sessionName(s.label),
+                displayName(sessionName(s.label)),
                 step?.start ?? timing.start,
                 step?.end ?? timing.start,
                 step?.warnings ?? 0,
@@ -520,18 +517,18 @@ export default function RunLogPanel({
         >
           <div className="shrink-0 border-b border-line px-4 py-3">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="text-[15px] font-semibold text-ink">
+              <h2 className="text-ui-title font-semibold text-ink">
                 {session
-                  ? sessionName(session.label, session.request)
+                  ? displayName(sessionName(session.label, session.request))
                   : "Whole run"}
               </h2>
               {savedResponse && onOpenSource && (
                 <button
                   type="button"
-                  className="text-ui-label text-accent hover:underline"
+                  className="rounded-sm text-ui-label font-medium text-ink underline decoration-line-strong underline-offset-2 hover:decoration-current"
                   onClick={() => onOpenSource(savedResponse.rel_path)}
                 >
-                  Saved response in Sources →
+                  Open saved response
                 </button>
               )}
             </div>
@@ -542,7 +539,7 @@ export default function RunLogPanel({
             )}
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <SegmentedControl
-                label="Run log level"
+                label="Activity log level"
                 value={level}
                 options={[
                   { value: "all", label: "All" },
@@ -552,7 +549,7 @@ export default function RunLogPanel({
                 onChange={setLevel}
               />
               <input
-                aria-label="Search the run log"
+                aria-label="Search the activity log"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search…"
@@ -568,28 +565,40 @@ export default function RunLogPanel({
                 >
                   <Icon name="clock" />
                 </IconButton>
-                <button
-                  type="button"
-                  className="ui-button ui-button--sm"
-                  disabled={visible.length === 0}
-                  title="Copy the lines shown"
-                  onClick={() =>
-                    void copy(logText(visible, timestamps), "shown")
-                  }
-                >
-                  {copied === "shown" ? "Copied" : "Copy"}
-                </button>
+                <Tooltip label="Copy the lines shown">
+                  <Button
+                    size="sm"
+                    disabled={visible.length === 0}
+                    onClick={() =>
+                      void copy(logText(visible, timestamps, labelled), "shown")
+                    }
+                  >
+                    {copied === "shown" ? "Copied" : "Copy"}
+                  </Button>
+                </Tooltip>
               </div>
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto px-4 py-2">
             {visible.length === 0 ? (
-              <p className="py-6 text-center text-sm text-ink-muted">
-                No lines match.
-              </p>
+              <EmptyState
+                title="No matches."
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setLevel("all");
+                      setSearch("");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
             ) : (
               <LogLines
                 lines={rendered}
+                labelled={labelled}
                 timestamps={timestamps}
                 copyText={copy}
               />
@@ -597,19 +606,18 @@ export default function RunLogPanel({
             {visible.length > rendered.length && (
               <div
                 role="status"
-                className="flex items-center gap-3 py-2 font-mono text-xs text-ink-muted"
+                className="flex items-center gap-3 py-2 text-ui-meta text-ink-muted"
               >
                 Showing {rendered.length} of {visible.length} lines. Copy
                 includes all.
-                <button
-                  type="button"
-                  className="ui-button ui-button--sm font-sans"
+                <Button
+                  size="sm"
                   onClick={() =>
                     setPage({ key: filterKey, count: shown + LOG_PAGE })
                   }
                 >
                   Show more
-                </button>
+                </Button>
               </div>
             )}
           </div>

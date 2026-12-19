@@ -4,8 +4,7 @@
 // action list for a conversation: rows show it in their ⋯ menu and on
 // right-click, and conversation tabs add it to their own items.
 
-import { lazy, Suspense, useId, useRef, useState } from "react";
-import useModalDialog from "../hooks/useModalDialog";
+import { lazy, Suspense, useRef, useState } from "react";
 import type {
   WorkbenchSession,
   Workspace,
@@ -13,9 +12,13 @@ import type {
 import { copyText } from "../lib/clipboard";
 import { SHOW_IN_FOLDER } from "../lib/platform";
 import IconButton from "../ui/IconButton";
+import Dialog from "../ui/Dialog";
 import { Menu, MenuGroups, MenuItem } from "../ui/Menu";
 import { Icon } from "../ui/icons";
 import ReportIssueLink from "./ReportIssueLink";
+import Notice from "../ui/Notice";
+import Button from "../ui/Button";
+import Select from "../ui/Select";
 
 const DeliveredAutomationFiles = lazy(
   () => import("./DeliveredAutomationFiles"),
@@ -188,7 +191,6 @@ export function MoveConversationDialog({
   onMove: (workspaceId: string | null) => void;
   onClose: () => void;
 }) {
-  const titleId = useId();
   const targets: Array<{ id: string | null; name: string }> = [
     ...(session.workspaceId ? [{ id: null, name: "Unfiled" }] : []),
     ...workspaces
@@ -199,80 +201,60 @@ export function MoveConversationDialog({
       .map((workspace) => ({ id: workspace.id, name: workspace.name })),
   ];
   const [target, setTarget] = useState<string>(targets[0]?.id ?? "");
-  const dialog = useModalDialog<HTMLFormElement>(
-    () => {
-      if (!busy) onClose();
-    },
-    true,
-    true,
-  );
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4">
-      <form
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (targets.length) onMove(target || null);
-        }}
-        className="w-full max-w-md rounded-xl border border-gray-200 bg-white p-5 text-sm shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
-      >
-        <h2 id={titleId} className="text-sm font-semibold">
-          Move “{session.title}”
-        </h2>
-        <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-neutral-400">
-          Use the new project’s settings and saved context. Your messages move
-          with the conversation; select its document again afterward.
-        </p>
-        {targets.length ? (
-          <label className="mt-3 block text-ui-label font-medium">
-            Destination
-            <select
-              aria-label="Destination project"
-              value={target}
-              onChange={(event) => setTarget(event.target.value)}
-              disabled={busy}
-              className="mt-1 w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm font-normal dark:border-neutral-700 dark:bg-neutral-950"
-            >
-              {targets.map((candidate) => (
-                <option key={candidate.id ?? ""} value={candidate.id ?? ""}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <p className="mt-3 text-xs text-gray-500">
-            Create a project before moving this conversation.
-          </p>
-        )}
-        {error && (
-          <p role="alert" className="mt-3 text-xs text-danger">
-            {error}
-            <ReportIssueLink />
-          </p>
-        )}
-        <div className="mt-4 flex justify-end gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="rounded-md border border-gray-300 px-3 py-1.5 text-ui-label dark:border-neutral-700"
-          >
+    <Dialog
+      open
+      onClose={onClose}
+      dismissible={!busy}
+      inertBackground
+      size="sm"
+      title={`Move “${session.title}”`}
+      description="Use the new project’s settings and saved context. Your messages move with the conversation; select its document again afterward."
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (targets.length) onMove(target || null);
+      }}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            variant="primary"
             disabled={busy || !targets.length}
-            className="ui-button ui-button--primary ui-button--sm"
           >
             {busy ? "Moving…" : "Move"}
-          </button>
+          </Button>
+        </>
+      }
+    >
+      {targets.length ? (
+        <div>
+          <span className="ui-field-label">Destination</span>
+          <Select
+            label="Destination project"
+            value={target}
+            onChange={setTarget}
+            disabled={busy}
+            className="mt-1 w-full"
+            options={targets.map((candidate) => ({
+              value: candidate.id ?? "",
+              label: candidate.name,
+            }))}
+          />
         </div>
-      </form>
-    </div>
+      ) : (
+        <p className="text-ink-muted">
+          Create a project before moving this conversation.
+        </p>
+      )}
+      {error && (
+        <Notice role="alert" tone="error" className="mt-3">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
+    </Dialog>
   );
 }

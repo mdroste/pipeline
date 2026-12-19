@@ -95,11 +95,11 @@ it("updates all account controls on the shared event and signs out globally", as
   await act(async () => {
     events.changed?.();
   });
-  expect(
-    await screen.findByText("Signed in as test@example.invalid"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("· test@example.invalid")).toBeInTheDocument();
+  expect(screen.getByText("Signed in")).toBeVisible();
   expect(onAccountChange).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await screen.findByText("Not signed in to ChatGPT.");
   expect(mocked).toHaveBeenCalledWith("chatgpt_logout");
 });
@@ -119,7 +119,7 @@ it("lets the user choose between conflicting saved accounts", async () => {
       source: "reviews",
     }),
   );
-  await screen.findByText("Signed in as test@example.invalid");
+  await screen.findByText("· test@example.invalid");
 });
 it("shows the active-work explanation when account switching is blocked", async () => {
   const original = mocked.getMockImplementation()!;
@@ -160,7 +160,10 @@ it("keeps a failed action's error through background polls until the next action
       "Browser sign-in could not start.",
     );
     mocked.mockImplementation(original);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "More account actions" }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh" }));
     await waitFor(() =>
       expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
     );
@@ -172,7 +175,7 @@ it("keeps a failed action's error through background polls until the next action
 it("ignores a status read that started before a sign-out and finished after it", async () => {
   signedIn = true;
   render(<ChatgptConnection />);
-  await screen.findByText("Signed in as test@example.invalid");
+  await screen.findByText("· test@example.invalid");
   const original = mocked.getMockImplementation()!;
   let finishPoll: () => void = () => {};
   mocked.mockImplementationOnce(async (command, args) => {
@@ -184,7 +187,8 @@ it("ignores a status read that started before a sign-out and finished after it",
   await act(async () => {
     events.changed?.();
   });
-  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("button", { name: "More account actions" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await screen.findByText("Not signed in to ChatGPT.");
   await act(async () => finishPoll());
   expect(screen.getByText("Not signed in to ChatGPT.")).toBeInTheDocument();
@@ -207,4 +211,47 @@ it("removes every account listener after a StrictMode mount", async () => {
   await act(async () => ready.forEach((resolve) => resolve()));
   view.unmount();
   for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("shows usage as quiet fact rows and names a window with no length", async () => {
+  signedIn = true;
+  const original = mocked.getMockImplementation()!;
+  mocked.mockImplementation(async (command, args) => {
+    if (command === "chatgpt_model_catalog")
+      return { models: [], defaultModel: null };
+    if (command === "chatgpt_rate_limits")
+      return {
+        source: "perBucket",
+        buckets: [
+          {
+            limitId: "codex",
+            limitName: "Codex",
+            planType: "plus",
+            primary: {
+              usedPercent: 38,
+              remainingPercent: 62,
+              windowDurationMins: 300,
+              resetsAt: null,
+            },
+            secondary: {
+              usedPercent: 10,
+              remainingPercent: 90,
+              windowDurationMins: null,
+              resetsAt: null,
+            },
+          },
+        ],
+      };
+    return original(command, args);
+  });
+  render(<ChatgptConnection />);
+  const details = await screen.findByRole("button", { name: "Models & usage" });
+  await waitFor(() => expect(details).toBeEnabled());
+  fireEvent.click(details);
+  expect(
+    await screen.findByText(
+      "5-hour limit · 62% left; Longer-term limit · 90% left",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/Second limit/)).toBeNull();
 });

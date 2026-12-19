@@ -32,7 +32,7 @@ pub(super) fn dynamic_tools(modules: &[String]) -> Vec<Value> {
             json!({"claim":{"type":"string"},"kind":{"type":"string"}}),
             &["claim", "kind"],
         ));
-        tools.push(dynamic_tool("workbench_evidence_propose", "Propose an evidence link. The host validates the target and records model assessment only.", json!({"claimVersionId":{"type":"string"},"targetType":{"type":"string"},"targetId":{"type":"string"},"relation":{"type":"string","enum":["supports","contradicts","qualifies"]}}), &["claimVersionId","targetType","targetId","relation"]));
+        tools.push(dynamic_tool("workbench_evidence_propose", "Propose an evidence link. The host validates the target and records model assessment only.", json!({"claimVersionId":{"type":"string"},"targetType":{"type":"string"},"targetId":{"type":"string"},"relation":{"type":"string","enum":["supports","contradicts","qualifies"]},"locator":{"type":"object","description":"Where in the target the evidence is, such as a page, passage or byte span."}}), &["claimVersionId","targetType","targetId","relation"]));
         tools.push(dynamic_tool("workbench_source_propose", "Propose a source for user review without registering or merging it.", json!({"title":{"type":"string"},"citationKey":{"type":"string"},"locator":{"type":"string"}}), &["title"]));
     }
     if modules.iter().any(|module| module == "research_execution") {
@@ -50,4 +50,66 @@ pub(super) fn dynamic_tools(modules: &[String]) -> Vec<Value> {
         ));
     }
     tools
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dynamic_tools;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// Every argument a dispatcher arm reads by name must be declared, or a
+    /// strict provider drops it before it arrives.
+    #[test]
+    fn every_argument_the_dispatcher_reads_is_declared() {
+        let modules = [
+            "task_tools",
+            "paper_tools",
+            "research_ledger",
+            "research_execution",
+        ]
+        .map(String::from);
+        let declared: BTreeMap<String, BTreeSet<String>> = dynamic_tools(&modules)
+            .into_iter()
+            .map(|tool| {
+                let properties = tool["inputSchema"]["properties"]
+                    .as_object()
+                    .map(|p| p.keys().cloned().collect())
+                    .unwrap_or_default();
+                (tool["name"].as_str().unwrap().to_string(), properties)
+            })
+            .collect();
+        let source = include_str!("tools.rs");
+        let start = source.find("match tool {").unwrap();
+        let end = source[start..]
+            .find("Unknown dynamic research tool")
+            .unwrap()
+            + start;
+        let mut arms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut current: Option<String> = None;
+        for line in source[start..end].lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("\"workbench_") && trimmed.contains("=>") {
+                let name = trimmed[1..].split('"').next().unwrap().to_string();
+                current = Some(name.clone());
+                arms.entry(name).or_default();
+            }
+            let Some(tool) = &current else { continue };
+            for pattern in ["arguments, \"", "arguments.get(\"", "arguments[\""] {
+                for (at, _) in line.match_indices(pattern) {
+                    let rest = &line[at + pattern.len()..];
+                    let argument = rest.split('"').next().unwrap().to_string();
+                    arms.get_mut(tool).unwrap().insert(argument);
+                }
+            }
+        }
+        assert!(arms.len() > 10, "the dispatcher arms were not found");
+        for (tool, read) in &arms {
+            let schema = declared
+                .get(tool)
+                .unwrap_or_else(|| panic!("{tool} is dispatched but never declared"));
+            let missing: Vec<_> = read.difference(schema).collect();
+            assert!(missing.is_empty(), "{tool} reads undeclared {missing:?}");
+        }
+        assert!(declared["workbench_evidence_propose"].contains("locator"));
+    }
 }

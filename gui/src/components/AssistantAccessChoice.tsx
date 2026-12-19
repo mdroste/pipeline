@@ -1,5 +1,7 @@
 import { useId } from "react";
-import { muted, notice } from "../ui/classes";
+import { muted } from "../ui/classes";
+import Notice from "../ui/Notice";
+import Radio from "../ui/Radio";
 
 export type AssistantAccess = "inspect" | "edit";
 
@@ -17,7 +19,7 @@ const choices: Array<[AssistantAccess, string, string]> = [
 
 /**
  * The project's default access for assistant conversations. A conversation
- * can still choose differently in its own Assistant settings.
+ * can still choose differently with Access below its message box.
  */
 export default function AssistantAccessChoice({
   value,
@@ -35,25 +37,20 @@ export default function AssistantAccessChoice({
     <fieldset className="space-y-1.5 text-xs" disabled={disabled}>
       <legend className="mb-1">Assistant access</legend>
       {choices.map(([id, label, description]) => (
-        <label key={id} className="flex items-start gap-2">
-          <input
-            type="radio"
-            name={group}
-            value={id}
-            checked={value === id}
-            onChange={() => onChange(id)}
-            className="mt-0.5"
-          />
-          <span>
-            {label}
-            <span className={`block ${muted}`}>{description}</span>
-          </span>
-        </label>
+        <Radio<AssistantAccess>
+          key={id}
+          name={group}
+          value={id}
+          checked={value === id}
+          onChange={onChange}
+          label={label}
+          description={description}
+        />
       ))}
       {value === "edit" && (
-        <p role="note" className={notice}>
+        <Notice role="note" tone="warning">
           Back up this folder before allowing edits.
-        </p>
+        </Notice>
       )}
       {hint && <p className={muted}>{hint}</p>}
     </fieldset>

@@ -152,3 +152,55 @@ fn a_blob_ending_inside_a_character_ends_its_text() {
         ("ab".to_string(), true)
     );
 }
+
+#[test]
+fn a_damaged_index_row_is_left_out_of_search_results() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir(&root).unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Search".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "workspace".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    for n in 0..2 {
+        research::create_note(
+            &store,
+            research::CreateNoteRequest {
+                workspace_id: ws.clone(),
+                paper_id: None,
+                kind: "decision".into(),
+                body: format!("Note number{n} about tariffs"),
+                state: None,
+                origin: "user".into(),
+                pinned: false,
+                operation_id: format!("note-{n}"),
+            },
+            false,
+        )
+        .unwrap();
+    }
+    assert!(
+        advance_within(&store, &ws, std::time::Duration::from_secs(60))
+            .unwrap()
+            .complete
+    );
+    assert_eq!(find(&store, &ws, "tariffs").hits.len(), 2);
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE research_fts SET object_json='{not json' WHERE rowid=(SELECT min(rowid) FROM research_fts WHERE research_fts MATCH 'number0')",
+            [],
+        )
+        .unwrap();
+    let page = find(&store, &ws, "tariffs");
+    assert_eq!(page.hits.len(), 1);
+    assert!(page.hits[0].text.contains("number1"), "{:?}", page.hits[0]);
+    assert!(find(&store, &ws, "number0").hits.is_empty());
+}

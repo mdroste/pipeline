@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Sheet } from "../../../ui";
+import { useId, useState } from "react";
+import { Button, Checkbox, Notice, Select, Sheet } from "../../../ui";
 import { studioClient } from "../../../lib/studioClient";
 import { stageOutputEdits } from "../../../lib/stageOutputEdits";
 import { placeExhibit, type Placement } from "../../../lib/exhibitPlacement";
@@ -27,6 +27,7 @@ export default function ExhibitPlacement({
   const [busy, setBusy] = useState(false);
   const [changes, setChanges] = useState<Placement[]>([]);
   const [error, setError] = useState("");
+  const placementLabel = useId();
   const candidates = paths.filter(
     (p) => /\.(tex|qmd|rmd|md)$/i.test(p) && p !== asset,
   );
@@ -67,7 +68,11 @@ export default function ExhibitPlacement({
       }
     } catch (e) {
       setChanges([]);
-      setError(workbenchErrorMessage(e));
+      setError(
+        (changes.length
+          ? "Couldn't stage the edits. "
+          : "Couldn't preview the placements. ") + workbenchErrorMessage(e),
+      );
     } finally {
       setBusy(false);
     }
@@ -96,42 +101,49 @@ export default function ExhibitPlacement({
           }}
         >
           {alternates.length > 0 && (
-            <label className="block">
-              Placement
-              <select
-                className="ui-input w-full"
+            <div className="space-y-1">
+              <span id={placementLabel} className="ui-field-label">
+                Placement
+              </span>
+              <Select
+                labelledBy={placementLabel}
+                className="w-full"
                 value={replacement}
-                onChange={(e) => setReplacement(e.target.value)}
-              >
-                <option value="">Insert a linked exhibit</option>
-                {alternates.map((p) => (
-                  <option key={p} value={p}>
-                    Update existing placement to {p}
-                  </option>
-                ))}
-              </select>
-            </label>
+                disabled={busy}
+                onChange={(value) => {
+                  setReplacement(value);
+                  setChanges([]);
+                  setError("");
+                }}
+                options={[
+                  { value: "", label: "Insert a linked exhibit" },
+                  ...alternates.map((p) => ({
+                    value: p,
+                    label: `Update existing placement to ${p}`,
+                  })),
+                ]}
+              />
+            </div>
           )}
           <fieldset className="space-y-1">
             <legend>Output sources</legend>
             {candidates.map((p) => (
-              <label key={p} className="flex items-center gap-2 break-all">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(p)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked
-                        ? [...selected, p]
-                        : selected.filter((s) => s !== p),
-                    )
-                  }
-                />
-                {p}
-              </label>
+              <Checkbox
+                key={p}
+                className="break-all"
+                label={p}
+                checked={selected.includes(p)}
+                onChange={(checked) =>
+                  setSelected(
+                    checked
+                      ? [...selected, p]
+                      : selected.filter((s) => s !== p),
+                  )
+                }
+              />
             ))}
             {!candidates.length && (
-              <p>No TeX or Markdown output sources were found.</p>
+              <p>No TeX or Markdown output sources found.</p>
             )}
           </fieldset>
         </fieldset>
@@ -148,18 +160,23 @@ export default function ExhibitPlacement({
             <pre className="whitespace-pre-wrap break-all">{c.after}</pre>
           </details>
         ))}
-        {error && <p role="alert">{error}</p>}
-        <button
-          className="ui-button"
+        {error && (
+          <Notice tone="error" role="alert">
+            {error}
+          </Notice>
+        )}
+        <Button
           disabled={busy || !selected.length}
           onClick={() => void submit()}
         >
           {busy
-            ? "Working…"
+            ? changes.length
+              ? "Staging edits…"
+              : "Previewing…"
             : changes.length
               ? "Stage and review edits"
               : "Preview placements"}
-        </button>
+        </Button>
       </div>
     </Sheet>
   );

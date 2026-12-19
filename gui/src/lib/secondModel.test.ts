@@ -9,6 +9,8 @@ import {
   secondModelSetting,
   secondModelChoices,
   secondSubmissionId,
+  assistantLabel,
+  answerModel,
 } from "./secondModel";
 import { roleFor, shownMessages } from "./workspaceTranscript";
 import type {
@@ -162,4 +164,21 @@ it("shows a request about a selected passage, quoting what was checked", () => {
     "2",
     "3",
   ]);
+});
+
+it("names every answer by its model family, as the native history does", () => {
+  expect(
+    ["codex", "claude", "claude-code-api", "anthropic-api", "openai-api"].map(
+      assistantLabel,
+    ),
+  ).toEqual(["ChatGPT", "Claude", "Claude", "Claude", "OpenAI"]);
+  expect(assistantLabel("google-api")).toBe("Gemini");
+  expect(assistantLabel("local")).toBe("Local model");
+  expect(assistantLabel(undefined)).toBe("ChatGPT");
+  // Connections stay apart where they are choices.
+  expect(secondModelChoices("codex").map((choice) => choice.label)).toContain(
+    "Claude Code (API)",
+  );
+  expect(answerModel({ model: " opus " })).toBe("opus");
+  expect(answerModel({ runtime: "codex" })).toBe("");
 });

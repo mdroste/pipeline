@@ -54,6 +54,13 @@ export const executionClient = {
       workspaceId,
     });
   },
+  /** One of the project's runs as the list shows it, or null if it has none. */
+  executionSummary(workspaceId: string, executionId: string) {
+    return invoke<ResearchExecution | null>("workbench_execution_summary", {
+      workspaceId,
+      executionId,
+    });
+  },
   executionOutput(workspaceId: string, executionId: string) {
     return invoke<Pick<ResearchExecution, "stdout" | "stderr">>(
       "workbench_execution_output",

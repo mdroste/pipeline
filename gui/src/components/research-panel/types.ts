@@ -1,2 +1,1 @@
-export type ResearchTab =
-  "setup" | "recipes" | "memory" | "results" | "release";
+export type ResearchTab = "setup" | "recipes" | "results" | "release";

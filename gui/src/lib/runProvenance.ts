@@ -1,3 +1,4 @@
+import { reviewStepLabel } from "./autoReview";
 import { PROVIDER_LABELS, type Provider } from "./providers";
 import {
   isUnrecordedModelLabel,
@@ -27,6 +28,16 @@ export interface ProviderModelUsage extends UsageTotals {
 }
 
 export interface StepModelUsage extends ProviderModelUsage {
+  peak_input_tokens?: number;
+  requests?: number;
+  tools?: number;
+  long_context_api?: boolean;
+  /** Seconds this row's calls took: the step's own wall-clock time when all
+   * of its calls share this row, else the sum of this row's call times. */
+  duration_secs?: number;
+  /** The step's phase ("parallel", "sequential"), or the preparation stage
+   * kind ("extracting", "orienting") for a stage row. */
+  phase?: string;
   step_id: string;
   step_label: string;
 }
@@ -92,6 +103,51 @@ function displayProvider(value: string): string {
   return normalized[0].toUpperCase() + normalized.slice(1);
 }
 
+/** Usage rows in run order: model calls made before the steps, by stage, then
+ * the steps that ran, then the calls of steps that failed. Steps skipped by a
+ * condition made no call and add no row. Stage and failure rows exist only in
+ * usage summaries, never in report content. The last two Paper Review steps
+ * take the names the preview and progress views show. */
+function usageRows(report: PipelineReport): StepOutput[] {
+  const stages = (report.stage_usage ?? [])
+    .filter((stage) => stage.calls?.length)
+    .map((stage) => ({
+      step_id: `stage:${stage.stage}`,
+      step_label: stage.label || stage.stage,
+      phase: stage.stage,
+      agent: "",
+      raw_text: "",
+      duration_secs: stage.duration_secs,
+      calls: stage.calls,
+    }));
+  const steps = (report.step_outputs ?? [])
+    .filter((step) => !step.skipped)
+    .map((step) => ({
+      ...step,
+      step_label: reviewStepLabel(step.step_id, step.step_label),
+    }));
+  const failed = (report.failed_steps ?? [])
+    .filter((failure) => failure.calls?.length)
+    .map((failure) => ({
+      step_id: failure.step_id,
+      step_label: `${reviewStepLabel(failure.step_id, failure.step_label || failure.step_id)} (failed)`,
+      phase: failure.phase || "sequential",
+      agent: "",
+      raw_text: "",
+      calls: failure.calls,
+    }));
+  return [...stages, ...steps, ...failed];
+}
+
+/** A Pipeline check runs on this computer: it records Pipeline as its
+ * provider and makes no model call, so it names no model. */
+function isLocalCheck(step: StepOutput): boolean {
+  return (
+    !step.calls?.length &&
+    (step.provider || step.agent || "").trim().toLowerCase() === "pipeline"
+  );
+}
+
 function usageIdentity(
   step: StepOutput,
   call?: StepCallRecord,
@@ -133,7 +189,8 @@ export function aggregateProviderModelUsage(
     ProviderModelUsage & { transportSet: Set<string>; effortSet: Set<string> }
   >();
 
-  for (const step of report.step_outputs) {
+  for (const step of usageRows(report)) {
+    if (isLocalCheck(step)) continue;
     const records: Array<StepCallRecord | undefined> = step.calls?.length
       ? step.calls
       : [undefined];
@@ -183,22 +240,33 @@ export function aggregateStepModelUsage(
     StepModelUsage & { transportSet: Set<string>; effortSet: Set<string> }
   >();
 
-  for (const step of report.step_outputs) {
+  for (const step of usageRows(report)) {
     const records: Array<StepCallRecord | undefined> = step.calls?.length
       ? step.calls
       : [undefined];
+    // Seconds per row for this step, added to the rows once all calls are seen.
+    const seconds = new Map<string, number>();
+    const local = isLocalCheck(step);
     for (const call of records) {
-      const identity = usageIdentity(step, call);
+      // A local check keeps its time but names no model or provider.
+      const identity = local
+        ? { provider: "", model: "", transport: "", effort: "" }
+        : usageIdentity(step, call);
       const key = [
         step.step_id.toLocaleLowerCase(),
         identity.provider.toLocaleLowerCase(),
         identity.model.toLocaleLowerCase(),
       ].join("\u0000");
+      seconds.set(
+        key,
+        (seconds.get(key) ?? 0) + count((call ?? step).duration_secs),
+      );
       let group = groups.get(key);
       if (!group) {
         group = {
           step_id: step.step_id,
           step_label: step.step_label || step.step_id,
+          phase: step.phase,
           provider: identity.provider,
           model: identity.model,
           transports: [],
@@ -209,10 +277,43 @@ export function aggregateStepModelUsage(
         };
         groups.set(key, group);
       }
+      const requests = count((call ?? step).model_round_trips);
+      const tools = Object.values(
+        (call ?? step).tool_calls ?? {},
+      ).reduce<number>(
+        (total, n) => total + count(typeof n === "number" ? n : 0),
+        0,
+      );
+      if (requests) group.requests = (group.requests ?? 0) + requests;
+      if (tools) group.tools = (group.tools ?? 0) + tools;
+      const peak = count(call?.peak_input_tokens);
+      if (peak) {
+        group.peak_input_tokens = Math.max(group.peak_input_tokens ?? 0, peak);
+        // Keep routing and model tied to the same call, even in mixed groups.
+        if (
+          peak > 272_000 &&
+          identity.transport.toLowerCase() === "api" &&
+          ["codex", "openai"].includes(
+            (call?.provider || step.provider || "").toLowerCase(),
+          ) &&
+          (call?.model || step.model) === "gpt-6.3-astra"
+        ) {
+          group.long_context_api = true;
+        }
+      }
       addUsage(group, call ?? step);
       if (identity.transport)
         group.transportSet.add(identity.transport.toUpperCase());
       if (identity.effort) group.effortSet.add(identity.effort);
+    }
+    // A step whose calls all share one row takes the step's wall-clock time,
+    // which includes waits between calls and never double-counts overlap.
+    const wall = count(step.duration_secs);
+    for (const [key, secs] of seconds) {
+      const group = groups.get(key);
+      if (!group) continue;
+      const own = seconds.size === 1 && wall ? wall : secs;
+      if (own) group.duration_secs = (group.duration_secs ?? 0) + own;
     }
   }
 

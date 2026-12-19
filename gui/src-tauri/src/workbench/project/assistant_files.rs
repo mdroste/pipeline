@@ -147,11 +147,9 @@ pub(crate) fn call_as(
                     "This scoped conversation cannot edit the project's main working folder",
                 ));
             }
-            if research::jobs::workspace_active(ws) {
-                return Err(WorkbenchError::conflict(
-                    "A local job holds this project's write resources",
-                ));
-            }
+            // Only a job that declares this file holds it back. An idle Files
+            // interpreter session claims nothing, and none reaches a copy.
+            research::jobs::ensure_paths_free(ws, &root, [argument("path")?])?;
             studio::studio_mutate(
                 store,
                 studio::StudioMutation {

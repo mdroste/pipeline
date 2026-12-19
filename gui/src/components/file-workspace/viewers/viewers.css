@@ -17,7 +17,7 @@
   overflow: auto;
   display: flex;
   cursor: grab;
-  background-color: var(--ui-page-soft);
+  background-color: var(--ui-sunken);
   background-image:
     linear-gradient(
       45deg,
@@ -59,7 +59,7 @@
   min-height: 0;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: var(--ui-space-4);
 }
 .file-media video {
   max-width: 100%;
@@ -76,12 +76,12 @@
 .file-table table {
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .file-table th,
 .file-table td {
   max-width: 320px;
-  padding: 5px 12px;
+  padding: var(--ui-space-1) var(--ui-space-3);
   overflow: hidden;
   border-bottom: 1px solid var(--ui-border);
   font-variant-numeric: tabular-nums;
@@ -92,14 +92,14 @@
   position: sticky;
   z-index: 2;
   top: 0;
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
   color: var(--ui-muted);
-  font-weight: 550;
+  font-weight: 500;
   text-align: left;
 }
 .file-table tbody th {
   position: sticky;
-  z-index: 1;
+  z-index: var(--ui-z-raised);
   left: 0;
   background: var(--ui-surface);
   color: var(--ui-muted);
@@ -107,14 +107,14 @@
   text-align: right;
 }
 .file-table tbody tr:hover td {
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
 }
 .file-table td[data-missing="true"] {
   color: var(--ui-muted);
 }
 .file-table-clipped {
-  margin-right: 6px;
-  padding: 0 4px;
+  margin-right: var(--ui-space-1-5);
+  padding: 0 var(--ui-space-1);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-muted);
@@ -135,7 +135,7 @@
   gap: var(--ui-space-1) var(--ui-space-3);
   padding: var(--ui-space-1) var(--ui-space-3);
   border-bottom: 1px solid var(--ui-border);
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .file-data-facts,
 .file-data-notes {
@@ -145,11 +145,11 @@
   flex-shrink: 0;
   padding: var(--ui-space-1) var(--ui-space-3);
   border-bottom: 1px solid var(--ui-border);
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .file-data-labels {
   padding: var(--ui-space-3);
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .file-data-labels h3 {
   margin-bottom: var(--ui-space-1);
@@ -158,12 +158,12 @@
 .file-data-labels dl > div {
   display: flex;
   gap: var(--ui-space-2);
-  padding: 2px 0;
+  padding: var(--ui-space-0-5) 0;
 }
 .file-data-labels dt {
   flex-shrink: 0;
   min-width: 8rem;
-  font-weight: 550;
+  font-weight: 500;
 }
 .file-data-labels dd {
   color: var(--ui-muted);
@@ -172,11 +172,11 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px 20px;
+  padding: var(--ui-space-4) var(--ui-space-5);
 }
 .file-notebook-cell {
   position: relative;
-  margin-bottom: 14px;
+  margin-bottom: var(--ui-space-3);
 }
 /* A markdown cell uses report typography without the reader's page margins. */
 .file-notebook-cell.report-content {
@@ -187,21 +187,17 @@
 .file-notebook-count {
   display: block;
   color: var(--ui-muted);
-  font:
-    11px ui-monospace,
-    monospace;
+  font: 11px var(--ui-font-mono);
 }
 .file-notebook-output {
-  margin-top: 6px;
-  padding-left: 10px;
+  margin-top: var(--ui-space-1-5);
+  padding-left: var(--ui-space-2-5);
   border-left: 2px solid var(--ui-border);
 }
 .file-notebook-output pre,
 .file-notebook pre {
   overflow: auto;
-  font:
-    12px/1.5 ui-monospace,
-    monospace;
+  font: 12px/1.5 var(--ui-font-mono);
   white-space: pre-wrap;
 }
 .file-notebook-image {
@@ -210,14 +206,6 @@
 }
 .file-notebook-error {
   color: var(--ui-danger);
-}
-.file-notebook-more,
-.file-load-more {
-  margin-left: 8px;
-  padding: 2px 8px;
-  border: 1px solid var(--ui-border);
-  border-radius: 5px;
-  font-size: 12px;
 }
 .file-html iframe {
   flex: 1;
@@ -230,9 +218,9 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 24px 32px;
-  font-size: 14px;
-  line-height: 1.65;
+  padding: var(--ui-space-6) var(--ui-space-8);
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-relaxed);
   white-space: pre-wrap;
 }
 
@@ -240,7 +228,7 @@
   min-width: 0;
   flex: 1 1 16rem;
   max-width: 28rem;
-  padding: 4px 8px;
+  padding: var(--ui-space-1) var(--ui-space-2);
 }
 .file-data-copy {
   padding: 0;

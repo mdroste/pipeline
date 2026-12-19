@@ -5,6 +5,7 @@ import {
   useRef,
   type RefObject,
 } from "react";
+import { scrollBehavior } from "../lib/motion";
 
 /** Highlighting is DOM work proportional to the match count; cap it so a
  *  short query over a huge report cannot freeze the UI. */
@@ -115,7 +116,7 @@ export function useFindBar(
     const mark = marks[i];
     if (mark) {
       mark.classList.add("current");
-      mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      mark.scrollIntoView?.({ block: "center", behavior: scrollBehavior() });
     }
   }, []);
 

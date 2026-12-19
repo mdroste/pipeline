@@ -27,7 +27,9 @@ impl Device {
     pub(super) fn sql(&self, sql: &str) {
         self.store.connection().unwrap().execute_batch(sql).unwrap();
     }
+    /// One Sync now, as the app runs it: copy files ahead, then the pass.
     pub(super) fn run(&self) -> Status {
+        let _ = export_files(&self.store);
         cycle(&self.store, json!({}), None).unwrap()
     }
     pub(super) fn title(&self) -> String {

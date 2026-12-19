@@ -53,7 +53,12 @@ export function useArtifactRun(
     if (!target) return;
     let current = true;
     let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
+    const refresh = async (first = false) => {
+      // A hidden window skips status reads until it is shown again.
+      if (!first && document.visibilityState === "hidden") {
+        timer = setTimeout(() => void refresh(), 750);
+        return;
+      }
       try {
         const next = await conversationClient.artifactRunStatus(target);
         if (!current) return;
@@ -62,12 +67,14 @@ export function useArtifactRun(
       } catch (cause) {
         if (!current) return;
         if (runId) {
-          setError(workbenchErrorMessage(cause));
+          setError(
+            `Couldn't check on the script. ${workbenchErrorMessage(cause)}`,
+          );
           timer = setTimeout(() => void refresh(), 1500);
         }
       }
     };
-    void refresh();
+    void refresh(true);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -80,12 +87,12 @@ export function useArtifactRun(
     try {
       const approved = await confirmDialog(
         `Run ${target.path} in ${displayPath(target.scopeRoot)}? The script runs with your local account's file access.`,
-        { title: `Run ${kind}`, confirmLabel: "Run" },
+        { title: `Run this ${kind}?`, confirmLabel: "Run" },
       );
       if (approved && mounted.current)
         setRun(await conversationClient.runArtifact(target, file.hash));
     } catch (cause) {
-      setError(workbenchErrorMessage(cause));
+      setError(`Couldn't run ${target.path}. ${workbenchErrorMessage(cause)}`);
     } finally {
       setBusy(false);
     }
@@ -100,7 +107,7 @@ export function useArtifactRun(
           : current,
       );
     } catch (cause) {
-      setError(workbenchErrorMessage(cause));
+      setError(`Couldn't stop the script. ${workbenchErrorMessage(cause)}`);
     }
   };
   return {

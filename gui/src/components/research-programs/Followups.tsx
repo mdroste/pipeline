@@ -10,7 +10,10 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { copyText } from "../../lib/clipboard";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
-import { button, input, muted, Field, Inspect } from "./shared";
+import { Button, Checkbox, TextField } from "../../ui";
+import { plainLabel } from "../research-panel/format";
+import { muted, Inspect } from "./shared";
+import { queuedStateLabel } from "../workspace/QueuedMessages";
 interface Props {
   sessionId: string;
   active: boolean;
@@ -25,7 +28,7 @@ type Control = "up" | "down" | "cancel" | "dismiss";
 const CONTROL_LABELS: Record<Control, string> = {
   up: "Move up",
   down: "Move down",
-  cancel: "Cancel queued message",
+  cancel: "Remove from queue",
   dismiss: "Dismiss",
 };
 const queued = (r: Followup) => r.state === "queued";
@@ -225,16 +228,17 @@ export default function Followups({
         Queue a draft while the assistant works. Run next sends it after
         checking for source changes.
       </p>
-      <textarea
-        className={input}
-        aria-label="Next message draft"
+      <TextField
+        multiline
+        hideLabel
+        label="Next message draft"
         rows={3}
         value={draft}
         onChange={(e) => edit(e.target.value)}
         placeholder="The next research question…"
       />
-      <button
-        className={button}
+      <Button
+        size="sm"
         disabled={busy || !draft.trim()}
         onClick={() =>
           void run(async () => {
@@ -250,7 +254,7 @@ export default function Followups({
         }
       >
         Queue next message
-      </button>
+      </Button>
       {rows.map((r) => (
         <div
           className="space-y-2 rounded border p-2"
@@ -259,58 +263,54 @@ export default function Followups({
           onKeyDown={(event) => menu.onMenuKey(r, event)}
         >
           <p className="whitespace-pre-wrap">{r.request.text}</p>
-          <p className={muted}>{r.state} · budget: one turn</p>
+          <p className={muted}>{queuedStateLabel(r.state)}</p>
           <div className="flex flex-wrap gap-1">
             {queued(r) && (
-              <button
-                className={button}
+              <Button
+                size="sm"
                 disabled={busy || active}
                 onClick={() => reviewContext(r)}
               >
                 Review current context
-              </button>
+              </Button>
             )}
             {queued(r) && (
-              <button
-                className={button}
+              <Button
+                size="sm"
                 disabled={busy || active}
                 onClick={() => runNext(r)}
               >
                 Run next
-              </button>
+              </Button>
             )}
             {queued(r) &&
               (["up", "down", "cancel"] as const).map((value) => (
-                <button
-                  className={button}
+                <Button
+                  size="sm"
                   key={value}
                   disabled={busy}
                   onClick={() => control(r, value)}
                 >
                   {CONTROL_LABELS[value]}
-                </button>
+                </Button>
               ))}
             {checkable(r) && (
-              <button
-                className={button}
-                disabled={busy}
-                onClick={() => checkStatus(r)}
-              >
+              <Button size="sm" disabled={busy} onClick={() => checkStatus(r)}>
                 Check message status
-              </button>
+              </Button>
             )}
             {r.state === "attention" && (
-              <button
-                className={button}
+              <Button
+                size="sm"
                 disabled={busy}
                 onClick={() => control(r, "dismiss")}
               >
                 Dismiss
-              </button>
+              </Button>
             )}
-            <button className={button} onClick={() => edit(r.request.text)}>
+            <Button size="sm" onClick={() => edit(r.request.text)}>
               Copy to next draft
-            </button>
+            </Button>
           </div>
           {r.state === "queued" &&
             review?.id === r.id &&
@@ -339,8 +339,8 @@ export default function Followups({
                 )}
                 {review.modelReset && (
                   <p>
-                    The conversation now uses a different provider, so the saved
-                    model {review.previousModel ?? ""} was cleared. The
+                    The conversation now uses a different connection, so the
+                    saved model {review.previousModel ?? ""} was cleared. The
                     conversation's model will be used.
                   </p>
                 )}
@@ -373,8 +373,8 @@ export default function Followups({
                 <p>
                   Update the queued draft here, then choose Run next to send it.
                 </p>
-                <button
-                  className={button}
+                <Button
+                  size="sm"
                   disabled={busy || active}
                   onClick={() =>
                     void run(async () => {
@@ -389,10 +389,10 @@ export default function Followups({
                   }
                 >
                   Use reviewed context
-                </button>
-                <button className={button} onClick={() => setReview(null)}>
+                </Button>
+                <Button size="sm" onClick={() => setReview(null)}>
                   Close review
-                </button>
+                </Button>
               </section>
             )}
           <Inspect
@@ -416,17 +416,17 @@ export default function Followups({
         )}
       </ContextMenu>
       <div className="flex gap-2">
-        <button
-          className={button}
+        <Button
+          size="sm"
           disabled={busy || historyOffset === 0}
           onClick={() =>
             setHistory({ sessionId, offset: Math.max(0, historyOffset - 100) })
           }
         >
           Newer history
-        </button>
-        <button
-          className={button}
+        </Button>
+        <Button
+          size="sm"
           disabled={
             busy ||
             rows.filter((r) =>
@@ -436,7 +436,7 @@ export default function Followups({
           onClick={() => setHistory({ sessionId, offset: historyOffset + 100 })}
         >
           Older history
-        </button>
+        </Button>
       </div>
       <details className="space-y-2">
         <summary>New conversation from selected context</summary>
@@ -444,8 +444,8 @@ export default function Followups({
           Start a new conversation with these sources. History and task
           permissions are not copied.
         </p>
-        <button
-          className={button}
+        <Button
+          size="sm"
           disabled={busy || active}
           onClick={() =>
             void run(async () => {
@@ -456,31 +456,25 @@ export default function Followups({
           }
         >
           Preview selected context
-        </button>
+        </Button>
         {context && (
           <>
-            <Field label="Conversation title">
-              <input
-                className={input}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </Field>
+            <TextField
+              label="Conversation title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
             {context.map((c, i) => (
-              <label className="block" key={i}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(i)}
-                  onChange={(e) =>
-                    setSelected((old) =>
-                      e.target.checked
-                        ? [...old, i]
-                        : old.filter((n) => n !== i),
-                    )
-                  }
-                />
-                {c.role}: {c.object.kind} · {c.object.revision.slice(0, 10)}
-              </label>
+              <Checkbox
+                key={i}
+                label={`${plainLabel(c.role)}: ${plainLabel(c.object.kind)} · ${c.object.revision.slice(0, 10)}`}
+                checked={selected.includes(i)}
+                onChange={(checked) =>
+                  setSelected((old) =>
+                    checked ? [...old, i] : old.filter((n) => n !== i),
+                  )
+                }
+              />
             ))}
             {!context.length && (
               <p className={muted}>
@@ -488,8 +482,8 @@ export default function Followups({
                 panel.
               </p>
             )}
-            <button
-              className={button}
+            <Button
+              size="sm"
               disabled={busy || active || !selected.length}
               onClick={() =>
                 void run(async () => {
@@ -504,7 +498,7 @@ export default function Followups({
               }
             >
               Start a new conversation with these sources
-            </button>
+            </Button>
           </>
         )}
       </details>

@@ -1,4 +1,9 @@
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { memo, useEffect, useRef } from "react";
+import Button from "../../ui/Button";
+import Select from "../../ui/Select";
+import Tooltip from "../../ui/Tooltip";
+import Tag from "../../ui/Tag";
 import { workflowSchemaClient } from "../../lib/workflowSchemaClient";
 import { notify } from "../DialogService";
 import type { ExtractionConfig } from "../../lib/workflowTypes";
@@ -24,7 +29,7 @@ const EXTRACTION_METHODS: { value: string; label: string; hint: string }[] = [
   },
   {
     value: "paddleocr-vl-full",
-    label: "Local engine: PaddleOCR-VL Full Parser",
+    label: "Full Parser (local)",
     hint: "Read the PDF locally, preserving reading order, headings, equations, and tables that span pages. Uses Pipeline’s installed parser.",
   },
   {
@@ -49,36 +54,44 @@ function ExtractionEditor({
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
       <div className="p-4 space-y-5">
         <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">
+          <h3 className="text-sm font-semibold text-ink mb-1">
             Input & PDF Extraction
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+          <p className="text-xs text-ink-muted leading-relaxed">
             Choose the input type and how Pipeline reads its text before the
             review starts.
           </p>
         </div>
 
         <div>
-          <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          <label className="block text-ui-label font-medium text-ink mb-1.5">
             Input mode (per review)
           </label>
-          <select
-            aria-label="Review input mode"
+          <Select
+            label="Review input mode"
+            className="w-full"
             value={inputMode}
-            onChange={(e) => onChange({ input_mode: e.target.value })}
-            className="w-full py-1.5 px-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm
-                       text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200
-                       focus:outline-none focus:ring-2 focus:ring-gray-400 focus:border-transparent transition-colors"
-          >
-            <option value="document">
-              Document — a PDF, LaTeX, Word, or PowerPoint file
-            </option>
-            <option value="folder">
-              Folder — inventory a directory; steps Read files on demand
-            </option>
-            <option value="none">None — run from the step prompts alone</option>
-          </select>
-          <p className="text-ui-meta text-gray-500 dark:text-gray-400 mt-1.5 leading-relaxed">
+            onChange={(input_mode) => onChange({ input_mode })}
+            options={[
+              {
+                value: "document",
+                label: "Document",
+                description: "A PDF, LaTeX, Word, or PowerPoint file.",
+              },
+              {
+                value: "folder",
+                label: "Folder",
+                description:
+                  "Inventory a directory; steps read files on demand.",
+              },
+              {
+                value: "none",
+                label: "None",
+                description: "Run from the step prompts alone.",
+              },
+            ]}
+          />
+          <p className="text-ui-meta text-ink-muted mt-1.5 leading-relaxed">
             Selecting a folder in the main window uses folder mode
             automatically, whatever this is set to.
           </p>
@@ -91,37 +104,33 @@ function ExtractionEditor({
         />
 
         {inputMode !== "document" ? (
-          <div className="text-ui-meta text-gray-600 dark:text-gray-400 leading-relaxed border-t border-gray-100 dark:border-gray-800 pt-3">
+          <div className="text-ui-meta text-ink-muted leading-relaxed border-t border-line pt-3">
             Extraction settings below apply only to document inputs.
           </div>
         ) : null}
 
         <div>
-          <label className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          <label className="block text-ui-label font-medium text-ink mb-1.5">
             Method (per review)
           </label>
-          <select
-            aria-label="PDF extraction method"
+          <Select
+            label="PDF extraction method"
+            className="w-full"
             value={method}
-            onChange={(e) => onChange({ method: e.target.value })}
-            className="w-full py-1.5 px-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm
-                       text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200
-                       focus:outline-none focus:ring-2 focus:ring-gray-400 focus:border-transparent transition-colors"
-          >
-            {EXTRACTION_METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => onChange({ method: next })}
+            options={EXTRACTION_METHODS.map(({ value, label }) => ({
+              value,
+              label,
+            }))}
+          />
           {hint && (
-            <p className="text-ui-meta mt-1.5 leading-relaxed text-gray-500 dark:text-gray-400">
+            <p className="text-ui-meta mt-1.5 leading-relaxed text-ink-muted">
               {hint}
             </p>
           )}
         </div>
 
-        <div className="text-ui-meta text-gray-600 dark:text-gray-400 leading-relaxed border-t border-gray-100 dark:border-gray-800 pt-3">
+        <div className="text-ui-meta text-ink-muted leading-relaxed border-t border-line pt-3">
           Pipeline uses the PDF method you choose and stops if it cannot read
           the document completely. Adjust speed, memory, OCR, and image options
           in Settings → Reviews → PDF extraction. LaTeX files are read directly.
@@ -170,9 +179,7 @@ function OrientationEditor({
     } catch (error) {
       if (mounted.current && request === resetRequest.current) {
         notify(
-          `Failed to load the default document preparation prompt: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `Couldn't load the default document preparation prompt. ${workbenchErrorMessage(error)}`,
         );
       }
     }
@@ -190,9 +197,7 @@ function OrientationEditor({
     } catch (error) {
       if (mounted.current && request === resetRequest.current) {
         notify(
-          `Failed to load the default document overview schema: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `Couldn't load the default document overview schema. ${workbenchErrorMessage(error)}`,
         );
       }
     }
@@ -226,9 +231,7 @@ function OrientationEditor({
     } catch (error) {
       if (mounted.current && request === resetRequest.current) {
         notify(
-          `Failed to load the adaptive router prompt and schema: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `Couldn't load the adaptive router prompt and schema. ${workbenchErrorMessage(error)}`,
         );
       }
     }
@@ -236,12 +239,12 @@ function OrientationEditor({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="p-4 border-b border-gray-200 dark:border-gray-700 space-y-3">
+      <div className="p-4 border-b border-line space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">
+          <h3 className="text-sm font-semibold text-ink mb-1">
             Document bundle preparation
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+          <p className="text-xs text-ink-muted leading-relaxed">
             {autoReview ? (
               <>
                 Prepare the document overview and choose subject and methods
@@ -256,7 +259,7 @@ function OrientationEditor({
             )}
           </p>{" "}
           {autoReview && (
-            <details className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <details className="mt-2 text-xs text-ink-muted">
               <summary>Preparation details</summary>
               <p className="mt-1">
                 The planner starts with relevant reviewers and can look up more
@@ -267,72 +270,72 @@ function OrientationEditor({
           )}{" "}
         </div>{" "}
         <div className="flex items-center gap-2">
-          <span className="rounded bg-success-soft px-1.5 py-0.5 text-ui-meta font-medium text-success dark:bg-gray-800 dark:text-gray-300">
-            Required
-          </span>
-          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+          <Tag>Required</Tag>
+          <span className="text-sm font-medium text-ink">
             Runs before every review
           </span>
-          <span className="ml-auto rounded-full bg-violet-50 px-2 py-0.5 text-ui-meta font-medium text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
+          <Tag className="ml-auto">
             {schema ? "Schema configured" : "Object-only schema"} · Schemas
-          </span>
+          </Tag>
         </div>
       </div>
 
-      <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-        <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-          Prompt
-        </label>
+      <div className="p-4 border-b border-line flex items-center justify-between">
+        <label className="text-sm font-medium text-ink">Prompt</label>
         <div className="flex items-center gap-3">
           {autoReview ? (
             // A plain survey prompt (or an empty override, which falls back
             // to the stock paper survey) cannot produce the validated
             // review_plan this workflow's schema requires — every run would
             // fail orientation. Offer only the generated router prompt.
-            <button
-              type="button"
-              onClick={() => void restoreRouterPrompt()}
-              className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-              title="Restore the generated document preparation and review planning prompt and its matching output schema. A configured adaptive-agent count is kept."
-            >
-              Restore adaptive router prompt & schema
-            </button>
+            <Tooltip label="Restore the generated document preparation and review planning prompt and its matching output schema. A configured adaptive-agent count is kept.">
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => void restoreRouterPrompt()}
+              >
+                Restore adaptive router prompt & schema
+              </Button>
+            </Tooltip>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => void insertDefault("orientation_generic")}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-                title="Insert the generic survey prompt (works for any input)."
-              >
-                Insert generic survey
-              </button>
-              <button
-                type="button"
-                onClick={() => void insertDefault("orientation_folder")}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-                title="Insert the folder survey prompt (explores the folder with the Read tool)."
-              >
-                Insert folder survey
-              </button>
-              <button
-                type="button"
-                onClick={() => void insertDefault("orientation")}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-                title="Insert the paper-review survey prompt (sections, theorems, tables, notation)."
-              >
-                Insert paper survey
-              </button>
-              <button
-                type="button"
-                onClick={() => void useDefault()}
-                disabled={prompt.trim() === ""}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100
-                           disabled:opacity-40 disabled:hover:text-gray-600 dark:disabled:hover:text-gray-400 transition-colors"
-                title="Clear the override; the default template will be used."
-              >
-                Use default
-              </button>
+              <Tooltip label="Insert the generic survey prompt (works for any input).">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => void insertDefault("orientation_generic")}
+                >
+                  Insert generic survey
+                </Button>
+              </Tooltip>
+              <Tooltip label="Insert the folder survey prompt (explores the folder with the Read tool).">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => void insertDefault("orientation_folder")}
+                >
+                  Insert folder survey
+                </Button>
+              </Tooltip>
+              <Tooltip label="Insert the paper-review survey prompt (sections, theorems, tables, notation).">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => void insertDefault("orientation")}
+                >
+                  Insert paper survey
+                </Button>
+              </Tooltip>
+              <Tooltip label="Clear the override; the default template will be used.">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => void useDefault()}
+                  disabled={prompt.trim() === ""}
+                >
+                  Use default
+                </Button>
+              </Tooltip>
             </>
           )}
         </div>
@@ -347,14 +350,14 @@ function OrientationEditor({
           />
         </div>
         {autoReview && (
-          <p className="text-ui-meta text-gray-500 dark:text-gray-400 mt-2 leading-relaxed shrink-0">
+          <p className="text-ui-meta text-ink-muted mt-2 leading-relaxed shrink-0">
             Pipeline fills the catalog placeholders with the current specialist
             list when the review starts. Browse the Catalog tabs to see those
             specialists.
           </p>
         )}
         {prompt.trim() === "" && (
-          <p className="text-ui-meta text-gray-500 dark:text-gray-400 mt-2 leading-relaxed shrink-0">
+          <p className="text-ui-meta text-ink-muted mt-2 leading-relaxed shrink-0">
             Empty — using the bundled default:{" "}
             <span className="font-mono">prompts/orientation.md</span> for
             document inputs,{" "}

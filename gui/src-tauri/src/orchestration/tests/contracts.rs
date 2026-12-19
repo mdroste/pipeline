@@ -502,3 +502,63 @@ async fn a_late_journal_is_inspectable_but_needs_an_explicit_decision_to_advance
     assert_eq!(adopted.progress.actions, 1);
     assert_eq!(adopted.progress.outputs["snapshot"], file);
 }
+
+/// A result over the step output limit fails on the record when completion
+/// lookup finds it, as when the step itself returns it, and the journal it
+/// leaves can still be read.
+#[tokio::test]
+async fn completion_lookup_refuses_a_result_over_the_step_output_limit() {
+    let (_temp, m) = coordinator_fixture();
+    let plan = chain(vec![step(
+        "review",
+        Action::Review {
+            profile_id: "review".into(),
+            input: Binding::Literal {
+                value: json!("Paper"),
+            },
+            interpretation: "document".into(),
+            variables: Default::default(),
+        },
+    )]);
+    let mut run = m
+        .store
+        .create("oversized", plan, Scope::default(), json!({}), now(), true)
+        .unwrap();
+    let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &json!({})) else {
+        panic!()
+    };
+    done(&mut run.progress, &ready[0], Value::Null);
+    let receipt = run.progress.receipts.get_mut("review").unwrap();
+    receipt.state = "running".into();
+    receipt.finished_at = None;
+    let op = receipt.operation.clone();
+    run.state = "running".into();
+    run.progress.outputs = json!({});
+    m.store.save(&mut run, "stepStarted", "fixture").unwrap();
+    // The reviewed artifact and the report excerpt together pass 3 MiB.
+    let dir = m.store.root.join("actions").join(&op);
+    adapters::atomic_json(
+        &dir.join("review-input.json"),
+        &json!({"hash":"frozen","note":"x".repeat(3_050_000)}),
+    )
+    .unwrap();
+    adapters::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"R".repeat(200_000)})).unwrap();
+
+    m.complete(&run.id, "review", Err("Action worker stopped".into()))
+        .await
+        .unwrap();
+    let run = m.store.get(&run.id).unwrap();
+    let receipt = &run.progress.receipts["review"];
+    assert_eq!(receipt.state, "failed");
+    let refused = "This step's output exceeds 3 MiB; select a smaller result";
+    assert_eq!(receipt.error.as_deref(), Some(refused));
+    assert_eq!(run.reason.as_deref(), Some(refused));
+    assert!(run.progress.outputs.get("review").is_none());
+    let Outcome::Failed(journaled) = lookup(&m.store, &run.scope, &ready[0].step.action, receipt)
+        .await
+        .unwrap()
+    else {
+        panic!("the refusal is journaled")
+    };
+    assert_eq!(journaled["outputTooLarge"], true);
+}

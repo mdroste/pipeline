@@ -377,7 +377,7 @@ fn include_artifact(ix: &Index, artifact_id: &str, role: &str, pkg: &mut Package
         pkg.external.push(ExternalReference {
             kind: "artifact".into(),
             id: artifact_id.into(),
-            reason: "Referenced artifact is no longer in this Workspace".into(),
+            reason: "Referenced file is no longer in this project".into(),
         });
         return;
     };
@@ -559,7 +559,7 @@ pub(super) fn collect(
     for id in &selection.paper_ids {
         if !ix.papers.contains(id) {
             return Err(WorkbenchError::invalid(
-                "Selected paper is not in this Workspace",
+                "The selected paper is not in this project",
             ));
         }
         queue.push_back(("paper".into(), id.clone()));
@@ -567,7 +567,7 @@ pub(super) fn collect(
     for id in &selection.execution_ids {
         if !ix.executions.contains(id) {
             return Err(WorkbenchError::invalid(
-                "Selected execution is not in this Workspace",
+                "The selected run is not in this project",
             ));
         }
         queue.push_back(("execution".into(), id.clone()));
@@ -597,7 +597,7 @@ pub(super) fn collect(
             pkg.external.push(ExternalReference {
                 kind: kind.clone(),
                 id: id.clone(),
-                reason: "Referenced object is no longer available in this Workspace".into(),
+                reason: "Referenced item is no longer in this project".into(),
             });
             continue;
         };

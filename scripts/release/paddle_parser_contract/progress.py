@@ -5,7 +5,10 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import io
+import tempfile
+import threading
 import types
+from pathlib import Path
 
 
 class ProgressClient:
@@ -50,6 +53,7 @@ def progress_lines(action) -> list[str]:
 
 
 def check_page_progress(sidecar) -> None:
+    check_pause(sidecar)
     assert sidecar._time_left(20) == "less than a minute left"
     assert sidecar._time_left(60) == "about 1 minute left"
     assert sidecar._time_left(600) == "about 10 minutes left"
@@ -59,7 +63,7 @@ def check_page_progress(sidecar) -> None:
     pipeline = recognition_pipeline(types.SimpleNamespace(genai_client=client))
     inner = pipeline.paddlex_pipeline._pipeline
     progress = sidecar._PageProgress(5)
-    sidecar._watch_recognition(pipeline, progress)
+    sidecar._watch_recognition(pipeline, progress, 3)
     send = client.create_chat_completion
     assert progress_lines(
         lambda: inner._paddleocr_vl_aggregate_vlm_batches([2, 0, 1])
@@ -98,7 +102,7 @@ def check_page_progress(sidecar) -> None:
     pipeline = recognition_pipeline(recognizer)
     inner = pipeline.paddlex_pipeline._pipeline
     progress = sidecar._PageProgress(2)
-    sidecar._watch_recognition(pipeline, progress)
+    sidecar._watch_recognition(pipeline, progress, 3)
     assert progress_lines(
         lambda: inner._paddleocr_vl_aggregate_vlm_batches([1, 1])
     ) == ["recognizing pages 1-2 of 2, 2 regions"]
@@ -108,5 +112,70 @@ def check_page_progress(sidecar) -> None:
 
     # Without those private parts, only the pages Paddle returns are counted.
     progress = sidecar._PageProgress(0)
-    sidecar._watch_recognition(types.SimpleNamespace(), progress)
+    sidecar._watch_recognition(types.SimpleNamespace(), progress, 3)
     assert progress_lines(lambda: progress.pages_finished(2)) == ["2 pages extracted"]
+
+
+def check_pause(sidecar) -> None:
+    """Pause a batch with one request still in flight, then resume in order."""
+    with tempfile.TemporaryDirectory() as directory:
+        marker = Path(directory, "pause")
+        progress = sidecar._PageProgress(2)
+        progress.marker = marker
+        client = ProgressClient()
+        pipeline = recognition_pipeline(types.SimpleNamespace(genai_client=client))
+        sidecar._watch_recognition(pipeline, progress, 1)
+        first = client.create_chat_completion(None)
+        waiting = threading.Event()
+        checkpoint = progress.checkpoint
+
+        def observe():
+            waiting.set()
+            checkpoint()
+
+        progress.checkpoint = observe
+        with concurrent.futures.ThreadPoolExecutor(1) as executor:
+            second = executor.submit(client.create_chat_completion, None)
+            try:
+                assert not waiting.wait(0.05), "the next region exceeded the slot limit"
+                marker.touch()
+                first.set_result(None)
+                assert waiting.wait(2)
+                assert not second.done()
+                assert client.requests == [first]
+            finally:
+                marker.unlink(missing_ok=True)
+                if not first.done():
+                    first.set_result(None)
+            second.result(timeout=2).set_result(None)
+            assert len(client.requests) == 2
+
+        # Built-in recognition pauses between results of the same batch.
+        recognizer = types.SimpleNamespace(predict=lambda inputs, **_: iter(inputs))
+        sidecar._watch_recognition(recognition_pipeline(recognizer), progress, 1)
+        results = recognizer.predict([1, 2])
+        assert next(results) == 1
+        marker.touch()
+        waiting.clear()
+        with concurrent.futures.ThreadPoolExecutor(1) as executor:
+            following = executor.submit(next, results)
+            try:
+                assert waiting.wait(2)
+                assert not following.done()
+            finally:
+                marker.unlink()
+            assert following.result(timeout=2) == 2
+
+        # A paused parser exits once its parent process is gone.
+        exits: list[int] = []
+        orphaned = sidecar._PageProgress(1)
+        orphaned.marker = marker
+        orphaned.parent = -1
+        orphaned.exit = exits.append
+        marker.touch()
+        try:
+            with concurrent.futures.ThreadPoolExecutor(1) as executor:
+                executor.submit(orphaned.checkpoint).result(timeout=2)
+        finally:
+            marker.unlink()
+        assert exits == [3]

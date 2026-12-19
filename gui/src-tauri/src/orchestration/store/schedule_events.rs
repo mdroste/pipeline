@@ -9,12 +9,14 @@
 //! nothing that happened while it was closed is replayed.
 //!
 //! What a schedule's own runs did never starts it again: a build or run from
-//! one of its runs' conversations, or files last modified while its latest run
-//! was in progress.
+//! one of its runs' conversations, or files last modified while any of its
+//! runs was in progress. A folder check can first see a run's last writes after
+//! the next run has started, so every run that could have made a notice's
+//! changes counts, not only the latest.
 use super::schedules::{schedule_row, ScheduleRow};
 use super::{err, Result, Schedule, Scope, Store};
 use crate::orchestration::triggers::{EventKind, PendingEvent, ProjectNotice, Trigger};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::params;
 
 /// An event schedule watches the project its conversation is in.
 pub(super) fn in_project(trigger: &Trigger, scope: &Scope) -> Result<()> {
@@ -95,7 +97,7 @@ impl Store {
                         .is_some_and(|at| *at >= self.opened_ms)
                 });
             }
-            if let Some((from, to)) = latest_run(&c, &schedule.id)? {
+            for (from, to) in own_runs(&c, &schedule.id, files.scan_from_ms.unwrap_or(0))? {
                 files = files.outside(from, to);
             }
             return Ok(on.matched(&files));
@@ -141,22 +143,38 @@ impl Store {
     }
 }
 
-/// When the schedule's latest run was at work, in milliseconds since 1970: from
-/// its start until it ended or stopped for you, or open-ended while it runs.
-fn latest_run(c: &rusqlite::Connection, schedule: &str) -> Result<Option<(u64, u64)>> {
+/// Runs that could have made a notice's changes. Runs of one schedule never
+/// overlap and only those still open or ended since the notice's observation
+/// interval began qualify, so the list stays short.
+const OWN_RUNS: usize = 32;
+
+/// When the schedule's runs that ended at or after `since_ms`, or are still
+/// open, were at work, in milliseconds since 1970: each from its start until it
+/// ended or stopped for you, or open-ended while it runs. Newest first.
+fn own_runs(c: &rusqlite::Connection, schedule: &str, since_ms: u64) -> Result<Vec<(u64, u64)>> {
     let ms = |seconds: i64| u64::try_from(seconds).unwrap_or(0).saturating_mul(1000);
-    c.query_row(
-        "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN ('queued','running','waiting','cancelling','stopping') THEN NULL ELSE updated_at END FROM runs WHERE id=(SELECT id FROM runs WHERE schedule_id=?1 ORDER BY updated_at DESC,id DESC LIMIT 1)",
-        [schedule],
-        |r| {
+    // A run saved at second `s` ended by `s * 1000 + 999` ms.
+    let since = i64::try_from(since_ms / 1000).unwrap_or(i64::MAX);
+    let mut q = c
+        .prepare(&format!(
+            "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN {OPEN} THEN NULL ELSE updated_at END FROM runs WHERE schedule_id=?1 AND (state IN {OPEN} OR updated_at>=?2) ORDER BY updated_at DESC,id DESC LIMIT {OWN_RUNS}"
+        ))
+        .map_err(err)?;
+    let rows = q
+        .query_map(params![schedule, since], |r| {
             let start: Option<i64> = r.get(0)?;
             let end: Option<i64> = r.get(1)?;
             // Times are saved in whole seconds; the last one covers all of it.
             let end = end.map_or(u64::MAX, |end| ms(end).saturating_add(999));
             Ok(start.map(|start| (ms(start), end)))
-        },
-    )
-    .optional()
-    .map(Option::flatten)
-    .map_err(err)
+        })
+        .map_err(err)?;
+    let mut windows = Vec::new();
+    for row in rows {
+        windows.extend(row.map_err(err)?);
+    }
+    Ok(windows)
 }
+
+/// States in which a run is still at work.
+const OPEN: &str = "('queued','running','waiting','cancelling','stopping')";

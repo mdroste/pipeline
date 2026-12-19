@@ -105,7 +105,7 @@ it("drops the tab of a first file that is missing, and offers no Back for a firs
   );
   await waitFor(() => expect(screen.queryAllByRole("tab")).toEqual([]));
   expect(screen.queryByText(/Opening/)).toBeNull();
-  expect(screen.getByText("No file open")).toBeVisible();
+  expect(screen.getByText("No file open.")).toBeVisible();
   unmount();
   localStorage.clear();
   render(

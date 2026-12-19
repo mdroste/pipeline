@@ -1,0 +1,117 @@
+/* The work behind an answer: a live line while a response runs, and a folded
+   summary above each finished answer. Quiet meta text, no cards. */
+.workspace-live-activity {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+}
+.workspace-live-activity-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-live-activity-spinner {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid var(--ui-border-strong);
+  border-top-color: var(--ui-muted);
+  border-radius: 999px;
+  animation: workspace-live-activity-spin 0.9s linear infinite;
+}
+@keyframes workspace-live-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-live-activity-spinner {
+    animation: none;
+  }
+}
+
+.workspace-work {
+  min-width: 0;
+  margin-bottom: var(--ui-space-2-5);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+}
+/* After a researcher's message, for a response that wrote no answer. */
+.workspace-work[data-after] {
+  margin-top: -0.75rem;
+  margin-bottom: 0;
+}
+.workspace-work > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  max-width: 100%;
+  border-radius: var(--ui-radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+.workspace-work > summary::-webkit-details-marker {
+  display: none;
+}
+.workspace-work > summary:hover {
+  color: var(--ui-text);
+}
+.workspace-work > summary:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.workspace-work-chevron {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  transition: transform 0.12s;
+}
+.workspace-work[open] .workspace-work-chevron {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-work-chevron {
+    transition: none;
+  }
+}
+.workspace-work-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  margin: var(--ui-space-2) 0 0;
+  padding: 0 0 0 var(--ui-space-4);
+  list-style: none;
+  font-size: var(--ui-text-meta);
+}
+.workspace-work-steps > li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2-5);
+  min-width: 0;
+}
+.workspace-work-verb {
+  flex: none;
+  min-width: 3.75rem;
+}
+.workspace-work-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+code.workspace-work-detail {
+  font-size: 0.95em;
+}
+.workspace-work-note,
+.workspace-work-time {
+  flex: none;
+}
+.workspace-work-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}

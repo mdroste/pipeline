@@ -3,18 +3,11 @@ import type {
   Workspace,
   WorkbenchSession,
 } from "../../lib/workbench/sessionTypes";
-import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
-import WorkspaceToolPicker from "../WorkspaceToolPicker";
 import { MoveConversationDialog } from "../WorkspaceConversationActions";
 
 const WorkspaceProjectDialog = lazy(() => import("../WorkspaceProjectDialog"));
 
 export default function WorkspaceDialogs({
-  workspaceId,
-  destination,
-  toolPickerOpen,
-  navigateProject,
-  setToolPickerOpen,
   projectDialog,
   setProjectDialog,
   projectCreated,
@@ -25,11 +18,6 @@ export default function WorkspaceDialogs({
   moveSession,
   setMoveTarget,
 }: {
-  workspaceId: string | null;
-  destination: WorkspaceDestination;
-  toolPickerOpen: boolean;
-  navigateProject: (view: WorkspaceDestination) => void;
-  setToolPickerOpen: (open: boolean) => void;
   projectDialog: boolean;
   setProjectDialog: (open: boolean) => void;
   projectCreated: (workspace: Workspace) => Promise<void>;
@@ -45,15 +33,6 @@ export default function WorkspaceDialogs({
 }) {
   return (
     <>
-      {toolPickerOpen && workspaceId && (
-        <WorkspaceToolPicker
-          workspaceId={workspaceId}
-          current={destination}
-          onChoose={navigateProject}
-          onClose={() => setToolPickerOpen(false)}
-        />
-      )}
-
       {projectDialog && (
         <Suspense fallback={null}>
           <WorkspaceProjectDialog

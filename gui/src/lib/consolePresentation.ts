@@ -4,6 +4,7 @@ import type {
   TokenTotals,
   SessionResponse,
 } from "./reviewRuntimeTypes";
+import { preparationLabel } from "./stageLabels";
 
 // Compact token count: 1_234_567 → "1.2M", 45_678 → "45.7k", 832 → "832".
 export function fmtTokens(n: number): string {
@@ -35,8 +36,8 @@ export function logLineClass(entry: LogEntry): string {
     entry.line.startsWith("$") ||
     entry.line.startsWith("Wrote")
   )
-    return "text-gray-600 dark:text-gray-400";
-  return "text-gray-700 dark:text-gray-300";
+    return "text-ink-muted";
+  return "text-ink";
 }
 
 export function fmtClock(ms: number): string {
@@ -89,9 +90,10 @@ export function sessionName(
   request?: LlmRequestDetails,
 ): string {
   const merge = /^Merge:\s*/.test(label);
-  let name = label
-    .replace(/^(Step|Merge):\s*/, "")
-    .replace(/\s*\[([^\]]+)\]/g, " · $1");
+  let name = preparationLabel(label.replace(/^(Step|Merge):\s*/, "")).replace(
+    /\s*\[([^\]]+)\]/g,
+    " · $1",
+  );
   if (merge) name = `Merge · ${name}`;
   if (request) {
     const lower = name.toLowerCase();
@@ -126,7 +128,36 @@ export function requestText(request: LlmRequestDetails): string {
 
 export type LogLevelFilter = "all" | "warn" | "error";
 
-/** The lines a log view shows for one session, level and search. */
+/** The short name of the call that wrote a line, or "" for run-wide lines. */
+export function lineLabel(entry: LogEntry): string {
+  return entry.label ? sessionName(entry.label) : "";
+}
+
+/**
+ * Whether the lines come from more than one call. Only then does each line
+ * need its call's name: a single step's own lines would just repeat it.
+ */
+export function mixesCalls(logs: LogEntry[]): boolean {
+  let first: string | null = null;
+  for (const e of logs) {
+    if (!e.label) continue;
+    if (first === null) first = e.label;
+    else if (e.label !== first) return true;
+  }
+  return false;
+}
+
+/** A line as a log view shows it, with its call's name when `labelled`. */
+export function displayLine(entry: LogEntry, labelled: boolean): string {
+  const name = labelled ? lineLabel(entry) : "";
+  return name ? `${name} · ${entry.line}` : entry.line;
+}
+
+/**
+ * The lines a log view shows for one session, level and search. Streaming
+ * response snapshots are left out: they are previews for the step view, and
+ * the call's finished response still appears as a line.
+ */
 export function filterLogs(
   logs: LogEntry[],
   session: number | "master",
@@ -135,18 +166,35 @@ export function filterLogs(
 ): LogEntry[] {
   const needle = search.trim().toLowerCase();
   return logs.filter((e) => {
+    if (e.response?.state === "streaming") return false;
     if (session !== "master" && e.session !== session) return false;
     if (level === "error" && !isError(e)) return false;
     if (level === "warn" && !isError(e) && !isWarn(e)) return false;
-    if (needle && !e.line.toLowerCase().includes(needle)) return false;
+    if (
+      needle &&
+      !e.line.toLowerCase().includes(needle) &&
+      !(session === "master" && lineLabel(e).toLowerCase().includes(needle))
+    )
+      return false;
     return true;
   });
 }
 
-/** Log lines as text for the clipboard. */
-export function logText(logs: LogEntry[], timestamps: boolean): string {
+/**
+ * Log lines as text for the clipboard, named by call as the view shows them.
+ * A view decides `labelled` from all its lines, so a search that narrows them
+ * to one call still names it.
+ */
+export function logText(
+  logs: LogEntry[],
+  timestamps: boolean,
+  labelled = mixesCalls(logs),
+): string {
   return logs
-    .map((e) => (timestamps ? `[${fmtClock(e.t)}] ${e.line}` : e.line))
+    .map((e) => {
+      const text = displayLine(e, labelled);
+      return timestamps ? `[${fmtClock(e.t)}] ${text}` : text;
+    })
     .join("\n");
 }
 
@@ -246,7 +294,7 @@ export function summarizeLogs(logs: LogEntry[]) {
     if (!s) {
       s = {
         id: e.session,
-        label: e.label || `Session ${e.session}`,
+        label: e.label || `Model call ${e.session}`,
         count: 0,
         hasError: false,
       };

@@ -47,16 +47,20 @@ describe("connection rows", () => {
       accountError: null,
       settings,
     });
-    expect(rows.map((row) => [row.name, row.status, row.tone])).toEqual([
-      ["ChatGPT", "Signed in", "ok"],
-      ["Claude Code", "Installed, not signed in", "attention"],
-      ["API keys", "Saved: OpenAI", "attention"],
-      ["Local model server", "Running", "ok"],
+    expect(rows.map((row) => [row.name, row.state])).toEqual([
+      ["ChatGPT", "connected"],
+      ["Claude", "sign-in-needed"],
+      ["API key", "not-checked"],
+      ["Local server", "connected"],
     ]);
-    expect(rows[0].use).toBe("Your ChatGPT subscription");
-    expect(rows[2].use).toBe("The provider bills each use");
+    expect(rows[0].use).toBe("Use your ChatGPT plan.");
+    expect(rows[1].detail).toBe(
+      "Run `claude auth login` in Terminal, then choose Check again.",
+    );
+    expect(rows[2].use).toMatch(/The provider bills each use/);
+    expect(rows[2].detail).toMatch(/^Saved: OpenAI\. Verify/);
     expect(connectionSummary(rows)).toMatch(/A model is connected/);
-    expect(readyConnections(rows)).toEqual(["ChatGPT", "Local model server"]);
+    expect(readyConnections(rows)).toEqual(["ChatGPT", "Local server"]);
   });
 
   it("reports missing connections without claiming readiness", () => {
@@ -70,13 +74,11 @@ describe("connection rows", () => {
       accountError: "codex not found",
       settings: makeSettings(),
     });
-    expect(rows.map((row) => row.status)).toEqual([
-      "Could not check",
-      "Not installed",
-      "None saved",
-      "Not running",
-    ]);
-    expect(connectionSummary(rows)).toMatch(/examples .* need no connection/);
+    // Nothing is set up: rows that only offer an action have no status.
+    expect(rows.map((row) => row.state)).toEqual(["problem", null, null, null]);
+    expect(rows[0].detail).toMatch(/^Couldn't check the ChatGPT account/);
+    expect(rows[1].detail).toMatch(/^Install Claude Code/);
+    expect(connectionSummary(rows)).toMatch(/examples need no connection/);
     expect(readyConnections(rows)).toEqual([]);
     const apiOnly = connectionRows({
       dependencies: null,
@@ -85,8 +87,8 @@ describe("connection rows", () => {
       accountError: null,
       settings: { ...makeSettings(), google_api_key: "g" },
     });
-    expect(apiOnly[0].status).toBe("Checking…");
-    expect(apiOnly[1].status).toBe("Checking…");
+    expect(apiOnly[0].state).toBe("checking");
+    expect(apiOnly[1].state).toBe("checking");
     expect(connectionSummary(apiOnly)).toMatch(/API key saved/);
     expect(readyConnections(apiOnly)).toEqual([]);
     // A finished request that returned nothing is not shown as loading.
@@ -97,12 +99,79 @@ describe("connection rows", () => {
       accountError: null,
       settings: null,
     });
-    expect(unavailable.map((row) => row.status)).toEqual([
-      "Could not check",
-      "Not yet checked",
-      "Could not check",
-      "Not yet checked",
+    expect(unavailable.map((row) => row.state)).toEqual([
+      "not-checked",
+      "not-checked",
+      "not-checked",
+      "not-checked",
     ]);
+  });
+
+  it("counts a saved key as connected only after a live check", () => {
+    const inputs = {
+      dependencies: null,
+      dependenciesLoading: false,
+      account: null,
+      accountError: null,
+      settings: {
+        ...makeSettings(),
+        anthropic_api_key: "k",
+        google_api_key: "g",
+      },
+    };
+    const api = (apiCheck?: {
+      verified: string[];
+      failed: string[];
+      checking: boolean;
+    }) => connectionRows({ ...inputs, apiCheck })[2];
+    expect(api().state).toBe("not-checked");
+    expect(api({ checking: true, verified: [], failed: [] }).state).toBe(
+      "checking",
+    );
+    expect(
+      api({ checking: false, verified: [], failed: ["Anthropic"] }),
+    ).toMatchObject({
+      state: "problem",
+      detail: expect.stringMatching(/^Couldn't verify Anthropic\./),
+    });
+    expect(
+      api({ checking: false, verified: ["Google"], failed: ["Anthropic"] }),
+    ).toMatchObject({
+      state: "connected",
+      detail: "Verified: Google. Couldn't verify Anthropic.",
+    });
+  });
+
+  it("describes a ChatGPT sign-in in progress and a signed-in account", () => {
+    const account = (loginInProgress: boolean, status = "signedOut") => ({
+      account: {
+        status: status as "signedOut" | "chatgpt",
+        email: "you@example.edu",
+        planType: "plus",
+        unsupportedAccountType: null,
+        requiresOpenaiAuth: false,
+      },
+      epoch: 1,
+      version: "0.165.0",
+      loginInProgress,
+    });
+    const chatgpt = (value: ReturnType<typeof account>) =>
+      connectionRows({
+        dependencies: null,
+        dependenciesLoading: false,
+        account: value,
+        accountError: null,
+        settings: makeSettings(),
+      })[0];
+    expect(chatgpt(account(false)).state).toBeNull();
+    expect(chatgpt(account(true))).toMatchObject({
+      state: "sign-in-needed",
+      detail: "Finish signing in to ChatGPT in your browser.",
+    });
+    expect(chatgpt(account(false, "chatgpt"))).toMatchObject({
+      state: "connected",
+      detail: "Signed in as you@example.edu (plus).",
+    });
   });
 });
 

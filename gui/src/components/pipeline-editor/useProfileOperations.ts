@@ -15,6 +15,9 @@ import {
 } from "../../lib/workflowDraftRecovery";
 
 import { confirmDialog, notify } from "../DialogService";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { router } from "../../lib/router";
+import { clearRequestedDesign, requestedDesign } from "./designRequest";
 import type { PromptDialogRequest } from "./PromptDialog";
 import { copyName, profileNameProblem } from "../../lib/profileNames";
 
@@ -26,8 +29,10 @@ import type { WorkflowEditor } from "./useWorkflowEditor";
 export function useProfileOperations(
   editor: WorkflowEditor,
   settings: Settings | null,
-  /** Called after any change to the active workflow. A save passes the saved
-   *  configuration, so the run setup can keep an input that still fits. */
+  /** Called after any change to the design New review uses (the active
+   *  profile). A save passes the saved configuration, so the run setup can
+   *  keep an input that still fits. Opening another design in the designer
+   *  leaves New review alone. */
   onProfileChange?: (config?: PipelineConfig) => void,
 ) {
   const {
@@ -53,6 +58,12 @@ export function useProfileOperations(
     return () => clearTimeout(timer);
   }, [saved]);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
+  // The design New review uses. The designer can show another one; only
+  // "Use for a new review" makes the open design this one.
+  const [reviewProfile, setReviewProfile] = useState<string | null>(null);
+  const reviewProfileRef = useRef<string | null>(null);
+  reviewProfileRef.current = reviewProfile;
+  const [usingForReview, setUsingForReview] = useState(false);
   const [profileMutationPending, setProfileMutationPending] = useState(false);
   const profileMutationRequestRef = useRef(0);
   const profileMutationActiveRef = useRef(false);
@@ -117,27 +128,39 @@ export function useProfileOperations(
     let live = true;
     setLoading(true);
     setLoadError(null);
+    const requested = requestedDesign();
     Promise.all([
-      workflowProfileClient.config(),
       workflowProfileClient.profiles(),
       workflowProfileClient.active(),
     ])
-      .then(async ([c, p, a]) => {
+      .then(async ([p, a]) => {
+        // Open the design asked for (the Gallery's "Open in designer"), or
+        // else the one New review uses.
+        const open =
+          requested && p.some((profile) => profile.id === requested)
+            ? requested
+            : a;
+        const c =
+          open === a
+            ? await workflowProfileClient.config()
+            : await workflowProfileClient.profileConfig({ id: open });
         if (!live) return;
         const normalized = normalizeConfig(c);
-        const draft = await offerStoredDraft(a, normalized);
+        const draft = await offerStoredDraft(open, normalized);
         if (draft) setDirty(true);
         if (!live) return;
-        replaceDraft(draft ?? normalized, normalized, a, false);
+        if (requested) clearRequestedDesign(requested);
+        replaceDraft(draft ?? normalized, normalized, open, false);
         setProfiles(p);
-        setActiveProfile(a);
+        setReviewProfile(a);
+        setActiveProfile(open);
         setLoading(false);
       })
       .catch((e) => {
         console.error(e);
         if (live) {
           setConfig(null);
-          setLoadError(e instanceof Error ? e.message : String(e));
+          setLoadError(workbenchErrorMessage(e));
           setLoading(false);
         }
       });
@@ -175,9 +198,10 @@ export function useProfileOperations(
     }
   };
 
+  /** Open a design in the designer without making it New review's. */
   const switchProfileForMutation = async (id: string, request: number) => {
     const previous = activeProfileRef.current;
-    const newConfig = await workflowProfileClient.switch({ id });
+    const newConfig = await workflowProfileClient.profileConfig({ id });
     if (!profileMutationIsCurrent(request)) return false;
     const normalized = normalizeConfig(newConfig);
     const draft = await offerStoredDraft(id, normalized);
@@ -187,8 +211,35 @@ export function useProfileOperations(
     if (previous !== id) forgetWorkflowDraft(previous);
     replaceDraft(draft ?? normalized, normalized, id, true);
     if (draft) setDirty(true);
-    onProfileChange?.();
     return true;
+  };
+
+  /** Read which design New review uses after the backend may have changed
+   *  it (a deletion or a settings import), and tell New review. */
+  const refreshReviewProfile = async () => {
+    const active = await workflowProfileClient.active();
+    if (active !== reviewProfileRef.current) {
+      setReviewProfile(active);
+      onProfileChange?.();
+    }
+  };
+
+  /** Make the open design the one New review uses, then open New review. */
+  const handleUseForReview = async () => {
+    const id = activeProfileRef.current;
+    setUsingForReview(true);
+    try {
+      const config = await workflowProfileClient.switch({ id });
+      setReviewProfile(id);
+      onProfileChange?.(config);
+      await router.navigate({ page: "main" });
+    } catch (e) {
+      notify(
+        `Couldn't use this design for a new review. ${workbenchErrorMessage(e)}`,
+      );
+    } finally {
+      setUsingForReview(false);
+    }
   };
 
   // --- Profile management ---
@@ -198,8 +249,12 @@ export function useProfileOperations(
     if (
       dirty &&
       !(await confirmDialog(
-        "You have unsaved changes. Switch review design and discard them?",
-        { destructive: true },
+        "You have unsaved changes. Open the other review design and discard them?",
+        {
+          title: "Discard unsaved changes?",
+          confirmLabel: "Discard changes",
+          destructive: true,
+        },
       ))
     )
       return;
@@ -209,9 +264,7 @@ export function useProfileOperations(
       await switchProfileForMutation(id, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
-        notify(
-          `Failed to switch review design: ${e instanceof Error ? e.message : String(e)}`,
-        );
+        notify(`Couldn't open the review design. ${workbenchErrorMessage(e)}`);
       }
     } finally {
       finishProfileMutation(request);
@@ -231,7 +284,11 @@ export function useProfileOperations(
           dirty &&
           !(await confirmDialog(
             "Create this review design and discard the current unsaved changes?",
-            { destructive: true },
+            {
+              title: "Discard unsaved changes?",
+              confirmLabel: "Discard and create",
+              destructive: true,
+            },
           ))
         ) {
           return;
@@ -248,7 +305,7 @@ export function useProfileOperations(
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
             notify(
-              `Failed to create review design: ${e instanceof Error ? e.message : String(e)}`,
+              `Couldn't create the review design. ${workbenchErrorMessage(e)}`,
             );
           }
         } finally {
@@ -317,9 +374,7 @@ export function useProfileOperations(
           );
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(
-              `Couldn’t save the copy: ${e instanceof Error ? e.message : String(e)}`,
-            );
+            notify(`Couldn’t save the copy. ${workbenchErrorMessage(e)}`);
           }
         } finally {
           finishProfileMutation(request);
@@ -360,7 +415,7 @@ export function useProfileOperations(
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
             notify(
-              `Failed to rename review design: ${e instanceof Error ? e.message : String(e)}`,
+              `Couldn't rename the review design. ${workbenchErrorMessage(e)}`,
             );
           }
         } finally {
@@ -379,10 +434,10 @@ export function useProfileOperations(
     const current = profiles.find((candidate) => candidate.id === profile);
     if (
       !(await confirmDialog(
-        `Delete review design “${current?.name ?? profile}”? This cannot be undone.`,
+        `“${current?.name ?? profile}” and its settings are deleted. This can't be undone.`,
         {
-          title: "Delete review design",
-          confirmLabel: "Delete",
+          title: `Permanently delete “${current?.name ?? profile}”?`,
+          confirmLabel: "Delete permanently",
           destructive: true,
         },
       ))
@@ -394,11 +449,13 @@ export function useProfileOperations(
       await workflowProfileClient.remove({ id: profile });
       if (!profileMutationIsCurrent(request)) return;
       await refreshProfiles(request);
+      // Deleting New review's design hands it back to Paper Review.
+      await refreshReviewProfile();
       await switchProfileForMutation(DEFAULT_PROFILE_ID, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
         notify(
-          `Failed to delete review design: ${e instanceof Error ? e.message : String(e)}`,
+          `Couldn't delete the review design. ${workbenchErrorMessage(e)}`,
         );
       }
     } finally {
@@ -433,12 +490,12 @@ export function useProfileOperations(
         setDirty(!isCurrentVersion);
       }
       await refreshProfiles();
-      onProfileChange?.(
-        activeProfileRef.current === profileToSave ? configToSave : undefined,
-      );
+      // Only a save of New review's design changes what it will run.
+      if (profileToSave === reviewProfileRef.current)
+        onProfileChange?.(configToSave);
       return isCurrentVersion ? "saved" : "changed";
     } catch (e) {
-      notify(`Failed to save: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't save the review design. ${workbenchErrorMessage(e)}`);
       return "failed";
     } finally {
       setSaving(false);
@@ -458,12 +515,16 @@ export function useProfileOperations(
     if (activeIsBuiltin()) {
       return confirmDialog(
         `This built-in design can't be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new design first to export them. Export anyway?`,
-        { confirmLabel: "Export as shipped" },
+        {
+          title: "Export without your changes?",
+          confirmLabel: "Export as shipped",
+        },
       );
     }
     if (
       !(await confirmDialog(
         `Exporting ${what} requires saving this design's unsaved edits first. Save and continue?`,
+        { title: "Save before exporting?", confirmLabel: "Save and export" },
       ))
     ) {
       return false;
@@ -493,7 +554,7 @@ export function useProfileOperations(
         suggestedName,
       });
     } catch (e) {
-      notify(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -506,7 +567,7 @@ export function useProfileOperations(
         suggestedName,
       });
     } catch (e) {
-      notify(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -517,7 +578,7 @@ export function useProfileOperations(
         suggestedName: "pipeline-settings-backup.json",
       });
     } catch (e) {
-      notify(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't export. ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -550,6 +611,7 @@ export function useProfileOperations(
                 `Tools: ${step.tools?.join(", ") || "none"}\n` +
                 `Agents: ${step.agents?.join(", ") || "review default"}${fanOut}\n` +
                 `Maximum provider attempts from this step: ${attempts}`,
+              { title: "Import step?", confirmLabel: "Import step" },
             ))
           )
             return;
@@ -588,11 +650,12 @@ export function useProfileOperations(
             logicalCalls * ((settings?.max_retries ?? 0) + 1) + mergeCalls;
           if (
             !(await confirmDialog(
-              `Import and activate review design “${envelope.name}”?\n\n` +
+              `Import review design “${envelope.name}”? It opens here; New review keeps its current design until you choose this one.\n\n` +
                 `${enabled.length} enabled steps; up to ${maxAttempts} provider attempts per report (including retries and merges).\n` +
                 `Tools: ${tools.join(", ") || "none"}\n` +
                 `Agents: ${agents.join(", ") || "review default"}\n\n` +
                 "Check the imported prompts in the designer before you start the review.",
+              { title: "Import review design?", confirmLabel: "Import" },
             ))
           )
             return;
@@ -607,7 +670,12 @@ export function useProfileOperations(
           if (
             !(await confirmDialog(
               `Import ${envelope.profiles.length} review designs plus provider/settings configuration?\n\n` +
-                "Existing review designs with the same ID will be overwritten. API-key fields and the active review design may change. Check the active review design before running it.",
+                "Existing review designs with the same ID will be overwritten. API-key fields and the design New review uses may change. Check it before running a review.",
+              {
+                title: "Import designs and settings?",
+                confirmLabel: "Import and overwrite",
+                destructive: true,
+              },
             ))
           )
             return;
@@ -627,6 +695,7 @@ export function useProfileOperations(
             replaceDraft(draft ?? normalized, normalized, a, true);
             if (draft) setDirty(true);
             setProfiles(p);
+            setReviewProfile(a);
             onProfileChange?.();
           } finally {
             finishProfileMutation(request);
@@ -635,7 +704,7 @@ export function useProfileOperations(
         }
       }
     } catch (e) {
-      notify(`Import failed: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't import. ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -646,6 +715,9 @@ export function useProfileOperations(
     saving,
     saved,
     profiles,
+    reviewProfile,
+    usingForReview,
+    handleUseForReview,
     profileMutationPending,
     promptDialog,
     setPromptDialog,

@@ -583,6 +583,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_idle_files_session_admits_a_project_turn_and_a_running_command_names_itself() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let folder = tempfile::tempdir().unwrap();
+        let ws = store
+            .create_workspace(crate::workbench::store::CreateWorkspaceRequest {
+                name: "Interpreter project".into(),
+                root: Some(folder.path().to_string_lossy().into_owned()),
+                operation_id: "interpreter-project".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let session = store
+            .create_session(CreateSessionRequest {
+                workspace_id: Some(ws.clone()),
+                title: "Beside the interpreter".into(),
+                operation_id: "interpreter-conversation".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let root = crate::workbench::project::root(&store, &ws).unwrap();
+        let submit = |submission: &str| {
+            Box::pin(submit_turn(
+                None,
+                send(&session, submission, "Question"),
+                None,
+                Default::default(),
+            ))
+        };
+        {
+            let _running = crate::workbench::research::console::open_test_session(&ws, &root, true);
+            let refused = submit("submission-interpreter-running").await.unwrap_err();
+            assert!(
+                refused.message.starts_with(
+                    "The Files interpreter session in this project is running a command."
+                ),
+                "{refused:?}"
+            );
+        }
+        let _idle = crate::workbench::research::console::open_test_session(&ws, &root, false);
+        // Admitted: the send stops only for want of a runtime.
+        let sent = submit("submission-interpreter-idle").await.unwrap_err();
+        assert_eq!(sent.code, "turn_not_sent", "{sent:?}");
+        assert!(sent.message.contains("desktop runtime"), "{sent:?}");
+        assert_eq!(active_turns().await, vec![]);
+    }
+
+    #[tokio::test]
     async fn a_send_to_a_busy_conversation_is_refused_at_once_and_changes_nothing() {
         let _turn = exclusive_turn_state().await;
         let store = disposable_workspace();

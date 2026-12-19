@@ -307,7 +307,9 @@ describe("saving while the design changes", () => {
     edit(result, "B");
     await act(async () => await result.current.ops.handleExportProfile());
     expect(mocks.notify).toHaveBeenCalledTimes(1);
-    expect(mocks.notify).toHaveBeenCalledWith("Failed to save: invalid design");
+    expect(mocks.notify).toHaveBeenCalledWith(
+      "Couldn't save the review design. invalid design",
+    );
     expect(mocks.invoke).not.toHaveBeenCalledWith(
       "export_profile",
       expect.anything(),
@@ -333,10 +335,10 @@ describe("workflow draft recovery", () => {
         if (cmd === "get_pipeline_config") return config(`${active} saved`);
         if (cmd === "get_active_profile") return active;
         if (cmd === "list_profiles") return [];
-        if (cmd === "switch_profile") {
+        // The designer opens a design without making it New review's.
+        if (cmd === "get_profile_config") {
           if (args?.id === "broken") throw new Error("refused");
-          active = args!.id;
-          return config(`${active} saved`);
+          return config(`${args!.id} saved`);
         }
         throw new Error(cmd);
       },
@@ -367,6 +369,9 @@ describe("workflow draft recovery", () => {
     await waitFor(() => expect(second.result.current.ops.loading).toBe(false));
     expect(mocks.confirm).not.toHaveBeenCalled();
     expect(second.result.current.editor.config?.merge.prompt).toBe("A saved");
+    expect(
+      mocks.invoke.mock.calls.some(([command]) => command === "switch_profile"),
+    ).toBe(false);
   });
 
   it("keeps the recovery copy when the switch fails", async () => {
@@ -409,5 +414,41 @@ describe("workflow draft recovery", () => {
     });
     expect(result.current.editor.config?.merge.prompt).toBe("B saved");
     expect(localStorage.getItem(key("B"))).toBeNull();
+  });
+});
+
+describe("Use for a new review", () => {
+  it("makes the open design New review's only when asked", async () => {
+    localStorage.clear();
+    const config = {
+      steps: [],
+      merge: { enabled: false, prompt: "", agents: [] },
+      extraction: { method: "" },
+      orientation_prompt: "",
+      parallel_context_template: "",
+    };
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_pipeline_config") return config;
+      if (cmd === "get_profile_config") return config;
+      if (cmd === "get_active_profile") return "A";
+      if (cmd === "list_profiles") return [];
+      if (cmd === "switch_profile") return config;
+      throw new Error(cmd);
+    });
+    const changed = vi.fn();
+    const { result } = renderHook(() => {
+      const editor = useWorkflowEditor();
+      return { editor, ops: useProfileOperations(editor, null, changed) };
+    });
+    await waitFor(() => expect(result.current.ops.loading).toBe(false));
+    expect(result.current.ops.reviewProfile).toBe("A");
+    await act(() => result.current.ops.handleSwitchProfile("B"));
+    expect(result.current.editor.activeProfile).toBe("B");
+    expect(result.current.ops.reviewProfile).toBe("A");
+    expect(changed).not.toHaveBeenCalled();
+    await act(() => result.current.ops.handleUseForReview());
+    expect(mocks.invoke).toHaveBeenCalledWith("switch_profile", { id: "B" });
+    expect(result.current.ops.reviewProfile).toBe("B");
+    expect(changed).toHaveBeenCalledWith(config);
   });
 });

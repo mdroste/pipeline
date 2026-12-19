@@ -1,5 +1,8 @@
 //! The Workspace owner supplies a bounded, read-only projection of terminal
 //! project executions. A result recorded for a different check cannot enter the packet.
+//! A receipt imported from a project package is marked `imported`: it records a
+//! run on the sender's computer, so the assessment never counts it as a check
+//! run here, whatever outcome the package reports.
 use super::{json, Store, Value, WorkbenchError, WorkbenchResult};
 fn structured(store: &Store, id: &str) -> WorkbenchResult<Vec<Value>> {
     let connection = store.connection()?;
@@ -44,7 +47,8 @@ pub(crate) fn execution_evidence(
             ));
         }
         let results = structured(store, &r.id)?;
-        let value = json!({"kind":"executionReceipt","result":{"passed":r.outcome=="completed","receipt":{"id":r.id,"outcome":r.outcome,"inputManifest":r.input_manifest,"command":r.command,"outputManifest":r.output_manifest,"dependencyHash":r.dependency_hash,"structuredResults":results,"stdout":r.stdout.as_deref().map(|s|s.chars().take(4000).collect::<String>())}}});
+        let imported = !r.validation["importedFrom"].is_null();
+        let value = json!({"kind":"executionReceipt","imported":imported,"result":{"passed":r.outcome=="completed","receipt":{"id":r.id,"outcome":r.outcome,"inputManifest":r.input_manifest,"command":r.command,"outputManifest":r.output_manifest,"dependencyHash":r.dependency_hash,"structuredResults":results,"stdout":r.stdout.as_deref().map(|s|s.chars().take(4000).collect::<String>())}}});
         if value.to_string().len() > 128 * 1024 {
             return Err(WorkbenchError::invalid(
                 "Execution evidence exceeds its size limit",
@@ -53,4 +57,45 @@ pub(crate) fn execution_evidence(
         checks.push(value);
     }
     Ok(checks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::store::CreateWorkspaceRequest;
+    #[test]
+    fn a_receipt_from_a_project_package_is_marked_imported() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let ws = store
+            .create_workspace(CreateWorkspaceRequest {
+                name: "Imported receipts".into(),
+                root: Some(root.to_string_lossy().into()),
+                operation_id: "workspace".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let c = store.connection().unwrap();
+        for (id, validation) in [
+            ("local-check", "{}"),
+            ("package-check", r#"{"importedFrom":"ns"}"#),
+        ] {
+            c.execute("INSERT INTO research_executions(id,workspace_id,adapter,command_json,cwd,input_manifest_json,dependency_hash,outcome,output_manifest_json,validation_json,snapshot_consistency,created_at) VALUES(?1,?2,'python','[\"python\"]','/tmp','{}','test','completed','{}',?3,'complete','2026-09-07')",rusqlite::params![id, ws, validation]).unwrap();
+        }
+        let r = execution_evidence(
+            &store,
+            &ws,
+            vec!["local-check".into(), "package-check".into()],
+        )
+        .unwrap();
+        assert_eq!(r[0]["imported"], false);
+        assert_eq!(r[1]["imported"], true);
+        // The sender's outcome stays visible; the flag, not `passed`, keeps it
+        // from counting as a check run here.
+        assert_eq!(r[1]["result"]["passed"], true);
+        assert_eq!(r[1]["result"]["receipt"]["outcome"], "completed");
+    }
 }

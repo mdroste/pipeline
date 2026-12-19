@@ -764,7 +764,7 @@ fn pdf_artifact_preview_renders_a_jpeg_when_poppler_is_available() {
     let input = temp.path().join("figure.pdf");
     let output = temp.path().join("rendered");
     fs::write(&input, pdf).unwrap();
-    let preview = render_pdf_page_preview(&input, &output, 1).unwrap();
+    let preview = render_pdf_page_span(&input, &output, 1, PreviewSpan::WithNext, None).unwrap();
     assert!(!preview.has_next);
     assert!(preview.next_name.is_none());
     assert!(!preview.next_has_next);
@@ -1032,6 +1032,9 @@ async fn markdown_document_extraction_preserves_bytes_and_bundle() {
     assert!(!bundle.bundle.nodes.is_empty());
 }
 
+#[cfg(unix)]
+mod latex_staging;
+mod page_rendering;
 mod pdf_characterization;
 
 #[test]

@@ -5,7 +5,8 @@ import {
   type EditUpdate,
   type ProjectRecord,
 } from "../../lib/projectClient";
-import { button, muted, notice, type SurfaceApi } from "./shared";
+import { muted, type SurfaceApi } from "./shared";
+import { Button, Notice } from "../../ui";
 
 /** The file an acceptance refusal names when it changed in the folder after
  * the edit started. The text is `external_change` in `tasks/application.rs`. */
@@ -44,69 +45,74 @@ export default function EditUpToDate({
       })),
     ) ?? [];
   return (
-    <div className={`${notice} space-y-3`}>
-      <p>
-        {path} changed in your folder after this edit started, for example with
-        a pull. Bring the edit up to date to merge those changes into it. You
-        review the result before anything reaches your folder.
-      </p>
-      <button
-        className={button}
-        onClick={() =>
-          void run(async () => {
-            const result = (await projectClient.mutate<Checkpoint>(
-              workspaceId,
-              {
-                action: "bringUpToDate",
-                checkpointId: record.id,
-                expectedRevision: record.revision,
-              },
-            )) as EditUpdate;
-            setUpdate(result);
-            if (!result.conflicts.length && result.revision !== record.revision)
-              onMerged(result.revision);
-          })
-        }
-      >
-        Bring this edit up to date
-      </button>
-      {update && !overlaps.length && update.revision === record.revision && (
-        <p className={muted}>
-          This edit is already up to date with your folder.
+    <Notice tone="warning">
+      <div className="space-y-3">
+        <p>
+          {path} changed in your folder after this edit started, for example
+          with a pull. Bring the edit up to date to merge those changes into it.
+          You review the result before anything reaches your folder.
         </p>
-      )}
-      {overlaps.length > 0 && (
-        <section aria-label="Overlapping changes" className="space-y-3">
-          <p>
-            {overlaps.length === 1
-              ? "One change in this edit overlaps"
-              : `${overlaps.length} changes in this edit overlap`}{" "}
-            changes in your folder, so nothing was changed. Change one side so
-            they no longer overlap and try again, or discard this edit and ask
-            for it again.
+        <Button
+          size="sm"
+          onClick={() =>
+            void run(async () => {
+              const result = (await projectClient.mutate<Checkpoint>(
+                workspaceId,
+                {
+                  action: "bringUpToDate",
+                  checkpointId: record.id,
+                  expectedRevision: record.revision,
+                },
+              )) as EditUpdate;
+              setUpdate(result);
+              if (
+                !result.conflicts.length &&
+                result.revision !== record.revision
+              )
+                onMerged(result.revision);
+            })
+          }
+        >
+          Bring this edit up to date
+        </Button>
+        {update && !overlaps.length && update.revision === record.revision && (
+          <p className={muted}>
+            This edit is already up to date with your folder.
           </p>
-          {overlaps.map((overlap) => (
-            <div key={overlap.label}>
-              <h4 className="mb-1 font-mono text-xs">{overlap.label}</h4>
-              <div className="grid grid-cols-2 gap-3">
-                {(
-                  [
-                    ["In your folder", overlap.folder],
-                    ["In this edit", overlap.edit],
-                  ] as const
-                ).map(([side, text]) => (
-                  <div key={side}>
-                    <h5 className="mb-1 text-xs">{side}</h5>
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-gray-200 p-2 font-mono text-xs dark:border-neutral-800">
-                      {text || "(removed)"}
-                    </pre>
-                  </div>
-                ))}
+        )}
+        {overlaps.length > 0 && (
+          <section aria-label="Overlapping changes" className="space-y-3">
+            <p>
+              {overlaps.length === 1
+                ? "One change in this edit overlaps"
+                : `${overlaps.length} changes in this edit overlap`}{" "}
+              changes in your folder, so nothing was changed. Change one side so
+              they no longer overlap and try again, or discard this edit and ask
+              for it again.
+            </p>
+            {overlaps.map((overlap) => (
+              <div key={overlap.label}>
+                <h4 className="mb-1 font-mono text-xs">{overlap.label}</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  {(
+                    [
+                      ["In your folder", overlap.folder],
+                      ["In this edit", overlap.edit],
+                    ] as const
+                  ).map(([side, text]) => (
+                    <div key={side}>
+                      <h5 className="mb-1 text-xs">{side}</h5>
+                      <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-md border border-line p-2 font-mono text-xs">
+                        {text || "(removed)"}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
-        </section>
-      )}
-    </div>
+            ))}
+          </section>
+        )}
+      </div>
+    </Notice>
   );
 }

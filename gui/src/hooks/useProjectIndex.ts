@@ -15,7 +15,10 @@ export default function useProjectIndex() {
     try {
       const result = await listProjectIndex();
       if (request !== sequence.current) return;
-      setProjects(result);
+      // An unchanged index keeps its identity, so pages using it stay put.
+      setProjects((old) =>
+        JSON.stringify(old) === JSON.stringify(result) ? old : result,
+      );
       setError(null);
     } catch (cause) {
       if (request === sequence.current) setError(workbenchErrorMessage(cause));
@@ -31,7 +34,10 @@ export default function useProjectIndex() {
       timer = setTimeout(() => void refresh(), 250);
     };
     window.addEventListener("focus", changed);
-    const offProjects = appEvents.on("projects-changed", changed);
+    const offProjects = appEvents.on("projects-changed", ({ updated }) => {
+      if (updated) void refresh();
+      else changed();
+    });
     const offConversations = appEvents.on("conversations-changed", changed);
     const off = listen<{ kind: string }>("workbench:event", ({ payload }) => {
       if (["turnCompleted", "connectionClosed"].includes(payload.kind))

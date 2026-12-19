@@ -465,9 +465,10 @@ export function renderSpecialistMarkdown(text: string): string | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const findings = (value as Record<string, unknown>).findings;
   if (!Array.isArray(findings)) return null;
-  if (findings.length === 0) return "No material issues identified.";
-
-  const blocks: string[] = [];
+  const sources = (value as Record<string, unknown>).sources;
+  const blocks: string[] = findings.length
+    ? []
+    : ["No material issues identified."];
   for (let index = 0; index < findings.length; index++) {
     const finding = findings[index];
     if (!finding || typeof finding !== "object" || Array.isArray(finding))
@@ -480,6 +481,9 @@ export function renderSpecialistMarkdown(text: string): string | null {
       ["in_the_paper", "In the paper"],
       ["problem", "The problem"],
       ["consequence", "Consequence"],
+      ["counterevidence", "Strongest qualification"],
+      ["arithmetic", "Calculation"],
+      ["remaining_check", "Check needed"],
       ["what_would_help", "What would help"],
     ] as const) {
       const value = field(key);
@@ -492,6 +496,16 @@ export function renderSpecialistMarkdown(text: string): string | null {
       : [];
     if (citations.length) block += `- **Location:** ${citations.join("; ")}\n`;
     blocks.push(block.trimEnd());
+  }
+  if (Array.isArray(sources)) {
+    const passages = sources
+      .slice(0, 8)
+      .map(specialistCitation)
+      .filter(Boolean);
+    if (passages.length)
+      blocks.push(
+        "**Source passages**\n\n" + passages.map((p) => "- " + p).join("\n"),
+      );
   }
   return blocks.join("\n\n");
 }

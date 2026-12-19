@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { Button, Select, TextField } from "../../ui";
 export default function CollectionToolbar({
   label,
   query,
@@ -20,43 +20,34 @@ export default function CollectionToolbar({
   more?: boolean;
   onAdd: () => void;
 }) {
-  const id = useId();
   return (
     <div
       className="flex flex-wrap items-center gap-2"
       role="group"
       aria-label={`${label} controls`}
     >
-      <input
+      <TextField
+        hideLabel
         type="search"
-        className="ui-input min-w-0 flex-1"
-        aria-label={`Search ${label.toLowerCase()}`}
+        className="min-w-0 flex-1"
+        label={`Search ${label.toLowerCase()}`}
         placeholder={`Search ${label.toLowerCase()}…`}
         value={query}
         onChange={(e) => onQuery(e.target.value)}
       />
-      <label htmlFor={id} className="sr-only">
-        {label} filter
-      </label>
-      <select
-        id={id}
-        className="ui-input !w-auto"
+      <Select
+        label={`${label} filter`}
         value={filter}
-        onChange={(e) => onFilter(e.target.value)}
-      >
-        {filters.map((f) => (
-          <option key={f.value} value={f.value}>
-            {f.label}
-          </option>
-        ))}
-      </select>
+        onChange={onFilter}
+        options={filters}
+      />
       <span className="text-ui-meta text-ink-muted" role="status">
         {count}
         {more ? "+" : ""} {count === 1 ? "item" : "items"}
       </span>
-      <button className="ui-button" onClick={onAdd}>
+      <Button onClick={onAdd}>
         Add {label === "Notes" ? "note" : "action item"}
-      </button>
+      </Button>
     </div>
   );
 }

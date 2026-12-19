@@ -29,9 +29,15 @@ it("shows the prepared model, thinking, source, extraction, and backup choices",
         entry({ stage: "extraction", label: "Read PDF" }),
         entry({
           stage: "adaptive",
-          label: "Adaptive agents",
+          label: "Subject and method specialists",
           model: { mode: "pinned", model: "review-model" },
-          note: "2–6 calls per document. Reviewers are selected during document bundle preparation.",
+          note: "2–6 calls per document. Selected during preparation.",
+        }),
+        entry({
+          stage: "sequential",
+          step_ids: ["auto_synthesis", "auto_validate"],
+          step_labels: ["Check Related Comments", "Rank Findings"],
+          model: { mode: "pinned", model: "editor-model" },
         }),
         entry({
           stage: "fallback",
@@ -52,9 +58,16 @@ it("shows the prepared model, thinking, source, extraction, and backup choices",
     screen.getAllByText("Automatic — chosen at launch", { exact: false }),
   ).toHaveLength(2);
   expect(screen.getByRole("rowheader", { name: "Read PDF" })).toBeVisible();
-  const adaptive = screen.getByRole("row", { name: /^Adaptive agents/ });
+  const adaptive = screen.getByRole("row", {
+    name: /^Subject and method specialists/,
+  });
   expect(within(adaptive).getByText(/2–6 calls per document/)).toBeVisible();
   expect(within(adaptive).getByText(/review-model/)).toBeVisible();
+  expect(
+    screen.getByRole("row", {
+      name: /^Validate reviewer feedback, Produce final review/,
+    }),
+  ).toHaveTextContent("editor-model");
   expect(
     screen.getByText(/first provider reaches its usage limit/),
   ).toBeVisible();

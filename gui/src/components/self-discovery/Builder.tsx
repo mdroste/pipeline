@@ -4,11 +4,13 @@ import {
   clearAutomationDraft,
   useAutomationDraft,
 } from "../../lib/automationDraft";
+/** Discovery setup in the shared builder shell: Where, What (topic, who
+ * chooses, the portfolio plan and optional settings), When, Limits, then the
+ * review screen, which starts the discovery. */
 import { displayPath } from "../../lib/displayPath";
-import { Icon } from "../../ui/icons";
 import { open } from "@tauri-apps/plugin-dialog";
-import IconButton from "../../ui/IconButton";
 import { useEffect, useId, useRef, useState } from "react";
+import Button from "../../ui/Button";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { taskClient } from "../../lib/taskClient";
 import { type SessionChoice } from "../../lib/taskTypes";
@@ -21,9 +23,20 @@ import {
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
 import BudgetPreview from "./BudgetPreview";
-import SetupOptions, { CountField } from "./SetupOptions";
+import SelectField from "../tasks/SelectField";
+import SetupOptions, { CountField, ResourceLimits } from "./SetupOptions";
+import {
+  BuilderError,
+  BuilderFooter,
+  BuilderHeading,
+  BuilderSection,
+  DraftStatus,
+  PICKER_LABEL,
+  ReviewFacts,
+  ReviewScreen,
+  STARTS_ON_START,
+} from "../tasks/BuilderShell";
 import "./setup.css";
-import ReportIssueLink from "../ReportIssueLink";
 
 export default function Builder({
   initialMode,
@@ -54,8 +67,18 @@ export default function Builder({
         typeof value.definition.prompt === "string" &&
         typeof value.session === "string" &&
         typeof value.operation === "string",
+      // An earlier version saved the defaults on open: that is no draft.
+      (value) =>
+        !value.projectRoot &&
+        JSON.stringify({ ...value.definition, acquireLiterature: false }) ===
+          JSON.stringify({
+            ...newDiscovery(value.definition.mode),
+            acquireLiterature: false,
+          }),
     ),
   );
+  // Nothing is saved until the first edit; a reopened draft keeps saving.
+  const [edited, setEdited] = useState(Boolean(recovered));
   const [preview, setPreview] = useState(false);
   const [definition, setDefinition] = useState<DiscoveryDefinition>(
     () =>
@@ -79,17 +102,25 @@ export default function Builder({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const draftError = useAutomationDraft(draftKey, {
-    definition,
-    session,
-    projectRoot,
-    operation,
-  });
+  const draftError = useAutomationDraft(
+    draftKey,
+    { definition, session, projectRoot, operation },
+    edited,
+  );
   const mounted = useRef(true);
+  const heading = useRef<HTMLHeadingElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (preview) previewHeading.current?.focus();
+    const target = preview ? previewHeading : heading;
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView?.({ block: "nearest" });
   }, [preview]);
+  // A saved draft survives leaving. Only an unsaved draft or a start in
+  // flight would be lost.
+  const dirty = Boolean(draftError) || busy;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const blockedId = useId();
   const modeGroup = useId();
@@ -112,6 +143,7 @@ export default function Builder({
     };
   }, []);
   function patch(update: Partial<DiscoveryDefinition>) {
+    setEdited(true);
     setDefinition((d) => ({ ...d, ...update }));
     setOperation(crypto.randomUUID());
   }
@@ -158,99 +190,84 @@ export default function Builder({
       if (mounted.current) setBusy(false);
     }
   }
+  const project = session
+    ? (sessions.find((item) => item.id === session)?.workspaceName ?? session)
+    : projectRoot;
   if (preview)
     return (
-      <section
-        className="task-detail discovery-preview"
-        aria-label="Review discovery automation"
+      <ReviewScreen
+        type="Discovery"
+        headingRef={previewHeading}
+        error={error}
+        busy={busy}
+        startDisabled={Boolean(invalid)}
+        note="Starting creates the automation and may begin model calls. Keep Pipeline open and the computer awake."
+        onEdit={() => {
+          setPreview(false);
+          setError("");
+        }}
+        onStart={() => void start()}
       >
-        <h2 ref={previewHeading} tabIndex={-1}>
-          Review discovery automation
-        </h2>
         <p className="whitespace-pre-wrap break-words">{definition.prompt}</p>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui-label">
-          <dt>Project</dt>
-          <dd className="break-words">
-            {session
-              ? (sessions.find((item) => item.id === session)?.workspaceName ??
-                session)
-              : projectRoot}
-          </dd>
-          <dt>Project selection</dt>
-          <dd>
-            {definition.mode === "supervised"
-              ? "You choose the projects"
-              : "Pipeline chooses the projects"}
-          </dd>
-          <dt>Plan</dt>
-          <dd>
-            {definition.candidateCount} candidates · {definition.shortlistCount}{" "}
-            shortlisted · up to {definition.paperCount} papers
-          </dd>
-          <dt>Limits</dt>
-          <dd>
-            {definition.maxActions} actions · {definition.deadlineHours} hours ·{" "}
-            {definition.maxApiCostCents == null
-              ? "No additional API cap"
-              : `$${(definition.maxApiCostCents / 100).toFixed(2)} API allowance`}
-          </dd>
-          <dt>Models</dt>
-          <dd>
-            Author: {definition.authorModel || "Project default"} · Reviewer:{" "}
-            {definition.reviewerModel || "Project default"}
-          </dd>
-          <dt>Sources</dt>
-          <dd className="whitespace-pre-wrap break-words">
-            {definition.inputPaths.filter((path) => path.trim()).join("\n") ||
-              "No selected files"}
-            {definition.acquireLiterature ? " · Literature search enabled" : ""}
-          </dd>
-          <dt>Computation</dt>
-          <dd>{definition.allowComputation ? "Allowed" : "Off"}</dd>
-          <dt>Start</dt>
-          <dd>Immediately after you choose Start</dd>
-          <dt>Review design</dt>
-          <dd>
-            {profiles.find((item) => item.id === definition.reviewProfileId)
-              ?.name ?? "Default review design"}
-          </dd>
-        </dl>
+        <ReviewFacts
+          rows={[
+            ["Runs in", project],
+            [
+              "Project selection",
+              definition.mode === "supervised"
+                ? "You choose the projects"
+                : "Pipeline chooses the projects",
+            ],
+            [
+              "Plan",
+              `${definition.candidateCount} candidates · ${definition.shortlistCount} shortlisted · up to ${definition.paperCount} papers`,
+            ],
+            ["Starts", "When you choose Start automation"],
+            [
+              "Limits",
+              `${definition.maxActions} actions · ${definition.deadlineHours} hours · ${
+                definition.maxApiCostCents == null
+                  ? "No additional API cap"
+                  : `$${(definition.maxApiCostCents / 100).toFixed(2)} API allowance`
+              }`,
+            ],
+            [
+              "Models",
+              `Author: ${definition.authorModel || "Project default"} · Reviewer: ${
+                definition.reviewerModel || "Project default"
+              }`,
+            ],
+            [
+              "Sources",
+              <span className="whitespace-pre-wrap" key="sources">
+                {definition.inputPaths
+                  .filter((path) => path.trim())
+                  .join("\n") || "No selected files"}
+                {definition.acquireLiterature
+                  ? " · Literature search enabled"
+                  : ""}
+              </span>,
+            ],
+            ["Computation", definition.allowComputation ? "Allowed" : "Off"],
+            [
+              "Review design",
+              profiles.find((item) => item.id === definition.reviewProfileId)
+                ?.name ?? "Default review design",
+            ],
+            [
+              "Results",
+              "Ranked paper drafts, their reviews, and a portfolio report",
+            ],
+          ]}
+        />
         <BudgetPreview definition={definition} />
-        <p className="task-muted">
-          Starting creates the automation and may begin model calls. Keep
-          Pipeline open and the computer awake.
-        </p>
-        {error && (
-          <p role="alert" className="task-error">
-            {error}
-          </p>
-        )}
-        <footer className="automation-builder-footer">
-          <button
-            className="ui-button"
-            disabled={busy}
-            onClick={() => {
-              setPreview(false);
-              setError("");
-            }}
-          >
-            Back to configure
-          </button>
-          <button
-            className="ui-button ui-button--primary"
-            disabled={busy || Boolean(invalid)}
-            onClick={() => void start()}
-          >
-            {busy ? "Starting…" : "Start research discovery"}
-          </button>
-        </footer>
-      </section>
+      </ReviewScreen>
     );
   return (
     <form
-      className="task-detail discovery-builder"
-      aria-label="New research discovery automation"
-      onChangeCapture={() => onDirtyChange?.(true)}
+      className="discovery-builder automation-shell"
+      aria-label="New discovery"
+      onChangeCapture={() => setEdited(true)}
       onSubmit={(e) => {
         e.preventDefault();
         if (!invalid) {
@@ -259,56 +276,74 @@ export default function Builder({
         }
       }}
     >
-      <div className="task-section-heading">
-        <h2>Discover and develop research</h2>
-        <div className="automation-heading-actions">
-          {onChooseType && (
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
-              onClick={onChooseType}
-            >
-              Change type
-            </button>
+      <BuilderHeading
+        title="Discover research projects"
+        headingRef={heading}
+        onChangeType={onChooseType}
+        onClose={onClose}
+        closeLabel="Close discovery builder"
+      />
+      <DraftStatus
+        shown={edited}
+        recovered={Boolean(recovered)}
+        error={draftError}
+        onDiscard={() => {
+          clearAutomationDraft(draftKey);
+          onDirtyChange?.(false);
+          onClose();
+        }}
+      />
+      <fieldset disabled={busy} className="automation-builder-fields">
+        <BuilderSection title="Where">
+          <SelectField
+            label={PICKER_LABEL}
+            value={session}
+            onChange={(id) => {
+              setSession(id);
+              patch({ acquireLiterature: !id, inputPaths: [] });
+            }}
+            options={[
+              { value: "", label: "Create a project for this research" },
+              ...sessions.map((s) => ({
+                value: s.id,
+                label: `${s.title} · ${s.workspaceName}`,
+              })),
+            ]}
+          />
+          {!session && (
+            <div className="task-field">
+              <span>Project folder (required)</span>
+              <div className="task-actions">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    void open({ directory: true, multiple: false })
+                      .then((selected) => {
+                        if (typeof selected === "string") {
+                          setEdited(true);
+                          setProjectRoot(selected);
+                          setOperation(crypto.randomUUID());
+                        }
+                      })
+                      .catch((cause) => setError(String(cause)));
+                  }}
+                >
+                  Choose project folder…
+                </Button>
+                {projectRoot && (
+                  <span className="break-words">
+                    {displayPath(projectRoot)}
+                  </span>
+                )}
+              </div>
+            </div>
           )}
-          <IconButton
-            label="Close research discovery builder"
-            onClick={onClose}
-          >
-            <Icon name="close" />
-          </IconButton>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
-        <span>
-          {recovered ? "Draft restored. " : ""}Draft saved on this device.
-        </span>
-        <button
-          type="button"
-          className="ui-button ui-button--sm"
-          onClick={() => {
-            clearAutomationDraft(draftKey);
-            onDirtyChange?.(false);
-            onClose();
-          }}
-        >
-          Discard draft
-        </button>
-      </div>
-      {draftError && (
-        <p role="alert" className="task-error">
-          {draftError}
-        </p>
-      )}
-      <p className="task-muted">
-        Describe the research topic, methods, and constraints you want Pipeline
-        to explore.
-      </p>
-      <fieldset disabled={busy} className="ds-layout">
-        <div className="ds-brief">
-          <label className="ds-field ds-prompt">
+        </BuilderSection>
+        <BuilderSection title="What">
+          <label className="task-field">
             Research topics and questions
             <textarea
+              className="ui-input"
               required
               maxLength={16000}
               rows={3}
@@ -317,47 +352,6 @@ export default function Builder({
               onChange={(e) => patch({ prompt: e.target.value })}
             />
           </label>
-          <label className="ds-field">
-            Project context
-            <select
-              value={session}
-              onChange={(e) => {
-                setSession(e.target.value);
-                patch({ acquireLiterature: !e.target.value, inputPaths: [] });
-              }}
-            >
-              <option value="">Create a project for this research</option>
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title} · {s.workspaceName}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!session && (
-            <div className="ds-field">
-              <span>Project folder (required)</span>
-              <button
-                type="button"
-                className="ui-button ui-button--sm"
-                onClick={() => {
-                  void open({ directory: true, multiple: false })
-                    .then((selected) => {
-                      if (typeof selected === "string") {
-                        setProjectRoot(selected);
-                        setOperation(crypto.randomUUID());
-                      }
-                    })
-                    .catch((cause) => setError(String(cause)));
-                }}
-              >
-                Choose project folder…
-              </button>
-              {projectRoot && (
-                <span className="break-words">{displayPath(projectRoot)}</span>
-              )}
-            </div>
-          )}
           <fieldset className="ds-selection">
             <legend>Who chooses the projects?</legend>
             <div className="ds-mode-grid">
@@ -391,80 +385,73 @@ export default function Builder({
               ))}
             </div>
           </fieldset>
+          <section className="ds-plan" aria-label="Portfolio plan">
+            <h4>Portfolio plan</h4>
+            <div className="ds-targets">
+              <CountField
+                label="Candidate projects"
+                hint="Explore 50–100"
+                min={50}
+                max={100}
+                value={definition.candidateCount}
+                onChange={(candidateCount) => patch({ candidateCount })}
+              />
+              <CountField
+                label="Shortlisted projects"
+                hint="Keep 1–25 proposals"
+                min={1}
+                max={25}
+                value={definition.shortlistCount}
+                onChange={(shortlistCount) => patch({ shortlistCount })}
+              />
+              <CountField
+                label="Papers requested"
+                hint="Develop up to 9"
+                min={1}
+                max={9}
+                value={definition.paperCount}
+                onChange={(paperCount) => patch({ paperCount })}
+              />
+            </div>
+            <p className="task-muted">
+              The final report ranks the drafts and lists unfinished work.
+            </p>
+          </section>
           <SetupOptions
             definition={definition}
             patch={patch}
             hasProject={Boolean(session)}
             profiles={profiles}
           />
-        </div>
-        <section className="ds-plan" aria-label="Portfolio plan">
-          <header>
-            <Icon name="grid" />
-            <h3>Portfolio plan</h3>
-          </header>
-          <div className="ds-targets">
-            <CountField
-              label="Candidate projects"
-              hint="Explore 50–100"
-              min={50}
-              max={100}
-              value={definition.candidateCount}
-              onChange={(candidateCount) => patch({ candidateCount })}
-            />
-            <CountField
-              label="Shortlisted projects"
-              hint="Keep 1–25 proposals"
-              min={1}
-              max={25}
-              value={definition.shortlistCount}
-              onChange={(shortlistCount) => patch({ shortlistCount })}
-            />
-            <CountField
-              label="Papers requested"
-              hint="Develop up to 9"
-              min={1}
-              max={9}
-              value={definition.paperCount}
-              onChange={(paperCount) => patch({ paperCount })}
-            />
-          </div>
-          <p className="ds-plan-note">
-            The final report ranks the drafts and lists unfinished work.
-          </p>
+        </BuilderSection>
+        <BuilderSection title="When">
+          <p className="task-muted">{STARTS_ON_START}</p>
+        </BuilderSection>
+        <BuilderSection title="Limits">
+          <ResourceLimits definition={definition} patch={patch} />
           <BudgetPreview definition={definition} />
-        </section>
+        </BuilderSection>
       </fieldset>
-      <footer className="automation-builder-footer">
-        <div>
-          {error && (
-            <p className="task-error" role="alert">
-              {error}
-              <ReportIssueLink />
-            </p>
-          )}
-          {invalid && (
-            <p id={blockedId} className="task-muted">
-              {invalid}
-            </p>
-          )}
-          <p className="task-muted">
-            {definition.mode === "supervised"
-              ? "The automation pauses for your project selection, then continues through the papers."
-              : "The automation makes research decisions without follow-up questions."}{" "}
-            Keep Pipeline open and the computer awake. Pipeline may finish fewer
-            papers than requested and will report missing evidence and
-            unfinished work.
+      <BuilderFooter
+        busy={busy}
+        disabled={Boolean(invalid)}
+        describedBy={invalid ? blockedId : undefined}
+      >
+        <BuilderError title="Couldn't start the discovery." error={error} />
+        {invalid && (
+          <p id={blockedId} className="task-muted">
+            {invalid}
           </p>
-        </div>
-        <button
-          className="ui-button ui-button--primary"
-          disabled={busy || Boolean(invalid)}
-          aria-describedby={invalid ? blockedId : undefined}
-        >
-          {busy ? "Preparing…" : "Preview automation →"}
-        </button>
-      </footer>
+        )}
+        <p className="task-muted">
+          {definition.mode === "supervised"
+            ? "The automation pauses for your project selection, then continues through the papers."
+            : "The automation makes research decisions without follow-up questions."}{" "}
+          Keep Pipeline open and the computer awake. Pipeline may finish fewer
+          papers than requested and will report missing evidence and unfinished
+          work.
+        </p>
+      </BuilderFooter>
     </form>
   );
 }

@@ -117,12 +117,14 @@ describe("the one-row report header", () => {
     );
 
     const header = screen.getByRole("banner");
-    expect(
-      screen.getByRole("heading", {
-        level: 1,
-        name: "Monetary Policy and Networks",
-      }),
-    ).toHaveAttribute("title", "Monetary Policy and Networks");
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: "Monetary Policy and Networks",
+    });
+    // A long title wraps to two lines, with its full text on hover.
+    expect(heading).toHaveAttribute("title", "Monetary Policy and Networks");
+    expect(heading).toHaveClass("line-clamp-2");
+    expect(heading).not.toHaveClass("truncate");
     expect(header).toHaveTextContent("Completed report");
     expect(header).not.toHaveTextContent("gpt-5.6-sol");
     const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
@@ -167,7 +169,7 @@ describe("the one-row report header", () => {
   });
 });
 
-describe("the Run log tab", () => {
+describe("the Activity log tab", () => {
   beforeEach(() => {
     invoke.mockReset();
     router.init({ page: "home" });
@@ -223,8 +225,13 @@ describe("the Run log tab", () => {
       />,
     );
 
-    await user.click(await screen.findByRole("tab", { name: "Run log" }));
-    expect(tabNames()).toEqual(["Report", "Sources", "Details", "Run log"]);
+    await user.click(await screen.findByRole("tab", { name: "Activity log" }));
+    expect(tabNames()).toEqual([
+      "Report",
+      "Sources",
+      "Details",
+      "Activity log",
+    ]);
     expect(
       await screen.findByText("Saved line", undefined, lazyPanelWait),
     ).toBeVisible();
@@ -267,7 +274,7 @@ describe("the Run log tab", () => {
       />,
     );
 
-    await user.click(screen.getByRole("tab", { name: "Run log" }));
+    await user.click(screen.getByRole("tab", { name: "Activity log" }));
     expect(
       await screen.findByText("Live line", undefined, lazyPanelWait),
     ).toBeVisible();

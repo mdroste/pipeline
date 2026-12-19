@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import Jobs from "./research-studio/Jobs";
 import type { StudioProps } from "./research-studio/shared";
+import Spinner from "../ui/Spinner";
 const Manuscript = lazy(() => import("./research-studio/Manuscript"));
 const Responses = lazy(() => import("./research-studio/Responses"));
 
@@ -25,7 +26,15 @@ export default function WorkspaceResearchStudio(
         onCompleted={() => void props.onRefresh()}
       />
       <Suspense
-        fallback={<p className="p-4 text-sm">Loading research tools…</p>}
+        fallback={
+          <Spinner
+            label={
+              tool === "manuscript"
+                ? "Opening manuscript…"
+                : "Opening responses…"
+            }
+          />
+        }
       >
         {tool === "manuscript" ? (
           <Manuscript {...props} />

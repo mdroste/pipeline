@@ -5,7 +5,7 @@ use crate::pipeline_config::StepArtifactPart;
 use std::sync::Arc;
 
 fn step() -> StepConfig {
-    let mut step = crate::auto_review::paper_steps().pop().unwrap();
+    let mut step = crate::auto_review::legacy_paper_steps().pop().unwrap();
     step.agents = vec!["local".into()];
     step.context.include = vec![ArtifactSelector::Step {
         step: "auto_synthesis".into(),
@@ -51,6 +51,35 @@ fn automatic_validation_batches_only_large_consolidations() {
     let mut custom = step();
     custom.id = "joint_validation".into();
     assert!(!batches_enabled(&custom));
+}
+
+#[test]
+fn tool_limit_defers_group_comments_but_cancellation_still_stops_the_review() {
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let schema = crate::findings::review::group_schema();
+    let fail = |error: &str| {
+        handle_exhaustion(
+            &app,
+            Some(&schema),
+            None,
+            &[synthesis(2)],
+            StepCallFailure {
+                error: error.into(),
+                spent: StepCallResult::default(),
+            },
+        )
+    };
+    assert!(fail("Pipeline cancelled").is_err());
+    let deferred = fail(crate::pipeline::provider_error::TOOL_LIMIT_MARKER).unwrap();
+    let result: Value = serde_json::from_str(&deferred.text).unwrap();
+    assert_eq!(result["findings"], json!([]));
+    let row = &result["comment_dispositions"][1];
+    assert_eq!(row["comment_id"], "auto_synthesis:2");
+    assert_eq!(row["disposition"], "deferred");
+    assert!(row["reason"]
+        .as_str()
+        .unwrap()
+        .contains("Test equation” against page 2"));
 }
 
 #[test]

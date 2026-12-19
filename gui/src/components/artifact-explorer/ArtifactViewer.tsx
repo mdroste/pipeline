@@ -1,3 +1,4 @@
+import Notice from "../../ui/Notice";
 import { lazy, Suspense, memo } from "react";
 import { artifactClient } from "../../lib/artifactClient";
 import type {
@@ -10,6 +11,8 @@ import { IMAGE_MIME, ext, formatBytes } from "./format";
 import { BinaryCard, CodeView, CsvView } from "./ArtifactPreviews";
 import { PdfView } from "./PdfArtifactPreview";
 import { DocumentBundleView } from "./DocumentBundleView";
+import type { QuoteRequest } from "../report-viewer/quoteHighlight";
+import Spinner from "../../ui/Spinner";
 const PdfReader = lazy(() => import("../file-workspace/PdfReader"));
 export const Viewer = memo(function Viewer({
   runId,
@@ -18,6 +21,8 @@ export const Viewer = memo(function Viewer({
   artifacts,
   pageArtifacts,
   onSelectArtifact,
+  highlightQuote = null,
+  onQuoteResult,
 }: {
   runId: string;
   entry: ArtifactEntry | null;
@@ -25,6 +30,9 @@ export const Viewer = memo(function Viewer({
   artifacts: ArtifactEntry[];
   pageArtifacts?: PageArtifactIndex | null;
   onSelectArtifact: (relPath: string) => void;
+  /** A cited quotation to mark, where the file is shown as text. */
+  highlightQuote?: QuoteRequest | null;
+  onQuoteResult?: (found: boolean) => void;
 }) {
   if (content.kind === "image") {
     if (!content.base64)
@@ -34,7 +42,7 @@ export const Viewer = memo(function Viewer({
       <div className="p-4 flex justify-center">
         <img
           src={`data:${mime};base64,${content.base64}`}
-          alt={entry?.label ?? "artifact"}
+          alt={entry?.label ?? "Saved image"}
           className="max-w-full h-auto"
         />
       </div>
@@ -42,10 +50,10 @@ export const Viewer = memo(function Viewer({
   }
   if (content.kind === "pdf") {
     return (
-      <Suspense fallback={<p>Loading PDF reader…</p>}>
+      <Suspense fallback={<Spinner label="Loading PDF reader…" />}>
         <PdfReader
           documentKey={`${runId}:${entry?.rel_path}`}
-          title={entry?.label ?? "PDF artifact"}
+          title={entry?.label ?? "PDF"}
           load={() => artifactClient.pdfRaw(runId, entry?.rel_path)}
           fallback={
             <PdfView
@@ -64,10 +72,10 @@ export const Viewer = memo(function Viewer({
   }
 
   const truncBanner = content.truncated && (
-    <div className="mb-3 rounded border border-warning bg-warning-soft px-3 py-2 text-xs text-warning">
-      Large file — showing the first {formatBytes(1_000_000)} of{" "}
+    <Notice tone="warning" className="mb-3">
+      Large file. Showing the first {formatBytes(1_000_000)} of{" "}
       {formatBytes(content.bytes)}.
-    </div>
+    </Notice>
   );
 
   switch (content.kind) {
@@ -76,7 +84,11 @@ export const Viewer = memo(function Viewer({
         <div className="h-full flex flex-col">
           {truncBanner && <div className="px-4 pt-3">{truncBanner}</div>}
           <div className="flex-1 min-h-0 overflow-auto">
-            <ReportViewer markdown={content.text} />
+            <ReportViewer
+              markdown={content.text}
+              highlightQuote={highlightQuote}
+              onQuoteResult={onQuoteResult}
+            />
           </div>
         </div>
       );
@@ -127,7 +139,7 @@ export const Viewer = memo(function Viewer({
       return (
         <div className="p-4">
           {truncBanner}
-          <pre className="text-xs font-mono leading-relaxed whitespace-pre-wrap text-gray-800 dark:text-gray-200">
+          <pre className="text-xs font-mono leading-relaxed whitespace-pre-wrap text-ink">
             {content.text}
           </pre>
         </div>

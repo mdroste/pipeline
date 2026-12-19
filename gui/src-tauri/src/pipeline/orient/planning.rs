@@ -15,7 +15,7 @@ use crate::{
         registry::{RegistrySession, ToolCall},
     },
     pipeline::{
-        call::{execute_text, OwnedRequest},
+        call::{execute_owned, OwnedRequest},
         structured,
     },
 };
@@ -354,7 +354,15 @@ pub(super) async fn build(
             request.tools = vec!["Read".into()];
             request.cwd = request.read_dirs.first().cloned();
         }
-        let response = match execute_text(request).await {
+        let call = execute_owned(request).await;
+        crate::pipeline::provenance::hold_stage_call(
+            "orientation",
+            &provider,
+            &resolution,
+            &effort,
+            &call,
+        );
+        let response = match call.output {
             Ok(raw) => serde_json::from_str(&raw)
                 .map_err(|e| format!("Invalid planning JSON: {e}"))
                 .and_then(|value| session.accept(value)),

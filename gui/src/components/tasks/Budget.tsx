@@ -11,9 +11,10 @@ export function AllowanceField({
   onChange: (v: number | undefined) => void;
 }) {
   return (
-    <label>
+    <label className="task-field">
       API allowance (USD)
       <input
+        className="ui-input"
         type="number"
         min="0"
         max="42949672.95"
@@ -130,7 +131,10 @@ export function RecordedUsage({
     };
   }, [open, id, revision]);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="task-disclosure"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
       <summary>Recorded usage</summary>
       {usage ? (
         <p>

@@ -4,6 +4,7 @@ import { compareFrames, updateFrames } from "../../lib/deckOrigins";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { Button, Checkbox, Notice } from "../../ui";
 
 export default function FrameRefresh({
   workspaceId,
@@ -32,7 +33,7 @@ export default function FrameRefresh({
       setComparison(await compareFrames(source, parent));
       setParentHash(parent.hash);
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't check the frames. ${workbenchErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }
@@ -59,38 +60,31 @@ export default function FrameRefresh({
         ),
       );
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't stage the frames. ${workbenchErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }
   }
   return (
     <section className="space-y-2 border-b border-line pb-3">
-      <button
-        className="ui-button"
-        disabled={busy}
-        onClick={() => void compare()}
-      >
+      <Button disabled={busy} onClick={() => void compare()}>
         Check frames from {parentPath}
-      </button>
+      </Button>
       {comparison && (
         <>
           {comparison.updates.map((u) => (
             <div key={u.origin}>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(u.origin)}
-                  onChange={(e) =>
-                    setSelected(
-                      e.target.checked
-                        ? [...selected, u.origin]
-                        : selected.filter((i) => i !== u.origin),
-                    )
-                  }
-                />
-                {u.title}
-              </label>
+              <Checkbox
+                label={u.title}
+                checked={selected.includes(u.origin)}
+                onChange={(checked) =>
+                  setSelected(
+                    checked
+                      ? [...selected, u.origin]
+                      : selected.filter((i) => i !== u.origin),
+                  )
+                }
+              />
               <details>
                 <summary>View frame changes</summary>
                 <pre className="overflow-auto">
@@ -114,17 +108,20 @@ export default function FrameRefresh({
             <p>No matching frames have updates ready to stage.</p>
           )}
           {comparison.updates.length > 0 && (
-            <button
-              className="ui-button"
+            <Button
               disabled={!selected.length || busy}
               onClick={() => void stage()}
             >
               Stage selected frames
-            </button>
+            </Button>
           )}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
     </section>
   );
 }

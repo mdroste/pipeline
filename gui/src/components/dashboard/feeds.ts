@@ -31,7 +31,7 @@ function parse(text: string, busy: boolean): Promise<Meeting[]> {
     };
     const fail = () => {
       stop();
-      reject(Error("Could not read this calendar."));
+      reject(Error("Couldn't read this calendar."));
     };
     const timer = setTimeout(fail, 8000);
     worker.onmessage = ({ data }) => {
@@ -124,7 +124,7 @@ function refresh(feed: Feed) {
       result = { ...rows, updated: Date.now(), error: undefined };
     } catch (e) {
       result = {
-        error: typeof e === "string" ? e : "Could not read this source.",
+        error: typeof e === "string" ? e : "Couldn't read this source.",
       };
     }
     if (pending.get(id) !== ticket) return;
@@ -167,8 +167,7 @@ async function change(change: Change) {
   } catch (e) {
     publish({
       saving: false,
-      error:
-        typeof e === "string" ? e : "Could not update connections. Try again.",
+      error: typeof e === "string" ? e : "Couldn't update connections.",
     });
     return false;
   }

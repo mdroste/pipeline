@@ -163,6 +163,7 @@ pub(super) fn recovery_failure(manifest: &RunManifest) -> Vec<crate::models::Ste
                 step_label: label.clone(),
                 phase: String::new(),
                 error: "Step did not complete before the run stopped".to_string(),
+                ..Default::default()
             })
             .collect();
     }
@@ -193,6 +194,7 @@ pub(super) fn recovery_failure(manifest: &RunManifest) -> Vec<crate::models::Ste
         step_label: step_label.to_string(),
         phase: String::new(),
         error: error.to_string(),
+        ..Default::default()
     }]
 }
 

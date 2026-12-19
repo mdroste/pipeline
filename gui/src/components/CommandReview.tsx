@@ -1,5 +1,6 @@
 import type { HostExecutionPreview } from "../lib/projectClient";
 import { copyText } from "../lib/clipboard";
+import Button from "../ui/Button";
 
 // Only compare with a preview we know was authorized in this window. The
 // stored authorization is an opaque fingerprint, not a previous command.
@@ -84,9 +85,9 @@ export default function CommandReview({
         <p>Pipeline stops this command after {timeout} seconds.</p>
       )}
       <p className="text-ui-meta text-ink-muted">{preview.boundary}</p>
-      <button
-        type="button"
-        className="ui-button ui-button--link ui-button--sm"
+      <Button
+        variant="link"
+        size="sm"
         onClick={() =>
           void copyText(
             JSON.stringify(
@@ -99,7 +100,7 @@ export default function CommandReview({
         }
       >
         Copy command and folder
-      </button>
+      </Button>
       <details>
         <summary className="cursor-pointer">
           Input manifest and launch details

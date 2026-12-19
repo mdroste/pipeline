@@ -7,7 +7,6 @@ use crate::workbench::research::{new_id, now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
 use serde_json::{json, Value};
-use std::fs;
 use std::io::Read;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -42,7 +41,10 @@ pub(in crate::workbench::research) fn validate_execution_outputs(
             .filter(|path| path.to_ascii_lowercase().ends_with(".log"))
         {
             found_log = true;
-            match read_log(&Path::new(&profile.cwd).join(relative)) {
+            // Only a regular file is opened: anything else at a declared log
+            // path, such as a FIFO, would block the read.
+            let path = Path::new(&profile.cwd).join(relative);
+            match path.is_file().then(|| read_log(&path)).flatten() {
                 Some(log) => {
                     let errors = stata_log_errors(&log);
                     clean &= errors.is_empty();
@@ -61,11 +63,76 @@ pub(in crate::workbench::research) fn validate_execution_outputs(
     (json!({"passed":valid,"checks":checks}), valid)
 }
 
+/// Why a run that exited normally still failed Pipeline's own checks, in words
+/// a researcher can act on. Read from the checks `validate_execution_outputs`
+/// recorded, so the receipt and its explanation can't disagree.
+pub(in crate::workbench::research) fn failure_reasons(
+    checks: &Value,
+    inputs_changed: bool,
+    stale_outputs: &[String],
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    let mut missing = Vec::new();
+    for check in checks["checks"].as_array().into_iter().flatten() {
+        if let (Some(path), Some(false)) = (check["path"].as_str(), check["present"].as_bool()) {
+            missing.push(path.to_string());
+            reasons.push(format!("The command did not write {path}."));
+        }
+    }
+    let missing_pdf = missing
+        .iter()
+        .any(|path| path.to_ascii_lowercase().ends_with(".pdf"));
+    for check in checks["checks"].as_array().into_iter().flatten() {
+        match (check["check"].as_str(), check["passed"].as_bool()) {
+            (Some("compiledPdf"), Some(false)) if !missing_pdf => reasons
+                .push("No compiled PDF was found. Add the PDF to the profile's outputs.".into()),
+            (Some("stataLogHasNoErrorCode"), Some(false)) => {
+                let logs = check["logs"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                if logs.is_empty() {
+                    reasons.push("No Stata log is listed as an output, so Pipeline can't check the run for errors. Add the .log file to the profile's outputs.".into());
+                }
+                for log in logs {
+                    let path = log["path"].as_str().unwrap_or("the log");
+                    if log["readable"] == false {
+                        if !missing.iter().any(|m| m == path) {
+                            reasons.push(format!("Pipeline couldn't read the Stata log {path}."));
+                        }
+                        continue;
+                    }
+                    for error in log["errors"].as_array().into_iter().flatten() {
+                        let code = &error["code"];
+                        reasons.push(match error["message"].as_str() {
+                            Some(message) => {
+                                format!("The Stata log {path} reports r({code}): {message}")
+                            }
+                            None => format!("The Stata log {path} reports error r({code})."),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !stale_outputs.is_empty() {
+        reasons.push(format!(
+            "The command finished without rewriting {}, so Pipeline can't confirm {} the current inputs. Delete the old output and run this again.",
+            stale_outputs.join(", "),
+            if stale_outputs.len() > 1 { "they match" } else { "it matches" }
+        ));
+    }
+    if inputs_changed {
+        reasons.push("A declared input changed while the command ran, so the results may not match the inputs. If the script writes to one of its inputs, list that file as an output instead.".into());
+    }
+    reasons.truncate(20);
+    reasons
+}
+
 const STATA_LOG_LIMIT: u64 = 256 * 1024 * 1024;
 
-/// Read a log as lossy UTF-8 (Stata 13 and earlier write Latin-1 logs).
+/// Read a log as lossy UTF-8 (Stata 13 and earlier write Latin-1 logs). A link
+/// or anything but a regular file is unreadable.
 fn read_log(path: &Path) -> Option<String> {
-    let file = fs::File::open(path).ok()?;
+    let file = crate::safety::open_regular_file(path).ok()?;
     let mut bytes = Vec::new();
     file.take(STATA_LOG_LIMIT + 1)
         .read_to_end(&mut bytes)
@@ -107,48 +174,32 @@ pub(super) fn stata_log_errors(log: &str) -> Vec<Value> {
 /// Largest single output copied into private storage.
 const OUTPUT_RETENTION_LIMIT: u64 = 200 * 1024 * 1024;
 
-fn adopt_file(
-    store: &Store,
-    profile: &ExecutionProfile,
-    source: &Path,
-    hash: &str,
+/// A file copied into private storage whose artifact row is not written yet.
+struct Copied {
+    relative: String,
+    hash: String,
     size: u64,
-    limit: u64,
-) -> WorkbenchResult<String> {
-    let suffix = source
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("bin");
-    let destination = store
-        .root_path()
-        .join("blobs")
-        .join(format!("{hash}.{suffix}"));
-    copy_immutable_within(source, &destination, hash, limit)?;
-    let artifact_id = new_id("artifact")?;
-    open_connection(store)?.execute("INSERT OR IGNORE INTO artifacts (id, workspace_id, content_hash, media_kind, size_bytes, origin, storage_reference, original_path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'research_execution', ?6, ?7, ?8)", params![artifact_id, profile.workspace_id, hash, suffix, size as i64, destination.to_string_lossy(), source.to_string_lossy(), now()]).map_err(|error| WorkbenchError::storage("Failed to adopt execution artifact", error))?;
-    open_connection(store)?
-        .query_row(
-            "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 AND media_kind=?3",
-            params![profile.workspace_id, hash, suffix],
-            |row| row.get(0),
-        )
-        .map_err(|e| WorkbenchError::storage("Failed to resolve adopted artifact", e))
+    suffix: String,
+    destination: std::path::PathBuf,
+    source: std::path::PathBuf,
+}
+
+/// Declared files hashed and copied into private storage, with no database
+/// work, so a long copy holds no database worker. The rows naming the copies
+/// are written by `StagedFiles::record` under the same storage gate.
+pub(in crate::workbench::research) struct StagedFiles {
+    copied: Vec<Copied>,
+    not_retained: Vec<Value>,
 }
 
 /// Keeps what it can and reports the rest, so that nothing about one file can
 /// cost a finished run its logs and outcome. Each entry in `notRetained` says
 /// why; it carries the hash whenever the file could be read as itself.
-fn adopt_files(
-    store: &Store,
-    profile: &ExecutionProfile,
-    files: &[String],
-    execution_id: &str,
-    limit: u64,
-) -> Value {
-    let mut adopted = Vec::new();
+fn stage_files(store: &Store, cwd: &str, files: &[String], limit: u64) -> StagedFiles {
+    let mut copied = Vec::new();
     let mut not_retained = Vec::new();
     for relative in files {
-        let source = Path::new(&profile.cwd).join(relative);
+        let source = Path::new(cwd).join(relative);
         if !source.is_file() {
             continue;
         }
@@ -165,28 +216,81 @@ fn adopt_files(
             not_retained.push(json!({"path":relative,"contentHash":hash,"sizeBytes":size,"reason":format!("Larger than the {} MiB limit for kept files", limit / (1024 * 1024))}));
             continue;
         }
-        match adopt_file(store, profile, &source, &hash, size, limit) {
-            Ok(artifact_id) => adopted.push(json!({"path":relative,"contentHash":hash,"sizeBytes":size,"artifactId":artifact_id,"sourceExecutionId":execution_id})),
-            Err(error) => not_retained.push(json!({"path":relative,"contentHash":hash,"sizeBytes":size,"reason":error.message})),
+        let suffix = source
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("bin")
+            .to_string();
+        let destination = store
+            .root_path()
+            .join("blobs")
+            .join(format!("{hash}.{suffix}"));
+        match copy_immutable_within(&source, &destination, &hash, limit) {
+            Ok(()) => copied.push(Copied {
+                relative: relative.clone(),
+                hash,
+                size,
+                suffix,
+                destination,
+                source,
+            }),
+            Err(error) => not_retained.push(
+                json!({"path":relative,"contentHash":hash,"sizeBytes":size,"reason":error.message}),
+            ),
         }
     }
-    let mut manifest = json!({"artifacts":adopted});
-    if !not_retained.is_empty() {
-        manifest["notRetained"] = json!(not_retained);
+    StagedFiles {
+        copied,
+        not_retained,
     }
-    manifest
 }
 
-pub(super) fn adopt_execution_outputs(
+fn record_artifact(store: &Store, workspace_id: &str, file: &Copied) -> WorkbenchResult<String> {
+    let artifact_id = new_id("artifact")?;
+    open_connection(store)?.execute("INSERT OR IGNORE INTO artifacts (id, workspace_id, content_hash, media_kind, size_bytes, origin, storage_reference, original_path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'research_execution', ?6, ?7, ?8)", params![artifact_id, workspace_id, file.hash, file.suffix, file.size as i64, file.destination.to_string_lossy(), file.source.to_string_lossy(), now()]).map_err(|error| WorkbenchError::storage("Failed to adopt execution artifact", error))?;
+    open_connection(store)?
+        .query_row(
+            "SELECT id FROM artifacts WHERE workspace_id=?1 AND content_hash=?2 AND media_kind=?3",
+            params![workspace_id, file.hash, file.suffix],
+            |row| row.get(0),
+        )
+        .map_err(|e| WorkbenchError::storage("Failed to resolve adopted artifact", e))
+}
+
+impl StagedFiles {
+    /// Writes the artifact rows and returns the manifest the receipt keeps.
+    pub(in crate::workbench::research) fn record(
+        self,
+        store: &Store,
+        workspace_id: &str,
+        execution_id: &str,
+    ) -> Value {
+        let mut adopted = Vec::new();
+        let mut not_retained = self.not_retained;
+        for file in &self.copied {
+            match record_artifact(store, workspace_id, file) {
+                Ok(artifact_id) => adopted.push(json!({"path":file.relative,"contentHash":file.hash,"sizeBytes":file.size,"artifactId":artifact_id,"sourceExecutionId":execution_id})),
+                Err(error) => not_retained.push(json!({"path":file.relative,"contentHash":file.hash,"sizeBytes":file.size,"reason":error.message})),
+            }
+        }
+        let mut manifest = json!({"artifacts":adopted});
+        if !not_retained.is_empty() {
+            manifest["notRetained"] = json!(not_retained);
+        }
+        manifest
+    }
+}
+
+/// Copies a finished run's declared outputs into private storage. Needs the
+/// storage gate, not a database worker.
+pub(in crate::workbench::research) fn stage_execution_outputs(
     store: &Store,
     profile: &ExecutionProfile,
-    execution_id: &str,
-) -> Value {
-    adopt_files(
+) -> StagedFiles {
+    stage_files(
         store,
-        profile,
+        &profile.cwd,
         &profile.outputs,
-        execution_id,
         OUTPUT_RETENTION_LIMIT,
     )
 }
@@ -196,12 +300,10 @@ pub(super) fn snapshot_execution_inputs(
     profile: &ExecutionProfile,
     execution_id: &str,
 ) -> Value {
-    adopt_files(
+    stage_files(store, &profile.cwd, &profile.inputs, SNAPSHOT_BUDGET).record(
         store,
-        profile,
-        &profile.inputs,
+        &profile.workspace_id,
         execution_id,
-        SNAPSHOT_BUDGET,
     )
 }
 
@@ -210,7 +312,7 @@ pub(super) fn observed_dependencies(profile: &ExecutionProfile) -> Value {
     let mut paths = std::collections::BTreeSet::new();
     let mut truncated = false;
     for name in profile.outputs.iter().filter(|s| s.ends_with(".fls")) {
-        let Ok(file) = fs::File::open(Path::new(&profile.cwd).join(name)) else {
+        let Ok(file) = crate::safety::open_regular_file(&Path::new(&profile.cwd).join(name)) else {
             continue;
         };
         let mut bytes = Vec::new();

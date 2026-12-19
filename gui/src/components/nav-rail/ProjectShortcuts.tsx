@@ -1,25 +1,15 @@
 import {
   workspaceDestinations,
-  type WorkspaceDestination,
+  workspaceSections,
 } from "../../lib/workspaceNavigation";
-import type { IconName } from "../../ui/icons";
 import type { WorkspaceRailReport } from "./navRailSlot";
 import { NavIcon } from "./NavRows";
 
-const shortcuts: {
-  destination: WorkspaceDestination;
-  label: string;
-  icon: IconName;
-}[] = [
-  { destination: "files", label: "Files", icon: "folder" },
-  { destination: "documents", label: "Documents", icon: "book" },
-  { destination: "edits", label: "Changes", icon: "check" },
-  { destination: "reviews", label: "Project reviews", icon: "review" },
-  { destination: "memory", label: "Notes", icon: "notes" },
-  { destination: "conversations", label: "Conversations", icon: "assistant" },
-];
-
-/** Direct project actions leave the file tree as the only working sidebar. */
+/**
+ * The open project's sections in the collapsed rail. They come from the one
+ * section registry, so the rail shows the same sections, in the same order,
+ * with the same names and icons as the expanded sidebar.
+ */
 export default function ProjectShortcuts({
   workspace,
 }: {
@@ -28,26 +18,21 @@ export default function ProjectShortcuts({
   return (
     <div
       role="group"
-      aria-label="Project tools"
+      aria-label="Project sections"
       className="nav-project-shortcuts"
     >
-      {shortcuts.map(({ destination, label, icon }) => (
+      {workspaceSections.map((section) => (
         <NavIcon
-          key={destination}
-          icon={icon}
-          label={
-            destination === "reviews" && workspace.projectName
-              ? `${workspace.projectName} reviews`
-              : label
-          }
-          tooltip={`${label} · ${workspace.projectName}`}
+          key={section.id}
+          icon={section.icon}
+          label={section.label}
+          tooltip={`${section.label} · ${workspace.projectName}`}
           disabled={workspace.disabled}
           current={
             !!workspace.destination &&
-            workspaceDestinations[workspace.destination].section ===
-              workspaceDestinations[destination].section
+            workspaceDestinations[workspace.destination].section === section.id
           }
-          onClick={() => workspace.openView(destination)}
+          onClick={() => workspace.openView(section.destination)}
         />
       ))}
     </div>

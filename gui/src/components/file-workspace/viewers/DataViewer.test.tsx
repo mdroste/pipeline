@@ -249,7 +249,9 @@ it("says why a data file cannot be read, above the fallback", async () => {
     />,
   );
   expect(
-    await screen.findByText("Stata release 105 is not supported."),
+    await screen.findByText(
+      "Couldn't read this data file. Stata release 105 is not supported.",
+    ),
   ).toBeVisible();
   expect(screen.getByText("Data file · 2.0 KB")).toBeVisible();
 });

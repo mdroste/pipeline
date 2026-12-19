@@ -28,23 +28,52 @@ fn fixture() -> (tempfile::TempDir, Store, String) {
 
 #[cfg(unix)]
 #[test]
-fn a_nonportable_conversation_filename_does_not_replace_an_existing_backup() {
+fn a_nonportable_conversation_filename_is_left_out_and_named() {
     let (root, source, session) = fixture();
-    let directory = root.path().join("jobs/conversations").join(session);
+    let directory = root.path().join("jobs/conversations").join(&session);
     fs::create_dir_all(&directory).unwrap();
     fs::write(directory.join("analysis?.txt"), "keep this file").unwrap();
+    fs::write(directory.join("run_10:30.csv"), "also kept here").unwrap();
+    fs::write(directory.join("results.csv"), "travels").unwrap();
     let output = tempfile::tempdir().unwrap();
     let backup = output.path().join("backup.pwrx");
     fs::write(&backup, "previous backup").unwrap();
-    let error = export_archive(
+    let report = export_archive(
         &source,
         ExportArchiveRequest {
             path: backup.to_string_lossy().into(),
         },
     )
-    .unwrap_err();
-    assert!(error.message.contains("analysis?.txt"), "{}", error.message);
-    assert_eq!(fs::read(&backup).unwrap(), b"previous backup");
+    .unwrap();
+    let note = &report.portability_note;
+    assert!(note.contains("“Research”: analysis?.txt"), "{note}");
+    assert!(note.contains("“Research”: run_10:30.csv"), "{note}");
+    assert!(!note.contains(&session), "{note}");
+    // The previous backup is replaced only by a complete, valid archive that
+    // holds every other file.
+    let inspection = inspect_archive(ExportArchiveRequest {
+        path: backup.to_string_lossy().into(),
+    })
+    .unwrap();
+    assert_eq!(
+        inspection.format_version,
+        super::format::ARCHIVE_FORMAT_VERSION
+    );
+    let mut archive = zip::ZipArchive::new(File::open(&backup).unwrap()).unwrap();
+    let names: Vec<String> = (0..archive.len())
+        .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
+        .collect();
+    assert!(names.contains(&format!("conversation-files/{session}/results.csv")));
+    assert!(!names
+        .iter()
+        .any(|name| name.contains("analysis") || name.contains(':')));
+    let mut manifest = String::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest)
+        .unwrap();
+    assert!(!manifest.contains("analysis?.txt"));
     assert_eq!(
         fs::read(directory.join("analysis?.txt")).unwrap(),
         b"keep this file"

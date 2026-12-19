@@ -3,6 +3,7 @@ import { projectMapClient } from "../../../lib/project-map/client";
 import type { MapExhibit, ProjectMap } from "../../../lib/project-map/types";
 import type { FileLocation } from "../../../lib/fileLinks";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import Button from "../../../ui/Button";
 
 interface Use {
   output: string;
@@ -102,20 +103,18 @@ export default function ExhibitUses({
         </button>
       ))}
       {remaining.length > 0 && state !== "done" && (
-        <button
-          className="ui-button ui-button--quiet"
+        <Button
+          variant="quiet"
           disabled={state === "reading"}
           onClick={() => void find()}
         >
           {state === "reading"
             ? "Reading outputs…"
             : "Check remaining outputs (" + remaining.length + ")"}
-        </button>
+        </Button>
       )}
       {state === "done" && extra.length === 0 && (
-        <p className="text-ink-muted">
-          No further matching references were found.
-        </p>
+        <p className="text-ink-muted">No other outputs refer to this file.</p>
       )}
       {notes.map((note) => (
         <p key={note} className="text-ink-muted">

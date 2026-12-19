@@ -73,13 +73,16 @@ const autoReviewRouting = {
 describe("PipelineProgress", () => {
   it("renders the base stages without the merge stage by default", () => {
     render(<PipelineProgress state={{ kind: "extracting" }} />);
-    expect(screen.getByText("Document bundle preparation")).toBeInTheDocument();
-    expect(screen.getByText("Creating document bundle")).toBeInTheDocument();
-    expect(screen.getByText("Identifying content")).toBeInTheDocument();
-    expect(screen.getByText("Reviewers working together")).toBeInTheDocument();
-    expect(screen.getByText("Next step")).toBeInTheDocument();
+    // The preparation row is titled by the stage under way, as in the sidebar.
+    expect(screen.getAllByText("Reading the document")).toHaveLength(2);
+    expect(screen.getByText("Planning the review")).toBeInTheDocument();
+    expect(screen.getByText("Independent reviewers")).toBeInTheDocument();
     expect(
-      screen.queryByText("Merge cross-agent reports"),
+      screen.getByText("Checking and ranking findings"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Report ready")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Combining reviewers’ comments"),
     ).not.toBeInTheDocument();
   });
 
@@ -98,16 +101,14 @@ describe("PipelineProgress", () => {
         ]}
       />,
     );
+    expect(screen.getByText("Reading the source files")).toBeInTheDocument();
     expect(
-      screen.getByText("Prepare source-tree inventory"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Creating source-tree inventory"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Identifying content")).not.toBeInTheDocument();
+      screen.queryByText("Creating source-tree inventory"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Planning the review")).not.toBeInTheDocument();
   });
 
-  it("preserves the combined Auto Review orientation label", () => {
+  it("names orientation the same way for every design", () => {
     render(
       <PipelineProgress
         state={{ kind: "orienting" }}
@@ -128,19 +129,29 @@ describe("PipelineProgress", () => {
         ]}
       />,
     );
-    expect(screen.getByText("Choosing reviewers")).toBeInTheDocument();
+    expect(screen.getAllByText("Planning the review")).toHaveLength(2);
+    expect(screen.queryByText("Choosing reviewers")).not.toBeInTheDocument();
   });
 
-  it("shows routed provider units and merge targets for adaptive specialists", () => {
+  it("keeps the reviewer list hidden through extraction and reviewer selection", () => {
     const { rerender } = render(
-      <PipelineProgress state={{ kind: "orienting" }} plan={autoReviewPlan} />,
+      <PipelineProgress state={{ kind: "extracting" }} plan={autoReviewPlan} />,
     );
 
-    let parallelWave = screen
-      .getByText("Reviewers working together")
-      .closest("[data-status]");
-    expect(parallelWave).toHaveTextContent("Adaptive agents");
-    expect(parallelWave).toHaveTextContent("pending");
+    const expectHidden = () => {
+      expect(
+        screen
+          .getByText("Independent reviewers")
+          .closest("li")
+          ?.querySelector("ul"),
+      ).toBeNull();
+      expect(
+        screen.queryByText(/Contribution & Literature/),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/Adaptive agents/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Formal Proofs/)).not.toBeInTheDocument();
+    };
+    expectHidden();
 
     rerender(
       <PipelineProgress
@@ -149,10 +160,35 @@ describe("PipelineProgress", () => {
         reviewRouting={autoReviewRouting}
       />,
     );
-    parallelWave = screen
-      .getByText("Reviewers working together")
+    expectHidden();
+
+    rerender(
+      <PipelineProgress
+        state={{
+          kind: "error",
+          failedAt: "orienting",
+          message: "Could not read document",
+        }}
+        plan={autoReviewPlan}
+        reviewRouting={autoReviewRouting}
+      />,
+    );
+    expectHidden();
+  });
+
+  it("shows routed reviewers after preparation and replaces them with provider passes", () => {
+    const { rerender } = render(
+      <PipelineProgress
+        state={{ kind: "dispatching", passes: {} }}
+        plan={autoReviewPlan}
+        reviewRouting={autoReviewRouting}
+      />,
+    );
+    let parallelWave = screen
+      .getByText("Independent reviewers")
       .closest("[data-status]");
     expect(parallelWave).not.toHaveTextContent("Adaptive agents");
+    expect(parallelWave).toHaveTextContent("Contribution & Literature");
     expect(parallelWave).toHaveTextContent("Mathematics — Algebraic Geometry");
     expect(parallelWave).toHaveTextContent("Method — Formal Proofs");
 
@@ -207,7 +243,7 @@ describe("PipelineProgress", () => {
       />,
     );
     parallelWave = screen
-      .getByText("Reviewers working together")
+      .getByText("Independent reviewers")
       .closest("[data-status]");
     expect(parallelWave).toHaveTextContent(
       "Mathematics — Algebraic Geometry (Claude)",
@@ -218,18 +254,23 @@ describe("PipelineProgress", () => {
     expect(parallelWave).toHaveTextContent("Method — Formal Proofs (Claude)");
     expect(parallelWave).toHaveTextContent("Method — Formal Proofs (Codex)");
 
+    expect(screen.queryByText("Merge parallel wave 1")).not.toBeInTheDocument();
     const mergeWave = screen
-      .getByText("Merge parallel wave 1")
+      .getByText("Combining reviewers’ comments")
       .closest("[data-status]");
     expect(mergeWave).toHaveTextContent(
-      "Merge: Mathematics — Algebraic Geometry",
+      "Combined comments: Mathematics — Algebraic Geometry",
     );
-    expect(mergeWave).toHaveTextContent("Merge: Method — Formal Proofs");
+    expect(mergeWave).toHaveTextContent(
+      "Combined comments: Method — Formal Proofs",
+    );
   });
 
   it("shows the merge stage while merging", () => {
     render(<PipelineProgress state={{ kind: "merging", passes: {} }} />);
-    expect(screen.getByText("Merge cross-agent reports")).toBeInTheDocument();
+    expect(
+      screen.getByText("Combining reviewers’ comments"),
+    ).toBeInTheDocument();
   });
 
   it("announces stage changes without reading the ticking clocks aloud", () => {
@@ -242,9 +283,7 @@ describe("PipelineProgress", () => {
         />,
       );
       const status = screen.getByRole("status");
-      expect(status).toHaveTextContent(
-        "Reviewers working together in progress.",
-      );
+      expect(status).toHaveTextContent("Independent reviewers in progress.");
       expect(document.querySelector("[aria-live]")).toBeNull();
       expect(status).not.toContainElement(screen.getByText("0s"));
 
@@ -253,7 +292,7 @@ describe("PipelineProgress", () => {
       });
       expect(screen.getByText("3s")).toBeInTheDocument();
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Reviewers working together in progress.",
+        "Independent reviewers in progress.",
       );
 
       view.rerender(
@@ -262,7 +301,7 @@ describe("PipelineProgress", () => {
         />,
       );
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Document bundle preparation failed.",
+        "Reading the document failed.",
       );
     } finally {
       vi.useRealTimers();
@@ -283,8 +322,8 @@ describe("PipelineProgress", () => {
     );
     expect(screen.getByText("Technical (Claude)")).toBeInTheDocument();
     expect(screen.getByText("Empirical")).toBeInTheDocument();
-    expect(screen.getByText("running")).toBeInTheDocument();
-    expect(screen.getAllByText("done").length).toBeGreaterThan(0);
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getAllByText("Finished").length).toBeGreaterThan(0);
   });
 
   it("formats merge pass keys", () => {
@@ -293,7 +332,9 @@ describe("PipelineProgress", () => {
         state={{ kind: "merging", passes: { "merge/technical": "running" } }}
       />,
     );
-    expect(screen.getByText("Merge: Technical")).toBeInTheDocument();
+    expect(
+      screen.getByText("Combined comments: Technical"),
+    ).toBeInTheDocument();
   });
 
   it("marks the failed stage on error", () => {
@@ -302,9 +343,8 @@ describe("PipelineProgress", () => {
         state={{ kind: "error", message: "boom", failedAt: "extracting" }}
       />,
     );
-    expect(screen.getAllByText("failed").length).toBeGreaterThan(0);
-    expect(screen.getByText("Document bundle preparation")).toBeInTheDocument();
-    expect(screen.getByText("Creating document bundle")).toBeInTheDocument();
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Reading the document")).toHaveLength(2);
   });
 
   describe("a stage whose reviewer failed", () => {
@@ -343,12 +383,12 @@ describe("PipelineProgress", () => {
           stageHistory={[wave("done"), next]}
         />,
       );
-      expect(row("Reviewers working together")).toHaveAttribute(
+      expect(row("Independent reviewers")).toHaveAttribute(
         "data-status",
         "failed",
       );
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Reviewers working together failed. Synthesis in progress.",
+        "Independent reviewers failed. Synthesis in progress.",
       );
     });
 
@@ -363,13 +403,11 @@ describe("PipelineProgress", () => {
           stageHistory={[wave("done"), { ...next, status: "failed" }]}
         />,
       );
-      expect(row("Reviewers working together")).toHaveTextContent("failed");
-      expect(row("Reviewers working together")).not.toHaveTextContent(
-        "cancelled",
-      );
-      expect(row("Synthesis")).toHaveTextContent("cancelled");
+      expect(row("Independent reviewers")).toHaveTextContent("Failed");
+      expect(row("Independent reviewers")).not.toHaveTextContent("Stopped");
+      expect(row("Synthesis")).toHaveTextContent("Stopped");
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Reviewers working together failed. Synthesis cancelled.",
+        "Independent reviewers failed. Synthesis stopped.",
       );
     });
 
@@ -399,11 +437,11 @@ describe("PipelineProgress", () => {
       );
       // Each sequential step has its own numbered row, so the failure and
       // the stop are reported separately.
-      expect(row("Synthesis")).toHaveTextContent("failed");
-      expect(row("Synthesis")).not.toHaveTextContent("cancelled");
-      expect(row("Memo")).toHaveTextContent("cancelled");
+      expect(row("Synthesis")).toHaveTextContent("Failed");
+      expect(row("Synthesis")).not.toHaveTextContent("Stopped");
+      expect(row("Memo")).toHaveTextContent("Stopped");
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Synthesis failed. Memo cancelled.",
+        "Synthesis failed. Memo stopped.",
       );
     });
 
@@ -411,12 +449,12 @@ describe("PipelineProgress", () => {
       render(
         <PipelineProgress state={finished} stageHistory={[wave("done")]} />,
       );
-      expect(row("Reviewers working together")).toHaveAttribute(
+      expect(row("Independent reviewers")).toHaveAttribute(
         "data-status",
         "failed",
       );
       expect(screen.getByRole("status")).toHaveTextContent(
-        "Reviewers working together failed. Review complete.",
+        "Independent reviewers failed. Review complete.",
       );
     });
 
@@ -435,7 +473,7 @@ describe("PipelineProgress", () => {
         />,
       );
       expect(screen.getByText("Planned").parentElement).not.toHaveTextContent(
-        "failed",
+        "Failed",
       );
     });
 
@@ -448,14 +486,14 @@ describe("PipelineProgress", () => {
           ]}
         />,
       );
-      expect(row("Reviewers working together")).toHaveAttribute(
+      expect(row("Independent reviewers")).toHaveAttribute(
         "data-status",
         "done",
       );
     });
   });
 
-  it("labels a cancelled run as cancelled rather than failed", () => {
+  it("labels a cancelled run as stopped rather than failed", () => {
     render(
       <PipelineProgress
         state={{
@@ -465,8 +503,14 @@ describe("PipelineProgress", () => {
         }}
       />,
     );
-    expect(screen.getByText("cancelled")).toBeInTheDocument();
-    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByText("Failed")).not.toBeInTheDocument();
+    // Stopping on purpose is neutral: no red text and no error marker.
+    const row = screen
+      .getByText("Independent reviewers")
+      .closest("[data-status]");
+    expect(screen.getByText("Stopped")).not.toHaveClass("text-danger");
+    expect(row?.querySelector(".text-danger")).toBeNull();
   });
 
   it("labels a failure that only mentions cancellation as failed", () => {
@@ -479,11 +523,12 @@ describe("PipelineProgress", () => {
         }}
       />,
     );
-    expect(screen.getByText("failed")).toBeInTheDocument();
-    expect(screen.queryByText("cancelled")).not.toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toHaveClass("text-danger");
+    expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
   });
 
-  it("labels a stop the queue reported as cancelled", () => {
+  it("labels a stop the queue reported as stopped", () => {
     render(
       <PipelineProgress
         state={{
@@ -494,7 +539,51 @@ describe("PipelineProgress", () => {
         }}
       />,
     );
-    expect(screen.getByText("cancelled")).toBeInTheDocument();
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+  });
+
+  it("shows the reviewers a stop cut off as stopped, and keeps a real failure red", () => {
+    render(
+      <PipelineProgress
+        state={{
+          kind: "error",
+          message: "Review cancelled.",
+          failedAt: "dispatching",
+          cancelled: true,
+        }}
+        stageHistory={[
+          {
+            id: "wave-1",
+            kind: "dispatching",
+            label: "Parallel agent wave",
+            stepIds: ["technical", "methods", "exposition", "planned"],
+            stepLabels: ["Technical", "Methods", "Exposition", "Planned"],
+            status: "failed",
+            passes: {
+              technical: "running",
+              methods: "done",
+              exposition: "error",
+            },
+          },
+        ]}
+      />,
+    );
+    const pass = (label: string) =>
+      screen.getByText(label).closest("button, div") as HTMLElement;
+    for (const label of ["Technical", "Planned"]) {
+      expect(pass(label)).toHaveTextContent("Stopped");
+      expect(pass(label).querySelector(".text-danger")).toBeNull();
+      expect(pass(label).querySelector(".animate-pulse")).toBeNull();
+    }
+    expect(pass("Methods")).not.toHaveTextContent("Stopped");
+    expect(pass("Exposition")).toHaveTextContent("Failed");
+    expect(pass("Exposition").querySelector(".text-danger")).not.toBeNull();
+    // The stage row itself reads Stopped in muted text.
+    const stage = screen.getByText("Independent reviewers")
+      .parentElement as HTMLElement;
+    expect(stage).toHaveTextContent("Stopped");
+    expect(stage).not.toHaveClass("text-danger");
+    expect(stage.querySelector(".text-danger")).toBeNull();
   });
 
   it("gives each sequential wave its own row titled by its step", () => {
@@ -556,7 +645,10 @@ describe("PipelineProgress", () => {
       />,
     );
 
-    expect(screen.queryByText("Next step")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Checking and ranking findings"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Sequential agent wave")).not.toBeInTheDocument();
     // A one-pass wave shows its pass inline rather than repeating the name.
     expect(screen.getAllByText("Consolidate Feedback")).toHaveLength(1);
     const consolidate = screen
@@ -564,13 +656,13 @@ describe("PipelineProgress", () => {
       .closest("[data-status]");
     expect(consolidate).toHaveAttribute("data-status", "done");
     expect(consolidate).toHaveAttribute("data-step", "2");
-    expect(consolidate).toHaveTextContent("done");
+    expect(consolidate).toHaveTextContent("Finished");
     const validate = screen
       .getByText("Validate Feedback")
       .closest("[data-status]");
     expect(validate).toHaveAttribute("data-status", "active");
     expect(validate).toHaveAttribute("data-step", "3");
-    expect(validate).toHaveTextContent("running");
+    expect(validate).toHaveTextContent("Running");
   });
 
   it("numbers rows like the workflow overview: preparation, then each wave", () => {
@@ -579,21 +671,17 @@ describe("PipelineProgress", () => {
     );
     const stepOf = (text: string) =>
       screen.getByText(text).closest("[data-status]");
-    expect(stepOf("Document bundle preparation")).toHaveAttribute(
+    const preparation = screen
+      .getAllByText("Planning the review")[0]
+      .closest("[data-status]");
+    expect(preparation).toHaveAttribute("data-step", "1");
+    expect(preparation).toHaveAttribute("data-status", "active");
+    expect(stepOf("Independent reviewers")).toHaveAttribute("data-step", "2");
+    expect(stepOf("Combining reviewers’ comments")).not.toHaveAttribute(
       "data-step",
-      "1",
     );
-    expect(stepOf("Document bundle preparation")).toHaveAttribute(
-      "data-status",
-      "active",
-    );
-    expect(stepOf("Reviewers working together")).toHaveAttribute(
-      "data-step",
-      "2",
-    );
-    expect(stepOf("Merge parallel wave 1")).not.toHaveAttribute("data-step");
     expect(stepOf("Auto Review Synthesis")).toHaveAttribute("data-step", "3");
-    expect(stepOf("Complete")).not.toHaveAttribute("data-step");
+    expect(stepOf("Report ready")).not.toHaveAttribute("data-step");
   });
 
   it("retains completed passes across alternating parallel and sequential waves", () => {
@@ -672,7 +760,7 @@ describe("PipelineProgress", () => {
       />,
     );
 
-    expect(screen.getAllByText("Reviewers working together")).toHaveLength(2);
+    expect(screen.getAllByText("Independent reviewers")).toHaveLength(2);
     expect(
       screen.getByText("Editorial synthesis").closest("[data-status]"),
     ).toHaveAttribute("data-step", "3");
@@ -883,11 +971,16 @@ describe("PipelineProgress", () => {
         ]}
       />,
     );
-    expect(
-      screen.getByText("Merge wave 1").closest("[data-status]"),
-    ).toHaveAttribute("data-status", "skipped");
-    expect(
-      screen.getByText("Merge wave 2").closest("[data-status]"),
-    ).toHaveAttribute("data-status", "active");
+    // Both rows share the merge stage name; the executor's wave labels stay
+    // off the screen.
+    expect(screen.queryByText("Merge wave 1")).toBeNull();
+    const rows = screen
+      .getAllByText("Combining reviewers’ comments")
+      .map((label) => label.closest("[data-status]"));
+    expect(rows.map((row) => row?.getAttribute("data-status"))).toEqual([
+      "skipped",
+      "active",
+    ]);
+    expect(rows[0]).toHaveTextContent("Skipped");
   });
 });

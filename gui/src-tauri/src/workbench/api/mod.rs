@@ -186,42 +186,40 @@ pub(crate) async fn submit(
         })
         .map(|b| b.provider_thread_id)
         .unwrap_or(format!("api-{}", identity()?));
-    let thread_copy = thread.clone();
-    let submission = request.client_submission_id.clone();
     let id = format!("api-turn-{}", identity()?);
-    let turn_id = id.clone();
-    let config = prepared.config_snapshot_id;
-    let context = prepared.context_snapshot_id;
-    let (bound, lease) = run_store(move |store| {
-        let lease = super::submission::session_lease(&store, &session)?.ok_or_else(|| {
-            WorkbenchError::conflict("Another Pipeline instance owns this conversation's turn")
-        })?;
-        let bound = store.bind_session(&session, NAMESPACE, &thread_copy)?;
-        store.set_binding_harness(
-            &bound.id,
-            &fingerprint,
-            &["API connection and Pipeline conversation profile".into()],
-        )?;
-        store.record_turn_submission(&bound.id, &submission, &turn_id)?;
-        store.attach_turn_snapshots(&bound.id, &submission, &config, &context)?;
-        Ok((bound, lease))
-    })
-    .await?;
-    let turn = Turn {
+    let mut turn = Turn {
         epoch,
         thread: thread.clone(),
         id: id.clone(),
-        binding: bound.id,
+        binding: String::new(),
         model: Some(connection.model.clone()),
         runtime: provider.runtime().into(),
         usage: Arc::new(Mutex::new(Vec::new())),
         unsaved: UnsavedText::default(),
     };
-    // The draft may be cleared immediately after acknowledgement. Persist its
-    // transcript copy before handing the request to the asynchronous worker.
-    turn.item(&app, "user", "userMessage", &request.text)
-        .await
-        .map_err(error)?;
+    // The draft may be cleared immediately after acknowledgement, so the
+    // message is saved with the turn's bookkeeping, before the worker starts.
+    let user_item = turn.item_event("user", "userMessage", &request.text, None);
+    let lease = super::runtime::local_submission::turn_lease(&session).await?;
+    let submission = super::runtime::local_submission::LocalSubmission {
+        session,
+        namespace: NAMESPACE,
+        thread: thread.clone(),
+        turn: id.clone(),
+        client_submission: request.client_submission_id.clone(),
+        fingerprint,
+        instruction_source: "API connection and Pipeline conversation profile".into(),
+        config_snapshot: prepared.config_snapshot_id,
+        context_snapshot: prepared.context_snapshot_id,
+        user_item: user_item.clone(),
+    };
+    let bound = run_store(move |store| {
+        super::runtime::local_submission::record_local_submission(&store, &submission)
+    })
+    .await?;
+    turn.binding = bound.id;
+    // Saved already; a page that misses this event reloads it from the store.
+    let _ = app.publish(&user_item);
     super::runtime::accept_local_turn(&request.session_id, epoch, &thread, &id);
     let (cancel, receiver) = watch::channel(false);
     running()

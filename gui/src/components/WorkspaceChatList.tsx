@@ -21,6 +21,10 @@ import {
 } from "./WorkspaceConversationActions";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import Badge from "../ui/Badge";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import "./WorkspaceChatList.css";
@@ -53,7 +57,7 @@ export function UnfiledChatsDialog({
         className="workspace-tool-picker"
       >
         <div className="workspace-picker-heading">
-          <h2>No project</h2>
+          <h2>Unfiled conversations</h2>
           <IconButton label="Close conversations" onClick={onClose}>
             <Icon name="close" />
           </IconButton>
@@ -155,14 +159,9 @@ export default function WorkspaceChatList({
           />
         )}
         {onCreateSession && (
-          <button
-            type="button"
-            className="ui-button"
-            disabled={disabled}
-            onClick={onCreateSession}
-          >
+          <Button disabled={disabled} onClick={onCreateSession}>
             New conversation
-          </button>
+          </Button>
         )}
       </div>
       {listed.length > 0 && (
@@ -237,36 +236,45 @@ export default function WorkspaceChatList({
         />
       )}
       {searching && index.loading && (
-        <p role="status" className="workspace-chat-note">
-          Searching conversations…
-        </p>
+        <Spinner inline label="Searching conversations…" />
       )}
       {searching && index.error && (
-        <p role="alert" className="workspace-chat-note">
-          {index.error}{" "}
-          <button className="ui-button ui-button--sm" onClick={index.refresh}>
-            Retry
-          </button>
-        </p>
+        <Notice
+          role="alert"
+          tone="error"
+          action={
+            <Button size="sm" onClick={index.refresh}>
+              Retry
+            </Button>
+          }
+        >
+          {index.error}
+        </Notice>
       )}
       {!listed.length && !(searching && (index.loading || index.error)) && (
-        <p role="status" className="workspace-chat-note">
-          {query
-            ? "No matching conversations."
-            : showArchived
-              ? "No archived conversations."
-              : "No conversations yet."}
-        </p>
+        <EmptyState
+          compact
+          title={
+            query
+              ? "No matches."
+              : showArchived
+                ? "No archived conversations."
+                : "No conversations yet."
+          }
+        />
       )}
       {(searching ? index.more : hasOlderSessions) && (
-        <button
-          type="button"
-          className="ui-button"
+        <Button
           disabled={disabled}
           onClick={searching ? index.loadMore : onLoadOlderSessions}
         >
           {searching ? "More matches" : "Show older conversations"}
-        </button>
+        </Button>
+      )}
+      {searching && index.moreError && (
+        <Notice role="alert" tone="error">
+          {index.moreError}
+        </Notice>
       )}
     </section>
   );

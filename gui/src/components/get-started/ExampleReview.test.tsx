@@ -115,15 +115,15 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
   expect(within(dialog).getByText("2 quotes need checking")).toBeVisible();
   expect(
     await within(dialog).findByRole(
-      "heading",
-      { name: "Correctness and Internal Consistency" },
+      "navigation",
+      { name: "Revision priorities" },
       lazyPanelWait,
     ),
   ).toBeVisible();
 
   await user.click(within(dialog).getByRole("tab", { name: "Details" }));
   expect(
-    await within(dialog).findByText("Recorded limitations", { selector: "p" }),
+    await within(dialog).findByText("Limitations", { selector: "dt" }),
   ).toBeVisible();
 
   await user.click(within(dialog).getByRole("tab", { name: /Findings/ }));
@@ -148,13 +148,15 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
   expect(within(dialog).getByLabelText(/^Partial match\./)).toBeVisible();
   expect(within(dialog).getByLabelText(/^Quote not found\./)).toBeVisible();
 
-  // Decisions stay in memory: no saved run receives annotations.
-  await user.click(
-    within(dialog).getByRole("button", {
-      name: "accept finding: The $2.30 return does not follow from the paper's own numbers",
+  expect(
+    within(dialog).queryByRole("button", {
+      name: /^(accept|reject|done) finding/i,
     }),
-  );
-  expect(within(dialog).getByText(/Annotations aren't saved/)).toBeVisible();
+  ).toBeNull();
+  expect(within(dialog).queryByText("Add to revision list")).toBeNull();
+  expect(
+    within(dialog).getByText("Notes in this preview are temporary."),
+  ).toBeVisible();
 
   // A cited page opens the extracted paper at that page.
   await user.click(

@@ -1,15 +1,28 @@
 import "./ProjectDocuments.css";
 import { addContextObject } from "../WorkspaceContextTray";
 import ResearchReaderBoundary from "../ResearchReaderBoundary";
-import { lazy, Suspense, useCallback, useState, useRef } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+} from "react";
 import {
   projectClient,
   type Annotation,
+  type AnchorMapping,
   type DocumentSelection,
   type ProjectRecord,
 } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button, input, linkButton, muted, type SurfaceApi } from "./shared";
+import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
+import TextField from "../../ui/TextField";
+import { muted, type SurfaceApi } from "./shared";
 const DocumentReader = lazy(() => import("../WorkspaceDocumentReader"));
 
 import DiscoverOutputs from "./DiscoverOutputs";
@@ -51,6 +64,12 @@ const ACTION_TITLES: Record<SelectionActionKind, string> = {
   task: "Action item for this passage",
   revision: "How should this passage change?",
 };
+const MAPPING: Record<AnchorMapping["status"], string> = {
+  exact: "Found in the open document.",
+  candidate: "Possible match in the open document.",
+  ambiguous: "Several possible matches in the open document.",
+  missing: "Not found in the open document.",
+};
 const ACTION_BUTTONS: Record<SelectionActionKind, string> = {
   ask: "Open conversation",
   note: "Save note",
@@ -84,6 +103,11 @@ export default function ProjectDocuments(props: Props) {
     openAnnotation,
   } = props;
   const [mapping, setMapping] = useState("");
+  // All documents shows the list over an open document; opening any
+  // document, here or from elsewhere in the project, returns to reading.
+  const [listing, setListing] = useState(false);
+  useEffect(() => setListing(false), [revisionId]);
+  const showList = listing || (!revisionId && !pinnedRevision);
   const versions = data.papers.filter((p) => p.revision);
   const annotations = data.anchors.filter(
     (a) => a.body.selection.revisionId === revisionId,
@@ -113,7 +137,13 @@ export default function ProjectDocuments(props: Props) {
     if (!revisionId) return;
     void projectClient
       .map(workspaceId, annotation.id, revisionId)
-      .then((result) => setMapping(`${result.status}: ${result.explanation}`))
+      .then((result) =>
+        setMapping(
+          [MAPPING[result.status] ?? "", result.explanation]
+            .filter(Boolean)
+            .join(" "),
+        ),
+      )
       .catch((e) => reportError(workbenchErrorMessage(e)));
   };
   return (
@@ -144,15 +174,21 @@ export default function ProjectDocuments(props: Props) {
         reportError={reportError}
         onImport={onImport}
         onAddVersion={onAddVersion}
+        listing={showList}
+        onToggleList={
+          revisionId || pinnedRevision
+            ? () => setListing((value) => !value)
+            : undefined
+        }
         onSelect={(id) => {
+          setListing(false);
           setShowPinned(false);
           setMapping("");
           setRevisionId(id);
           setInitialSelection(undefined);
         }}
       >
-        <button
-          className={button}
+        <Button
           disabled={!revisionId}
           onClick={() => {
             if (revisionId)
@@ -169,10 +205,8 @@ export default function ProjectDocuments(props: Props) {
           }}
         >
           Add to conversation
-        </button>
-
-        <button
-          className={button}
+        </Button>
+        <Button
           disabled={!revisionId && !pinnedRevision}
           onClick={() => {
             swap(false);
@@ -182,46 +216,40 @@ export default function ProjectDocuments(props: Props) {
           }}
         >
           {pinnedRevision ? "Close comparison" : "Compare"}
-        </button>
+        </Button>
         {pair && (
           <>
-            <button
-              className={button}
-              type="button"
-              onClick={() => swap((v) => !v)}
-            >
-              Swap
-            </button>
-            <label className="compare-sync">
-              <input
-                type="checkbox"
-                checked={sync}
-                onChange={(event) => setSync(event.currentTarget.checked)}
-              />{" "}
-              Sync scrolling
-            </label>
+            <Button onClick={() => swap((v) => !v)}>Swap</Button>
+            <Checkbox
+              label="Sync scrolling"
+              className="compare-sync"
+              checked={sync}
+              onChange={setSync}
+            />
           </>
         )}
         {pinnedRevision && (
-          <select
-            aria-label="Comparison layout"
-            value={layout}
-            onChange={(e) => void saveSettings({ layout: e.target.value })}
-            className="ui-input document-layout-choice"
-          >
-            <option value="auto">Layout: Auto</option>
-            <option value="side-by-side">Layout: Side by side</option>
-            <option value="stacked">Layout: Stacked</option>
-          </select>
+          <span className="document-layout-choice">
+            <Select
+              label="Comparison layout"
+              value={layout}
+              onChange={(value) => void saveSettings({ layout: value })}
+              options={[
+                { value: "auto", label: "Layout: Auto" },
+                { value: "side-by-side", label: "Layout: Side by side" },
+                { value: "stacked", label: "Layout: Stacked" },
+              ]}
+            />
+          </span>
         )}
       </DocumentControls>
-      {pinnedRevision && !pair && (
+      {!showList && pinnedRevision && !pair && (
         <p className="mb-2 text-ui-label text-ink-muted" role="status">
           Choose another version or document above to compare with the pinned
           copy.
         </p>
       )}
-      {pair && (
+      {!showList && pair && (
         <div
           className="compare-switch"
           role="group"
@@ -241,7 +269,8 @@ export default function ProjectDocuments(props: Props) {
         </div>
       )}
       <div
-        className="project-document-panes"
+        className={`project-document-panes ${showList ? "hidden" : ""}`}
+        hidden={showList}
         data-layout={pair ? layout : "single"}
         onScrollCapture={(event) => {
           if (!sync || !pair) return;
@@ -267,27 +296,6 @@ export default function ProjectDocuments(props: Props) {
           scrolling.current.set(peer, peer.scrollTop);
         }}
       >
-        {!revisionId && !pinnedRevision && (
-          <div className={`p-8 text-sm ${muted}`}>
-            <p>
-              {versions.length
-                ? "Choose a document above."
-                : "Add a paper, slide deck, or other document to read it here."}
-            </p>
-            <button type="button" className={button} onClick={onImport}>
-              Add document
-            </button>
-            {canDiscover && (
-              <button
-                type="button"
-                className={button}
-                onClick={() => setDiscover(true)}
-              >
-                Discover outputs
-              </button>
-            )}
-          </div>
-        )}
         {[
           ...new Set(
             swapped
@@ -314,7 +322,7 @@ export default function ProjectDocuments(props: Props) {
                     "Saved copy"}
                 </h3>
               )}
-              <Suspense fallback={<p role="status">Loading reader…</p>}>
+              <Suspense fallback={<Spinner label="Opening document…" />}>
                 <ResearchReaderBoundary>
                   <DocumentReader
                     key={`${id}:${selection?.start ?? ""}:${selection?.page ?? ""}`}
@@ -332,7 +340,7 @@ export default function ProjectDocuments(props: Props) {
           );
         })}
       </div>
-      {selectionAction && (
+      {!showList && selectionAction && (
         <form
           className="mt-3 border-t border-line py-3"
           onSubmit={(e) => {
@@ -340,50 +348,42 @@ export default function ProjectDocuments(props: Props) {
             onSubmitSelection();
           }}
         >
-          <label className="block text-ui-label">
-            {ACTION_TITLES[selectionAction.action]}
-            <textarea
-              aria-label="Selection action text"
-              className={`${input} mt-2`}
-              rows={2}
-              value={selectionBody}
-              onChange={(e) => setSelectionBody(e.target.value)}
-            />
-          </label>
+          <TextField
+            multiline
+            label={ACTION_TITLES[selectionAction.action]}
+            rows={2}
+            value={selectionBody}
+            onChange={(e) => setSelectionBody(e.target.value)}
+          />
           <div className="mt-2 flex gap-2">
-            <button className={button} disabled={!selectionBody.trim()}>
+            <Button type="submit" disabled={!selectionBody.trim()}>
               {ACTION_BUTTONS[selectionAction.action]}
-            </button>
-            <button
-              className={button}
-              type="button"
-              onClick={onCancelSelection}
-            >
-              Cancel
-            </button>
+            </Button>
+            <Button onClick={onCancelSelection}>Cancel</Button>
           </div>
         </form>
       )}
-      {data.anchors.length > 0 && (
+      {!showList && data.anchors.length > 0 && (
         <details className={`mt-3 max-h-40 overflow-auto ${muted}`}>
           <summary className="cursor-pointer">
             Saved passages ({data.anchors.length})
           </summary>
           {data.anchors.map((a) => (
             <div key={a.id} className="mt-2 flex flex-wrap gap-3">
-              <button
-                className={`${linkButton} text-left`}
+              <Button
+                variant="link"
+                className="text-left"
                 onClick={() => openAnnotation(a)}
               >
                 {a.body.body}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="link"
                 disabled={!revisionId}
-                className={linkButton}
                 onClick={() => checkMapping(a)}
               >
                 Find in the open document
-              </button>
+              </Button>
             </div>
           ))}
           {mapping && <p className="mt-2">{mapping}</p>}

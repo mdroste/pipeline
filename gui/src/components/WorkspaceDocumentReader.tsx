@@ -28,8 +28,13 @@ import {
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { researchClient } from "../lib/workbench/researchClient";
 import useDraftText from "../hooks/useDraftText";
-
-const button = "rounded border px-2 py-1 text-xs disabled:opacity-40";
+import { dateTimeLabel } from "../lib/time";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import SegmentedControl from "../ui/SegmentedControl";
+import Select from "../ui/Select";
+import Spinner from "../ui/Spinner";
+import TextField from "../ui/TextField";
 /** A whole page number of at least 1; anything else reads as page 1. */
 const pageNumber = (value: unknown) =>
   Math.max(1, Math.floor(Number(value)) || 1);
@@ -268,50 +273,41 @@ export default function WorkspaceDocumentReader({
         aria-label="Document reader"
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-line bg-surface"
       >
-        <header className="flex flex-wrap items-center gap-2 border-b p-3">
+        <header className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-semibold">
               {view?.title ??
-                (failed
-                  ? "This document could not be opened"
-                  : "Opening document…")}
+                (failed ? "Couldn't open this document." : "Opening document…")}
             </h2>
-            <p className="text-ui-meta text-gray-500">
-              Captured revision {view?.revision.contentHash.slice(0, 12)}
-              {busy && " · Loading…"}
+            <p className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
+              {view && (
+                <span>
+                  Saved copy · {dateTimeLabel(view.revision.capturedAt)}
+                </span>
+              )}
+              {busy && <Spinner inline label="Loading text…" />}
             </p>
           </div>
           {failed && !view && (
-            <button className={button} onClick={() => void load()}>
-              Try again
-            </button>
+            <Button size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
           )}
-          <button
-            className={button}
-            onClick={() => setMode("source")}
-            aria-pressed={mode === "source"}
-          >
-            Text / source
-          </button>
-          <button
-            className={button}
-            onClick={() => setMode("rendered")}
-            aria-pressed={mode === "rendered"}
-          >
-            Read with math
-          </button>
-          {view?.revision.inputKind === "pdf" && (
-            <button
-              className={button}
-              onClick={() => setMode("page")}
-              aria-pressed={mode === "page"}
-            >
-              PDF page
-            </button>
-          )}
+          <SegmentedControl
+            label="Reading view"
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "source", label: "Text / source" },
+              { value: "rendered", label: "Read with math" },
+              ...(view?.revision.inputKind === "pdf"
+                ? [{ value: "page" as const, label: "PDF page" }]
+                : []),
+            ]}
+          />
         </header>
         <form
-          className="flex gap-2 border-b p-2"
+          className="flex flex-wrap items-center gap-2 border-b border-line p-2"
           onSubmit={(event) => {
             event.preventDefault();
             void researchClient
@@ -320,28 +316,29 @@ export default function WorkspaceDocumentReader({
               .catch((e) => onError(workbenchErrorMessage(e)));
           }}
         >
-          <input
-            aria-label="Search document"
-            placeholder="Search this revision"
+          <TextField
+            type="search"
+            label="Search document"
+            hideLabel
+            placeholder="Search this document"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-w-0 flex-1 rounded border bg-transparent px-2 text-sm"
+            className="min-w-0 flex-1"
           />
-          <button disabled={!search.trim()} className={button}>
+          <Button type="submit" size="sm" disabled={!search.trim()}>
             Find
-          </button>
+          </Button>
           {mode === "page" ? (
             // The interactive PDF reader has its own page controls.
             !interactivePdf && (
               <>
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  size="sm"
                   disabled={page <= 1}
                   onClick={() => goToPage(page - 1)}
                 >
                   Previous
-                </button>
+                </Button>
                 <label className="text-ui-label">
                   Page{" "}
                   <input
@@ -355,32 +352,25 @@ export default function WorkspaceDocumentReader({
                       if (event.key === "Enter") event.preventDefault();
                       pageInput.onKeyDown(event);
                     }}
-                    className="w-14 rounded border bg-transparent px-1"
+                    className="ui-input w-16"
                   />
                 </label>
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  size="sm"
                   disabled={pageCount !== null && page >= pageCount}
                   onClick={() => goToPage(page + 1)}
                 >
                   Next
-                </button>
+                </Button>
               </>
             )
           ) : (
             <>
-              <button
-                type="button"
-                className={button}
-                disabled={!start}
-                onClick={() => setStart(0)}
-              >
+              <Button size="sm" disabled={!start} onClick={() => setStart(0)}>
                 Start
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="sm"
                 disabled={!view || view.end >= view.totalBytes}
                 onClick={() => {
                   if (view) {
@@ -390,16 +380,16 @@ export default function WorkspaceDocumentReader({
                 }}
               >
                 Next text segment
-              </button>
+              </Button>
             </>
           )}
         </form>
         {hits.length > 0 && (
-          <div className="max-h-32 shrink-0 overflow-auto border-b p-2">
+          <div className="max-h-32 shrink-0 overflow-auto border-b border-line p-2">
             {hits.map((hit) => (
               <button
                 key={hit.start}
-                className="block w-full truncate p-1 text-left text-ui-label hover:bg-gray-100 dark:hover:bg-neutral-800"
+                className="block w-full truncate p-1 text-left text-ui-label hover:bg-sunken"
                 onClick={() => {
                   setMode("source");
                   setStart(hit.start);
@@ -414,27 +404,28 @@ export default function WorkspaceDocumentReader({
             selection actions below always stay visible. */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {view?.revision.extraction.status !== "complete" && view && (
-            <p className="p-2 text-xs text-warning">
-              Some text could not be read. Check the original document or PDF
+            <Notice tone="warning" className="m-2">
+              Some text couldn't be read. Check the original document or PDF
               pages; search may miss passages.
-            </p>
+            </Notice>
           )}
           {view?.revision.inputKind === "pdf" && (
-            <p className="px-3 py-2 text-xs text-gray-500">
+            <p className="px-3 py-2 text-xs text-ink-muted">
               Check equations in the PDF page view. Select a region or the whole
               page to attach it.
             </p>
           )}
           {linkedFile && (
-            <div className="flex h-[36rem] shrink-0 flex-col border-b">
-              <button
-                className={`${button} self-start`}
+            <div className="flex h-[36rem] shrink-0 flex-col border-b border-line">
+              <Button
+                size="sm"
+                className="m-2 self-start"
                 onClick={() => setLinkedFile(null)}
               >
                 Return to document
-              </button>
+              </Button>
               <div className="min-h-0 flex-1">
-                <Suspense fallback={<p>Opening captured file…</p>}>
+                <Suspense fallback={<Spinner label="Opening captured file…" />}>
                   <FileWorkspace
                     key={adapter.id}
                     adapter={adapter}
@@ -447,21 +438,22 @@ export default function WorkspaceDocumentReader({
           )}
           {view?.revision.inputKind === "source_tree" && !linkedFile && (
             <div className="p-2">
-              <select
-                aria-label="Captured source file"
+              <Select
+                label="Captured source file"
+                size="sm"
                 value=""
-                onChange={(e) => setLinkedFile({ path: e.target.value })}
-              >
-                <option value="">Open a captured file…</option>
-                {capturedPaths.map((path) => (
-                  <option key={path}>{path}</option>
-                ))}
-              </select>
+                placeholder="Open a captured file…"
+                onChange={(path) => setLinkedFile({ path })}
+                options={capturedPaths.map((path) => ({
+                  value: path,
+                  label: path,
+                }))}
+              />
             </div>
           )}
           {mode === "page" && interactivePdf && view && (
             <div className="pdf-reader-host flex min-h-[20rem] flex-1 flex-col">
-              <Suspense fallback={<p>Loading interactive PDF…</p>}>
+              <Suspense fallback={<Spinner label="Opening PDF…" />}>
                 <PdfReader
                   documentKey={`${workspaceId}:${revisionId}`}
                   title={view.title}
@@ -490,12 +482,12 @@ export default function WorkspaceDocumentReader({
                   }
                   fallback={
                     <div className="p-3">
-                      <button
-                        className={button}
+                      <Button
+                        size="sm"
                         onClick={() => setInteractivePdf(false)}
                       >
                         Open rendered page images
-                      </button>
+                      </Button>
                     </div>
                   }
                 />
@@ -532,7 +524,7 @@ export default function WorkspaceDocumentReader({
             )}
             {mode === "rendered" && view && (
               <>
-                <p className="mb-3 text-xs text-gray-500">
+                <p className="mb-3 text-xs text-ink-muted">
                   Use Text / source to attach an exact selection.
                 </p>
                 {/\.(csv|tsv)$/i.test(view.revision.entrypoint) ? (
@@ -584,7 +576,7 @@ export default function WorkspaceDocumentReader({
                 />
                 {region && (
                   <div
-                    className="pointer-events-none absolute border-2 border-blue-600 bg-blue-400/15"
+                    className="pointer-events-none absolute border-2 border-accent bg-accent-soft"
                     style={{
                       left: `${region[0] * 100}%`,
                       top: `${region[1] * 100}%`,
@@ -596,16 +588,14 @@ export default function WorkspaceDocumentReader({
               </div>
             )}
             {mode === "page" && !interactivePdf && (
-              <button
-                className={button}
-                onClick={() => setInteractivePdf(true)}
-              >
+              <Button size="sm" onClick={() => setInteractivePdf(true)}>
                 Use interactive PDF
-              </button>
+              </Button>
             )}
             {mode === "page" && view && (
-              <button
-                className={`${button} mt-3`}
+              <Button
+                size="sm"
+                className="mt-3"
                 onClick={() =>
                   setSelection({
                     revisionId,
@@ -619,12 +609,12 @@ export default function WorkspaceDocumentReader({
                 }
               >
                 Select whole page
-              </button>
+              </Button>
             )}
           </div>
         </div>
         {selection && !readonly && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t bg-blue-50 p-3 dark:bg-blue-950/30">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-selection-soft p-3">
             <span className="min-w-0 flex-1 truncate text-xs">
               {selection.quote || `Page ${selection.page} region`}
             </span>
@@ -646,19 +636,19 @@ export default function WorkspaceDocumentReader({
                 ],
               ] as const
             ).map(([action, label]) => (
-              <button
+              <Button
                 key={action}
-                className={button}
+                size="sm"
                 onClick={() => onSelection(selection, action)}
               >
                 {label}
-              </button>
+              </Button>
             ))}
           </div>
         )}
         {annotations.length > 0 && (
-          <details className="max-h-40 shrink-0 overflow-auto border-t p-3 text-xs">
-            <summary>{annotations.length} saved annotation(s)</summary>
+          <details className="max-h-40 shrink-0 overflow-auto border-t border-line p-3 text-xs">
+            <summary>Saved passages ({annotations.length})</summary>
             {annotations.map((annotation) => (
               <button
                 key={annotation.id}

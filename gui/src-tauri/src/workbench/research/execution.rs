@@ -34,6 +34,7 @@ pub(crate) use lifecycle::{
     finalize_execution, prepare_owned_execution, start_execution, turn_stopped, wait_execution,
     JobOwnership, PreparedExecution, PreparedOrExisting,
 };
+pub(super) use lifecycle::{observe_execution, record_execution, stage_outputs};
 pub(super) use outputs::validate_execution_outputs;
 pub(crate) use process::{cancelled_executions, run_profile_process};
 pub(crate) use profiles::get_execution_profile;
@@ -135,6 +136,26 @@ pub(crate) fn get_execution_summary(
         .ok_or_else(|| WorkbenchError::invalid("Research execution was not found"))
 }
 
+/// One of a project's runs without its output, for following a run while it
+/// is active: the same row the list returns, without reading 200 of them.
+/// `None` when the project has no such run.
+pub fn project_execution_summary(
+    store: &Store,
+    workspace_id: &str,
+    execution_id: &str,
+) -> WorkbenchResult<Option<ResearchExecution>> {
+    validate_id("workspace id", workspace_id)?;
+    validate_id("execution id", execution_id)?;
+    open_connection(store)?
+        .query_row(
+            &format!("{EXECUTION_LIST_SELECT} WHERE id = ?1 AND workspace_id = ?2"),
+            [execution_id, workspace_id],
+            execution_from_row,
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read research execution", error))
+}
+
 pub fn list_executions(
     store: &Store,
     workspace_id: &str,
@@ -148,7 +169,7 @@ pub(crate) fn list_executions_with_baseline(
     baseline: Option<&str>,
 ) -> WorkbenchResult<Vec<ResearchExecution>> {
     validate_id("workspace id", workspace_id)?;
-    list_executions_with_baseline_on(&open_connection(store)?, workspace_id, baseline)
+    list_executions_with_baseline_on(&*open_connection(store)?, workspace_id, baseline)
 }
 
 pub(crate) fn list_executions_with_baseline_on(

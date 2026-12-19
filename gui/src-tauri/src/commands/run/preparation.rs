@@ -1,6 +1,31 @@
 //! Persist an explicit partial outcome when a budget stops preparation.
+//! The report keeps the usage of each preparation stage that ran, including
+//! the calls of the stage the limit stopped, so it shows where the limit went.
 use super::super::{complete_run, RunCompletion};
-use crate::models::{ExtractionResult, PipelineReport, ReportQuality, StepFailure};
+use crate::models::{ExtractionResult, PipelineReport, ReportQuality, StageUsage, StepFailure};
+
+/// The stages measured before a limit stopped preparation, plus the model
+/// calls still held for the stage that stopped. Calls for a stage already
+/// listed join its row, so each stage appears once.
+pub(in crate::commands) fn stopped_stage_usage(
+    mut measured: Vec<StageUsage>,
+    stage: &str,
+    label: &str,
+    elapsed: std::time::Duration,
+) -> Vec<StageUsage> {
+    let held = crate::run_scope::current().take_stage_calls();
+    match measured.iter_mut().find(|row| row.stage == stage) {
+        Some(row) => row.calls.extend(held),
+        None if !held.is_empty() || elapsed.as_secs() > 0 => measured.push(StageUsage {
+            stage: stage.to_string(),
+            label: label.to_string(),
+            duration_secs: elapsed.as_secs(),
+            calls: held,
+        }),
+        None => {}
+    }
+    measured
+}
 
 fn stopped_report(
     config: &crate::pipeline_config::PipelineConfig,
@@ -12,6 +37,7 @@ fn stopped_report(
         step_label: "Document preparation".into(),
         phase: "preparation".into(),
         error: error.to_string(),
+        ..Default::default()
     }];
     failed_steps.extend(config.steps.iter().filter(|step| step.enabled).map(|step| {
         StepFailure {
@@ -23,6 +49,7 @@ fn stopped_report(
             }
             .into(),
             error: error.to_string(),
+            ..Default::default()
         }
     }));
     PipelineReport {
@@ -38,6 +65,7 @@ fn stopped_report(
         },
         failed_steps,
         step_outputs: vec![],
+        stage_usage: Vec::new(),
         products: Default::default(),
         referee_reports: vec![],
         editor: None,
@@ -56,8 +84,10 @@ pub(in crate::commands) fn finish(
     completion: RunCompletion,
     elapsed: std::time::Duration,
     error: &str,
+    stage_usage: Vec<StageUsage>,
 ) -> Result<serde_json::Value, String> {
-    let report = stopped_report(config, extraction, error);
+    let mut report = stopped_report(config, extraction, error);
+    report.stage_usage = stage_usage;
     let markdown = crate::output::render_markdown(&report, None, elapsed, settings);
     complete_run(
         app,
@@ -130,6 +160,21 @@ mod tests {
         };
         let run = crate::run_scope::ActiveScope::begin("persist-budget-preparation-test");
         let response = crate::run_scope::scoped(run.scope().clone(), async {
+            // Planning made a call before the limit stopped it.
+            crate::run_scope::current().record_stage_call(crate::models::StepCallRecord {
+                provider: "codex".into(),
+                model: "gpt-6.3-astra".into(),
+                input_tokens: 4_000,
+                output_tokens: 300,
+                duration_secs: 9,
+                ..Default::default()
+            });
+            let usage = stopped_stage_usage(
+                Vec::new(),
+                "orienting",
+                "Choosing reviewers",
+                std::time::Duration::from_secs(12),
+            );
             finish(
                 &bus,
                 Some(writer),
@@ -139,6 +184,7 @@ mod tests {
                 completion,
                 std::time::Duration::from_secs(1),
                 &report.failed_steps[0].error,
+                usage,
             )
         })
         .await
@@ -148,6 +194,13 @@ mod tests {
             serde_json::from_slice(&std::fs::read(directory.join("report.json")).unwrap()).unwrap();
         assert_eq!(saved.quality.status, "partial");
         assert_eq!(saved.failed_steps.len(), report.failed_steps.len());
+        // The report shows where the limit went.
+        assert_eq!(saved.stage_usage.len(), 1);
+        assert_eq!(saved.stage_usage[0].calls[0].input_tokens, 4_000);
+        assert!(run.scope().take_stage_calls().is_empty());
+        assert!(std::fs::read_to_string(directory.join("report.md"))
+            .unwrap()
+            .contains("Run summary"));
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(directory.join("manifest.json")).unwrap())
                 .unwrap();

@@ -1,13 +1,23 @@
+/** A discovery's detail pane, in the order every automation type shares:
+ * name, status and reason; Results; Pause, Resume, Stop and Open
+ * conversation; activity, proposals and papers; Technical details. */
+import Checkbox from "../../ui/Checkbox";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
-import { ResearchStatus } from "../tasks/shared";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
+import { confirmStop, Status, StatusDetail } from "../tasks/shared";
+import Results from "../tasks/Results";
+import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
 import ClaimAssessment from "../tasks/ClaimAssessment";
 import { RecordedUsage } from "../tasks/Budget";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   discoveryClient,
   discoveryNames,
-  discoveryStatus,
+  discoveryTitle,
+  discoveryPaperState,
   discoveryTerminal,
   type Candidate,
   type DiscoveryPaper,
@@ -17,6 +27,7 @@ import {
 import ResearchReaderBoundary from "../ResearchReaderBoundary";
 import ReportIssueLink from "../ReportIssueLink";
 import Activity from "./Activity";
+import { scrollBehavior } from "../../lib/motion";
 const ReportViewer = lazy(() => import("../ReportViewer"));
 
 export default function Detail({
@@ -102,7 +113,7 @@ export default function Detail({
     if (!paper) return;
     paperSection.current?.scrollIntoView?.({
       block: "start",
-      behavior: "smooth",
+      behavior: scrollBehavior(),
     });
     paperHeading.current?.focus({ preventScroll: true });
   }, [paper?.candidateId]);
@@ -121,7 +132,8 @@ export default function Detail({
   }
   // The run can move on between events. Pause and Stop mean the same thing on
   // the newer run, so they go through. Anything else is asked again.
-  function control(action: "pause" | "resume" | "stop" | "retry") {
+  async function control(action: "pause" | "resume" | "stop" | "retry") {
+    if (action === "stop" && !(await confirmStop("this discovery"))) return;
     return act(async () => {
       try {
         return await discoveryClient.control(run, action);
@@ -143,18 +155,19 @@ export default function Detail({
   return (
     <section
       className="task-detail discovery-detail"
-      aria-label="Research discovery progress"
+      aria-label="Discovery progress"
     >
       <div className="task-section-heading">
-        <h2>{discoveryNames[run.definition.mode]}</h2>
-        <IconButton label="Close research discovery details" onClick={onClose}>
+        <h2>{discoveryTitle(run.definition.prompt)}</h2>
+        <IconButton label="Close discovery details" onClick={onClose}>
           <Icon name="close" />
         </IconButton>
       </div>
+      <p className="task-muted">{discoveryNames[run.definition.mode]}</p>
       <p>{run.definition.prompt}</p>
       <p role="status">
-        <strong>{run.phaseLabel}</strong> ·{" "}
-        <ResearchStatus state={run.state} label={discoveryStatus(run.state)} />
+        <strong>{run.phaseLabel}</strong> · <Status state={run.state} />
+        <StatusDetail state={run.state} kind="discovery" />
       </p>
       <p>{run.reason}</p>
       <p className="task-muted">
@@ -162,69 +175,91 @@ export default function Detail({
         · {run.actionsReserved}/{run.definition.maxActions} actions ·{" "}
         {(run.activeSeconds / 3600).toFixed(1)} active hours
       </p>
+      <Results
+        projectId={run.workspaceId}
+        items={
+          run.papers.some((p) => p.versions > 0)
+            ? [
+                {
+                  key: "papers",
+                  name: "Papers and research",
+                  detail: "Each paper’s Markdown, LaTeX, references and record",
+                  save: () =>
+                    void act(() => discoveryClient.export(run.id, "zip")),
+                  showIn: "files",
+                },
+                {
+                  key: "report",
+                  name: "Portfolio report",
+                  detail: "The papers compared, with unfinished work",
+                  save: () =>
+                    void act(() => discoveryClient.export(run.id, "markdown")),
+                },
+              ]
+            : []
+        }
+      />
       <div className="task-actions">
         {run.state === "paused" ? (
-          <button disabled={busy} onClick={() => void control("resume")}>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void control("resume")}
+          >
             Resume
-          </button>
+          </Button>
         ) : (
           ["running", "awaitingSelection"].includes(run.state) && (
-            <button disabled={busy} onClick={() => void control("pause")}>
+            <Button disabled={busy} onClick={() => void control("pause")}>
               Pause
-            </button>
+            </Button>
           )
         )}
         {!discoveryTerminal(run.state) && run.state !== "stopping" && (
-          <button disabled={busy} onClick={() => void control("stop")}>
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onClick={() => void control("stop")}
+          >
             Stop
-          </button>
+          </Button>
         )}
-        <button
-          disabled={busy}
-          onClick={() => void act(() => discoveryClient.export(run.id, "zip"))}
-        >
-          Export papers and research
-        </button>
-        <button
-          disabled={busy}
-          onClick={() =>
-            void act(() => discoveryClient.export(run.id, "markdown"))
-          }
-        >
-          Export portfolio report
-        </button>
         {onConversation && (
-          <button onClick={() => void onConversation(run.sourceSessionId)}>
-            Open project conversation
-          </button>
+          <Button onClick={() => void onConversation(run.sourceSessionId)}>
+            Open conversation
+          </Button>
         )}
       </div>
       <RecordedUsage id={run.id} revision={run.revision} />
       <Activity run={run} onUpdated={onUpdated} />
       {error && (
-        <p className="task-error" role="alert">
-          {error}
-          <ReportIssueLink />
-        </p>
+        <Notice tone="error" role="alert">
+          {error} <ReportIssueLink />
+        </Notice>
       )}
       {run.state === "attention" && (
-        <div className="discovery-attention" role="group" aria-label="Retry">
-          <p>
-            <strong>Retry</strong> repeats this step with the conversation as it
-            is now, within the remaining limits. <strong>Stop</strong> ends the
-            run. Recorded work stays available either way.
-          </p>
-          <button
-            className="ui-button ui-button--primary"
-            disabled={busy}
-            onClick={() => void control("retry")}
-          >
-            Retry
-          </button>
-        </div>
+        <Notice
+          tone="warning"
+          role="note"
+          aria-label="Retry"
+          action={
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              onClick={() => void control("retry")}
+            >
+              Retry
+            </Button>
+          }
+        >
+          <strong>Retry</strong> repeats this step with the conversation as it
+          is now, within the remaining limits. <strong>Stop</strong> ends the
+          run. Recorded work stays available either way.
+        </Notice>
       )}
       {run.orientation && (
-        <details>
+        <details className="task-disclosure">
           <summary>
             Research standards · {run.orientation.fields.join(", ")}
           </summary>
@@ -249,8 +284,8 @@ export default function Detail({
             {selected.length} selected · target {run.definition.paperCount}. You
             can select fewer when the eligible shortlist is smaller.
           </p>
-          <button
-            className="ui-button ui-button--primary"
+          <Button
+            variant="primary"
             disabled={
               busy ||
               !run.selectionHash ||
@@ -269,46 +304,48 @@ export default function Detail({
             }
           >
             Develop selected projects
-          </button>
+          </Button>
         </div>
       )}
       {!choosing && (
-        <button
+        <Button
+          size="sm"
           aria-expanded={showCandidates}
           onClick={() => setShowCandidates((v) => !v)}
         >
           {showCandidates
             ? "Hide proposals"
             : "Inspect proposals and objections"}
-        </button>
+        </Button>
       )}
       {(choosing || showCandidates) && (
         <div className="discovery-candidates">
           {choices.map((c) => (
             <article className="discovery-candidate" key={c.id}>
               {choosing ? (
-                <label className="mission-check">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(c.id)}
-                    disabled={
-                      busy ||
-                      (!selected.includes(c.id) &&
-                        selected.length >= run.definition.paperCount)
-                    }
-                    onChange={() => {
-                      setSelected((s) =>
-                        s.includes(c.id)
-                          ? s.filter((id) => id !== c.id)
-                          : [...s, c.id],
-                      );
-                      operation.current = crypto.randomUUID();
-                    }}
-                  />
-                  <strong>
-                    {c.id}. {c.proposal.title}
-                  </strong>
-                </label>
+                <Checkbox
+                  checked={selected.includes(c.id)}
+                  disabled={
+                    busy ||
+                    (!selected.includes(c.id) &&
+                      selected.length >= run.definition.paperCount)
+                  }
+                  onChange={() => {
+                    setSelected((s) =>
+                      s.includes(c.id)
+                        ? s.filter((id) => id !== c.id)
+                        : [...s, c.id],
+                    );
+                    operation.current = crypto.randomUUID();
+                  }}
+                  label={
+                    <>
+                      <strong>
+                        {c.id}. {c.proposal.title}
+                      </strong>
+                    </>
+                  }
+                />
               ) : (
                 <h3>
                   {c.id}. {c.proposal.title}
@@ -316,7 +353,7 @@ export default function Detail({
               )}
               <p>{c.proposal.question}</p>
               <p>{c.proposal.contribution}</p>
-              <details>
+              <details className="task-disclosure">
                 <summary>Research design and critical reviews</summary>
                 <p>
                   <strong>Method:</strong> {c.proposal.method}
@@ -356,7 +393,7 @@ export default function Detail({
                   </div>
                 ))}
                 {c.previousVersions.length > 0 && (
-                  <details>
+                  <details className="task-disclosure">
                     <summary>Earlier proposal versions and objections</summary>
                     {c.previousVersions.map((v, i) => (
                       <article key={i}>
@@ -404,19 +441,20 @@ export default function Detail({
                       ? p.claimRecord.supported
                         ? "Assessed with support"
                         : "Assessed with open claims"
-                      : discoveryStatus(p.state)}{" "}
+                      : discoveryPaperState(p.state)}{" "}
                     · {p.rounds} investigations · {p.versions} manuscript
                     versions · {p.reviewCount ?? 0} final-version reviews
                   </p>
                   <p>{rank?.reason || p.reason}</p>
                   {rank && <p className="task-muted">{rank.uncertainty}</p>}
-                  <button
+                  <Button
+                    size="sm"
                     onClick={(e) => {
                       paperOpener.current = e.currentTarget;
                       if (paper?.candidateId === p.candidateId) {
                         paperSection.current?.scrollIntoView?.({
                           block: "start",
-                          behavior: "smooth",
+                          behavior: scrollBehavior(),
                         });
                         paperHeading.current?.focus({ preventScroll: true });
                         return;
@@ -429,7 +467,7 @@ export default function Detail({
                     }}
                   >
                     Read paper and reviews
-                  </button>
+                  </Button>
                   {p.versions > 0 && (
                     <p>
                       {p.draftDelivered === true
@@ -486,14 +524,14 @@ export default function Detail({
             <>
               <p>{current.manuscript.abstractText}</p>
               <p className="task-muted">
-                Version {current.version} · {current.hash} ·{" "}
+                Version {current.version} ·{" "}
                 {current.reviews.length
                   ? `${current.reviews.length} adversarial reviews`
                   : "Not yet critically reviewed"}
               </p>
               <div className="discovery-reader">
                 <ResearchReaderBoundary>
-                  <Suspense fallback={<p>Opening paper…</p>}>
+                  <Suspense fallback={<Spinner label="Opening paper…" />}>
                     <ReportViewer
                       key={`${paper.candidateId}:${current.version}`}
                       markdown={current.manuscript.markdown}
@@ -502,7 +540,7 @@ export default function Detail({
                   </Suspense>
                 </ResearchReaderBoundary>
               </div>
-              <details>
+              <details className="task-disclosure">
                 <summary>Referee reports and response</summary>
                 {current.reviews.map((r, i) => (
                   <article key={i}>
@@ -525,10 +563,10 @@ export default function Detail({
                   ))}
                 </ul>
               </details>
-              <details>
+              <details className="task-disclosure">
                 <summary>Earlier manuscript versions</summary>
                 {paper.versions.slice(0, -1).map((v) => (
-                  <details key={v.version}>
+                  <details className="task-disclosure" key={v.version}>
                     <summary>
                       Version {v.version} · {v.reviews.length} reviews
                     </summary>
@@ -542,22 +580,40 @@ export default function Detail({
           ) : (
             <p>{paper.reason || "Research is still in progress."}</p>
           )}
-          <details>
+          <details className="task-disclosure">
             <summary>Research and evidence record</summary>
-            <pre className="discovery-manuscript">
-              {JSON.stringify(
-                {
-                  rounds: paper.rounds,
-                  challenges: paper.challenges,
-                  evidence: paper.evidence,
-                },
-                null,
-                2,
-              )}
-            </pre>
+            <h4>Investigation rounds</h4>
+            <RecordView value={paper.rounds} />
+            <h4>Challenges</h4>
+            <RecordView value={paper.challenges} />
+            <h4>Evidence</h4>
+            <RecordView value={Object.values(paper.evidence)} />
           </details>
         </section>
       )}
+      <TechnicalDetails
+        rows={[
+          ["Discovery ID", run.id],
+          ["Conversation ID", run.sourceSessionId],
+          ["Project ID", run.workspaceId],
+        ]}
+        record={{
+          definition: run.definition,
+          phase: run.phase,
+          ...(paper
+            ? {
+                paper: {
+                  candidateId: paper.candidateId,
+                  versions: paper.versions.map((v) => ({
+                    version: v.version,
+                    hash: v.hash,
+                  })),
+                  evidence: paper.evidence,
+                },
+              }
+            : {}),
+        }}
+      />
     </section>
   );
 }

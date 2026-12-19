@@ -438,7 +438,7 @@ fn claim_ids(
 
 pub fn research_ledger(store: &Store, workspace_id: &str) -> WorkbenchResult<ResearchLedger> {
     validate_id("workspace id", workspace_id)?;
-    research_ledger_on(&open_connection(store)?, workspace_id)
+    research_ledger_on(&*open_connection(store)?, workspace_id)
 }
 
 pub(crate) fn research_ledger_on(

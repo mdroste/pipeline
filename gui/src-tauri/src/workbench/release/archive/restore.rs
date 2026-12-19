@@ -1,4 +1,7 @@
 //! Validated research-store restoration and retirement of imported authority.
+//! Restore replaces the whole database, so it refuses a destination holding any
+//! project, conversation (deleted ones included), saved setting or file in
+//! Trash, and says so in the researcher's words (`NOT_EMPTY`).
 
 use super::format::{
     ArchiveManifest, ArchiveReport, ImportArchiveRequest, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES,
@@ -208,17 +211,24 @@ fn remap_execution_paths(
     Ok(())
 }
 
+/// The refusal a researcher sees when the destination already holds data.
+pub(super) const NOT_EMPTY: &str = "This research data folder already has projects, conversations (including deleted ones), saved settings, or files in Trash under Disk use, and restoring a backup would replace them. To restore, open Settings → Data & Storage → Research data folder, choose an empty folder, restart Pipeline, and restore there.";
+
+/// Restore replaces the whole database, so anything a researcher saved here
+/// refuses it: settings such as conversation titles and Dropbox sync, and files
+/// in Trash, whose records the restore would drop. Timing samples are
+/// diagnostics, not research, and do not count.
 fn require_empty(store: &Store) -> WorkbenchResult<()> {
     let current = store.connection()?;
     let occupied: i64 = current
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM workspaces)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM workspace_configs)+(SELECT COUNT(*) FROM presets)+(SELECT COUNT(*) FROM recipe_definitions)+(SELECT COUNT(*) FROM research_evaluations)+(SELECT COUNT(*) FROM performance_samples)",
+            "SELECT (SELECT COUNT(*) FROM workspaces)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM workspace_configs)+(SELECT COUNT(*) FROM presets)+(SELECT COUNT(*) FROM recipe_definitions)+(SELECT COUNT(*) FROM research_evaluations)+(SELECT COUNT(*) FROM preferences)+(SELECT COUNT(*) FROM sync_config)+(SELECT COUNT(*) FROM storage_trash WHERE state='trashed')",
             [],
             |row| row.get(0),
         )
         .map_err(|error| WorkbenchError::storage("Failed to check import collisions", error))?;
     if occupied > 0 {
-        return Err(WorkbenchError::invalid("Import would collide with existing Workspace IDs. Restore into an empty research store."));
+        return Err(WorkbenchError::invalid(NOT_EMPTY));
     }
     Ok(())
 }
@@ -812,6 +822,84 @@ mod tests {
     }
 
     #[test]
+    fn saved_defaults_or_a_deleted_project_refuse_restore_in_product_words() {
+        let root = tempfile::tempdir().unwrap();
+        let defaults = Store::open_at(&root.path().join("defaults")).unwrap();
+        defaults
+            .connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO workspace_configs(scope_key,workspace_id,schema_version,body_json,revision,updated_at) VALUES('global',NULL,1,'{}',1,'now')",
+                [],
+            )
+            .unwrap();
+        let error = require_empty(&defaults).unwrap_err();
+        assert_eq!(error.message, NOT_EMPTY);
+        assert!(error.message.contains("Research data folder"));
+        assert!(!error.message.contains("Workspace"));
+
+        let deleted = Store::open_at(&root.path().join("deleted")).unwrap();
+        let folder = root.path().join("project");
+        std::fs::create_dir(&folder).unwrap();
+        deleted
+            .create_workspace(crate::workbench::store::CreateWorkspaceRequest {
+                name: "Old".into(),
+                root: Some(folder.to_string_lossy().into_owned()),
+                operation_id: "create-old".into(),
+            })
+            .unwrap();
+        deleted
+            .connection()
+            .unwrap()
+            .execute("UPDATE workspaces SET archived_at='now'", [])
+            .unwrap();
+        assert_eq!(require_empty(&deleted).unwrap_err().message, NOT_EMPTY);
+
+        // Settings, a sync connection and files in Trash are replaced too.
+        for (name, statement) in [
+            (
+                "preference",
+                "INSERT INTO preferences(key,value_json,updated_at) VALUES('crossref_contact','\"a@b.org\"','now')",
+            ),
+            (
+                "sync",
+                "INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled) VALUES(1,'/sync','device','Mac',1)",
+            ),
+            (
+                "trash",
+                "INSERT INTO storage_trash(id,category,original_path,trash_path,size_bytes,reason,moved_at,state) VALUES('t','blobs','/a','/b',1,'pruned','now','trashed')",
+            ),
+        ] {
+            let store = Store::open_at(&root.path().join(name)).unwrap();
+            store.connection().unwrap().execute(statement, []).unwrap();
+            assert_eq!(require_empty(&store).unwrap_err().message, NOT_EMPTY, "{name}");
+        }
+        // A Trash item already deleted or restored is only history.
+        let emptied = Store::open_at(&root.path().join("emptied")).unwrap();
+        emptied
+            .connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO storage_trash(id,category,original_path,trash_path,size_bytes,reason,moved_at,state) VALUES('t','blobs','/a','/b',1,'pruned','now','deleted')",
+                [],
+            )
+            .unwrap();
+        require_empty(&emptied).unwrap();
+
+        // Diagnostics alone leave a folder empty.
+        let samples = Store::open_at(&root.path().join("samples")).unwrap();
+        samples
+            .connection()
+            .unwrap()
+            .execute(
+                "INSERT INTO performance_samples VALUES('sample','startup','ms',100,50,1,'{}','now')",
+                [],
+            )
+            .unwrap();
+        require_empty(&samples).unwrap();
+    }
+
+    #[test]
     fn a_save_during_archive_staging_refuses_restore() {
         let root = tempfile::tempdir().unwrap();
         let source = Store::open_at(&root.path().join("source")).unwrap();
@@ -823,7 +911,7 @@ mod tests {
         let src = source.connection().unwrap();
         let mut dest = target.connection().unwrap();
         let error = reserve_destination(&target, &src, &mut dest).err().unwrap();
-        assert!(error.message.contains("empty research store"));
+        assert_eq!(error.message, NOT_EMPTY);
         assert!(target.session_snapshot(&saved).is_ok());
         assert!(target.session_snapshot(&archived).is_err());
     }

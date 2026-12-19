@@ -32,6 +32,11 @@ pub(super) fn step_output(
     let subtract = |total: u64, fallback: u64| total.saturating_sub(fallback);
     let primary_usage = crate::pipeline::logging::CallUsage {
         input_tokens: subtract(call.usage.input_tokens, fallback_usage.input_tokens),
+        // A maximum cannot be subtracted. Do not assign a fallback peak to the primary.
+        peak_input_tokens: call
+            .usage
+            .peak_input_tokens
+            .filter(|peak| Some(*peak) > fallback_usage.peak_input_tokens),
         output_tokens: subtract(call.usage.output_tokens, fallback_usage.output_tokens),
         cached_input_tokens: subtract(
             call.usage.cached_input_tokens,
@@ -134,14 +139,16 @@ pub(super) fn step_output(
 /// which would also break JSON consumers. The fallback keeps every unit call
 /// record, retains the merge call as `failed_merge` (matching the merge-failure
 /// convention) so its spend stays visible, and takes the retained text's
-/// provider/model provenance from the first unit.
+/// provider/model provenance from the first unit. Returns why each rejected
+/// merge report was replaced, by merge group, so its journal entry says so.
 pub(super) fn enforce_merge_output_schemas(
     app: &crate::emit::EventBus,
     steps: &[&StepConfig],
     unit_outputs: &[StepOutput],
     upstream_outputs: &[StepOutput],
     merged: &mut [StepOutput],
-) {
+) -> std::collections::HashMap<String, String> {
+    let mut rejected = std::collections::HashMap::new();
     let mut fan_out_elements = std::collections::HashMap::new();
     for output in merged {
         // A group replacement (synthesized merge or merge-failure banner
@@ -197,7 +204,10 @@ pub(super) fn enforce_merge_output_schemas(
                     output.raw_text = text;
                     continue;
                 }
-                Err(reason) => reason,
+                Err(reason) => {
+                    rejected.insert(output.step_id.clone(), reason.clone());
+                    reason
+                }
             }
         } else {
             // The merge already failed upstream; its banner concatenation is
@@ -226,6 +236,7 @@ pub(super) fn enforce_merge_output_schemas(
             }
         }
     }
+    rejected
 }
 
 /// A step's dispatch-time output schema, with any live `x-pipeline-schema`

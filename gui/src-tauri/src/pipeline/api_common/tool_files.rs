@@ -147,10 +147,9 @@ pub fn write_file_for_tool(
         }
     }
     if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create directory for {path}: {e}"))?;
-        // A symlinked intermediate directory could redirect the write even
-        // though every component is Normal; canonicalize and re-check.
+        create_parent_dirs(&root, &rel, path)?;
+        // Defense in depth: the walk above followed only links that stay
+        // inside the root, so the parent must still canonicalize inside it.
         let canon_parent = parent
             .canonicalize()
             .map_err(|e| format!("Cannot resolve directory for {path}: {e}"))?;
@@ -183,6 +182,56 @@ pub fn write_file_for_tool(
         content.len(),
         dest.to_string_lossy().replace('\\', "/")
     ))
+}
+
+/// Create the folders of `rel` (relative, only normal components) below the
+/// canonical `root`, one at a time. A symlinked folder on the way is followed
+/// only when it resolves inside the root, and is checked before anything is
+/// created through it, so a link planted inside the root (for example by an
+/// earlier CLI attempt) cannot make even an empty folder appear outside it.
+fn create_parent_dirs(
+    root: &std::path::Path,
+    rel: &std::path::Path,
+    path: &str,
+) -> Result<(), String> {
+    let Some(parent) = rel.parent() else {
+        return Ok(());
+    };
+    let mut current = root.to_path_buf();
+    for component in parent.components() {
+        current.push(component);
+        let meta = match std::fs::symlink_metadata(&current) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                match std::fs::create_dir(&current) {
+                    Ok(()) => continue,
+                    // Created concurrently: inspect what is there now.
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        std::fs::symlink_metadata(&current)
+                            .map_err(|e| format!("Cannot resolve directory for {path}: {e}"))?
+                    }
+                    Err(e) => return Err(format!("Failed to create directory for {path}: {e}")),
+                }
+            }
+            Err(e) => return Err(format!("Cannot resolve directory for {path}: {e}")),
+        };
+        if meta.file_type().is_symlink() {
+            current = current
+                .canonicalize()
+                .map_err(|e| format!("Cannot resolve directory for {path}: {e}"))?;
+            if !current.starts_with(root) {
+                return Err(format!(
+                    "Access denied: {path} resolves outside the artifact directory"
+                ));
+            }
+        }
+        if !current.is_dir() {
+            return Err(format!(
+                "Access denied: {path} passes through a file that is not a folder"
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn read_bytes_limited(path: &std::path::Path, limit: usize) -> Result<Vec<u8>, String> {

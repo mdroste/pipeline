@@ -1,0 +1,41 @@
+/* The file workspace frame: the tree slot beside the main column. */
+.file-workspace,
+.file-source-editor {
+  --file-mono: var(--ui-font-mono);
+}
+.file-workspace {
+  --file-row: 28px;
+  container: file-workspace / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
+}
+.file-workspace-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.file-workspace-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.file-browser-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-width: min(45%, calc(100% - 400px));
+  min-height: 0;
+  min-width: 0;
+}
+.file-browser-slot[hidden] {
+  display: none;
+}

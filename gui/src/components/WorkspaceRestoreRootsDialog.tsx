@@ -1,6 +1,8 @@
 import { displayPath } from "../lib/displayPath";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import Dialog from "../ui/Dialog";
+import { Button, Notice } from "../ui";
 import ReportIssueLink from "./ReportIssueLink";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
@@ -19,22 +21,8 @@ export default function WorkspaceRestoreRootsDialog({
   roots: string[];
   onDone: (mappings: RootMappings | null) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [paths, setPaths] = useState(() => roots.map(() => ""));
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const prior =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => {
-      if (dialog?.open) dialog.close();
-      prior?.focus();
-    };
-  }, []);
 
   const setPath = (index: number, value: string) => {
     setError("");
@@ -49,7 +37,7 @@ export default function WorkspaceRestoreRootsDialog({
       if (typeof picked === "string") setPath(index, picked);
     } catch (cause) {
       setError(
-        `The folder picker could not open: ${workbenchErrorMessage(cause)}`,
+        `Couldn’t open the folder picker: ${workbenchErrorMessage(cause)}`,
       );
     }
   };
@@ -68,77 +56,54 @@ export default function WorkspaceRestoreRootsDialog({
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="restore-roots-title"
-      aria-describedby="restore-roots-description"
-      onCancel={(event) => {
+    <Dialog
+      open
+      onClose={() => onDone(null)}
+      title="Choose project folders"
+      description="Choose each project’s folder on this computer. Leave a field blank to attach a folder later."
+      onSubmit={(event) => {
         event.preventDefault();
-        onDone(null);
+        submit();
       }}
-      className="m-auto w-[min(36rem,calc(100%-2rem))] rounded-xl border border-gray-200 bg-white p-0 text-gray-900 shadow-2xl backdrop:bg-black/45 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
-    >
-      <form
-        method="dialog"
-        className="space-y-4 p-6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <h2 id="restore-roots-title" className="text-lg font-semibold">
-          Choose project folders
-        </h2>
-        <p
-          id="restore-roots-description"
-          className="text-sm leading-6 text-gray-600 dark:text-gray-300"
-        >
-          Choose each project’s folder on this computer. Leave a field blank to
-          attach a folder later.
-        </p>
-        {roots.map((root, index) => (
-          <div key={root} className="space-y-1">
-            <p className="break-all font-mono text-xs text-gray-500">
-              {displayPath(root)}
-            </p>
-            <div className="flex gap-2">
-              <input
-                aria-label={`Folder on this computer for ${displayPath(root)}`}
-                value={paths[index]}
-                onChange={(event) => setPath(index, event.target.value)}
-                placeholder="No linked folder"
-                className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-950"
-              />
-              <button
-                type="button"
-                aria-label={`Choose folder for ${displayPath(root)}`}
-                onClick={() => void choose(index)}
-                className="shrink-0 rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-700"
-              >
-                Choose…
-              </button>
-            </div>
-          </div>
-        ))}
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-            <ReportIssueLink />
-          </p>
-        )}
-        <div className="flex justify-end gap-2 pt-2">
-          <button
-            type="button"
-            onClick={() => onDone(null)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium dark:border-gray-700"
-          >
-            Cancel
-          </button>
-          <button type="submit" className="ui-button ui-button--primary">
+      bodyClassName="space-y-4"
+      footer={
+        <>
+          <Button onClick={() => onDone(null)}>Cancel</Button>
+          <Button type="submit" variant="primary">
             Restore
-          </button>
+          </Button>
+        </>
+      }
+    >
+      {roots.map((root, index) => (
+        <div key={root} className="space-y-1">
+          <p className="break-all font-mono text-ui-meta text-ink-muted">
+            {displayPath(root)}
+          </p>
+          <div className="flex gap-2">
+            <input
+              aria-label={`Folder on this computer for ${displayPath(root)}`}
+              value={paths[index]}
+              onChange={(event) => setPath(index, event.target.value)}
+              placeholder="No linked folder"
+              className="ui-input min-w-0 flex-1"
+            />
+            <Button
+              aria-label={`Choose folder for ${displayPath(root)}`}
+              onClick={() => void choose(index)}
+              className="shrink-0"
+            >
+              Choose…
+            </Button>
+          </div>
         </div>
-      </form>
-    </dialog>
+      ))}
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
+    </Dialog>
   );
 }

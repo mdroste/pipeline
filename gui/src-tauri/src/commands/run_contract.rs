@@ -21,12 +21,12 @@ pub(super) fn save_base_bundle(
     writer: &mut RunWriter,
     bundle: &crate::document_bundle::DocumentBundle,
 ) -> Result<(), String> {
-    writer.add_text(
-        BASE_BUNDLE,
-        "Document before orientation",
-        "document",
-        &bundle.to_json_pretty()?,
-    )
+    save_base_bundle_json(writer, &bundle.to_json_pretty()?)
+}
+
+/// [`save_base_bundle`] for a bundle the caller already serialized.
+pub(super) fn save_base_bundle_json(writer: &mut RunWriter, json: &str) -> Result<(), String> {
+    writer.add_text(BASE_BUNDLE, "Document before orientation", "document", json)
 }
 
 fn digest<T: Serialize>(value: &T) -> Result<String, String> {

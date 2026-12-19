@@ -61,7 +61,37 @@ fn well_formed(value: &str, refused: impl Fn(&str) -> bool) -> WorkbenchResult<(
             "Choose a normalized relative file path outside Git/task metadata",
         ));
     }
+    if let Some(part) = value
+        .split('/')
+        .find(|part| cfg!(windows) && device_name(part))
+    {
+        return Err(WorkbenchError::invalid(format!(
+            "Windows reserves the name {part}. Choose another name."
+        )));
+    }
     Ok(())
+}
+/// Windows opens these names as devices whatever their extension, so a file
+/// made under one directly (as Pipeline's handle-relative creates would) is
+/// one Explorer, Git and most editors cannot open or delete.
+fn device_name(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
 }
 pub(super) fn executable(metadata: &fs::Metadata) -> bool {
     #[cfg(unix)]
@@ -686,6 +716,53 @@ impl SafeRoot {
             Ok(false)
         }
     }
+    /// Whether a file set aside from `path` under `claim` is still there.
+    pub(super) fn claimed(&self, path: &str, claim: &str) -> WorkbenchResult<bool> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            valid_id(claim)?;
+            let (directory, _) = match self.parent(path, false) {
+                Ok(pair) => pair,
+                Err(e) if e.code == "file_missing" => return Ok(false),
+                Err(e) => return Err(e),
+            };
+            let claim = std::ffi::CString::new(format!(".pipeline-apply-{claim}")).map_err(err)?;
+            let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+            if unsafe {
+                libc::fstatat(
+                    directory.as_raw_fd(),
+                    claim.as_ptr(),
+                    metadata.as_mut_ptr(),
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            } == 0
+            {
+                return Ok(true);
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::NotFound {
+                Ok(false)
+            } else {
+                Err(err(error))
+            }
+        }
+        #[cfg(windows)]
+        {
+            valid_id(claim)?;
+            let (directory, _) = match self.windows_parent(path, false) {
+                Ok(pair) => pair,
+                Err(e) if e.code == "file_missing" => return Ok(false),
+                Err(e) => return Err(e),
+            };
+            windows::exists(&directory, &format!(".pipeline-apply-{claim}")).map_err(err)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (path, claim);
+            Ok(false)
+        }
+    }
     pub(super) fn clear_claim(&self, path: &str, claim: &str) -> WorkbenchResult<()> {
         #[cfg(unix)]
         {
@@ -725,6 +802,41 @@ impl SafeRoot {
             Ok(())
         }
     }
+}
+
+#[test]
+fn windows_device_names_are_recognized_whatever_their_case_or_extension() {
+    for name in [
+        "aux",
+        "AUX",
+        "NUL.txt",
+        "con .tex",
+        "Com1",
+        "lpt9.log",
+        "COM¹",
+        "prn.tar.gz",
+    ] {
+        assert!(device_name(name), "{name}");
+    }
+    for name in [
+        "auxiliary",
+        "aux_files",
+        "com10",
+        "lpt0",
+        "console.txt",
+        "nul-results",
+    ] {
+        assert!(!device_name(name), "{name}");
+    }
+    // Only Windows refuses them; elsewhere they are ordinary names.
+    for path in ["aux/notes.md", "NUL.txt", "paper/con.tex"] {
+        assert_eq!(relative(path).is_err(), cfg!(windows), "{path}");
+    }
+    #[cfg(windows)]
+    assert_eq!(
+        relative("aux/notes.md").unwrap_err().message,
+        "Windows reserves the name aux. Choose another name."
+    );
 }
 
 #[cfg(unix)]

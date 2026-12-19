@@ -96,7 +96,8 @@ impl WaveInputs {
         let shared_context = prepare_selected_shared_context(
             app,
             context_cache_enabled,
-            &resolved,
+            step,
+            &mut resolved,
             orientation_value,
             shared_context_pool,
         );
@@ -142,14 +143,19 @@ impl WaveInputs {
             crate::safety::MAX_EXPANDED_PROMPT_BYTES,
             "Parallel artifact context",
         )?;
-        let prompt = if shared_context.is_some() {
-            append_shared_context_note(
+        // Research deliberately receives only selected passages, so do not
+        // claim the entire extraction is present in its shared context.
+        let prompt = match shared_context
+            .as_ref()
+            .filter(|_| crate::findings::review::mode(step) != Some("sources"))
+        {
+            Some(shared) => append_shared_context_note(
                 prompt,
                 resolved.includes_primary_text,
                 resolved.includes_survey,
-            )?
-        } else {
-            prompt
+                shared.compact(),
+            )?,
+            None => prompt,
         };
         let prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
         Ok(PreparedUnit {

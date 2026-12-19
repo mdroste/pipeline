@@ -302,7 +302,25 @@ mod opened_copy_tests {
 /// reaching the webview: validates the path stays inside the run dir,
 /// applies size caps, and never returns raw binary.
 pub fn read_artifact(run_id: &str, rel_path: &str) -> Result<ArtifactContent, String> {
-    let stored = locate_artifact(run_id, rel_path)?;
+    read_artifact_with(run_id, rel_path, true)
+}
+
+/// [`read_artifact`], where `inline: false` leaves an image file's bytes out
+/// of the reply because its viewer streams them. Images kept compressed or as
+/// a page of the retained PDF cannot be streamed and are always inline.
+pub fn read_artifact_with(
+    run_id: &str,
+    rel_path: &str,
+    inline: bool,
+) -> Result<ArtifactContent, String> {
+    read_located_artifact(rel_path, locate_artifact(run_id, rel_path)?, inline)
+}
+
+fn read_located_artifact(
+    rel_path: &str,
+    stored: super::stored::StoredFile,
+    inline: bool,
+) -> Result<ArtifactContent, String> {
     let abs_path = crate::file_viewer::normalize_external_path(&stored.path().to_string_lossy());
     let super::stored::StoredFile::Plain(path) = stored else {
         return read_stored_artifact(rel_path, &stored, abs_path);
@@ -328,7 +346,7 @@ pub fn read_artifact(run_id: &str, rel_path: &str) -> Result<ArtifactContent, St
 
     match kind {
         "image" => {
-            if size > MAX_IMAGE_BYTES {
+            if size > MAX_IMAGE_BYTES || !inline {
                 return Ok(ArtifactContent {
                     kind: kind.into(),
                     bytes: size,
@@ -502,7 +520,13 @@ pub fn read_pdf_artifact_page(
         .prefix("pipeline-pdf-preview-")
         .tempdir()
         .map_err(|error| format!("Could not create PDF preview directory: {error}"))?;
-    let rendered = crate::pipeline::extract::render_pdf_page_preview(&path, temp.path(), page)?;
+    let rendered = crate::pipeline::extract::render_pdf_page_span(
+        &path,
+        temp.path(),
+        page,
+        crate::pipeline::extract::PreviewSpan::WithNext,
+        None,
+    )?;
     use base64::Engine as _;
     let encode_page = |name: &str| -> Result<String, String> {
         let rendered_path = temp.path().join(name);
@@ -552,6 +576,45 @@ pub fn read_page_artifact(run_id: &str, page: u32) -> Result<ArtifactContent, St
 #[cfg(test)]
 mod viewer_tests {
     use super::*;
+
+    #[test]
+    fn a_streamed_image_read_returns_metadata_without_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("figure.png");
+        let png = b"\x89PNG\r\n\x1a\nfixture";
+        fs::write(&path, png).unwrap();
+        let plain = || super::super::stored::StoredFile::Plain(path.clone());
+
+        let inline = read_located_artifact("artifacts/figure.png", plain(), true).unwrap();
+        use base64::Engine as _;
+        assert_eq!(
+            inline.base64.as_deref(),
+            Some(
+                base64::engine::general_purpose::STANDARD
+                    .encode(png)
+                    .as_str()
+            )
+        );
+
+        let streamed = read_located_artifact("artifacts/figure.png", plain(), false).unwrap();
+        assert_eq!(streamed.kind, "image");
+        assert_eq!(streamed.bytes, png.len() as u64);
+        assert_eq!(streamed.base64, None);
+        assert_eq!(streamed.text, None);
+        assert!(!streamed.truncated);
+        assert_eq!(streamed.abs_path, inline.abs_path);
+
+        // Only images change: text is inline either way.
+        let notes = root.path().join("notes.md");
+        fs::write(&notes, "# Notes").unwrap();
+        let text = read_located_artifact(
+            "notes.md",
+            super::super::stored::StoredFile::Plain(notes),
+            false,
+        )
+        .unwrap();
+        assert_eq!(text.text.as_deref(), Some("# Notes"));
+    }
     #[test]
     fn pdf_viewer_accepts_the_manifest_digest_and_rejects_changed_bytes() {
         let root = tempfile::tempdir().unwrap();

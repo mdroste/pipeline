@@ -5,21 +5,30 @@ import {
   type ResearchActivity as Activity,
 } from "../lib/programClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
-import { taskClient } from "../lib/taskClient";
-import type { TaskSummary } from "../lib/taskTypes";
+import { studioClient } from "../lib/studioClient";
+import {
+  automationClient,
+  automationTypeLabel,
+  type AutomationSummary,
+} from "../lib/automationClient";
+import { router } from "../lib/router";
+import { dateTimeLabel } from "../lib/time";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { workStatus, type WorkGroup } from "../lib/workStatus";
 import type { RunSummary } from "../lib/reviewTypes";
 import PageHeader from "../ui/PageHeader";
-import PaneHeader from "../ui/PaneHeader";
 import WorkStatus from "../ui/WorkStatus";
 import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Skeleton from "../ui/Skeleton";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuGroups, MenuItem } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ReportIssueLink from "./ReportIssueLink";
+import { RequestSummary } from "./WorkspaceRequestCard";
 
 const QUEUE_REFRESH_MS = 1000;
 
@@ -33,12 +42,14 @@ interface ActivityRow {
   updated?: number;
   open: () => void;
   stop?: () => Promise<void>;
+  /** Acknowledges a job whose outcome can no longer be known. */
+  dismiss?: () => Promise<void>;
   details?: ReactNode;
 }
 const groups: { key: WorkGroup; label: string }[] = [
   { key: "attention", label: "Needs attention" },
   { key: "running", label: "Running" },
-  { key: "waiting", label: "Scheduled / paused" },
+  { key: "waiting", label: "Waiting or paused" },
   { key: "finished", label: "Recently finished" },
 ];
 
@@ -48,10 +59,12 @@ function ActivityMenuItems({
   item,
   stopping,
   onStop,
+  onDismiss,
 }: {
   item: ActivityRow;
   stopping: boolean;
   onStop: (item: ActivityRow) => void;
+  onDismiss: (item: ActivityRow) => void;
 }) {
   return (
     <MenuGroups
@@ -60,8 +73,11 @@ function ActivityMenuItems({
         [
           item.stop && (
             <MenuItem danger disabled={stopping} onSelect={() => onStop(item)}>
-              {stopping ? "Stopping…" : "Stop turn"}
+              {stopping ? "Stopping…" : "Stop response"}
             </MenuItem>
+          ),
+          item.dismiss && (
+            <MenuItem onSelect={() => onDismiss(item)}>Dismiss</MenuItem>
           ),
         ],
       ]}
@@ -69,23 +85,21 @@ function ActivityMenuItems({
   );
 }
 
+/** The Activity page: what is running, waiting, and recently finished. */
 export default function ResearchActivity({
-  onClose,
   onSession,
   onProject,
   onTasks,
   onReview,
-  asPage = false,
 }: {
-  onClose: () => void;
   onSession: (id: string) => void;
   onProject: (id: string) => void;
   onTasks: (id: string) => void;
   onReview: (id: string) => void;
-  asPage?: boolean;
 }) {
   const [activity, setActivity] = useState<Activity | null>(null);
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  // Every kind of automation: step automations, investigations, discoveries.
+  const [automations, setAutomations] = useState<AutomationSummary[]>([]);
   const [reviews, setReviews] = useState<RunSummary[]>([]);
   const [projects, setProjects] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -101,26 +115,50 @@ export default function ResearchActivity({
     setActionError("");
     void item
       .stop()
-      .catch((e) => setActionError(workbenchErrorMessage(e)))
+      .catch((e) =>
+        setActionError(
+          `Couldn’t stop the response. ${workbenchErrorMessage(e)}`,
+        ),
+      )
       .finally(() => setStopping(null));
+  };
+  // A step automation opens through the app shell; an investigation or a
+  // discovery opens its own detail on the Automations page.
+  const openAutomation = ({ kind, id }: AutomationSummary) => {
+    if (kind === "task") onTasks(id);
+    else
+      void router.navigate(
+        kind === "research"
+          ? { page: "tasks", investigationId: id }
+          : { page: "tasks", discoveryId: id },
+      );
+  };
+  const dismissJob = (item: ActivityRow) => {
+    if (!item.dismiss) return;
+    setActionError("");
+    void item
+      .dismiss()
+      .catch((e) =>
+        setActionError(`Couldn’t dismiss the job. ${workbenchErrorMessage(e)}`),
+      );
   };
   const refresh = async () => {
     const [a, t] = await Promise.allSettled([
       programClient.activity(),
-      taskClient.list(),
+      automationClient.list("active"),
     ]);
     if (a.status === "fulfilled") setActivity(a.value);
-    if (t.status === "fulfilled") setTasks(t.value);
+    if (t.status === "fulfilled") setAutomations(t.value);
     setError(
       [a, t]
         .flatMap((result, i) =>
           result.status === "rejected"
             ? [
-                `${i ? "Automations" : "Conversations and jobs"}: ${workbenchErrorMessage(result.reason)}`,
+                `Couldn’t load ${i ? "automations" : "conversations and jobs"}. ${workbenchErrorMessage(result.reason)}`,
               ]
             : [],
         )
-        .join(" · "),
+        .join(" "),
     );
     setLoading(false);
   };
@@ -140,7 +178,9 @@ export default function ResearchActivity({
         setReviews(next);
         setReviewError("");
       })
-      .catch((e) => setReviewError(`Reviews: ${workbenchErrorMessage(e)}`))
+      .catch((e) =>
+        setReviewError(`Couldn’t load reviews. ${workbenchErrorMessage(e)}`),
+      )
       .finally(() => {
         setReviewsLoading(false);
         read.running = false;
@@ -180,16 +220,11 @@ export default function ResearchActivity({
         refreshReviews();
       }, QUEUE_REFRESH_MS);
     }).catch(() => undefined);
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !asPage) onClose();
-    };
-    window.addEventListener("keydown", key);
     return () => {
       clearInterval(timer);
       clearInterval(reviewTimer);
       window.clearTimeout(queued);
       void queue.then((off) => off?.());
-      window.removeEventListener("keydown", key);
     };
   }, []);
   const rows: ActivityRow[] = [
@@ -211,9 +246,14 @@ export default function ResearchActivity({
             }
           : undefined,
         details: requests.length ? (
-          <pre className="overflow-auto whitespace-pre-wrap text-ui-meta">
-            {JSON.stringify(requests, null, 2)}
-          </pre>
+          <div className="space-y-3">
+            {requests.map((request, index) => (
+              <RequestSummary
+                key={`${request.epoch}:${String(request.requestId ?? index)}`}
+                event={request}
+              />
+            ))}
+          </div>
         ) : undefined,
       };
     }),
@@ -223,10 +263,21 @@ export default function ResearchActivity({
       kind: "Local job",
       state: job.state,
       project: projects[job.workspaceId],
+      reason:
+        job.state === "outcome_unknown"
+          ? "Pipeline closed or lost track of this job before it finished, so its result is unknown. Open the project to inspect what it left, or dismiss it."
+          : undefined,
       open: () => onProject(job.workspaceId),
+      dismiss:
+        job.state === "outcome_unknown"
+          ? async () => {
+              await studioClient.dismiss(job.workspaceId, job.id);
+              await refresh();
+            }
+          : undefined,
       details: (
         <dl className="text-ui-meta">
-          <dt>Adapter</dt>
+          <dt>Tool</dt>
           <dd>{job.adapter}</dd>
           {job.owner && (
             <>
@@ -237,14 +288,15 @@ export default function ResearchActivity({
         </dl>
       ),
     })),
-    ...tasks.map((task): ActivityRow => ({
-      id: `task:${task.id}`,
-      title: task.name,
-      kind: "Automation",
-      state: task.state,
-      reason: task.reason || undefined,
-      updated: task.updatedAt,
-      open: () => onTasks(task.id),
+    ...automations.map((automation): ActivityRow => ({
+      id: `${automation.kind}:${automation.id}`,
+      title: automation.name,
+      kind: `Automation · ${automationTypeLabel(automation)}`,
+      state: automation.state,
+      project: automation.projectName ?? undefined,
+      reason: automation.reason || undefined,
+      updated: automation.updatedAt,
+      open: () => openAutomation(automation),
     })),
     ...reviews.map((review): ActivityRow => ({
       id: `review:${review.run_id}`,
@@ -256,67 +308,77 @@ export default function ResearchActivity({
     })),
   ];
   const ready = !loading && !reviewsLoading;
+  const requests = activity?.pendingRequests.length ?? 0;
+  const researchAttention = activity?.researchAttention ?? 0;
   const failures = [error, reviewError].filter(Boolean);
   return (
-    <aside
-      role={asPage ? undefined : "dialog"}
-      aria-label={asPage ? "All activity" : "Suite activity"}
-      className={
-        asPage
-          ? "ui-page ui-page--index"
-          : "absolute right-0 top-0 z-50 flex h-full w-[min(32rem,95vw)] flex-col overflow-auto border-l border-line bg-surface p-5 shadow-xl"
-      }
-    >
-      {asPage ? (
-        <PageHeader title="All activity" />
-      ) : (
-        <PaneHeader
-          title="Suite activity"
-          actions={
-            <Button autoFocus size="sm" onClick={onClose}>
-              Close
+    <aside aria-label="Activity" className="ui-page ui-page--index">
+      <PageHeader
+        title="Activity"
+        description="What is running, waiting, and recently finished across conversations, reviews, and automations."
+      />
+      {!ready && <Skeleton label="Loading activity…" lines={4} />}
+      {failures.length > 0 && (
+        <Notice
+          tone="error"
+          role="alert"
+          className="mb-4"
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                void refresh();
+                refreshReviews();
+              }}
+            >
+              Retry
             </Button>
           }
-        />
-      )}
-      {!ready && (
-        <p role="status" className="py-4 text-ui-label text-ink-muted">
-          Loading activity…
-        </p>
-      )}
-      {failures.length > 0 && (
-        <div role="alert" className="ui-notice ui-notice--error mb-4">
-          <p>{failures.join(" · ")}</p>
+        >
+          <p>{failures.join(" ")}</p>
           <p className="text-ui-meta">Activity may be incomplete.</p>
-          <Button
-            size="sm"
-            onClick={() => {
-              void refresh();
-              refreshReviews();
-            }}
-          >
-            Retry
-          </Button>
           <ReportIssueLink />
-        </div>
+        </Notice>
       )}
       {actionError && (
-        <p role="alert" className="ui-notice ui-notice--error">
+        <Notice
+          tone="error"
+          role="alert"
+          className="mb-4"
+          onDismiss={() => setActionError("")}
+        >
           {actionError}
-        </p>
+        </Notice>
       )}
-      {!!activity?.pendingRequests.length && (
-        <p className="mb-3 text-ui-label text-warning">
-          {activity.pendingRequests.length} unresolved conversation{" "}
-          {activity.pendingRequests.length === 1 ? "request" : "requests"}
-        </p>
-      )}
-      {!!activity?.researchAttention && (
-        <p className="mb-4 text-ui-label text-warning">
-          {activity.researchAttention} research{" "}
-          {activity.researchAttention === 1 ? "item needs" : "items need"}{" "}
-          attention. Open the project to review.
-        </p>
+      {(requests > 0 || researchAttention > 0) && (
+        <Notice
+          tone="warning"
+          className="mb-4"
+          action={
+            researchAttention > 0 && (
+              <Button
+                size="sm"
+                onClick={() => void router.navigate({ page: "tasks" })}
+              >
+                Open Automations
+              </Button>
+            )
+          }
+        >
+          {requests > 0 && (
+            <p>
+              {requests} conversation{" "}
+              {requests === 1 ? "request is" : "requests are"} waiting for your
+              answer.
+            </p>
+          )}
+          {researchAttention > 0 && (
+            <p>
+              {researchAttention} research{" "}
+              {researchAttention === 1 ? "item needs" : "items need"} attention.
+            </p>
+          )}
+        </Notice>
       )}
       {groups.map((group) => {
         const items = rows.filter(
@@ -355,10 +417,7 @@ export default function ResearchActivity({
                                 item.updated * 1000,
                               ).toISOString()}
                             >
-                              {new Date(item.updated * 1000).toLocaleString(
-                                undefined,
-                                { dateStyle: "medium", timeStyle: "short" },
-                              )}
+                              {dateTimeLabel(item.updated * 1000)}
                             </time>
                           </>
                         )}
@@ -372,12 +431,13 @@ export default function ResearchActivity({
                   >
                     Open
                   </Button>
-                  {item.stop && (
+                  {(item.stop || item.dismiss) && (
                     <WorkspaceMenu label={`Actions for ${item.title}`}>
                       <ActivityMenuItems
                         item={item}
                         stopping={stopping === item.id}
                         onStop={stopTurn}
+                        onDismiss={dismissJob}
                       />
                     </WorkspaceMenu>
                   )}
@@ -396,7 +456,10 @@ export default function ResearchActivity({
                       Details
                     </summary>
                     {item.details}
-                    {item.reason && <p>{item.reason}</p>}
+                    {item.reason &&
+                      workStatus(item.state).group !== "attention" && (
+                        <p>{item.reason}</p>
+                      )}
                   </details>
                 )}
               </article>
@@ -405,9 +468,10 @@ export default function ResearchActivity({
         );
       })}
       {ready && !failures.length && rows.length === 0 && (
-        <p className="ui-page-row text-ui-label text-ink-muted">
-          No activity yet.
-        </p>
+        <EmptyState
+          title="No activity yet."
+          description="Conversations, reviews, and automations appear here while they run."
+        />
       )}
       <ContextMenu
         menu={menu}
@@ -418,6 +482,7 @@ export default function ResearchActivity({
             item={menu.target}
             stopping={stopping === menu.target.id}
             onStop={stopTurn}
+            onDismiss={dismissJob}
           />
         )}
       </ContextMenu>

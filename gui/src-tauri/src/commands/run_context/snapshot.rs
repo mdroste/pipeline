@@ -22,6 +22,25 @@ pub(in crate::commands) struct RunSnapshot {
     pub(in crate::commands) agent_overrides: Option<RunModelOverrides>,
 }
 
+impl RunSnapshot {
+    /// The configuration a launch's plan is built from: its agents filled in
+    /// from Settings and its style examples applied.
+    pub(in crate::commands) fn planning_config(&self) -> PipelineConfig {
+        let mut config = self.config.clone();
+        pipeline_config::apply_agent_defaults(&mut config, &self.settings);
+        crate::pipeline::style_examples::apply(&mut config, self.style_examples.as_deref());
+        config
+    }
+
+    /// The planned schedule a queued launch shows while it runs. Display only:
+    /// a schedule that cannot be planned was refused when it was previewed.
+    pub(in crate::commands) fn planned_stages(
+        &self,
+    ) -> Vec<crate::pipeline::executor::ExecutionPlanStage> {
+        crate::pipeline::executor::execution_plan(&self.planning_config()).unwrap_or_default()
+    }
+}
+
 pub(in crate::commands) fn settings_for_snapshot_fingerprint(
     settings: &crate::settings::Settings,
 ) -> crate::settings::Settings {

@@ -147,7 +147,7 @@ it("does not let one failed model save block Send afterwards", async () => {
   act(() => result.current.persistence.saveSelection("chosen", "high"));
   await waitFor(() =>
     expect(result.current.feedback.error).toContain(
-      "Model selection could not be saved",
+      "Couldn't save the model selection",
     ),
   );
   await open(result, "B");
@@ -236,6 +236,49 @@ it("keeps an unconfirmed send as a draft after the researcher left its conversat
   await open(result, "A");
   expect(result.current.feedback.error).toContain("Delivery is unconfirmed");
   expect(result.current.persistence.draft).toBe("Question");
+  unmount();
+});
+
+it("treats a message the assistant accepted as received even when recording it fails", async () => {
+  const { result, unmount } = await mount();
+  mocks.sendTurn.mockRejectedValueOnce({
+    code: "accepted_turn_bookkeeping_failed",
+    message: "Failed to record the turn.",
+    retryable: false,
+    recovery: "The native turn was accepted.",
+  });
+  mocks.activeTurns.mockResolvedValue([
+    {
+      sessionId: "A",
+      title: "Conversation A",
+      threadId: "thread-A",
+      turnId: "turn-9",
+      epoch: 1,
+      setup: false,
+      runtime: "codex",
+      automated: false,
+      composer: true,
+    },
+  ]);
+  type(result, "Question");
+  // The host saved the draft before sending and never got to clear it.
+  const saved = make("A");
+  saved.session.draft = "Question";
+  mocks.sessionSnapshot.mockResolvedValue(saved);
+  await act(async () => {
+    await result.current.conversation.send();
+  });
+  const error = result.current.feedback.error ?? "";
+  expect(error).toContain("Message received");
+  expect(error).toContain("don’t send it again");
+  expect(error).not.toContain("Delivery is unconfirmed");
+  expect(error).not.toContain("native turn");
+  expect(result.current.persistence.draft).toBe("");
+  // The host's saved draft is cleared too, so reopening can't bring it back.
+  expect(mocks.updateSession).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: "A", draft: "" }),
+  );
+  expect(localStorage.getItem("pipeline.pendingDraft.A")).toBeNull();
   unmount();
 });
 

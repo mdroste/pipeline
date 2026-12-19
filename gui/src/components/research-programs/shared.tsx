@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   operation,
@@ -12,6 +12,8 @@ import {
   type ObjectChoice,
 } from "../../lib/programClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { Button, Select, TextField } from "../../ui";
+import { editStateLabel } from "../project-surface/shared";
 import {
   button,
   input,
@@ -72,28 +74,28 @@ export function ObjectSelect({
   filter?: (o: ObjectChoice) => boolean;
 }) {
   const shown = choices.filter(filter ?? (() => true));
+  const labelId = useId();
   return (
-    <Field label={label}>
-      <select
-        className={input}
-        aria-label={label}
+    <div className="space-y-1 text-ui-label">
+      <span id={labelId} className="block">
+        {label}
+      </span>
+      <Select
+        labelledBy={labelId}
+        className="w-full"
+        placeholder="Choose saved evidence"
         value={value ? key(value) : ""}
-        onChange={(e) =>
+        onChange={(chosen) =>
           onChange(
-            shown.find((o) => key(o.reference) === e.target.value)?.reference ??
-              null,
+            shown.find((o) => key(o.reference) === chosen)?.reference ?? null,
           )
         }
-      >
-        <option value="">Choose saved evidence</option>
-        {shown.map((o) => (
-          <option key={key(o.reference)} value={key(o.reference)}>
-            {o.label} · {o.recordKind ?? o.reference.kind} ·{" "}
-            {o.reference.revision.slice(0, 8)}
-          </option>
-        ))}
-      </select>
-    </Field>
+        options={shown.map((o) => ({
+          value: key(o.reference),
+          label: `${o.label} · ${o.recordKind ?? o.reference.kind} · ${o.reference.revision.slice(0, 8)}`,
+        }))}
+      />
+    </div>
   );
 }
 export function Sources({
@@ -127,12 +129,12 @@ export function Sources({
             {choices.find((c) => key(c.reference) === key(s))?.label ?? s.kind}{" "}
             · {s.revision.slice(0, 8)}
           </button>
-          <button
-            className={button}
+          <Button
+            size="sm"
             onClick={() => onChange(sources.filter((r) => key(r) !== key(s)))}
           >
             Remove
-          </button>
+          </Button>
         </div>
       ))}
     </div>
@@ -179,9 +181,9 @@ export function Artifacts({
       <div className="flex flex-wrap gap-2">
         {artifacts.map((a) => (
           <div key={a.id} className="flex gap-1">
-            <button
+            <Button
+              size="sm"
               disabled={busy}
-              className={button}
               onClick={() =>
                 void run(async () => {
                   setSelected(a.id);
@@ -196,10 +198,10 @@ export function Artifacts({
               }
             >
               Preview {a.extension.toUpperCase()}
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
               disabled={busy}
-              className={button}
               onClick={() =>
                 void run(async () => {
                   const path = await save({
@@ -215,7 +217,7 @@ export function Artifacts({
               }
             >
               Export
-            </button>
+            </Button>
           </div>
         ))}
       </div>
@@ -239,51 +241,43 @@ export function Artifacts({
         ))}
       <details className="space-y-2 text-xs">
         <summary>Add the selected file to a working copy for review</summary>
-        <select
-          className={input}
-          aria-label="Artifact to stage"
+        <Select
+          label="File to add"
+          className="w-full"
+          placeholder="Choose a file"
           value={selected}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          <option value="">Choose artifact</option>
-          {artifacts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.extension.toUpperCase()}
-            </option>
-          ))}
-        </select>
-        <select
-          className={input}
-          aria-label="Publication task copy"
+          onChange={setSelected}
+          options={artifacts.map((a) => ({
+            value: a.id,
+            label: a.extension.toUpperCase(),
+          }))}
+        />
+        <Select
+          label="Publication task copy"
+          className="w-full"
+          placeholder="Choose an open task copy"
           value={checkpoint}
-          onChange={(e) => setCheckpoint(e.target.value)}
-        >
-          <option value="">Choose an open task copy</option>
-          {choices?.checkpoints
+          onChange={setCheckpoint}
+          options={(choices?.checkpoints ?? [])
             .filter((c) => ["isolated", "review"].includes(c.body.state))
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.body.taskId} · {c.body.state}
-              </option>
-            ))}
-        </select>
-        <Field label="Relative destination file">
-          <input
-            className={input}
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="figures/result.pdf"
-          />
-        </Field>
-        <Field label="Current file hash (blank for a new file)">
-          <input
-            className={input}
-            value={expected}
-            onChange={(e) => setExpected(e.target.value)}
-          />
-        </Field>
-        <button
-          className={button}
+            .map((c) => ({
+              value: c.id,
+              label: `${c.body.taskId} · ${editStateLabel(c.body.state)}`,
+            }))}
+        />
+        <TextField
+          label="Relative destination file"
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder="figures/result.pdf"
+        />
+        <TextField
+          label="Current file hash (blank for a new file)"
+          value={expected}
+          onChange={(e) => setExpected(e.target.value)}
+        />
+        <Button
+          size="sm"
           disabled={busy || !selected || !checkpoint || !path}
           onClick={() =>
             void run(async () => {
@@ -297,13 +291,13 @@ export function Artifacts({
               });
               onChanged?.();
               setNotice(
-                "Added to the working copy. Open Review edits to check and accept the change.",
+                "Added to the working copy. Open Assistant edits to check and accept the change.",
               );
             })
           }
         >
-          Stage artifact
-        </button>
+          Add to working copy
+        </Button>
       </details>
       {notice && (
         <p role="status" className={muted}>

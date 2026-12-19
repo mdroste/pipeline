@@ -99,6 +99,11 @@ fn model_cache_prices(model: &str, input_price: f64) -> (f64, f64) {
     }
 }
 
+/// List price per million cached input tokens, used by the preflight estimate.
+pub(crate) fn cached_input_price(model: &str, input_price: f64) -> f64 {
+    model_cache_prices(model, input_price).0
+}
+
 /// Estimated cache-adjusted API list price of a call, or None when the model
 /// is unknown. Cached/cache-write counts partition logical input; they are not
 /// added on top of it.
@@ -242,7 +247,7 @@ fn fmt_reported_activity(
 /// A per-step run summary table (time, model, tokens, estimated cost), or None
 /// when there is nothing worth showing (e.g. a legacy report with no metrics).
 pub(super) fn render_run_summary(report: &PipelineReport, settings: &Settings) -> Option<String> {
-    let outputs = report.outputs();
+    let outputs = report.usage_rows();
     let has_metrics = outputs.iter().any(|o| {
         o.duration_secs > 0
             || o.input_tokens > 0

@@ -150,6 +150,11 @@ pub fn specialist_schema() -> serde_json::Value {
 /// fields rather than a marker so user copies of specialist steps keep their
 /// readable rendering.
 pub fn is_specialist_schema(schema: &serde_json::Value) -> bool {
+    if schema[crate::pipeline::structured::SCHEMA_REFERENCE_KEY]
+        == crate::findings::review::COMMENTS
+    {
+        return true;
+    }
     schema
         .pointer("/properties/findings/items/required")
         .and_then(serde_json::Value::as_array)

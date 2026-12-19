@@ -370,11 +370,11 @@ pub(super) fn names_a_file(template: &str) -> bool {
     let name = template.rsplit('/').next().unwrap_or(template);
     match name.rsplit_once('.') {
         Some((stem, extension)) => {
-            !stem.is_empty()
-                && (1..=7).contains(&extension.len())
+            (1..=7).contains(&extension.len())
                 && extension.bytes().all(|b| b.is_ascii_alphanumeric())
-                // A wildcard alone is no name.
-                && name.chars().any(|c| c != WILD && c != '.')
+                // A wildcard alone is no name, whatever its extension: a
+                // looped `v'.pdf would otherwise stand for every PDF.
+                && stem.chars().any(|c| c != WILD && c != '.')
         }
         None => false,
     }

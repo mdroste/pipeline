@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppearanceSettings } from "./PreferenceSettings";
 import { useAppAppearance } from "../../hooks/useAppAppearance";
@@ -11,6 +11,11 @@ import {
 import { TYPEFACE_OPTIONS } from "../../lib/typefaces";
 import { settingsSearchEntries } from "./search";
 import { makeSettings } from "../../test/settingsFixtures";
+import {
+  chooseOption,
+  selectOptionLabels,
+  selectValue,
+} from "../../test/selectHelpers";
 
 function Appearance() {
   useAppAppearance();
@@ -33,10 +38,14 @@ it("applies and persists all four choices without changing scale or editor prefe
   const user = userEvent.setup();
   const first = render(<Appearance />);
   const select = screen.getByRole("combobox", { name: "Typeface" });
-  expect(select).toHaveValue("inter");
-  expect(within(select).getAllByRole("option")).toHaveLength(4);
-  for (const { value } of TYPEFACE_OPTIONS) {
-    await user.selectOptions(select, value);
+  expect(selectValue(select)).toBe("inter");
+  expect(await selectOptionLabels(user, select)).toHaveLength(4);
+  for (const { value, label } of TYPEFACE_OPTIONS) {
+    await chooseOption(
+      user,
+      select,
+      new RegExp(`^${label.replace(/[+]/g, "\\+")}`),
+    );
     expect(document.documentElement.dataset.typeface).toBe(value);
     expect(readAppPreferences()).toMatchObject({
       typeface: value,
@@ -50,7 +59,7 @@ it("applies and persists all four choices without changing scale or editor prefe
   );
   first.unmount();
   render(<Appearance />);
-  expect(screen.getByRole("combobox", { name: "Typeface" })).toHaveValue(
+  expect(selectValue(screen.getByRole("combobox", { name: "Typeface" }))).toBe(
     "source",
   );
   expect(document.documentElement.dataset.typeface).toBe("source");
@@ -66,14 +75,15 @@ it("retains the active typeface and shows the save failure", async () => {
   vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new Error("full");
   });
-  await user.selectOptions(
+  await chooseOption(
+    user,
     screen.getByRole("combobox", { name: "Typeface" }),
-    "source",
+    /^Source Sans 3/,
   );
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Could not save this preference",
+    "Couldn’t save this preference",
   );
-  expect(screen.getByRole("combobox", { name: "Typeface" })).toHaveValue(
+  expect(selectValue(screen.getByRole("combobox", { name: "Typeface" }))).toBe(
     "ibm-plex-sans",
   );
   expect(document.documentElement.dataset.typeface).toBe("ibm-plex-sans");
@@ -91,7 +101,7 @@ it("finds typefaces by family name and targets the selector", () => {
   expect(entry.value).toBe("Instrument Sans");
   for (const { label } of TYPEFACE_OPTIONS)
     expect(entry.keywords).toContain(label);
-  expect(document.getElementById(entry.target)?.querySelector("select")).toBe(
-    screen.getByRole("combobox", { name: "Typeface" }),
-  );
+  expect(
+    document.getElementById(entry.target)?.querySelector('[role="combobox"]'),
+  ).toBe(screen.getByRole("combobox", { name: "Typeface" }));
 });

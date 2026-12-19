@@ -203,8 +203,21 @@ pub(crate) fn run_profile_process(
                 break (reason.to_string(), None);
             }
         }
-        match child.try_wait() {
-            Ok(Some(status)) => {
+        match crate::process_tree::child_exited(&mut child) {
+            Ok(true) => {
+                // A completed launcher may leave descendants holding inherited
+                // output pipes. Stop its group while the unreaped leader still
+                // holds the group ID, and only then reap it.
+                crate::process_tree::kill_independent_process(pid);
+                let status = match child.wait() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        wait_error = Some(format!(
+                            "Failed while waiting for research execution: {error}"
+                        ));
+                        break ("outcome_unknown".to_string(), None);
+                    }
+                };
                 if let Some((_, reason)) = stop_requested {
                     wrapper_completed_after_stop = waits_for_launcher;
                     break (reason.to_string(), status.code());
@@ -219,7 +232,7 @@ pub(crate) fn run_profile_process(
                     status.code(),
                 );
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Ok(false) => std::thread::sleep(Duration::from_millis(25)),
             Err(error) => {
                 crate::process_tree::kill_independent_process(pid);
                 let _ = child.wait();
@@ -238,9 +251,8 @@ pub(crate) fn run_profile_process(
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .remove(execution_id);
-    // A completed launcher may leave descendants holding inherited output pipes.
-    // Reap this execution's independent group before joining capture threads.
-    crate::process_tree::kill_independent_process(pid);
+    // Every exit from the loop stopped the group before reaping the leader.
+    // Signalling the PID again now could reach a process that reused it.
     crate::process_tree::unregister_independent_child_pid(pid);
     // Even a failed OS cleanup must not strand the execution in a pipe join.
     let stdout_result = stdout_rx.recv_timeout(Duration::from_secs(2)).ok();
@@ -271,4 +283,53 @@ pub(crate) fn run_profile_process(
         process_started: true,
         refused_before_launch: false,
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::types::ExecutionProfile;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_finished_launcher_has_its_leftover_commands_stopped_before_it_is_reaped() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = ExecutionProfile {
+            is_build: false,
+            entrypoint: None,
+            id: "leftover-profile".into(),
+            workspace_id: "leftover-workspace".into(),
+            name: "Leftover".into(),
+            adapter: "command".into(),
+            argv: vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "sleep 30 & printf '%s\\n' \"$!\"; exit 0".into(),
+            ],
+            cwd: temp.path().canonicalize().unwrap().display().to_string(),
+            environment: serde_json::json!({}),
+            inputs: vec![],
+            timeout_seconds: 20,
+            outputs: vec![],
+            tested_at: None,
+            test_status: None,
+            revision: 1,
+        };
+        let launch = super::launch_manifest(&profile).unwrap();
+        let started = Instant::now();
+        let output = super::run_profile_process("leftover-run", &profile, &launch).unwrap();
+        // The background command holds the output pipe open; it must be
+        // stopped so the capture finishes instead of timing out.
+        assert_eq!(output.outcome, "completed");
+        assert_eq!(output.status, Some(0));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let descendant: i32 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while unsafe { libc::kill(descendant, 0) } == 0 {
+            assert!(Instant::now() < deadline, "the leftover command survived");
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
 }

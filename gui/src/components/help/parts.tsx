@@ -9,7 +9,6 @@ import {
 } from "react";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { Icon, type IconName } from "../../ui/icons";
-import { isMac } from "../../lib/platform";
 import type { AppPage } from "../NavRail";
 import type { GetStartedView } from "../../lib/getStarted";
 
@@ -62,7 +61,7 @@ export function Code({ children }: { children: ReactNode }) {
   return <code className="help-code">{children}</code>;
 }
 
-export const MOD = isMac ? "⌘" : "Ctrl";
+export { MOD } from "../app/shortcuts";
 
 /** Keys pressed together, drawn as key caps. */
 export function Keys({ keys }: { keys: string[] }) {
@@ -233,7 +232,7 @@ export function ExternalLink({
             const detail =
               cause instanceof Error ? cause.message : String(cause);
             setError(
-              `Pipeline could not open the link in your browser${detail ? `: ${detail}` : "."} You can copy the address from the link instead.`,
+              `Couldn't open the link in your browser${detail ? `: ${detail}` : "."} You can copy the address from the link instead.`,
             );
           });
         }}

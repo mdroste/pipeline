@@ -389,6 +389,23 @@ export function failRun(
   };
 }
 
+/** What the queue kept of a run whose earlier events this window missed:
+ *  every stage it reported with each reviewer's status and timing, and the
+ *  reviewers it chose. The queue records them by the rules above. */
+function restoreFromQueue(view: RunView, run: QueuedRun): RunView {
+  const stages = view.stageHistory.length === 0 ? (run.stages ?? []) : [];
+  const reviewRouting = view.reviewRouting ?? run.reviewRouting ?? null;
+  if (stages.length === 0 && reviewRouting === view.reviewRouting) return view;
+  if (stages.length === 0) return { ...view, reviewRouting };
+  return {
+    ...view,
+    reviewRouting,
+    stageHistory: stages,
+    stageSequence: stages.length,
+    passTimes: { ...run.passTimes, ...view.passTimes },
+  };
+}
+
 /** Bring a view in line with its queue entry. Covers runs first seen through
  *  the queue (after a window reload, events from before it are gone) and the
  *  terminal transitions that arrive only as queue status. */
@@ -408,7 +425,7 @@ export function syncWithQueue(
       }
       const stage = isStageKind(run.stage) ? stateForStage(run.stage) : null;
       return {
-        ...current,
+        ...restoreFromQueue(current, run),
         runStartedAt: current.runStartedAt ?? run.startedAt,
         state: stage ?? { kind: "extracting" },
       };
@@ -422,10 +439,14 @@ export function syncWithQueue(
             stageHistory: settleStages(current.stageHistory, "done"),
           };
     case "failed":
-      return failRun(current, run.error ?? "The review failed.", run.stage);
+      return failRun(
+        restoreFromQueue(current, run),
+        run.error ?? "The review failed.",
+        run.stage,
+      );
     case "cancelled":
       return failRun(
-        current,
+        restoreFromQueue(current, run),
         run.startedAt === null
           ? "Cancelled before it started."
           : "Review cancelled.",

@@ -218,12 +218,7 @@ pub async fn get_execution_plan(
         input_interpretation.as_deref(),
         diff,
     )?;
-    let mut planning_config = snapshot.config.clone();
-    pipeline_config::apply_agent_defaults(&mut planning_config, &snapshot.settings);
-    crate::pipeline::style_examples::apply(
-        &mut planning_config,
-        snapshot.style_examples.as_deref(),
-    );
+    let planning_config = snapshot.planning_config();
     // Show a design the run would refuse here, before anything is billed.
     if !crate::auto_review::uses_auto_review_contract(&planning_config) {
         crate::pipeline_config::validate_runtime_config(&planning_config)?;
@@ -416,7 +411,12 @@ pub async fn preview_provider_schema(
     schema: serde_json::Value,
 ) -> Result<ProviderSchemaPreview, String> {
     let resolved = crate::pipeline::structured::resolve_schema_reference(&schema)?;
-    let resolved = crate::auto_review::resolve_schema_catalogs(&resolved)?;
+    use crate::findings::review;
+    let resolved = match schema[crate::pipeline::structured::SCHEMA_REFERENCE_KEY].as_str() {
+        Some(review::RANK) => review::decisions_schema(),
+        Some(review::CHECK) => review::check_response(schema[review::MODE].as_str()),
+        _ => crate::auto_review::resolve_schema_catalogs(&resolved)?,
+    };
     let projected = crate::pipeline::structured::provider_schema(&resolved)?;
     let bytes = serde_json::to_vec(&projected)
         .map_err(|error| format!("Failed to serialize provider schema: {error}"))?

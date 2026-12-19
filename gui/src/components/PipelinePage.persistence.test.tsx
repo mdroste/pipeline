@@ -26,8 +26,10 @@ describe("PipelinePage persistence", () => {
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} onOpenGallery={onOpenGallery} />);
 
-    await user.click(await screen.findByRole("button", { name: "Design" }));
-    await user.click(screen.getByRole("menuitem", { name: "Gallery" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Design gallery" }));
 
     expect(onOpenGallery).toHaveBeenCalledOnce();
     expect(
@@ -39,13 +41,17 @@ describe("PipelinePage persistence", () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
-    await screen.findByRole("combobox", { name: "Active review design" });
+    await screen.findByRole("combobox", { name: "Review design" });
 
     dialogMocks.open.mockRejectedValueOnce(new Error("picker unavailable"));
-    await user.click(await screen.findByRole("button", { name: "Design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Import" }));
     await waitFor(() => {
-      expect(notify).toHaveBeenCalledWith("Import failed: picker unavailable");
+      expect(notify).toHaveBeenCalledWith(
+        "Couldn't import. picker unavailable",
+      );
     });
 
     // The backend now owns the save dialog, so an export failure surfaces from
@@ -60,11 +66,13 @@ describe("PipelinePage persistence", () => {
       }
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: /Export design/ }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Export failed: save picker unavailable",
+        "Couldn't export. save picker unavailable",
       );
     });
   });
@@ -83,7 +91,7 @@ describe("PipelinePage persistence", () => {
       if (cmd === "get_pipeline_config") return Promise.resolve(makeConfig());
       if (cmd === "list_profiles") return Promise.resolve(availableProfiles);
       if (cmd === "get_active_profile") return Promise.resolve("deep-review");
-      if (cmd === "switch_profile") return switchResult;
+      if (cmd === "get_profile_config") return switchResult;
       if (cmd === "get_settings")
         return Promise.reject(new Error("not needed"));
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
@@ -91,18 +99,24 @@ describe("PipelinePage persistence", () => {
     render(<PipelinePage onClose={() => {}} />);
 
     const selector = await screen.findByRole("combobox", {
-      name: "Active review design",
+      name: "Review design",
     });
     await user.click(selector);
     await user.click(screen.getByRole("option", { name: "Quick Review" }));
 
     expect(selector).toBeDisabled();
     expect(selector.parentElement).toHaveAttribute("aria-busy", "true");
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
     expect(
-      invoke.mock.calls.filter((call) => call[0] === "switch_profile"),
+      invoke.mock.calls.filter((call) => call[0] === "get_profile_config"),
     ).toHaveLength(1);
+    // Opening a design in the designer leaves New review's design alone.
+    expect(invoke.mock.calls.some((call) => call[0] === "switch_profile")).toBe(
+      false,
+    );
 
     const quickConfig = makeConfig();
     quickConfig.steps[0].label = "Quick Technical";
@@ -136,7 +150,9 @@ describe("PipelinePage persistence", () => {
     );
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Duplicate…" }));
     await user.click(screen.getByRole("button", { name: "Duplicate" }));
     unmount();
@@ -175,30 +191,42 @@ describe("PipelinePage persistence", () => {
       { id: "custom", name: "Custom Review", step_count: 2, builtin: false },
     ];
     let profileLists = 0;
+    let deleted = false;
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "get_pipeline_config") return Promise.resolve(makeConfig());
       if (cmd === "list_profiles") {
         profileLists += 1;
         return Promise.resolve(profileLists === 1 ? customProfiles : remaining);
       }
-      if (cmd === "get_active_profile") return Promise.resolve("custom");
-      if (cmd === "delete_profile") return deleteResult;
-      if (cmd === "switch_profile") return Promise.resolve(makeConfig());
+      if (cmd === "get_active_profile")
+        return Promise.resolve(deleted ? "auto-paper-review" : "custom");
+      if (cmd === "delete_profile")
+        return deleteResult.then(() => {
+          deleted = true;
+        });
+      if (cmd === "get_profile_config") return Promise.resolve(makeConfig());
       if (cmd === "get_settings")
         return Promise.reject(new Error("not needed"));
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
-    render(<PipelinePage onClose={() => {}} />);
+    const onProfileChange = vi.fn();
+    render(
+      <PipelinePage onClose={() => {}} onProfileChange={onProfileChange} />,
+    );
 
     const selector = await screen.findByRole("combobox", {
-      name: "Active review design",
+      name: "Review design",
     });
     expect(selector).toHaveAttribute("data-value", "custom");
-    await user.click(await screen.findByRole("button", { name: "Design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 
     expect(selector).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     expect(
       screen.getByRole("menuitem", { name: "New review design…" }),
     ).toBeDisabled();
@@ -215,9 +243,10 @@ describe("PipelinePage persistence", () => {
       expect(selector).toHaveAttribute("data-value", "auto-paper-review");
     });
     expect(invoke).toHaveBeenCalledWith("delete_profile", { id: "custom" });
-    expect(invoke).toHaveBeenCalledWith("switch_profile", {
+    expect(invoke).toHaveBeenCalledWith("get_profile_config", {
       id: "auto-paper-review",
     });
+    expect(onProfileChange).toHaveBeenCalled();
   });
 
   it("does not mark edits made during a save as persisted", async () => {
@@ -240,7 +269,7 @@ describe("PipelinePage persistence", () => {
 
     await addBlankStep(user, "First custom step");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("button", { name: "Saving..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
 
     await addBlankStep(user, "Second custom step");
     await act(async () => finishSave());
@@ -314,7 +343,7 @@ describe("PipelinePage persistence", () => {
     await user.click(screen.getByRole("button", { name: "Reset to generic" }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Failed to reset the parallel context template: parallel template unavailable",
+        "Couldn't reset the parallel context template. parallel template unavailable",
       );
     });
 
@@ -328,7 +357,7 @@ describe("PipelinePage persistence", () => {
     );
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
-        "Failed to load the default document preparation prompt: orientation prompt unavailable",
+        "Couldn't load the default document preparation prompt. orientation prompt unavailable",
       );
     });
   });

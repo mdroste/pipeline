@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import AgentChips from "./AgentChips";
 import { describeStep } from "./stepSummary";
@@ -15,6 +16,22 @@ it("uses provider names instead of internal ids", () => {
   expect(
     screen.queryByRole("button", { name: "Antigravity" }),
   ).not.toBeInTheDocument();
+});
+
+it("marks the chosen provider and toggles it", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<AgentChips agents={["codex"]} onChange={onChange} />);
+  const chatgpt = screen.getByRole("button", { name: "ChatGPT" });
+  expect(chatgpt).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Claude" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await user.click(chatgpt);
+  expect(onChange).toHaveBeenLastCalledWith([]);
+  await user.click(screen.getByRole("button", { name: "Claude" }));
+  expect(onChange).toHaveBeenLastCalledWith(["claude"]);
 });
 
 it("names providers in the step summary", () => {

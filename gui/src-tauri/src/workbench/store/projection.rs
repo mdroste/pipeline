@@ -57,10 +57,10 @@ fn ensure_projected_turn(
         .execute(
             "INSERT INTO turns (id, binding_id, client_submission_id, provider_turn_id,
                                 instruction_snapshot_id, config_snapshot_id, context_snapshot_id,
-                                state, created_at, updated_at)
+                                model, state, created_at, updated_at)
              SELECT ?1, ?2, COALESCE(prior.client_submission_id, ?3), ?4,
                     prior.instruction_snapshot_id, prior.config_snapshot_id, prior.context_snapshot_id,
-                    'inProgress', ?5, ?5
+                    prior.model, 'inProgress', ?5, ?5
              FROM session_bindings current
              LEFT JOIN turns prior ON prior.id = (
                 SELECT t.id FROM session_bindings b JOIN turns t ON t.binding_id = b.id
@@ -119,8 +119,12 @@ pub(super) fn upsert_projected_item(
     timestamp: &str,
 ) -> WorkbenchResult<()> {
     validate_provider_id("provider item id", provider_item_id)?;
-    let payload = encode_projected_payload(item, "Projected transcript item")?;
     let turn_id = ensure_projected_turn(connection, binding_id, provider_turn_id, timestamp)?;
+    let stamped = with_turn_model(connection, &turn_id, item_kind, item)?;
+    let payload = encode_projected_payload(
+        stamped.as_ref().unwrap_or(item),
+        "Projected transcript item",
+    )?;
     let id = new_id("item")?;
     // A late started copy must not replace a finished item's payload.
     connection
@@ -129,6 +133,63 @@ pub(super) fn upsert_projected_item(
             params![id, binding_id, turn_id, provider_item_id, item_kind, payload, is_final, timestamp],
         )
         .map_err(|error| WorkbenchError::storage("Failed to project transcript item", error))?;
+    Ok(())
+}
+
+/// An answer from a turn that recorded its model carries that model, the way
+/// Claude and API answers do. App Server items never name their model.
+fn with_turn_model(
+    connection: &Connection,
+    turn_id: &str,
+    item_kind: &str,
+    item: &Value,
+) -> WorkbenchResult<Option<Value>> {
+    if item_kind != "agentMessage" || item.get("model").is_some() || !item.is_object() {
+        return Ok(None);
+    }
+    let model: Option<String> = connection
+        .query_row(
+            "SELECT model FROM turns WHERE id = ?1",
+            params![turn_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read the turn's model", error))?
+        .flatten();
+    Ok(model.map(|model| {
+        let mut stamped = item.clone();
+        stamped["model"] = Value::String(model);
+        stamped
+    }))
+}
+
+/// Records the model a ChatGPT turn was sent with, and gives it to the
+/// turn's answers projected before the turn was recorded.
+pub(super) fn record_turn_model_in(
+    connection: &Connection,
+    binding_id: &str,
+    provider_turn_id: &str,
+    model: &str,
+) -> WorkbenchResult<()> {
+    validate_provider_id("provider turn id", provider_turn_id)?;
+    let model = model.trim();
+    if model.is_empty() || model.len() > 200 || model.chars().any(char::is_control) {
+        return Err(WorkbenchError::invalid("Turn model name is invalid"));
+    }
+    connection
+        .execute(
+            "UPDATE turns SET model = ?3 WHERE binding_id = ?1 AND provider_turn_id = ?2",
+            params![binding_id, provider_turn_id, model],
+        )
+        .map_err(|error| WorkbenchError::storage("Failed to record the turn's model", error))?;
+    connection
+        .execute(
+            "UPDATE transcript_items SET payload_json = json_set(payload_json, '$.model', ?3)
+             WHERE item_kind = 'agentMessage' AND json_extract(payload_json, '$.model') IS NULL
+               AND turn_id IN (SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2)",
+            params![binding_id, provider_turn_id, model],
+        )
+        .map_err(|error| WorkbenchError::storage("Failed to name the turn's answers", error))?;
     Ok(())
 }
 

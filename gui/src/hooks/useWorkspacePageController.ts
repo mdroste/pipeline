@@ -19,7 +19,6 @@ import {
   useWorkspaceChrome,
   useWorkspaceChromeSession,
   useWorkspaceSurfacePreference,
-  useWorkspaceChromeEffects,
 } from "./workspace/useWorkspaceChrome";
 import useWorkspaceModelCatalog from "./useWorkspaceModelCatalog";
 import useWorkspaceSessionList, {
@@ -34,11 +33,7 @@ import useWorkspaceTranscript from "./useWorkspaceTranscript";
 import useMessageEntry from "./useMessageEntry";
 import { isWorkspaceDestination } from "../lib/workspaceNavigation";
 import { router } from "../lib/router";
-import {
-  payloadText,
-  roleFor,
-  TRANSCRIPT_WINDOW,
-} from "../lib/workspaceTranscript";
+import { payloadText, roleFor } from "../lib/workspaceTranscript";
 import { deskClient, type ContextItem } from "../lib/deskClient";
 import {
   secondKind,
@@ -102,8 +97,6 @@ export function useWorkspacePageController({
     resetRequest,
     destination,
     setDestinationState,
-    toolPickerOpen,
-    setToolPickerOpen,
     conversationMenuRef,
     assistantRequest,
     setAssistantRequest,
@@ -237,7 +230,15 @@ export function useWorkspacePageController({
     void workspaceClient
       .listWorkspaces(true)
       .then((listed) => {
-        if (!disposed) setWorkspaces(listed.workspaces);
+        if (disposed) return;
+        // A list begun before a rename can finish after the saved record arrives.
+        setWorkspaces((current) => {
+          const byId = new Map(current.map((item) => [item.id, item]));
+          return listed.workspaces.map((item) => {
+            const saved = byId.get(item.id);
+            return saved && saved.revision > item.revision ? saved : item;
+          });
+        });
       })
       .catch((cause) => {
         if (!disposed) setError(workbenchErrorMessage(cause));
@@ -273,9 +274,16 @@ export function useWorkspacePageController({
     );
   }, [loadSessions, workspaceId, resolving]);
 
+  // The sidebar switches projects in place. Reveal the new desk only after
+  // it mounts, so an assistant-only layout cannot hide the requested Overview.
+  const selectedProject = useRef<string | null>(null);
   useEffect(() => {
     writeOptionalPreference("pipeline.workspace.workspaceId", workspaceId);
-  }, [workspaceId]);
+    if (workspaceId && selectedProject.current === workspaceId) {
+      selectedProject.current = null;
+      setProjectRequest((request) => request + 1);
+    }
+  }, [workspaceId, setProjectRequest]);
 
   useEffect(() => {
     writeOptionalPreference("pipeline.workspace.sessionId", sessionId);
@@ -313,7 +321,7 @@ export function useWorkspacePageController({
   useEffect(
     () =>
       conversation.reconcileSelection(() => {
-        setTranscriptPage(0);
+        showLatestWindow();
         setSelectedMessage(null);
         setJumpTarget(null);
         followLatestRef.current = true;
@@ -343,6 +351,16 @@ export function useWorkspacePageController({
       const generation = ++navigationGeneration.current;
       await saveCurrentDraft();
       if (generation !== navigationGeneration.current) return;
+      if (id) {
+        clearDeskObjects(id);
+        setDestinationState({ workspaceId: id, tab: "overview" });
+        if (id === workspaceId)
+          appEvents.emit("workspace-destination", {
+            workspaceId: id,
+            tab: "overview",
+          });
+        else selectedProject.current = id;
+      }
       if (id !== workspaceId) {
         setSnapshot(null);
         setSessionId(null);
@@ -353,7 +371,7 @@ export function useWorkspacePageController({
       setSurface(id ? "project" : "chat");
       setInspector(null);
     },
-    [harnessEditor, saveCurrentDraft, workspaceId],
+    [harnessEditor, saveCurrentDraft, workspaceId, setDestinationState],
   );
 
   // Opening the selected conversation again changes no state, so nothing else
@@ -542,6 +560,13 @@ export function useWorkspacePageController({
       setWorkspaces((old) => [next, ...old.filter((w) => w.id !== next.id)]),
     [],
   );
+  useEffect(
+    () =>
+      appEvents.on("projects-changed", ({ updated }) => {
+        if (updated) updateProjectWorkspace(updated);
+      }),
+    [updateProjectWorkspace],
+  );
 
   const sessionMutations = useWorkspaceSessionMutations({
     workspaceId,
@@ -590,7 +615,9 @@ export function useWorkspacePageController({
     renderedItems,
     transcriptStart,
     transcriptEnd,
-    setTranscriptPage,
+    showLatest: showLatestWindow,
+    showNewer,
+    showAround,
     loadEarlier,
     loadingEarlier,
   } = useWorkspaceTranscript(snapshot, setSnapshot, setError);
@@ -621,7 +648,7 @@ export function useWorkspacePageController({
       followLatestRef,
       setSelectedMessage,
       setJumpTarget,
-      setTranscriptPage,
+      showLatest: showLatestWindow,
     },
   );
   const send = (options?: SendOptions) => {
@@ -706,9 +733,7 @@ export function useWorkspacePageController({
     const index = allRenderedItems.findIndex((item) => item.id === id);
     if (index < 0) return;
     followLatestRef.current = false;
-    setTranscriptPage(
-      Math.floor((allRenderedItems.length - 1 - index) / TRANSCRIPT_WINDOW),
-    );
+    showAround(index);
     setSelectedMessage(id);
     setJumpTarget(id);
   };
@@ -747,7 +772,7 @@ export function useWorkspacePageController({
   }, [jumpTarget, renderedItems]);
   // WorkspaceConversationView keeps the latest message pinned while following.
   const latest = () => {
-    setTranscriptPage(0);
+    showLatestWindow();
     setSelectedMessage(null);
     setJumpTarget(null);
     followLatestRef.current = true;
@@ -879,7 +904,6 @@ export function useWorkspacePageController({
     },
     (cause) => setError(workbenchErrorMessage(cause)),
   );
-  useWorkspaceChromeEffects(chrome, workspaceId, sessionId);
 
   const currentWorkspace =
     workspaces.find((item) => item.id === workspaceId) ?? null;
@@ -888,8 +912,6 @@ export function useWorkspacePageController({
     layout: {
       navigationError: chrome.navigationError,
       clearNavigationError: () => chrome.setNavigationError(null),
-      toolPickerOpen,
-      setToolPickerOpen,
       conversationMenuRef,
     },
     inspector: {
@@ -998,7 +1020,7 @@ export function useWorkspacePageController({
       allRenderedItems,
       transcriptStart,
       transcriptEnd,
-      setTranscriptPage,
+      showNewer,
       loadEarlier,
       loadingEarlier,
       followLatestRef,

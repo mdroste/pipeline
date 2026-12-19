@@ -2,7 +2,8 @@
 //! style examples: one tool-free call on the connection and model new
 //! conversations use, like an automatic title. Nothing is saved here. The
 //! researcher reads the draft beside their own notes and chooses whether to
-//! use it.
+//! use it. `draft_text` also serves passage revisions, whose reply
+//! `passage_replacement` reads however the model wrapped its JSON.
 
 use super::{ensure_event_bridge, RuntimeCommandError};
 use crate::researcher::{self, Passage, MAX_NOTE_BYTES};
@@ -66,12 +67,7 @@ pub(crate) fn sanitize(raw: &str) -> Option<String> {
         .unwrap_or(text);
     let lines = text
         .lines()
-        .map(|line| {
-            line.trim()
-                .trim_start_matches(['-', '*', '•'])
-                .trim_start()
-                .to_string()
-        })
+        .map(|line| without_list_marker(line.trim()).replace("**", ""))
         .collect::<Vec<_>>();
     let mut notes = lines.join("\n");
     while notes.contains("\n\n\n") {
@@ -92,6 +88,58 @@ pub(crate) fn sanitize(raw: &str) -> Option<String> {
         .unwrap_or(end);
     let notes = cut[..end].trim();
     (!notes.is_empty()).then(|| notes.to_string())
+}
+
+/// A list marker is a dash or star followed by a space, or a bullet. A star
+/// that opens bold text (`**Voice:**`) is part of the line, not a marker.
+fn without_list_marker(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix('•') {
+        return rest.trim_start();
+    }
+    for marker in ['-', '*'] {
+        if let Some(rest) = line.strip_prefix(marker) {
+            if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+                return rest.trim_start();
+            }
+        }
+    }
+    line
+}
+
+/// The `replacement` a passage-revision reply carries: the whole reply as
+/// JSON, a fenced block in it (tagged or not), or the first JSON object in
+/// surrounding prose. `None` when none holds a usable replacement.
+pub(crate) fn passage_replacement(reply: &str) -> Option<String> {
+    let usable = |value: Value| {
+        value["replacement"]
+            .as_str()
+            .filter(|text| text.len() <= 64_000 && !text.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let reply = reply.trim();
+    if let Ok(value) = serde_json::from_str::<Value>(reply) {
+        return usable(value);
+    }
+    if let Some((_, after)) = reply.split_once("```") {
+        // The opening fence's line may name a language; the block starts below it.
+        let body = after.split_once('\n').map_or("", |(_, body)| body);
+        if let Some((block, _)) = body.split_once("```") {
+            if let Some(found) = serde_json::from_str::<Value>(block.trim())
+                .ok()
+                .and_then(usable)
+            {
+                return Some(found);
+            }
+        }
+    }
+    // A few candidates at most: each attempt parses from that brace onward.
+    reply.match_indices('{').take(8).find_map(|(start, _)| {
+        serde_json::Deserializer::from_str(&reply[start..])
+            .into_iter::<Value>()
+            .next()
+            .and_then(Result::ok)
+            .and_then(usable)
+    })
 }
 
 /// `overrides` are what a new conversation would start with: its connection,
@@ -240,6 +288,39 @@ mod tests {
         );
         assert_eq!(sanitize("  \n```\n```"), None);
         assert_eq!(sanitize(""), None);
+        // Bold labels keep their words and lose only the emphasis.
+        assert_eq!(
+            sanitize("**Voice:** Use the first person.\n- **Hedging:** Rare.\n*Short* openings.")
+                .as_deref(),
+            Some("Voice: Use the first person.\nHedging: Rare.\n*Short* openings.")
+        );
+        assert_eq!(
+            sanitize("-1 is never a marker\n•Bullets go").as_deref(),
+            Some("-1 is never a marker\nBullets go")
+        );
+    }
+
+    #[test]
+    fn a_passage_revision_is_found_in_any_fence_or_in_prose() {
+        let want = Some("We find a 3% rise.".to_string());
+        for reply in [
+            r#"{"replacement":"We find a 3% rise."}"#,
+            "```json\n{\"replacement\":\"We find a 3% rise.\"}\n```",
+            "```\n{\"replacement\":\"We find a 3% rise.\"}\n```",
+            "Here is the revision:\n```JSON\n{\"replacement\":\"We find a 3% rise.\"}\n```\nLet me know.",
+            "Here is the revision: {\"replacement\":\"We find a 3% rise.\"} I kept the number.",
+        ] {
+            assert_eq!(passage_replacement(reply), want, "{reply}");
+        }
+        for reply in [
+            "",
+            "I can't revise this.",
+            r#"{"replacement":"   "}"#,
+            r#"{"text":"We find a 3% rise."}"#,
+            "```\nnot json\n```",
+        ] {
+            assert_eq!(passage_replacement(reply), None, "{reply}");
+        }
     }
 
     #[test]

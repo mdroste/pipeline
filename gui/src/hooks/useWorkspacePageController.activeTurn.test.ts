@@ -762,7 +762,7 @@ it("still leaves a conversation after a model save fails, keeping Send's barrier
   });
   await waitFor(() =>
     expect(result.current.feedback.error).toContain(
-      "Model selection could not be saved",
+      "Couldn't save the model selection",
     ),
   );
   expect(result.current.conversation.model).toBe("");

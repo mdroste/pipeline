@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  describeTrigger,
   intervalUnit,
   scheduledTime,
   schedulePreset,
@@ -37,4 +38,48 @@ it("keeps calendar presets in their selected zone and chooses exact interval uni
   expect(intervalUnit(86400)).toBe(86400);
   expect(intervalUnit(7200)).toBe(3600);
   expect(intervalUnit(5400)).toBe(60);
+});
+it("describes how a trigger repeats in one sentence", () => {
+  const nine = new Date(2000, 0, 1, 9, 0).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const calendar = (weekdays: number[]) =>
+    describeTrigger({
+      kind: "calendar",
+      timezone: "America/New_York",
+      hour: 9,
+      minute: 0,
+      weekdays,
+    });
+  expect(calendar([0, 1, 2, 3, 4])).toBe(
+    `Every weekday at ${nine} (America/New_York)`,
+  );
+  expect(calendar([0])).toBe(`Every Monday at ${nine} (America/New_York)`);
+  expect(calendar([4, 0, 2])).toBe(
+    `Every Monday, Wednesday and Friday at ${nine} (America/New_York)`,
+  );
+  expect(calendar([0, 1, 2, 3, 4, 5, 6])).toMatch(/^Every day at /);
+  expect(describeTrigger({ kind: "interval", seconds: 21600, anchor: 0 })).toBe(
+    "Every 6 hours",
+  );
+  expect(describeTrigger({ kind: "interval", seconds: 86400, anchor: 0 })).toBe(
+    "Every day",
+  );
+  expect(describeTrigger({ kind: "now" })).toBe("Once, when you start it");
+  const later = new Date();
+  later.setHours(9, 0, 0, 0);
+  expect(
+    describeTrigger({ kind: "once", at: Math.floor(later.getTime() / 1000) }),
+  ).toMatch(new RegExp(`^Once on .+ at ${nine}$`));
+  expect(
+    describeTrigger(
+      {
+        kind: "event",
+        on: { event: "build", outcome: "any" },
+        settleSeconds: 60,
+      },
+      "Port Harlan",
+    ),
+  ).toBe("After each build in Port Harlan");
 });

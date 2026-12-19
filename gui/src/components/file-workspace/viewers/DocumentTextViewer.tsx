@@ -6,6 +6,8 @@ import type {
 } from "../../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import ReportIssueLink from "../../ReportIssueLink";
+import Notice from "../../../ui/Notice";
+import Spinner from "../../../ui/Spinner";
 
 export default function DocumentTextViewer({
   adapter,
@@ -23,12 +25,14 @@ export default function DocumentTextViewer({
     setDocument(null);
     setError("");
     if (!adapter.documentText) {
-      setError("This document cannot be read here. Open it externally.");
+      setError("This document can't be read here. Open it externally.");
       return;
     }
     adapter.documentText(path).then(
       (value) => live && setDocument(value),
-      (e) => live && setError(workbenchErrorMessage(e)),
+      (e) =>
+        live &&
+        setError(`Couldn't read this document. ${workbenchErrorMessage(e)}`),
     );
     return () => {
       live = false;
@@ -36,12 +40,12 @@ export default function DocumentTextViewer({
   }, [adapter, path, version]);
   if (error)
     return (
-      <p role="alert" className="file-error">
+      <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
-  if (!document) return <p className="file-status">Reading document…</p>;
+  if (!document) return <Spinner label="Reading document…" />;
   return (
     <div className="file-document">
       <p role="note" className="file-status">

@@ -197,6 +197,25 @@ pub fn studio_mutate(store: &Store, request: StudioMutation) -> WorkbenchResult<
         super::operations::Begin::Started(receipt) => receipt,
     };
     let ws = &request.workspace_id;
+    // These read an edit's copy before writing to it, so a save the app
+    // stopped during is put right first.
+    if let StudioAction::CreateFile {
+        checkpoint_id: Some(cp),
+        ..
+    }
+    | StudioAction::SaveText {
+        checkpoint_id: Some(cp),
+        ..
+    }
+    | StudioAction::GenerateValues {
+        checkpoint_id: cp, ..
+    }
+    | StudioAction::PromoteTheory {
+        checkpoint_id: cp, ..
+    } = &request.action
+    {
+        tasks::recover_saves(store, ws, cp)?;
+    }
     let value = match request.action {
         StudioAction::SaveConnection {
             expected_revision,
@@ -618,6 +637,7 @@ pub fn stage_publication_files(
     let task_root = session_task_root(store, ws, checkpoint)?;
     // Capture below refuses a copy with a job in it, so refuse before writing.
     research::jobs::ensure_copy_free(ws, &task_root)?;
+    tasks::recover_saves(store, ws, checkpoint)?;
     let root = files::SafeRoot::open(&task_root)?;
     for (path, expected, bytes) in &files_to_write {
         files::relative(path)?;
@@ -642,12 +662,17 @@ pub fn stage_publication_files(
     let mut staged = Vec::new();
     for (path, expected, bytes) in files_to_write {
         if root.optional_read(&path)?.as_deref() != Some(bytes.as_slice()) {
-            let claim = id("publication")?;
             // Not a program by the check above, though a volume with invented
-            // permissions shows the bit on every file.
-            let mode = root.executable(&path)?;
-            root.replace(&path, expected.as_deref(), mode, Some(&bytes), mode, &claim)?;
-            root.clear_claim(&path, &claim)?;
+            // permissions shows the bit on every file, which the file keeps.
+            tasks::save_to_copy(
+                store,
+                ws,
+                checkpoint,
+                &root,
+                &path,
+                expected.as_deref(),
+                &bytes,
+            )?;
         }
         staged.push(json!({"path":path,"hash":hash(&bytes)}));
     }

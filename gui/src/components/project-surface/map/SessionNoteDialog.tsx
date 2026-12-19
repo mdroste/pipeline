@@ -7,6 +7,8 @@ import type { JournalDay } from "../../../lib/project-map/journal";
 import { sessionNote } from "../../../lib/project-map/sessionNote";
 import { useProjectEnvironment } from "../../../lib/projectEnvironment";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import Button from "../../../ui/Button";
+import TextField from "../../../ui/TextField";
 import OverviewDialog from "../OverviewDialog";
 import "./ProjectTools.css";
 
@@ -65,25 +67,23 @@ export default function SessionNoteDialog({
           Drafted from this day’s journal. Edit it, add what comes next, and
           save it to Notes as a handoff note for the next session.
         </p>
-        <textarea
-          className="ui-input"
-          aria-label="Session note"
+        <TextField
+          multiline
+          label="Session note"
+          hideLabel
           rows={10}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <div className="flex gap-2">
-          <button
-            type="button"
-            className="ui-button ui-button--primary"
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
             disabled={busy || !text.trim()}
             onClick={() => void save()}
           >
             Save to Notes
-          </button>
-          <button type="button" className="ui-button" onClick={onClose}>
-            Cancel
-          </button>
+          </Button>
         </div>
       </div>
     </OverviewDialog>

@@ -92,7 +92,10 @@ describe("updateStepPhase", () => {
     );
     expect(confirmDialog).toHaveBeenCalledWith(
       expect.stringContaining("reads results from 1 other step"),
-      { destructive: true },
+      expect.objectContaining({
+        title: "Change when this step runs?",
+        destructive: true,
+      }),
     );
     const updated = result.current.editor.config?.steps[1];
     expect(updated?.phase).toBe("parallel");

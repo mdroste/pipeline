@@ -4,7 +4,15 @@ import type { Side } from "./anchoredPosition";
 
 /**
  * A square button that shows only an icon. Its label is both its accessible
- * name and, unless `tooltip` says otherwise, its tooltip.
+ * name and, unless `tooltip` says otherwise, its tooltip. The focus ring is
+ * the shared one from foundations.css.
+ *
+ * Sizes follow the control heights (.ui-icon-button in foundations.css):
+ * "md" matches ui/Button and ui/Select (36px, 32px when compact), "sm"
+ * matches their small size (30px). Put a 16px icon inside (Icon size="md"),
+ * or 14px in dense metadata rows. The size and color rules have the weight
+ * of one element, so a className utility or a feature stylesheet's class
+ * wins without !important.
  */
 export default function IconButton({
   label,
@@ -30,8 +38,8 @@ export default function IconButton({
         ref={ref}
         type={type}
         aria-label={label}
-        className={`ui-icon-button inline-flex shrink-0 items-center justify-center rounded-ui-sm text-ink-muted transition-colors hover:bg-sunken hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-focus)] disabled:opacity-40 aria-expanded:bg-sunken aria-expanded:text-ink ${
-          size === "sm" ? "h-7 w-7" : "h-8 w-8"
+        className={`ui-icon-button ${
+          size === "sm" ? "ui-icon-button--sm" : ""
         } ${className}`}
         {...rest}
       >

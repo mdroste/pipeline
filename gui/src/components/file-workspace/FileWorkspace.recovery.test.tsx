@@ -305,7 +305,7 @@ it("stops saying Opening when a file can't be read", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Permission denied",
   );
-  expect(await screen.findByText("a.py could not be opened.")).toBeVisible();
+  expect(await screen.findByText("Couldn't open a.py.")).toBeVisible();
   expect(screen.queryByText(/Opening/)).toBeNull();
   expect(screen.getByRole("tab", { name: "a.py" })).toBeVisible();
 });

@@ -40,11 +40,9 @@ describe("ExportControls", () => {
     render(<ExportControls markdown="# report" />);
     expect(screen.getAllByRole("button")).toHaveLength(1);
     await openMenu();
-    expect(
-      screen.getByRole("button", { name: "Save Markdown…" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Markdown…" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Print…" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /Save as PDF…/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "PDF…" })).toBeVisible();
   });
 
   it("saves Markdown without accepting a webview-controlled path", async () => {
@@ -53,11 +51,11 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Save Markdown…" }));
+      .click(screen.getByRole("button", { name: "Markdown…" }));
     const [command, args] = invoke.mock.calls[0];
     expect(command).toBe("save_report_md");
     expect(args.markdown).toBe("# report");
-    expect(args.suggestedName).toMatch(/^PIPELINE_REPORT_.*\.md$/);
+    expect(args.suggestedName).toBe("Pipeline review.md");
     expect(args).not.toHaveProperty("path");
   });
 
@@ -98,9 +96,7 @@ describe("ExportControls", () => {
       />,
     );
     await openMenu();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: /Save as PDF…/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "PDF…" }));
     expect(invoke).toHaveBeenCalledWith("save_report_pdf", {
       request: {
         markdown: "# Full clean report",
@@ -114,7 +110,8 @@ describe("ExportControls", () => {
       "print_report_html",
       expect.anything(),
     );
-    expect(notify).toHaveBeenCalledWith("PDF saved.", "success");
+    expect(await screen.findByText("Saved report.pdf")).toBeVisible();
+    expect(notify).not.toHaveBeenCalled();
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "Show in folder" }));
@@ -127,9 +124,7 @@ describe("ExportControls", () => {
     invoke.mockResolvedValueOnce(null);
     render(<ExportControls markdown="# Report" />);
     await openMenu();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: /Save as PDF…/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "PDF…" }));
     expect(await screen.findByRole("button", { name: "Export" })).toBeEnabled();
     expect(notify).not.toHaveBeenCalled();
     expect(
@@ -151,12 +146,11 @@ describe("ExportControls", () => {
     });
     render(<ExportControls markdown="# Report" />);
     await openMenu();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: /Save as PDF…/ }));
-    expect(
-      screen.getByRole("button", { name: "Creating PDF…" }),
-    ).toBeDisabled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "PDF…" }));
+    // The button keeps its label; the progress shows once, under it.
+    expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Creating PDF…");
+    expect(screen.getAllByText("Creating PDF…")).toHaveLength(1);
     expect(invoke).toHaveBeenLastCalledWith(
       "save_report_pdf",
       expect.any(Object),
@@ -176,7 +170,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Share findings" }));
+      .click(screen.getByRole("radio", { name: "Share findings" }));
     expect(
       screen.getByRole("button", { name: /Shareable report/ }),
     ).toHaveTextContent(
@@ -184,7 +178,7 @@ describe("ExportControls", () => {
     );
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Keep an archive" }));
+      .click(screen.getByRole("radio", { name: "Keep an archive" }));
     expect(
       screen.getByRole("button", { name: /Complete review archive/ }),
     ).toHaveTextContent("Includes private material");
@@ -207,7 +201,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Share findings" }));
+      .click(screen.getByRole("radio", { name: "Share findings" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /Shareable report/ }));
@@ -237,7 +231,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Keep an archive" }));
+      .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /Complete review archive/ }));
@@ -254,7 +248,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Keep an archive" }));
+      .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Custom selection…" }));
@@ -279,7 +273,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Keep an archive" }));
+      .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Custom selection…" }));
@@ -311,7 +305,7 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Share findings" }));
+      .click(screen.getByRole("radio", { name: "Share findings" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /Shareable report/ }));
@@ -329,8 +323,12 @@ describe("ExportControls", () => {
     const trigger = screen.getByRole("button", { name: "Export" });
     await user.click(trigger);
     expect(screen.getByRole("dialog", { name: "Export report" })).toBeVisible();
+    // Focus starts on the first choice and stays inside the dialog.
+    expect(screen.getByRole("radio", { name: "Read or print" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("button", { name: "Read or print" })).toHaveFocus();
+    expect(
+      screen.getByRole("dialog", { name: "Export report" }),
+    ).toContainElement(document.activeElement as HTMLElement);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -340,7 +338,7 @@ describe("ExportControls", () => {
     const user = userEvent.setup();
     render(<ExportControls runId="saved-run" markdown="# report" />);
     await openMenu();
-    await user.click(screen.getByRole("button", { name: "Keep an archive" }));
+    await user.click(screen.getByRole("radio", { name: "Keep an archive" }));
     await user.click(screen.getByRole("button", { name: "Custom selection…" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
@@ -365,22 +363,117 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Keep an archive" }));
+      .click(screen.getByRole("radio", { name: "Keep an archive" }));
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /Complete review archive/ }));
     const card = await screen.findByText(/Complete archive ready/);
     expect(card.closest("[aria-live]")).toHaveClass("absolute");
-    expect(notify).toHaveBeenCalledWith(
-      "Complete archive exported.",
-      "success",
-    );
+    expect(notify).not.toHaveBeenCalled();
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "Dismiss export result" }));
     expect(
       screen.queryByText(/Complete archive ready/),
     ).not.toBeInTheDocument();
+  });
+
+  it("names saved files after the reviewed document", async () => {
+    invoke.mockResolvedValue(null);
+    render(
+      <ExportControls
+        runId="saved-run"
+        markdown="# report"
+        inputPath="/papers/Minimum wage draft.docx"
+      />,
+    );
+    await openMenu();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Markdown…" }));
+    expect(invoke).toHaveBeenCalledWith("save_report_md", {
+      markdown: "# report",
+      suggestedName: "Minimum wage draft review.md",
+    });
+  });
+
+  it("groups the formats and offers only the manuscript copy that matches", async () => {
+    render(
+      <ExportControls
+        runId="saved-run"
+        markdown="# report"
+        inputPath="/papers/draft.pdf"
+        findings={{
+          issues: [
+            { id: "a", title: "A", severity: "high", section: "", body: "" },
+          ],
+          paperOrder: true,
+        }}
+      />,
+    );
+    await openMenu();
+    const groups = screen
+      .getAllByRole("region")
+      .map((group) => group.getAttribute("aria-label"));
+    expect(groups).toEqual(["On your manuscript", "Report", "Findings list"]);
+    expect(
+      screen.getByRole("button", { name: "PDF with highlights…" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Word with comments…" }),
+    ).not.toBeInTheDocument();
+    for (const name of ["PDF…", "Word…", "HTML…", "Markdown…", "Print…"])
+      expect(
+        screen.getByRole("button", { name }),
+      ).toHaveAccessibleDescription();
+    expect(
+      screen.getByText(/quotations from the manuscript and model-written/),
+    ).toBeVisible();
+  });
+
+  it("exports the findings with the notes saved for the report", async () => {
+    invoke.mockImplementation(async (command: string) =>
+      command === "get_annotations"
+        ? JSON.stringify({ b: { status: "", note: "Ask Ana" } })
+        : null,
+    );
+    render(
+      <ExportControls
+        runId="saved-run"
+        markdown="# report"
+        inputPath="/papers/draft.tex"
+        findings={{
+          issues: [
+            {
+              id: "a",
+              title: "First",
+              severity: "low",
+              section: "Data",
+              body: "One.",
+            },
+            {
+              id: "b",
+              title: "Second",
+              severity: "high",
+              section: "Methods",
+              body: "Two.",
+            },
+          ],
+          paperOrder: true,
+        }}
+      />,
+    );
+    await openMenu();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Findings with your notes…" }));
+    const [, args] = invoke.mock.calls.find(
+      ([command]) => command === "save_text_file",
+    )!;
+    expect(args.suggestedName).toBe("draft findings.md");
+    expect(args.content).toContain("## 1. First _(low)_");
+    expect(args.content).toContain("## 2. Second _(high)_");
+    expect(args.content).toContain("> **Note:** Ask Ana");
   });
 
   it("keeps an unsaved core package inside the same menu", async () => {
@@ -396,14 +489,15 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(
-        screen.getByRole("button", { name: "Export current report files…" }),
-      );
+      .click(screen.getByRole("button", { name: "Report files…" }));
     expect(invoke).toHaveBeenCalledWith("save_all_artifacts", {
       dir: "/tmp/core",
       markdown: "# report",
       extractedText: "text",
       report: fakeReport,
     });
+    expect(await screen.findByText("Saved report files")).toBeVisible();
+    expect(screen.getByText("Existing files were not replaced.")).toBeVisible();
+    expect(notify).not.toHaveBeenCalled();
   });
 });

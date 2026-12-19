@@ -7,7 +7,7 @@ It can also [check a project folder](#check-a-project-folder) as the project
 
 ## Find or build the command
 
-Open **Settings → Advanced & About → Command-line tools** and choose **Install
+Open **Settings → Advanced → Command-line tools** and choose **Install
 command**. This installs a small launcher in `~/.pipeline/bin`, using the engine
 and PDF tools in the installed app. No extra download is needed. Settings shows
 commands to try it and add its folder to your terminal's `PATH`. For future

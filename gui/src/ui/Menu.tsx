@@ -3,6 +3,8 @@ import {
   createContext,
   isValidElement,
   useContext,
+  useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -47,7 +49,18 @@ export function Menu({
   closeOnAnchorPress?: boolean;
   children: ReactNode;
 }) {
+  const parent = useContext(MenuContext);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Nested menus use portals. Only the focused menu handles navigation.
+    if (parent) {
+      event.stopPropagation();
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        anchorRef.current?.focus();
+        onClose();
+        return;
+      }
+    }
     moveFocusInList(event, ITEMS, true);
   };
   return (
@@ -71,7 +84,8 @@ export function Menu({
       <MenuContext.Provider
         value={{
           close: () => {
-            anchorRef.current?.focus();
+            if (parent) parent.close();
+            else anchorRef.current?.focus();
             onClose();
           },
         }}
@@ -79,6 +93,50 @@ export function Menu({
         {children}
       </MenuContext.Provider>
     </Popover>
+  );
+}
+
+/** Keep the parent menu open until a choice is made in the child. */
+export function Submenu({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        ref={anchor}
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="ui-dropdown-item flex w-full items-center justify-between text-left text-ink"
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span>{label}</span>
+        <Icon name="chevron-right" className="h-4 w-4" />
+      </button>
+      <Menu
+        open={open}
+        onClose={() => setOpen(false)}
+        label={label}
+        anchorRef={anchor}
+        side="right"
+        align="start"
+      >
+        {children}
+      </Menu>
+    </>
   );
 }
 

@@ -10,7 +10,7 @@ import { projectMapFixture } from "../../../../e2e/projectMapFixture";
 import { resetProjectMaps } from "../../../hooks/useProjectMap";
 import OverviewChecks, { OverviewFolder } from "./OverviewChecks";
 import OverviewExhibits from "./OverviewExhibits";
-import OverviewPaper, { OverviewStatus } from "./OverviewPaper";
+import { OverviewStatus } from "./OverviewPaper";
 import ProjectChecksPage from "./ProjectChecksPage";
 import ProjectExhibits from "./ProjectExhibits";
 
@@ -39,14 +39,9 @@ beforeEach(() => {
   });
 });
 
-it("shows the paper's status and outline, each part a way in", () => {
+it("shows the paper's status, each part a way in", () => {
   const onAction = vi.fn();
-  render(
-    <>
-      <OverviewStatus map={sample.map} onAction={onAction} />
-      <OverviewPaper map={sample.map} onAction={onAction} />
-    </>,
-  );
+  render(<OverviewStatus map={sample.map} onAction={onAction} />);
   const status = screen.getByLabelText("Paper status");
   expect(status).toHaveTextContent(
     "main.tex · built 2 hours ago · 41 pages · 11,840 words",
@@ -57,83 +52,32 @@ it("shows the paper's status and outline, each part a way in", () => {
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "tab", tab: "checks" }),
   );
-
-  const paper = screen.getByRole("region", { name: "Paper" });
-  expect(paper).toHaveTextContent("7 sections, 2 appendices");
-  expect(paper).toHaveTextContent("J. Okafor and A. Rivera");
-  // The abstract is the paper's to show, not the outline's.
-  expect(paper).not.toHaveTextContent("We study how bank credit supply");
-  const row = within(paper).getByRole("row", { name: /Main results/ });
-  expect(row).toHaveTextContent("0.143 no longer matches Table 3");
-  // The outline leaves word counts to the status line.
-  expect(row).not.toHaveTextContent("2,310");
-  fireEvent.click(within(row).getByRole("button", { name: "Main results" }));
-  expect(onAction).toHaveBeenLastCalledWith({
-    kind: "file",
-    label: "Open",
-    location: { path: "paper/results.tex", line: 1 },
-  });
-  // A section names its exhibits in a few words, and lists them on request.
-  expect(row).toHaveTextContent("Figure 2 behind its code");
-  expect(within(paper).queryByRole("list")).not.toBeInTheDocument();
-  const toggle = within(row).getByRole("button", {
-    name: "Tables 2, 3 · Figure 2",
-  });
-  expect(toggle).toHaveAttribute("aria-expanded", "false");
-  fireEvent.click(toggle);
-  expect(toggle).toHaveAttribute("aria-expanded", "true");
-  const list = within(paper).getByRole("list", {
-    name: "Tables and figures in Main results",
-  });
-  expect(within(list).getAllByRole("listitem")).toHaveLength(3);
-  fireEvent.click(
-    within(list).getByRole("button", {
-      name: /Figure 2.*Event study around the shock.*Behind its script/,
-    }),
-  );
-  expect(onAction).toHaveBeenLastCalledWith(
-    expect.objectContaining({ kind: "tab", tab: "exhibits", targetId: "e5" }),
-  );
-  fireEvent.click(toggle);
-  expect(within(paper).queryByRole("list")).not.toBeInTheDocument();
-  // A section with no exhibits has nothing to open.
-  const conclusion = within(paper).getByRole("row", { name: /Conclusion/ });
-  expect(within(conclusion).getAllByRole("button")).toHaveLength(1);
 });
 
-it("shows the contact sheet with each exhibit's state and source", () => {
+it("summarizes the tables and figures that need a look and opens the full list", () => {
   const onAction = vi.fn();
   render(<OverviewExhibits map={sample.map} onAction={onAction} />);
   const card = screen.getByRole("region", { name: "Tables and figures" });
   expect(card).toHaveTextContent(
     "11 in the paper · 3 behind · 2 not found in code",
   );
-  const tiles = within(card).getAllByRole("listitem");
-  expect(tiles).toHaveLength(8);
-  expect(tiles[0]).toHaveTextContent("Table 1");
-  expect(tiles[0]).toHaveTextContent("Current");
-  expect(tiles[0]).toHaveTextContent("02_summary.do:48");
-  // A figure no script writes shows its file instead.
-  expect(tiles[1]).toHaveTextContent("Not in code");
-  expect(tiles[1]).toHaveTextContent("figures/map.png");
-  fireEvent.click(within(tiles[4]).getByRole("button"));
+  const rows = within(card)
+    .getAllByRole("button")
+    .filter((row) => row.textContent !== "See all");
+  // Three rows; the exhibits behind their code are never the ones left out.
+  expect(rows).toHaveLength(3);
+  for (const row of rows) expect(row).toHaveTextContent(/Behind its/);
+  fireEvent.click(rows[0]);
   expect(onAction).toHaveBeenLastCalledWith(
-    expect.objectContaining({ tab: "exhibits", targetId: "e5" }),
+    expect.objectContaining({ tab: "exhibits", targetId: expect.any(String) }),
   );
-  fireEvent.click(screen.getByRole("button", { name: /Ask about the 3/ }));
-  expect(onAction).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      kind: "ask",
-      prompt: expect.stringContaining("Figure 4"),
-    }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "All 11 →" }));
+  fireEvent.click(within(card).getByRole("button", { name: "See all" }));
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "exhibits", targetId: undefined }),
   );
 });
 
-it("lists the checks that need a look first", () => {
+it("summarizes the checks that need a look first", () => {
   const onAction = vi.fn();
   render(
     <OverviewChecks
@@ -142,18 +86,20 @@ it("lists the checks that need a look first", () => {
       onAction={onAction}
     />,
   );
-  const rows = within(
-    screen.getByRole("region", { name: "Checks" }),
-  ).getAllByRole("listitem");
-  expect(rows).toHaveLength(7);
+  const card = screen.getByRole("region", { name: "Checks" });
+  const rows = within(card)
+    .getAllByRole("button")
+    .filter((row) => row.textContent !== "See all");
+  expect(rows).toHaveLength(3);
   expect(rows[0]).toHaveTextContent("References point at labels");
   expect(rows[0]).toHaveTextContent("Needs a look");
-  expect(rows[3]).toHaveTextContent("Paths work on another computer");
-  expect(rows[4]).toHaveTextContent("Holds");
-  expect(screen.getByText("3 more on the Checks tab.")).toBeInTheDocument();
-  fireEvent.click(within(rows[2]).getByRole("button"));
+  fireEvent.click(rows[2]);
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "checks", targetId: "numbers" }),
+  );
+  fireEvent.click(within(card).getByRole("button", { name: "See all" }));
+  expect(onAction).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tab: "checks", targetId: undefined }),
   );
 });
 

@@ -251,3 +251,58 @@ it("keeps errors and actions until dismissed, without duplicating repeats", () =
     restore();
   }
 });
+
+it("turns the message's question into the title when none is given", async () => {
+  const user = userEvent.setup();
+  mount();
+  let answer: Promise<boolean> | undefined;
+  act(() => {
+    answer = confirmDialog(
+      "You have unsaved changes. Leave and discard them?",
+      { destructive: true },
+    );
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Leave and discard them?",
+  });
+  expect(dialog).toHaveAccessibleDescription("You have unsaved changes.");
+  expect(screen.queryByText("Please confirm")).not.toBeInTheDocument();
+  // The destructive button names what it does instead of "Continue".
+  const discard = screen.getByRole("button", { name: "Discard changes" });
+  expect(discard).toHaveClass("ui-button--danger");
+  await user.click(discard);
+  await expect(answer).resolves.toBe(true);
+});
+
+it("keeps a specific title and label, and the red style only when destructive", async () => {
+  mount();
+  act(() => {
+    void confirmDialog("Tools: none.", {
+      title: "Import step “Methods”?",
+      confirmLabel: "Import",
+    });
+  });
+  expect(
+    await screen.findByRole("dialog", { name: "Import step “Methods”?" }),
+  ).toHaveAccessibleDescription("Tools: none.");
+  const confirm = screen.getByRole("button", { name: "Import" });
+  expect(confirm).toHaveClass("ui-button--primary");
+  expect(confirm).not.toHaveClass("ui-button--danger");
+});
+
+it("puts toasts in live regions that exist before the toast", () => {
+  const restore = toastTimers();
+  try {
+    const { container } = mount();
+    const polite = container.querySelector('[aria-live="polite"]');
+    const assertive = container.querySelector('[aria-live="assertive"]');
+    expect(polite).toBeInTheDocument();
+    expect(assertive).toBeInTheDocument();
+    act(() => notify("Copied.", "success"));
+    expect(polite).toContainElement(screen.getByRole("status"));
+    act(() => notify("Couldn't copy the file."));
+    expect(assertive).toContainElement(screen.getByRole("alert"));
+  } finally {
+    restore();
+  }
+});

@@ -20,6 +20,7 @@ import {
 import AssistantsMapDialog from "./AssistantsMapDialog";
 import { SlidesSection, WatchNotice } from "./ChecksExtras";
 import "./ProjectMap.css";
+import Tooltip from "../../../ui/Tooltip";
 
 interface Props {
   workspaceId: string;
@@ -262,19 +263,22 @@ function CheckRow({
         <span className="map-check-detail">{check.detail}</span>
         {expandable ? <Icon name="chevron-right" /> : <span />}
       </button>
-      <button
-        type="button"
-        className="checks-watch"
-        aria-pressed={watched}
-        title={
+      <Tooltip
+        label={
           watched
             ? "Stop watching this check"
             : "Watch this check: Pipeline tells you when it stops holding"
         }
-        onClick={onWatch}
       >
-        {watched ? "Watching" : "Watch"}
-      </button>
+        <button
+          type="button"
+          className="checks-watch"
+          aria-pressed={watched}
+          onClick={onWatch}
+        >
+          {watched ? "Watching" : "Watch"}
+        </button>
+      </Tooltip>
       {expandable && open && (
         <ul className="checks-evidence">
           {check.evidence.map((item, index) => (

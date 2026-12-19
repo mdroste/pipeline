@@ -63,6 +63,16 @@ pub const MAX_HOSTED_WEB_SEARCH_USES: usize = 5;
 /// `extract::pdf::EXTRACTION_MAX_OUTPUT_TOKENS`.
 pub const DEFAULT_STEP_MAX_OUTPUT_TOKENS: u32 = 32_000;
 
+/// A provider refused hosted Web search for this model or account. Search is
+/// never dropped silently, on any transport: the step stops and says what to
+/// change. A retry would be refused the same way, so it is a capability error.
+pub(crate) fn web_search_refused(provider: &str, error: &str) -> String {
+    format!(
+        "{} {provider} does not allow Web search for this model or account. Choose another model or turn off Web search for this step. Provider message: {error}",
+        crate::pipeline::provider_error::API_CAPABILITY_MARKER
+    )
+}
+
 /// Per-provider tool-result media constraints for the tool loop.
 /// `pdf_reads` is false where the transport's tool-result converter discards
 /// PDF content (OpenAI/Google), so `.pdf` Reads fail fast before any bytes

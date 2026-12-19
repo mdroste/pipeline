@@ -46,7 +46,7 @@ pub(super) fn gpu_recognition_support_for(
         return Err("Graphics card recognition requires 64-bit Windows.".to_string());
     }
     if !parser_installed {
-        return Err("Install PaddleOCR-VL 1.8 Full Parser first.".to_string());
+        return Err("Install the Full Parser first.".to_string());
     }
     Ok(())
 }
@@ -586,7 +586,7 @@ mod tests {
             .contains("64-bit Windows"));
         assert!(gpu_recognition_support_for(true, false)
             .unwrap_err()
-            .contains("Install PaddleOCR-VL 1.8 Full Parser first"));
+            .contains("Install the Full Parser first"));
     }
 
     #[test]

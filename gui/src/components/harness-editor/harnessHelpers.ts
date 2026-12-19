@@ -277,7 +277,7 @@ export const ACCESS_ROWS: AccessRow[] = [
     key: "fileMode",
     label: "File changes",
     description:
-      "Review copy prepares a separate copy automatically; accept or discard changes in Review edits. Direct edits supports configured research jobs and undo; general commands can only read project files. Finish reviewing an existing copy before switching.",
+      "Review copy prepares a separate copy automatically; accept or discard changes in Assistant edits. Direct edits supports configured research jobs and undo; general commands can only read project files. Finish reviewing an existing copy before switching.",
     builtIn: "review",
     kind: "select",
     options: [

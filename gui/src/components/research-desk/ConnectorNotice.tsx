@@ -61,7 +61,7 @@ export default function ConnectorNotice({
     <div
       role="note"
       aria-label={`${notice.source} notice`}
-      className="space-y-1 rounded-md border border-gray-200 p-3 dark:border-gray-800"
+      className="space-y-1 rounded-md border border-line p-3"
     >
       {notice.text.map((t) => (
         <p key={t} className={muted}>

@@ -1,4 +1,6 @@
 import type { AdaptiveAgentRange } from "../../lib/autoReview";
+import Button from "../../ui/Button";
+import Select from "../../ui/Select";
 
 type AdaptiveSlotKind = "subject" | "method";
 
@@ -28,34 +30,28 @@ export function AdaptiveAgentsEditorPanel({
         </div>
 
         <div>
-          <label
-            htmlFor="adaptive-agent-count"
+          <span
+            id="adaptive-agent-count-label"
             className="block text-ui-label font-medium text-ink"
           >
             Number of agents
-          </label>
-          <select
+          </span>
+          <Select
             id="adaptive-agent-count"
-            value={count ?? "automatic"}
-            onChange={(event) => {
-              onCountChange(
-                event.target.value === "automatic"
-                  ? null
-                  : Number(event.target.value),
-              );
-            }}
-            className="mt-1.5 block w-full max-w-xs rounded-ui-sm border border-line-strong bg-raised px-3 py-2 text-ui-body text-ink outline-none focus:ring-2 focus:ring-accent-soft"
-          >
-            <option value="automatic">Automatic ({automaticRange})</option>
-            {Array.from(
-              { length: range.totalMax - range.totalMin + 1 },
-              (_, index) => range.totalMin + index,
-            ).map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
+            labelledBy="adaptive-agent-count-label"
+            className="mt-1.5 w-full max-w-xs"
+            value={count === null ? "automatic" : String(count)}
+            onChange={(value) =>
+              onCountChange(value === "automatic" ? null : Number(value))
+            }
+            options={[
+              { value: "automatic", label: `Automatic (${automaticRange})` },
+              ...Array.from(
+                { length: range.totalMax - range.totalMin + 1 },
+                (_, index) => String(range.totalMin + index),
+              ).map((value) => ({ value, label: value })),
+            ]}
+          />
           <p className="mt-1.5 text-ui-meta text-ink-muted">
             Automatic uses the fewest that cover the paper.
           </p>
@@ -109,14 +105,14 @@ function SpecialistRow({
         {min === max ? min : `${min}–${max}`} per paper
       </dd>
       <dd>
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant="quiet"
           onClick={onBrowse}
           aria-label={browseLabel}
-          className="rounded-ui-sm px-2 py-1 text-ui-label font-medium text-accent hover:bg-sunken"
         >
           Browse
-        </button>
+        </Button>
       </dd>
     </div>
   );

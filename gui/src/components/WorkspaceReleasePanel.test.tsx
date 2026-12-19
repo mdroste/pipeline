@@ -76,6 +76,11 @@ it("maps archived project folders in a form instead of a native prompt", async (
   );
   await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalled());
   expect(mocks.confirmDialog.mock.calls[0][0]).toContain("/old/paper-a");
+  // A specific confirm label, never "Continue".
+  expect(mocks.confirmDialog.mock.calls[0][1]).toMatchObject({
+    title: "Restore this research backup?",
+    confirmLabel: "Restore backup",
+  });
 
   mocks.open.mockResolvedValueOnce("/new/paper-a");
   fireEvent.click(

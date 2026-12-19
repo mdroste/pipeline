@@ -4,6 +4,8 @@
 import { useRef, useState, type RefObject } from "react";
 import { Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "../../ui";
 import { Icon } from "../../ui/icons";
+import IconButton from "../../ui/IconButton";
+import Tooltip from "../../ui/Tooltip";
 import type { ConversationProvider } from "../../lib/workspaceProviders";
 import type { Recipient, SecondKind } from "../../lib/secondModel";
 
@@ -79,6 +81,7 @@ export function SecondOpinionButton({
   disabled,
   selected,
   className = "workspace-copy-button",
+  iconOnly = false,
   onMenu,
 }: {
   second: SecondModelView;
@@ -86,6 +89,8 @@ export function SecondOpinionButton({
   /** A passage selected in an answer, to ask about instead of the latest answer. */
   selected?: { itemId: string; passage: string };
   className?: string;
+  /** A small icon button with a tooltip, as in a message's actions. */
+  iconOnly?: boolean;
   /** Told when the choice of model opens and closes. */
   onMenu?: (open: boolean) => void;
 }) {
@@ -100,25 +105,40 @@ export function SecondOpinionButton({
       ? second.askOpinion(selected.itemId, selected.passage)
       : second.askOpinion();
   const what = selected ? "the selected passage" : "this answer";
+  const hint = second.name
+    ? `Ask ${second.name} to check ${what}`
+    : `Ask another model to check ${what}`;
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className={className}
-        disabled={disabled}
-        aria-haspopup={second.name ? undefined : "menu"}
-        aria-expanded={second.name ? undefined : open}
-        title={
-          second.name
-            ? `Ask ${second.name} to check ${what}`
-            : `Ask another model to check ${what}`
-        }
-        onClick={() => (second.name ? ask() : setOpen(!open))}
-      >
-        <Icon name="review" className="h-4 w-4 shrink-0" />
-        <span>Second opinion</span>
-      </button>
+      {iconOnly ? (
+        <IconButton
+          ref={trigger}
+          label="Second opinion"
+          tooltip={hint}
+          size="sm"
+          disabled={disabled}
+          aria-haspopup={second.name ? undefined : "menu"}
+          aria-expanded={second.name ? undefined : open}
+          onClick={() => (second.name ? ask() : setOpen(!open))}
+        >
+          <Icon name="review" className="h-4 w-4" />
+        </IconButton>
+      ) : (
+        <Tooltip label={hint}>
+          <button
+            ref={trigger}
+            type="button"
+            className={className}
+            disabled={disabled}
+            aria-haspopup={second.name ? undefined : "menu"}
+            aria-expanded={second.name ? undefined : open}
+            onClick={() => (second.name ? ask() : setOpen(!open))}
+          >
+            <Icon name="review" className="h-4 w-4 shrink-0" />
+            <span>Second opinion</span>
+          </button>
+        </Tooltip>
+      )}
       <Menu
         open={open}
         onClose={() => setOpen(false)}
@@ -160,14 +180,15 @@ export function RecipientChip({ second }: { second: SecondModelView }) {
   return (
     <div className="workspace-recipient">
       <span>{second.name ? <>To {to}</> : to}</span>
-      <button
-        type="button"
-        aria-label={`Send to ${first} only`}
-        title={`Send to ${first} only`}
-        onClick={() => second.setRecipient(null)}
-      >
-        <Icon name="close" className="h-3 w-3" />
-      </button>
+      <Tooltip label={`Send to ${first} only`}>
+        <button
+          type="button"
+          aria-label={`Send to ${first} only`}
+          onClick={() => second.setRecipient(null)}
+        >
+          <Icon name="close" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -247,20 +268,21 @@ export function AddressButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className="workspace-address-button"
-        aria-label="Address this message"
-        title="Address this message to another model (or type @)"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        data-set={second.recipient ? true : undefined}
-        disabled={disabled}
-        onClick={() => setOpen((value) => !value)}
-      >
-        @
-      </button>
+      <Tooltip label="Address this message to another model (or type @)">
+        <button
+          ref={trigger}
+          type="button"
+          className="workspace-address-button"
+          aria-label="Address this message"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          data-set={second.recipient ? true : undefined}
+          disabled={disabled}
+          onClick={() => setOpen((value) => !value)}
+        >
+          @
+        </button>
+      </Tooltip>
       <Menu
         open={open}
         onClose={() => setOpen(false)}

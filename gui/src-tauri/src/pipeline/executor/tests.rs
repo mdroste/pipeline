@@ -210,6 +210,7 @@ fn out(id: &str, label: &str, text: &str) -> StepOutput {
 
 mod analyzers;
 mod author_note;
+mod grouped_review;
 
 mod artifacts;
 
@@ -224,6 +225,8 @@ mod paper_code;
 mod placeholders;
 
 mod prompts;
+
+mod reuse;
 
 mod schedule;
 

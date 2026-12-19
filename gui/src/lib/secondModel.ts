@@ -18,8 +18,40 @@ export type SecondKind = "opinion" | "independent" | "reply";
 /** Who the next message is for, besides the conversation's own model. */
 export type Recipient = "second" | "both";
 
-/** The name an assistant's messages carry in the transcript. */
+/**
+ * The name an assistant's messages carry, while streaming and once saved: the
+ * model family, as the native history names each speaker for the models
+ * (`workbench/second.rs`, `speaker`). The connection is a setting, not an
+ * author.
+ */
 export function assistantLabel(runtime: unknown): string {
+  switch (runtime) {
+    case "claude":
+    case "claude-code-api":
+    case "anthropic-api":
+      return "Claude";
+    case "openai-api":
+      return "OpenAI";
+    case "google-api":
+      return "Gemini";
+    case "local":
+      return "Local model";
+    default:
+      return "ChatGPT";
+  }
+}
+
+/**
+ * The model that wrote a saved answer, for the note after its author, such as
+ * "Opus" in "Claude · Opus". Empty when the answer did not record one.
+ */
+export function answerModel(payload: Record<string, unknown> | null) {
+  const model = payload?.model;
+  return typeof model === "string" ? model.trim() : "";
+}
+
+/** A connection as a choice: where two connections share a family. */
+function connectionChoiceLabel(runtime: ConversationProvider): string {
   return runtime === "claude" ? "Claude" : providerName(runtime);
 }
 
@@ -68,7 +100,7 @@ export function secondModelChoices(first: ConversationProvider) {
     .filter((provider) => provider.value !== first)
     .map((provider) => ({
       value: provider.value,
-      label: assistantLabel(provider.value),
+      label: connectionChoiceLabel(provider.value),
     }));
 }
 

@@ -21,7 +21,7 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "overview",
     title: "The overview",
-    body: "The overview shows the current manuscript, open findings, and decisions together. The example project has a brief, a conversation, an action item, and a finished review.",
+    body: "The overview leads with one next step, then open items, recent work and the paper's parts. The example project has a brief, a conversation, an action item, and a finished review.",
     target: ".overview-grid",
     next: "Next",
   },
@@ -36,17 +36,17 @@ export const PROJECT_TUTORIAL_STEPS = [
   {
     id: "documents",
     title: "Working set",
-    body: "Read or compare saved versions of the paper here. To edit source files or code, open Files.",
+    body: "Open the paper from its name, or compare saved versions from its menu. To edit source files or code, open Files.",
     target: ".overview-paper",
     next: "Next",
   },
   {
     id: "brief",
     title: "Context",
-    body: "Click Context to see the research question and assumptions behind the Port Harlan study. The assistant uses them in this project's conversations.",
+    body: "Click Edit beside the research question to see the question and assumptions behind the Port Harlan study. The assistant uses them in this project's conversations.",
     target: '[data-project-tour="brief"]',
     interaction: true,
-    prompt: "Click Context",
+    prompt: "Click Edit",
   },
   {
     id: "briefContent",

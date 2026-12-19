@@ -9,7 +9,7 @@ use std::time::Instant;
 
 pub(crate) struct State {
     limits: RunBudget,
-    started: Instant,
+    started: crate::run_scope::paddle::Clock,
     cost: f64,
     completed_calls: u64,
     in_flight: u64,
@@ -21,7 +21,12 @@ impl State {
         // passing the same call-count check before their providers start.
         let calls = (self.completed_calls + self.in_flight)
             .max(crate::pipeline::logging::run_usage().provider_attempts);
-        super::executor::budget::limit_reason(self.limits, self.started, self.cost, calls)
+        super::executor::budget::limit_reason(
+            self.limits,
+            self.started.adjusted_start(),
+            self.cost,
+            calls,
+        )
     }
 }
 
@@ -60,7 +65,7 @@ pub(crate) fn begin(settings: &Settings, started: Instant) -> Guard {
         .unwrap_or_else(|e| e.into_inner())
         .replace(Arc::new(Mutex::new(State {
             limits: RunBudget::from_settings(settings),
-            started,
+            started: crate::run_scope::paddle::Clock::from_start(started),
             cost: 0.0,
             completed_calls: 0,
             in_flight: 0,

@@ -528,15 +528,60 @@ pub fn doi(text: &str) -> Option<String> {
         )
         .expect("valid")
     });
+    let unescaped = unescape_brackets(text);
+    let Some(found) = pattern.captures(&unescaped) else {
+        return doi_cut_after_prefix(&unescaped);
+    };
+    let trimmed = found[1].trim_end_matches(['.', ',', ';', ')', ']', '-']);
+    Some(trimmed.to_ascii_lowercase())
+}
+
+fn unescape_brackets(text: &str) -> String {
     let unescaped = ["&lt;", "%3C", "%3c"]
         .iter()
         .fold(text.to_string(), |text, escaped| text.replace(escaped, "<"));
-    let unescaped = ["&gt;", "%3E", "%3e"]
+    ["&gt;", "%3E", "%3e"]
         .iter()
-        .fold(unescaped, |text, escaped| text.replace(escaped, ">"));
-    let found = pattern.captures(&unescaped)?[1].to_string();
-    let trimmed = found.trim_end_matches(['.', ',', ';', ')', ']']);
-    Some(trimmed.to_ascii_lowercase())
+        .fold(unescaped, |text, escaped| text.replace(escaped, ">"))
+}
+
+/// A DOI broken by a line break right after its prefix, `10.1257/` then
+/// `aer.20141234`. Nothing ends a DOI at the slash, so the two parts join.
+fn doi_cut_after_prefix(text: &str) -> Option<String> {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        Regex::new(r#"(?i)\b(10\.\d{4,9}/)\s+([A-Za-z0-9][^\s"<>{}]*)"#).expect("valid")
+    });
+    let found = pattern.captures(text)?;
+    let joined = format!("{}{}", &found[1], &found[2]);
+    Some(
+        joined
+            .trim_end_matches(['.', ',', ';', ')', ']', '-'])
+            .to_ascii_lowercase(),
+    )
+}
+
+/// The DOI a line break may have cut short: `10.1016/j.jfineco.2019.` then
+/// `03.012`. When the DOI as printed ends in `.`, `/`, `-` or `_` and a word
+/// follows, returns the two joined, for one more lookup.
+pub fn wrapped_doi(text: &str, doi: &str) -> Option<String> {
+    let lower = unescape_brackets(text).to_ascii_lowercase();
+    let rest = &lower[lower.find(doi)? + doi.len()..];
+    let (tail, after) = rest.split_at(rest.find(char::is_whitespace)?);
+    if tail.chars().count() > 1 {
+        return None;
+    }
+    let printed = format!("{doi}{tail}");
+    if !printed.ends_with(['.', '/', '-', '_']) {
+        return None;
+    }
+    let next = after
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(['.', ',', ';', ')', ']']);
+    let continues = next.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !next.contains(['"', '<', '>', '{', '}']);
+    continues.then(|| format!("{printed}{next}"))
 }
 
 /// Whether an entry labels a DOI, as `doi:` or a `doi.org` link, whether or not
@@ -588,18 +633,18 @@ pub fn author_year_title(text: &str) -> Option<&str> {
 pub fn first_family(text: &str) -> Option<String> {
     static INITIALS_FIRST: OnceLock<Regex> = OnceLock::new();
     let initials_first = INITIALS_FIRST.get_or_init(|| {
-        Regex::new(r"^(?:[A-Z]\.\s?-?)+\s*((?:(?:van|von|de|der|da|del|di|le|la)\s+)*[A-Z][A-Za-z'\u{00C0}-\u{024F}\-]+)")
+        Regex::new(r"^(?:[A-Z]\.\s?-?)+\s*((?:(?i:van|von|de|der|den|da|del|della|di|du|le|la|dos|ter|ten)\s+)*[A-Z][A-Za-z'\u{00C0}-\u{024F}\-]+)")
             .expect("valid")
     });
     let text = numbered_marker().replace(text, "");
     let text = text.trim();
-    let clean = |word: &str| {
-        let word = word.trim_matches(|c: char| !c.is_alphabetic());
-        (word.chars().count() >= 2).then(|| word.to_string())
+    let clean = |name: &str| {
+        let name = name.trim_matches(|c: char| !c.is_alphabetic());
+        (name.chars().count() >= 2).then(|| name.to_string())
     };
-    // "D. Card and A. Krueger"
+    // "D. Card and A. Krueger" / "J. Van Reenen"
     if let Some(captures) = initials_first.captures(text) {
-        return captures[1].split_whitespace().last().and_then(clean);
+        return clean(&captures[1]);
     }
     // "Card, David" / "Card D" / "David Card and Alan Krueger" / "van der Berg"
     let author = year_pattern()
@@ -615,13 +660,31 @@ pub fn first_family(text: &str) -> Option<String> {
         })
         .map_or(head, |(name, _)| name);
     let head = head.split(" and ").next().unwrap_or(head).trim();
-    let words: Vec<&str> = head.split_whitespace().collect();
-    let last = words.last()?;
-    let last_is_initials = last.trim_end_matches('.').chars().all(|c| c.is_uppercase())
-        && last.trim_end_matches('.').chars().count() <= 3;
-    if words.len() > 1 && last_is_initials {
-        clean(words[0])
-    } else {
-        clean(last)
+    let mut words: Vec<&str> = head.split_whitespace().collect();
+    // "Lucas Jr." names Lucas.
+    while words.len() > 1
+        && words
+            .last()
+            .is_some_and(|word| super::crossref::name_suffix(word))
+    {
+        words.pop();
     }
+    let initials = |word: &&str| {
+        let word = word.trim_end_matches('.');
+        word.chars().all(|c| c.is_uppercase()) && word.chars().count() <= 3
+    };
+    if words.len() > 1 && words.last().is_some_and(initials) {
+        // "Card D" / "Van Reenen J": the family name comes first.
+        while words.len() > 1 && words.last().is_some_and(initials) {
+            words.pop();
+        }
+        return clean(&words.join(" "));
+    }
+    // "David Card" / "Van Reenen" / "John Van Reenen": the last word, with
+    // any particles written before it.
+    let mut start = words.len().checked_sub(1)?;
+    while start > 0 && super::crossref::name_particle(words[start - 1]) {
+        start -= 1;
+    }
+    clean(&words[start..].join(" "))
 }

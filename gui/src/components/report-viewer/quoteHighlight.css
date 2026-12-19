@@ -1,0 +1,42 @@
+/* A cited quotation in a source: a soft highlighter mark that reads in both
+   themes and stays distinct from find matches and status colors. */
+.report-quote-hit {
+  background: var(--ui-highlight);
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--ui-highlight);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* The quoted passage, above a source that cannot mark it (a page image). */
+.source-quote-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-sunken);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-snug);
+}
+.source-quote-bar q {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ui-text);
+  font-family: var(--ui-font-report);
+  font-size: var(--ui-text-label);
+  quotes: "\201C" "\201D";
+}
+.source-quote-bar strong {
+  flex: none;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+.source-quote-bar span {
+  flex: none;
+  margin-inline-start: auto;
+}

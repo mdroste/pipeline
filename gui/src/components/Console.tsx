@@ -1,4 +1,8 @@
-import IconButton from "../ui/IconButton";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import TextField from "../ui/TextField";
+import Tooltip from "../ui/Tooltip";
 import ResizeHandle from "./ResizeHandle";
 import SegmentedControl from "../ui/SegmentedControl";
 import { Icon } from "../ui/icons";
@@ -8,6 +12,7 @@ import {
   isError,
   hasTokenUsage,
   logText,
+  mixesCalls,
   sessionName,
   summarizeLogs,
   usageDescription,
@@ -41,9 +46,13 @@ interface WindowAnchor {
 
 const MAX_RENDERED_LOG_LINES = 600;
 
-/** The pipeline console: session filter, text search, level filter, timestamps,
- *  per-line copy, jump-to-error, auto-scroll that pauses when scrolled up, and
- *  copy of the visible lines. */
+/** The activity log where the run page is not shown. It matches the run page's
+ *  ActivityLog (review-run/ActivityLog.tsx) in look and words: search, the
+ *  "Show lines" level filter, clock times, copy, and "Jump to newest" once
+ *  the reader scrolls up. It adds what only this view needs: a filter for one
+ *  model call, each call's request and output, token totals, jump-to-error
+ *  and docking. Internally a model call is a log "session"; the screen never
+ *  says so. */
 export default function Console({
   logs,
   usage,
@@ -103,6 +112,12 @@ export default function Console({
   const visibleLogs = useMemo(
     () => filterLogs(logs, activeSession, level, needle),
     [logs, activeSession, level, needle],
+  );
+  // The all-sessions view names each line's call, even once a search narrows
+  // it to one call; a single session's view does not repeat its own name.
+  const labelled = useMemo(
+    () => activeSession === "master" && mixesCalls(logs),
+    [activeSession, logs],
   );
 
   // Following shows the newest lines. Paused, the window stays at its anchor;
@@ -188,8 +203,8 @@ export default function Console({
   }, [visibleLogs, logs, filterKey]);
 
   const visibleText = useCallback(
-    () => logText(visibleLogs, showTimestamps),
-    [visibleLogs, showTimestamps],
+    () => logText(visibleLogs, showTimestamps, labelled),
+    [visibleLogs, showTimestamps, labelled],
   );
 
   const copyText = useCallback(async (text: string) => {
@@ -209,13 +224,13 @@ export default function Console({
     <div
       ref={panelRef}
       data-testid="console-panel"
-      className="console-panel relative flex shrink-0 flex-col border-t border-gray-200 bg-white text-gray-700 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-300"
+      className="console-panel relative flex shrink-0 flex-col border-t border-line bg-surface text-ink"
       data-position={position}
       style={open ? (side ? { width: size } : { height: size }) : undefined}
     >
       {open && (
         <ResizeHandle
-          label="Resize console"
+          label="Resize activity log"
           currentWidth={size}
           defaultWidth={side ? 440 : 240}
           min={min}
@@ -237,18 +252,16 @@ export default function Console({
           <button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
-            className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm font-medium text-gray-700 transition-colors hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300 dark:hover:text-gray-100"
+            className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-sm font-medium text-ink transition-colors hover:text-ink"
           >
             <Icon
               name="chevron-right"
               className={`h-2.5 w-2.5 transition-transform ${open ? "rotate-90" : ""}`}
             />
-            <span>
-              {active ? "Active run console" : "Completed run console"}
-            </span>
+            <span>Activity log</span>
           </button>
           <SegmentedControl
-            label="Console view"
+            label="Log view"
             value={view}
             options={[
               { value: "output", label: "Output" },
@@ -260,56 +273,48 @@ export default function Console({
             }}
           />
           {view === "activity" && sessions.length > 0 && (
-            <select
-              aria-label="Console session"
+            <Select
+              label="Model call"
+              size="sm"
+              className="w-48 max-w-full"
               value={
                 activeSession === "master" ? "master" : String(activeSession)
               }
-              onChange={(e) => {
-                const next =
-                  e.target.value === "master"
-                    ? "master"
-                    : Number(e.target.value);
+              onChange={(value) => {
+                const next = value === "master" ? "master" : Number(value);
                 setSelectedSession(next);
                 if (next !== "master") {
                   setFollow(false);
                   scrollRef.current?.scrollTo?.({ top: 0 });
                 }
               }}
-              className="w-48 max-w-full cursor-pointer truncate rounded-md border border-gray-300 bg-white py-0.5 pl-1.5 pr-6 text-ui-label text-gray-700 focus:outline-none focus:ring-1 focus:ring-gray-400 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-300"
-              title={
-                activeSession === "master"
-                  ? "Show a single model call's log, or all of them"
-                  : sessions.find((s) => s.id === activeSession)?.label
-              }
-            >
-              <option value="master">All sessions ({sessions.length})</option>
-              {sessions.map((s) => (
-                <option
-                  key={s.id}
-                  value={String(s.id)}
-                  title={
-                    s.request
-                      ? `${s.label} · ${s.request.provider_label} ${s.request.transport.toUpperCase()} · ${s.request.model}`
-                      : s.label
-                  }
-                >
-                  {(s.hasError ? "✕ " : "") + sessionName(s.label, s.request)}
-                </option>
-              ))}
-            </select>
+              options={[
+                {
+                  value: "master",
+                  label: `All model calls (${sessions.length})`,
+                },
+                ...sessions.map((s) => ({
+                  value: String(s.id),
+                  label: sessionName(s.label, s.request),
+                  badge: s.hasError ? "Error" : undefined,
+                })),
+              ]}
+            />
           )}
           {open && view === "activity" && (
             <>
-              <input
-                aria-label="Search active run console"
+              <TextField
+                type="search"
+                label="Search activity"
+                hideLabel
+                placeholder="Search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search…"
-                className="ui-input w-28 max-w-full placeholder:text-ink-muted"
+                className="w-36 max-w-full"
+                inputClassName="h-7 text-xs"
               />
               <SegmentedControl
-                label="Console level"
+                label="Show lines"
                 value={level}
                 options={[
                   { value: "all", label: "All" },
@@ -325,47 +330,51 @@ export default function Console({
         {view === "activity" && (
           <div className="ml-auto flex shrink-0 items-center justify-end gap-2 tabular-nums">
             {!open && hasTokenUsage(usage.total) && (
-              <span
-                className="text-gray-500 dark:text-gray-400"
-                title={usageDescription(usage.total)}
-              >
-                {fmtTokens(usage.total.input)} → {fmtTokens(usage.total.output)}{" "}
-                tokens
-              </span>
+              <Tooltip label={usageDescription(usage.total)}>
+                <span className="text-ink-muted" tabIndex={0}>
+                  {fmtTokens(usage.total.input)} →{" "}
+                  {fmtTokens(usage.total.output)} tokens
+                </span>
+              </Tooltip>
             )}
             {errorCount > 0 && (
-              <button
-                onClick={jumpToFirstError}
-                className="cursor-pointer text-danger transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger"
-                title="Scroll to the first error"
-              >
-                {errorCount} {errorCount === 1 ? "error" : "errors"}
-              </button>
+              <Tooltip label="Scroll to the first error">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={jumpToFirstError}
+                  className="text-danger"
+                >
+                  {errorCount} {errorCount === 1 ? "error" : "errors"}
+                </Button>
+              </Tooltip>
             )}
             <span>{visibleLogs.length} lines</span>
             {open && (
-              <IconButton
-                label="Show console timestamps"
-                aria-pressed={showTimestamps}
+              <Button
                 size="sm"
+                variant="quiet"
+                aria-pressed={showTimestamps}
                 onClick={() => setShowTimestamps((v) => !v)}
-                className={showTimestamps ? "ui-selected" : ""}
               >
-                <Icon name="clock" />
-              </IconButton>
+                Times
+              </Button>
             )}
-            <button
-              onClick={copyAll}
-              disabled={visibleLogs.length === 0}
-              className="ui-button ui-button--sm"
-              title={
+            <Tooltip
+              label={
                 activeSession === "master"
                   ? "Copy all shown lines"
-                  : "Copy this session's lines"
+                  : "Copy this model call’s lines"
               }
             >
-              {copied ? "Copied" : "Copy"}
-            </button>
+              <Button
+                size="sm"
+                onClick={copyAll}
+                disabled={visibleLogs.length === 0}
+              >
+                {copied ? "Copied" : "Copy"}
+              </Button>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -374,22 +383,19 @@ export default function Console({
         view === "activity" &&
         stripUsage &&
         hasTokenUsage(stripUsage) && (
-          <div className="shrink-0 border-b border-gray-200 px-3 py-1.5 text-xs dark:border-gray-800">
+          <div className="shrink-0 border-b border-line px-3 py-1.5 text-xs">
             <TokenUsage
               usage={stripUsage}
-              label={activeSession === "master" ? "Run total" : "Tokens"}
+              label={activeSession === "master" ? "Review total" : "Tokens"}
             />
           </div>
         )}
 
       {copyError && (
-        <div
-          role="alert"
-          className="shrink-0 border-b border-danger bg-danger-soft px-4 py-1.5 text-xs text-danger"
-        >
-          {copyError}
+        <Notice tone="error" role="alert" className="mx-3 my-1.5 shrink-0">
+          <p>{copyError}</p>
           <ReportIssueLink />
-        </div>
+        </Notice>
       )}
 
       {open && view === "output" && (
@@ -419,15 +425,23 @@ export default function Console({
           {visibleLogs.length > renderedLogs.length && (
             <div
               role="status"
-              className="mb-1 font-mono text-xs text-gray-400 dark:text-gray-600"
+              className="mb-1 font-mono text-xs text-ink-muted"
             >
               Showing {renderedLogs.length} of {visibleLogs.length} matching
               lines. Copy includes all.
             </div>
           )}
+          {visibleLogs.length === 0 && !activeRequest && (
+            <p className="py-6 text-sm text-ink-muted">
+              {level !== "all" || needle
+                ? "No lines match."
+                : "Nothing logged yet."}
+            </p>
+          )}
           <LogLines
             lines={renderedLogs}
             firstKey={windowStart}
+            labelled={labelled}
             timestamps={showTimestamps}
             copyText={copyText}
             allText={visibleText}
@@ -435,15 +449,15 @@ export default function Console({
             <span ref={endRef} className="block" />
           </LogLines>
           {!follow && (
-            <button
+            <Button
+              size="sm"
               onClick={resumeFollowing}
-              className="sticky bottom-2 left-1/2 float-right mr-2 -translate-x-1/2 rounded-full border border-gray-300 bg-white px-3 py-1 text-ui-label text-gray-700 shadow-lg transition-colors hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
-              title="Follow new log messages"
+              className="sticky bottom-2 left-1/2 float-right mr-2 -translate-x-1/2 bg-raised shadow-ui-2"
             >
-              ↓ Follow
+              Jump to newest
               {laterLines > 0 &&
                 ` · ${laterLines} more ${laterLines === 1 ? "line" : "lines"}`}
-            </button>
+            </Button>
           )}
         </div>
       )}

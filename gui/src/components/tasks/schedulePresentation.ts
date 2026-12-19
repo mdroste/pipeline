@@ -77,3 +77,78 @@ export function eventDescription(on: EventMatch, projectName?: string | null) {
       return `When new commits arrive ${where}`;
   }
 }
+
+const DAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
+/** A list in prose: "Monday", "Monday and Friday", "Monday, Wednesday and
+ * Friday". */
+function prose(items: string[]) {
+  return items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+/** A time of day such as "9:00 AM", in the researcher's locale. */
+function clock(hour: number, minute: number) {
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+function every(seconds: number) {
+  const unit = intervalUnit(seconds);
+  const amount = seconds / unit;
+  const noun = { 60: "minute", 3600: "hour", 86400: "day" }[unit]!;
+  return amount === 1 ? `Every ${noun}` : `Every ${amount} ${noun}s`;
+}
+/**
+ * The pattern a trigger repeats in, in one sentence: "Every weekday at 9:00
+ * AM (America/New_York)", "Every 6 hours", "Once on Dec 21 at 9:00 AM", or
+ * what an event schedule waits for. Lists, cards and the review screen show
+ * it so the cadence never needs "Edit timing" to read.
+ */
+export function describeTrigger(
+  trigger: Trigger,
+  projectName?: string | null,
+): string {
+  switch (trigger.kind) {
+    case "now":
+      return "Once, when you start it";
+    case "once": {
+      const at = new Date(trigger.at * 1000);
+      if (!Number.isFinite(at.getTime())) return "Once";
+      const day = at.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        ...(at.getFullYear() === new Date().getFullYear()
+          ? {}
+          : { year: "numeric" }),
+      });
+      return `Once on ${day} at ${clock(at.getHours(), at.getMinutes())}`;
+    }
+    case "interval":
+      return every(trigger.seconds);
+    case "calendar": {
+      const days = [...new Set(trigger.weekdays)]
+        .filter((day) => day >= 0 && day < 7)
+        .sort();
+      const when = `at ${clock(trigger.hour, trigger.minute)} (${trigger.timezone})`;
+      if (!days.length) return `No days chosen ${when}`;
+      const pattern =
+        days.length === 7
+          ? "Every day"
+          : days.join() === "0,1,2,3,4"
+            ? "Every weekday"
+            : `Every ${prose(days.map((day) => DAYS[day]))}`;
+      return `${pattern} ${when}`;
+    }
+    case "event":
+      return eventDescription(trigger.on, projectName);
+  }
+}

@@ -19,10 +19,7 @@ import type {
   ExecutionProfile,
   ResearchExecution,
 } from "../../lib/workbench/executionTypes";
-import type {
-  PaperWithRevision,
-  ResearchNote,
-} from "../../lib/workbench/researchTypes";
+import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import type { ResearchTab } from "./types";
 
 export function operation(prefix: string) {
@@ -69,7 +66,6 @@ export function useResearchPanelController({
   const [effective, setEffective] = useState<EffectiveHarness | null>(null);
   const [papers, setPapers] = useState<PaperWithRevision[]>([]);
   const [projectPaperId, setProjectPaperId] = useState<string | null>(null);
-  const [notes, setNotes] = useState<ResearchNote[]>([]);
   const [profiles, setProfiles] = useState<ExecutionProfile[]>([]);
   const [executions, setExecutions] = useState<ResearchExecution[]>([]);
   const [busy, setBusy] = useState(false);
@@ -104,8 +100,6 @@ export function useResearchPanelController({
       clearInterval(timer);
     };
   }, [active, busy, hasActiveExecution, tab, workspaceId]);
-  const [noteBody, setNoteBody] = useState("");
-  const [noteKind, setNoteKind] = useState<ResearchNote["kind"]>("next_step");
   const [profileName, setProfileName] = useState("Research command");
   const [adapter, setAdapter] =
     useState<ExecutionProfile["adapter"]>("command");
@@ -126,14 +120,11 @@ export function useResearchPanelController({
   const loadTab = useCallback(async () => {
     if (!workspaceId) {
       setPapers([]);
-      setNotes([]);
       setProfiles([]);
       setExecutions([]);
       return;
     }
-    if (tab === "memory") {
-      setNotes(await researchClient.listNotes(workspaceId, true));
-    } else if (tab === "results") {
+    if (tab === "results") {
       const [nextProfiles, nextExecutions] = await Promise.all([
         executionClient.listExecutionProfiles(workspaceId),
         executionClient.listExecutions(workspaceId),
@@ -211,8 +202,7 @@ export function useResearchPanelController({
   );
   const tabs: Array<[ResearchTab, string]> = [
     ["setup", "Assistant settings"],
-    ["recipes", "Recipes"],
-    ["memory", "Notes"],
+    ["recipes", "Guided tasks"],
     ["results", "Results"],
     ["release", "Sharing & backup"],
   ];
@@ -232,17 +222,11 @@ export function useResearchPanelController({
     setPapers,
     projectPaperId,
     setProjectPaperId,
-    notes,
-    setNotes,
     profiles,
     setProfiles,
     executions,
     setExecutions,
     busy,
-    noteBody,
-    setNoteBody,
-    noteKind,
-    setNoteKind,
     profileName,
     setProfileName,
     adapter,

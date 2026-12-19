@@ -6,29 +6,50 @@ a question, or develop research proposals.
 
 ## Start an automation
 
-1. In the sidebar, open **Automations** and choose **New automation**, or
-   choose **+ New automation** on any automation tab. From a conversation, you
+1. In the sidebar, choose **New → New automation**, or choose
+   **New automation** on any automation tab. From a conversation, you
    can instead choose **+** (**Add to message**), then **Run an automation**.
 2. Choose a starting point:
    - **Review and revise** drafts or loads a paper, reviews it, and revises it.
    - **Follow up** sends a message to a conversation now or later.
    - **Wait for input** waits for your answer, then continues the
      conversation with it.
-   - **Start empty** lets you add every step yourself.
-   - **Investigate a question** opens [research automation setup](#research-automations).
-   - **Discover research projects** opens [research discovery setup](#research-discovery).
-3. Choose the **Conversation**, fill in the template's fields, and choose
-   when it runs under **When** on **Setup & schedule**.
-4. Choose **Preview automation →**. Check the conversation, folder, reviews,
-   limits, and start time, then choose **Start automation**.
+   - **Custom steps** lets you add every step yourself.
+   - **Investigate a question** opens [investigation setup](#research-automations).
+   - **Discover research projects** opens [discovery setup](#research-discovery).
+3. Setup has the same four parts for every type. Under **Where**, choose
+   the **Project conversation**. Under **What**, fill in the type's fields.
+   Under **When**, choose when it runs. Under **Limits**, set how much work
+   it may do.
+4. Choose **Review automation →**. Check where it runs, what it does, when it
+   repeats, and its limits, then choose **Start automation**. **Edit setup**
+   returns to your entries.
 
-Setup uses the full page width. **Steps & limits** holds the step editor,
-budget, and saved templates. **Change type** returns to the starting points.
+Setup replaces the automation list until you start, close, or choose **All
+automations** above the title. **Change type** returns to the starting
+points. Your entries are kept on this computer until you start or choose
+**Discard draft**. An automation you review but don't start waits under
+**Ready to start** on **Active**.
 
-The **Active** and **History** tabs include regular automations, research
-investigations, and discovery runs. Each row identifies its type and opens its
-results and controls. **Scheduled** lists recurring schedules. The sidebar's
-**Automations** list opens each tab directly.
+The **Active** and **History** tabs include regular automations,
+investigations, and discoveries. Each row shows the starting point it was made
+from as its type: **Review and revise**, **Follow-up**, **Wait for input**,
+**Custom steps**, **Investigation**, or **Discovery**. **Active** groups rows
+under **Needs you**, **Running**, **Waiting and scheduled**, and **Ready to
+start**, with the time each last changed. **History** says when each one
+finished or stopped. **Scheduled** lists recurring schedules.
+**Automations** in the sidebar opens **Active**.
+
+Selecting a row opens its details in the same order for every type: status
+and reason, then **Results**, then **Start**, **Pause**, **Resume**, **Stop**,
+and **Open conversation**. **Results** lists what the automation produced,
+with **Open**, **Save as…**, or **Show in project**. **Technical details** at
+the bottom holds identifiers and **Copy diagnostic** for a support request.
+
+Every type uses the same status words, here and on the Dashboard. On
+**Active**, filter by **Needs you**, **Running**, **Waiting or paused**, or
+**Ready to start**. On **History**, filter by **Finished**, **Stopped**,
+**Failed**, or **Limit reached**.
 
 Finished runs built from steps leave **History** 30 days after they end,
 once you've opened them, or if they saved no result. Their scheduled
@@ -37,6 +58,16 @@ available in **History**. Assistant steps use the conversation's
 provider, saved model, thinking level, tools, and file permissions. This
 applies to subscription, API, and local connections. A step can choose another
 model; in that case, set its thinking level for that model.
+
+A ChatGPT step uses the approvals that go with the conversation's **Access**,
+except that **Automatic review** runs as **Work freely**. A Claude Code step
+always runs commands the sandbox allows without asking. Nobody can approve a
+request while a step runs. If the assistant asks for approval, Pipeline stops
+that turn and the automation asks for your attention. Choose **Retry unfinished actions** to run the step again, or reply
+in the conversation first, then choose **Use current conversation context**
+and **Retry unfinished actions**. To let ChatGPT steps run commands the
+sandbox allows without asking, set the conversation's **Access** to **Work
+freely**.
 
 An assistant step runs in its conversation beside your other conversations
 and reviews. It waits only while that conversation is already responding, and
@@ -58,19 +89,22 @@ has no high-priority or unclassified findings, or after **Maximum reviews**.
 A review is complete when every step finished, the whole document was read, and
 no comment was left for you to review by hand. A quote that needs checking
 doesn't count against it, so check any flagged quotes in the final report. The
-final paper is always the last version reviewed. **Save paper…** saves it.
+final paper is always the last version reviewed. **Save as…** under
+**Results** saves it.
 
 If a revision leaves the paper unchanged, the automation asks for your
 attention. The revision step can include the manuscript text only up to
-about 20,000 words. For a longer paper, open **Steps & limits** and
+about 20,000 words. For a longer paper, open **Steps** under **What** and
 have the step revise the file in the conversation's folder instead.
 
 ## Set a schedule
 
 Under **When**, choose **Now**, **Later** for a single date and time, **At an
 interval** to repeat every so many minutes, or **On a schedule** for a time of
-day on chosen weekdays and time zone. The form shows the next three run
-times. **When something happens** starts the automation after a build, a run,
+day on chosen weekdays and time zone. The form says how it repeats, such as
+**Every weekday at 9:00 AM (America/New_York)**, and shows the next three run
+times. Each schedule on the **Scheduled** tab shows the same sentence and its
+project. **When something happens** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
 [Start when something happens](#start-when-something-happens). To change a
 schedule later, use **Pause** or **Edit timing** on the
@@ -115,17 +149,19 @@ The run starts a set time after the first event: 60 seconds unless you
 change it, from 10 seconds to one hour. Events in that time start one run.
 Events during a run wait for it to finish, then start one more. A build or
 run you stop doesn't count. Neither does what the automation's own runs do:
-a build or run in one of its conversations, or a file changed while its
-latest run was going. A deletion has no timestamp. If the time between two
-folder checks overlaps that run, Pipeline leaves the deletion out of that
-automation. On the first check after reopening, only files saved since
+a build or run in one of its conversations, or a file changed while any of
+its runs was going. That holds even when Pipeline first sees the change
+during a later run. A deletion has no timestamp. If the time between two
+folder checks overlaps one of its runs, Pipeline leaves the deletion out of
+that automation. On the first check after reopening, only files saved since
 Pipeline opened count. Deletions start counting at the next check.
 
 Each run gets what happened as the input named `event`. Write
 `{{input:event#/summary}}` in a step for one line that says what happened, or
 `{{input:event}}` for all of it: `kind`, `summary`, `at`, and
 `count`, with `outcome`, `paths`, and `ids` when they apply. `paths` lists up
-to 50 files and `ids` the runs or commits. `notListed` counts the rest.
+to 50 files and `ids` the runs or commits. `notListed` counts the rest,
+each file once.
 
 On the **Scheduled** tab, the schedule says what it waits for, such as
 **After each build in Port Harlan**. While an event waits to start a run, it
@@ -136,9 +172,9 @@ schedule waits for, drops an event that hasn't started a run yet.
 ### Keep Pipeline running
 
 Automations run only while Pipeline is open and the computer is awake.
-Pipeline doesn't wake a sleeping computer. Turn on **Keep running when the
-window closes** on the Automations page to keep Pipeline in the system tray
-after you close its window. Quitting stops all automations until you reopen
+Pipeline doesn't wake a sleeping computer. Open **⋯** (**Automation options**)
+on the Automations page and turn on **Keep running when the window closes** to
+keep Pipeline in the system tray after you close its window. Quitting stops all automations until you reopen
 Pipeline.
 
 ## Wait, pause, or stop
@@ -148,11 +184,17 @@ Type your answer and choose **Provide input**. Waiting uses no model calls.
 
 **Pause** lets the current step finish, then holds the next one. **Resume**
 keeps a **Later** automation's date and time. **Stop** cancels the current
-work, including setup before a message is sent. Saved results stay available.
+work, including setup before a message is sent. Pipeline asks first, because
+a stopped automation can't be resumed. Saved results stay available.
+
+When a step fails or the automation reaches its deadline, the automation asks
+for your attention and stops its other steps that are still running, such as
+the other **Side by side** branches. The notice gives that first reason, and
+**Retry unfinished actions** runs the stopped steps again.
 
 If Pipeline loses track of whether a step finished, for example because the
-app quit, the automation asks for attention. If the app was closed at the time,
-the notice appears the next time you open Pipeline:
+app quit, the automation asks for attention and says why. If the app was
+closed at the time, the notice appears the next time you open Pipeline:
 
 - **Check saved results and update status** looks for a saved reply, review,
   or check result. Use it before retrying.
@@ -199,27 +241,24 @@ records are still available. The file list explains when a copy could not be rec
 
 ## Research automations
 
-A research automation investigates a question over several rounds, with
-separate conversations to plan, investigate, and challenge the findings. Use
+An investigation pursues a question over several rounds, with separate
+conversations to plan, investigate, and challenge the findings. Use
 one when the next step depends on what the investigation finds.
 
-1. Open **Automations**, choose **+ New automation**, then **Investigate a question**.
-2. Choose a **Source conversation** from a project.
-3. Choose a **Starting point**: **Theory investigation**, **Empirical
-   investigation**, **Quantitative model**, **Literature investigation**,
-   **Research discovery**, or **Project maintenance**.
-4. On **Research**, edit the **Research question and scope**, **Current
-   understanding**, and **Completion criteria**, one per line.
-5. Open **Limits** to set the shared budget for every round and action. See
+1. Open **Automations**, choose **New automation**, then **Investigate a question**.
+2. Under **Where**, choose a **Project conversation**.
+3. Under **What**, choose a **Starting point**: **Theory investigation**,
+   **Empirical investigation**, **Quantitative model**, **Literature
+   investigation**, **Idea generation**, or **Project maintenance**. Then edit
+   the **Research question and scope**, **Current understanding**, and
+   **Completion criteria**, one per line.
+4. Open **Tools and review** to choose project permissions, local checks,
+   saved analysis plans, and an additional review. For project maintenance,
+   choose monitors under **Wake on changes from these monitors**.
+5. Under **Limits**, set the shared budget for every round and action. See
    [Limits](#limits) for the defaults.
-6. Open **Tools & review** to choose project permissions, local checks, saved
-   analysis plans, and an additional review. For project maintenance, choose
-   monitors under **Wake on changes from these monitors**.
-7. Choose **Preview research automation →**, check **Plan and permissions**,
-   then choose **Start research automation**.
-
-Setup uses the full page width. Switch between the settings tabs while keeping
-your entries; the preview button stays within reach as you scroll.
+6. Choose **Review automation →**, check the plan and permissions, then
+   choose **Start automation**.
 
 | Tab | What it shows |
 | --- | --- |
@@ -241,34 +280,35 @@ A null result or counterexample can meet a criterion within its tested scope.
 not accept manuscript edits. Earlier assessments remain available, with no
 claim-level support or acceptance inferred from their original status.
 
-**Export brief…** saves the brief as Markdown. **Export complete automation
-record…** on the Activity tab saves everything as JSON.
+Under **Results**, **Save as…** beside **Research brief** saves the brief as
+Markdown. **Export complete automation record…** on the Activity tab saves
+everything as JSON.
 
-**Pause research automation** lets the current action finish and holds the
-next. Answering a question doesn't resume a paused run; choose **Resume
-research automation**. A run that was waiting for your answer or for a project
-change goes back to waiting, unless the answer or change has arrived. **Stop
-research automation** cancels the current action.
+**Pause** lets the current action finish and holds the next. Answering a
+question doesn't resume a paused run; choose **Resume**. A run that was
+waiting for your answer or for a project change goes back to waiting, unless
+the answer or change has arrived. **Stop** cancels the current action. A finished investigation shows
+**Finished**, with **Criteria assessed as met** beside it.
 
 The automation runs only the checks and analyses you chose. If a check's
 scripts, inputs, or permissions change, you get a notice, the automation shows
 the check as waiting for your approval, and it carries on with other work.
 Approve the check again in the project's **Results** view, and the next plan
 can use it. An action already using the check stops and shows **Needs
-attention**. Approve the check, then choose **Retry interrupted action**, or
+you**. Approve the check, then choose **Retry interrupted action**, or
 choose **Reconsider the agenda** to have the planner pick something else. The
 investigator can edit files only if you turn on **Allow edits in the working
 copy**. The source conversation must work in a working copy, with **Allow
 edits** on. Edits stay in the working copy until you accept them in
-**Review edits**.
+**Assistant edits**.
 
 ## Research discovery
 
 Research discovery turns a topic into proposals, investigations, and reviewed
 paper drafts. It uses the same provider as the project conversation you
 choose, or ChatGPT for a new project. A new project needs a folder; select it
-with **Choose project folder…** in the setup. Choose **+ New automation**, then
-**Discover research projects**. Under **Mode**, choose:
+with **Choose project folder…** under **Where**. Choose **New automation**,
+then **Discover research projects**.
 
 Under **Who chooses the projects?**, choose one of two options:
 
@@ -280,9 +320,9 @@ Under **Who chooses the projects?**, choose one of two options:
 
 Use **Portfolio plan** to set how many projects to explore, shortlist, and
 develop into papers. Under **Optional settings**, expand **Sources & tools**,
-**Research & review**, **Models & ranking**, or **Resource limits** to change
-the defaults. Choose **Start research discovery** when ready. **Portfolio
-history** opens earlier runs; **Return to setup** brings you back to your draft.
+**Research & review**, or **Models & ranking** to change the defaults. The
+resource limits and **Budget preview** are under **Limits**. Choose **Review
+automation →**, check the plan, then choose **Start automation**.
 
 For a ChatGPT or Claude Code conversation, **Research & review → Idea
 subagents** lets you request 1–8 native subagents for the idea stage. For
@@ -291,8 +331,8 @@ the four children different angles on the topic, waits for their results,
 and combines their sketches into 100 starting points. Pipeline develops and
 screens those proposals in batches. The team runs once per portfolio and
 uses one action per requested child plus one for the lead. Set the count to
-zero to use the usual proposal batches. A provider shortfall appears under
-**Needs attention**.
+zero to use the usual proposal batches. A provider shortfall shows the run as
+**Needs you**.
 
 Each chosen proposal gets its own author conversation and folder. Authors
 can create and edit drafts there using project file tools with any connection.
@@ -337,14 +377,13 @@ assessment** records your decision about that paper version. The report and
 research export keep delivery, assessment, and acceptance separate.
 
 Each manuscript includes Markdown, LaTeX, BibTeX, evidence references, and a
-response to reviewers. **Export papers and research** saves a ZIP. **Export
-portfolio report** saves a Markdown summary.
+response to reviewers. Under **Results**, **Save as…** beside **Papers and
+research** saves a ZIP, and beside **Portfolio report** a Markdown summary.
 
-If a step fails, or Pipeline quits during one, the run shows **Needs
-attention**. So does a reply that still can't be used after two repair
+If a step fails, or Pipeline quits during one, the run shows **Needs you**. So does a reply that still can't be used after two repair
 attempts. **Retry** repeats the step with the conversation as it is now, and
-**Stop** ends the run. A run marked **Stopped: needs review** has ended, and its
-recorded work stays available to export.
+**Stop** ends the run. A run marked **Stopped · Needs review** has ended, and
+its recorded work stays available to export.
 
 ## In a project
 
@@ -372,11 +411,12 @@ A project keeps its to-do list under **Notes → Action items**. See
 
 ## Automation definitions (advanced)
 
-Every automation is a JSON definition. Open **Definition (advanced)** in the
-builder to **Copy definition**, **Import automation** from a file up to
-0.25 MB, or set **Named inputs** that steps can use. **Steps & limits** holds
-**My templates** and **Save as template**. A started automation offers **Export
-definition…** under **Steps and limits**.
+Every automation is a JSON definition. Open **Advanced** at the bottom of
+setup to choose from **My templates**, **Save as template**, **Copy
+definition**, or **Import automation…** from a file up to 0.25 MB. When a step
+reads a named input, such as one in an imported file, **Named inputs** appears
+there too. A started automation offers **Export definition…** under **Steps
+and limits**.
 
 **+ Add step…** adds these steps:
 
@@ -385,7 +425,7 @@ definition…** under **Steps and limits**.
 | Ask the assistant | `workspace` | Sends a message to the conversation |
 | Run a review | `review` | Runs a saved review on a saved file |
 | Save a version | `snapshot` | Saves text, a file, or a folder as a fixed copy |
-| Run a check | `check` | Runs a tested command from **Command settings** |
+| Run a check | `check` | Runs a tested command from **Project settings → Commands** |
 | Run a saved analysis plan | `capturedCheck` | Runs an approved plan from **Saved analysis plans** (JSON only) |
 | Look up literature | `literatureLookup` | Searches Crossref; needs project literature search on |
 | Deliver a result | `deliver` | Copies a result into the conversation |

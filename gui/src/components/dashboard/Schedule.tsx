@@ -1,5 +1,7 @@
 /** Upcoming occurrences and user-planned time. A brief is read only on
- * demand and uses an explicit cutoff independent of last project visits. */
+ * demand and uses an explicit cutoff independent of last project visits.
+ * Background updates refresh an open brief's data in place; they never
+ * remount it, so the project chosen for meeting prep stays chosen. */
 import { useState } from "react";
 import Select from "../../ui/Select";
 import { taskClient } from "../../lib/taskClient";
@@ -30,10 +32,12 @@ type Slot = {
 function Brief({
   slot,
   projects,
+  revision,
   onConversation,
 }: {
   slot: Slot;
   projects: Project[];
+  revision: number;
   onConversation: (id: string) => void;
 }) {
   const [id, setId] = useState(
@@ -75,6 +79,7 @@ function Brief({
           key={p.id}
           p={p}
           since={since}
+          revision={revision}
           onConversation={onConversation}
         />
       )}
@@ -84,15 +89,17 @@ function Brief({
 function Context({
   p,
   since,
+  revision,
   onConversation,
 }: {
   p: Project;
   since: number;
+  revision: number;
   onConversation: (id: string) => void;
 }) {
   const changes = useSource(
     "brief-history:" + p.id + ":" + since,
-    0,
+    revision,
     async () => {
       if (!p.root) return { commits: [], more: false };
       const result = await projectMapClient.since(
@@ -102,8 +109,10 @@ function Context({
       return { commits: result.commits, more: result.truncated };
     },
   );
-  const tasks = useSource("brief-actions:" + p.id, 0, () => actions(p.id));
-  const chat = useSource("brief-chat:" + p.id, 0, () =>
+  const tasks = useSource("brief-actions:" + p.id, revision, () =>
+    actions(p.id),
+  );
+  const chat = useSource("brief-chat:" + p.id, revision, () =>
     conversationClient.index(false, false, "", false, null, p.id, 1),
   );
   const entries = changes.data?.commits;
@@ -111,8 +120,8 @@ function Context({
   return (
     <>
       <strong>Changes since {date(since)}</strong>
-      {changes.pending
-        ? "Loading…"
+      {changes.pending && !changes.data
+        ? "Loading commits…"
         : (changes.error ??
           (!entries?.length
             ? "No recent commits."
@@ -127,8 +136,8 @@ function Context({
         </button>
       )}
       <strong>Open action items</strong>
-      {tasks.pending
-        ? "Loading…"
+      {tasks.pending && !tasks.data
+        ? "Loading action items…"
         : (tasks.error ??
           (tasks.data?.records.length
             ? tasks.data.records.slice(0, 3).map((t) => (
@@ -145,7 +154,6 @@ function Context({
         <Row
           title={last.title}
           meta="Last conversation"
-          icon="assistant"
           onClick={() => onConversation(last.id)}
         />
       )}
@@ -390,10 +398,12 @@ export default function Schedule({
                 />
                 {open === slot.id && (
                   <>
+                    {/* A new series link resets the choice; refreshes do not. */}
                     <Brief
-                      key={revision + ":" + slot.projectId}
+                      key={slot.projectId ?? ""}
                       slot={slot}
                       projects={projects}
+                      revision={revision}
                       onConversation={onConversation}
                     />
                     {slot.block && (

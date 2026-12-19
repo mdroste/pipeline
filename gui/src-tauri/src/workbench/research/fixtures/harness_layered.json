@@ -342,6 +342,10 @@
           "claimVersionId": {
             "type": "string"
           },
+          "locator": {
+            "description": "Where in the target the evidence is, such as a page, passage or byte span.",
+            "type": "object"
+          },
           "relation": {
             "enum": [
               "supports",
@@ -514,7 +518,7 @@
       "name": "web_download"
     }
   ],
-  "fingerprint": "d3a100518cd45f0f7aa5f41460b5fb8eb6e99f2e111aac31e6e2f2e4f1d2b8cc",
+  "fingerprint": "0bc2799f9196b120871b7e690eec65c03f8db43b448756d55002a5a70efbde3f",
   "valueSources": {
     "commandDomains": "builtIn",
     "commandNetwork": "workspace",

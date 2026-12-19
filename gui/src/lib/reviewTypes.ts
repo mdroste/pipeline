@@ -1,5 +1,11 @@
 import type { OrientationMap } from "./reviewOrientationTypes";
 import type { NamedProductSpec } from "./workflowTypes";
+import type { ExecutionPlanStage } from "./pipelineHelpers";
+import type {
+  PassTiming,
+  ReviewRoutingSummary,
+  RuntimeStage,
+} from "./reviewRuntimeTypes";
 
 /** Provider-neutral breakdown of model-issued tool calls. */
 export interface ToolCallCounts {
@@ -49,6 +55,7 @@ export interface StepOutput {
 }
 
 export interface StepCallRecord {
+  peak_input_tokens?: number;
   role?: string;
   provider?: string;
   agent?: string;
@@ -74,6 +81,19 @@ export interface StepCallRecord {
   attempt_count?: number;
 }
 
+/** A preparation stage before the steps (reading the document, planning the
+ * review): its duration and any model calls. Absent for reruns and reports
+ * saved before it existed. */
+export interface StageUsage {
+  /** Runtime stage kind: "extracting" or "orienting". */
+  stage: string;
+  /** The stage label the run showed, such as "Choosing reviewers". */
+  label?: string;
+  /** Wall-clock seconds for the whole stage. */
+  duration_secs?: number;
+  calls?: StepCallRecord[];
+}
+
 // --- Report types ---
 
 export interface StepFailure {
@@ -82,6 +102,8 @@ export interface StepFailure {
   /** Execution phase; absent on reports saved before phase-aware failures. */
   phase?: string;
   error: string;
+  /** Provider calls the step made before it failed; absent on older reports. */
+  calls?: StepCallRecord[];
 }
 
 export interface PipelineReport {
@@ -92,6 +114,7 @@ export interface PipelineReport {
    */
   orientation: OrientationMap | Record<string, unknown> | null;
   step_outputs: StepOutput[];
+  stage_usage?: StageUsage[];
   failed_steps?: StepFailure[];
   products?: RunProducts;
   quality?: ReportQuality;
@@ -154,6 +177,7 @@ export interface ReviewerComment {
 }
 
 export interface PaperReviewIndex {
+  priorities?: string[];
   topics: { finding_id: string; topic: string; short_title: string }[];
   comments: ReviewerComment[] | null;
 }
@@ -314,6 +338,15 @@ export interface QueuedRun {
   /** Latest runtime stage kind and label while running. */
   stage: string | null;
   stageLabel: string | null;
+  /** The planned schedule its progress shows. The queue keeps it, with the
+   *  progress below, so a reloaded window shows the same steps and statuses. */
+  plan?: ExecutionPlanStage[];
+  /** Every stage the run reported, with each reviewer's status. */
+  stages?: RuntimeStage[];
+  passTimes?: Record<string, PassTiming>;
+  reviewRouting?: ReviewRoutingSummary | null;
+  /** Present only while PaddleOCR is reading this review’s input. */
+  paddlePaused?: boolean;
   /** Why a queued review cannot start yet beyond waiting its turn. */
   waiting: string | null;
   queuedAt: number;

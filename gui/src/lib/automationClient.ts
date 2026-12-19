@@ -1,13 +1,17 @@
-/** Shared list and selection records; detail reads and controls keep their owning clients. */
+/** Shared list and selection records, with the list's Type names and status
+ *  filter groups. Detail reads and controls keep their owning clients;
+ *  status words come from workStatus. */
 import { invoke } from "@tauri-apps/api/core";
 import { taskClient } from "./taskClient";
-import { missionClient, missionState, type Mission } from "./missionClient";
+import { missionClient, type Mission } from "./missionClient";
 import {
   discoveryClient,
-  discoveryStatus,
+  discoveryTitle,
   type DiscoveryRun,
 } from "./discoveryClient";
 import type { TaskRun } from "./taskTypes";
+import { withPlainReasons } from "./workbenchError";
+import { workStatus } from "./workStatus";
 
 export type AutomationKind = "task" | "research" | "discovery";
 export type AutomationRef = { kind: AutomationKind; id: string };
@@ -20,22 +24,148 @@ export interface AutomationSummary extends AutomationRef {
   projectName?: string | null;
   workspaceId?: string | null;
   shortlistCount?: number | null;
+  /** A step automation's starting point; null for other kinds. */
+  template?: AutomationTemplate | null;
 }
+/** The New automation starting point a step automation was made from. */
+export type AutomationTemplate = "review" | "followUp" | "input" | "custom";
 export type AutomationDetail =
   | { kind: "task"; run: TaskRun }
   | { kind: "research"; run: Mission }
   | { kind: "discovery"; run: DiscoveryRun };
 
-export const automationKindLabel = (kind: AutomationKind) =>
-  ({
-    task: "Steps",
-    research: "Investigation",
-    discovery: "Discovery",
-  })[kind];
-export const researchAutomationStatus = (
-  kind: "research" | "discovery",
-  state: string,
-) => (kind === "research" ? missionState(state) : discoveryStatus(state));
+/** The Type column: the starting point the researcher chose. */
+export type AutomationType = AutomationTemplate | "research" | "discovery";
+export const AUTOMATION_TYPES: { id: AutomationType; label: string }[] = [
+  { id: "review", label: "Review and revise" },
+  { id: "followUp", label: "Follow-up" },
+  { id: "input", label: "Wait for input" },
+  { id: "custom", label: "Custom steps" },
+  { id: "research", label: "Investigation" },
+  { id: "discovery", label: "Discovery" },
+];
+const TYPE_LABELS = Object.fromEntries(
+  AUTOMATION_TYPES.map(({ id, label }) => [id, label]),
+) as Record<AutomationType, string>;
+
+/** A step automation without a recognized starting point reads as custom. */
+export function automationType(
+  run: Pick<AutomationSummary, "kind" | "template">,
+): AutomationType {
+  return run.kind === "task" ? (run.template ?? "custom") : run.kind;
+}
+export const automationTypeLabel = (
+  run: Pick<AutomationSummary, "kind" | "template">,
+) => TYPE_LABELS[automationType(run)];
+
+/** Status filter groups per list. Each maps to the raw states it covers;
+ *  the labels are the shared workStatus words. */
+export interface AutomationStatusGroup {
+  id: string;
+  label: string;
+  states: string[];
+}
+export const AUTOMATION_STATUS_GROUPS: Record<
+  "active" | "history",
+  AutomationStatusGroup[]
+> = {
+  active: [
+    {
+      id: "needs-you",
+      label: "Needs you",
+      states: [
+        "attention",
+        "awaitingSelection",
+        "awaitingApproval",
+        "waitingForApproval",
+        "interrupted",
+        "unknown",
+      ],
+    },
+    {
+      id: "running",
+      label: "Running",
+      states: ["running", "starting", "stopping", "cancelling"],
+    },
+    {
+      id: "waiting",
+      label: "Waiting or paused",
+      states: ["queued", "waiting", "paused", "scheduled"],
+    },
+    { id: "ready", label: "Ready to start", states: ["draft", "ready"] },
+  ],
+  history: [
+    {
+      id: "finished",
+      label: "Finished",
+      states: ["finished", "completed", "partial"],
+    },
+    {
+      id: "stopped",
+      label: "Stopped",
+      states: ["cancelled", "stopped", "blocked"],
+    },
+    { id: "failed", label: "Failed", states: ["failed"] },
+    { id: "limit", label: "Limit reached", states: ["exhausted"] },
+  ],
+};
+
+/** The Automations page filters, also saved in Dashboard sections. `kind`
+ *  holds an AutomationType id and `state` a status group id; saved sections
+ *  may still hold a plain kind ("task") or one raw state. */
+export interface AutomationListFilters {
+  query: string;
+  project: string;
+  kind: string;
+  state: string;
+}
+
+const isType = (value: string): value is AutomationType =>
+  AUTOMATION_TYPES.some(({ id }) => id === value);
+const statusGroup = (view: "active" | "history", id: string) =>
+  AUTOMATION_STATUS_GROUPS[view].find((group) => group.id === id);
+
+/** Translates page filters into the backend's kind, template and states. */
+export function automationListQuery(
+  view: "active" | "history",
+  filters: AutomationListFilters,
+) {
+  const type = isType(filters.kind) ? filters.kind : null;
+  const group = statusGroup(view, filters.state);
+  return {
+    query: filters.query,
+    project: filters.project,
+    kind:
+      type === "research" || type === "discovery"
+        ? type
+        : type
+          ? "task"
+          : filters.kind,
+    template: type && type !== "research" && type !== "discovery" ? type : "",
+    state: group ? "" : filters.state,
+    states: group?.states ?? [],
+  };
+}
+
+/** Labels for saved filters: a type, a status group, or a legacy value. */
+export function automationFilterLabels(
+  view: "active" | "history",
+  filters: Pick<AutomationListFilters, "kind" | "state">,
+): { type: string | null; status: string | null } {
+  return {
+    type: !filters.kind
+      ? null
+      : isType(filters.kind)
+        ? TYPE_LABELS[filters.kind]
+        : filters.kind === "task"
+          ? "Step automations"
+          : filters.kind,
+    status: !filters.state
+      ? null
+      : (statusGroup(view, filters.state)?.label ??
+        workStatus(filters.state).label),
+  };
+}
 
 export const automationClient = {
   list: (
@@ -46,6 +176,9 @@ export const automationClient = {
       project: string;
       kind: string;
       state: string;
+      /** Any of these states. */
+      states?: string[];
+      template?: string;
       workspaceId?: string;
       attentionOnly?: boolean;
     },
@@ -54,7 +187,16 @@ export const automationClient = {
       view,
       offset,
       ...(filters ? { filters } : {}),
-    }),
+    })
+      .then(withPlainReasons)
+      // A discovery's list name is the start of its topic; show its short name.
+      .then((rows) =>
+        rows.map((row) =>
+          row.kind === "discovery"
+            ? { ...row, name: discoveryTitle(row.name) }
+            : row,
+        ),
+      ),
   get: async (ref: AutomationRef): Promise<AutomationDetail> => {
     if (ref.kind === "research")
       return { kind: "research", run: await missionClient.get(ref.id) };

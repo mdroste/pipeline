@@ -1,21 +1,30 @@
 import { useEffect, useId, useRef, useState } from "react";
 import IconButton from "../ui/IconButton";
+import Button from "../ui/Button";
+import TextField from "../ui/TextField";
 import { Icon } from "../ui/icons";
 import { researchClient } from "../lib/workbench/researchClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { appEvents } from "../lib/appEvents";
 
-/** Deliberately curated memory: the transcript stays intact and acceptance is separate. */
+/** Where a remembered decision came from, in words a researcher can use. */
+export function decisionSource(conversationTitle?: string) {
+  const title = conversationTitle?.trim();
+  return title
+    ? `From the conversation “${title}”.`
+    : "From a project conversation.";
+}
+
+/** Deliberately curated memory: the transcript stays intact and acceptance is
+ *  separate. The note names its conversation by title, not by internal IDs. */
 export default function RememberDecision({
   workspaceId,
-  conversationId,
-  messageId,
+  conversationTitle,
   text,
   openRequest = 0,
 }: {
   workspaceId: string;
-  conversationId: string;
-  messageId: string;
+  conversationTitle?: string;
   text: string;
   /** Rises each time the message's menu asks to remember it: opens the form. */
   openRequest?: number;
@@ -76,7 +85,7 @@ export default function RememberDecision({
                 workspaceId,
                 paperId: null,
                 kind: "decision",
-                body: `${draft.trim()}\n\nSource: conversation ${conversationId}, message ${messageId}.`,
+                body: `${draft.trim()}\n\n${decisionSource(conversationTitle)}`,
                 state: "proposed",
                 origin: "user",
                 pinned: false,
@@ -87,32 +96,37 @@ export default function RememberDecision({
                 setStatus("Saved to suggested project notes for your review.");
                 appEvents.emit("project-notes-changed", { workspaceId });
               })
-              .catch((error) => setStatus(workbenchErrorMessage(error)))
+              .catch((error) =>
+                setStatus(
+                  `Couldn’t save the note. ${workbenchErrorMessage(error)}`,
+                ),
+              )
               .finally(() => setSaving(false));
           }}
         >
-          <label>
-            Decision to remember
-            <textarea
-              ref={field}
-              className="ui-input block w-full"
-              rows={4}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              disabled={saving}
-            />
-          </label>
-          <button className="ui-button" disabled={saving || !draft.trim()}>
-            {saving ? "Saving…" : "Save proposed note"}
-          </button>{" "}
-          <button
-            type="button"
-            className="ui-button"
+          <TextField
+            ref={field}
+            multiline
+            label="Decision to remember"
+            inputClassName="block w-full"
+            rows={4}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
             disabled={saving}
-            onClick={close}
-          >
-            Cancel
-          </button>
+          />
+          <div className="flex gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={saving || !draft.trim()}
+            >
+              {saving ? "Saving…" : "Save proposed note"}
+            </Button>
+            <Button size="sm" disabled={saving} onClick={close}>
+              Cancel
+            </Button>
+          </div>
         </form>
       )}
       {status && (

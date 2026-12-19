@@ -111,6 +111,7 @@ const rows: AutomationSummary[] = [
     reason: null,
     updatedAt: 1,
     dueAt: null,
+    template: "followUp",
   },
 ];
 beforeEach(() => {
@@ -153,24 +154,29 @@ it("lists all automation kinds together and routes equal IDs to their own detail
   expect(
     screen.getByRole("button", { name: /Fiscal policy proposals/ }),
   ).toHaveTextContent("Discovery");
+  // A step automation reads as the starting point it was made from.
   expect(
     screen.getByRole("button", { name: /Follow up on results/ }),
-  ).toHaveTextContent("Steps");
+  ).toHaveTextContent("Follow-up");
   await user.click(
     screen.getByRole("button", { name: /Mechanism investigation/ }),
   );
   expect(
-    await screen.findByRole("region", { name: "Research automation details" }),
+    await screen.findByRole("region", { name: "Investigation details" }),
   ).toBeVisible();
   expect(mocks.invoke).toHaveBeenCalledWith("mission_get", { id: "shared-id" });
   await user.click(
     screen.getByRole("button", { name: /Fiscal policy proposals/ }),
   );
   const detail = await screen.findByRole("region", {
-    name: "Research discovery progress",
+    name: "Discovery progress",
   });
+  // The detail is titled by its topic, not by a generic mode name.
   expect(
-    screen.queryByRole("region", { name: "Research automation details" }),
+    within(detail).getByRole("heading", { level: 2 }),
+  ).not.toHaveTextContent(/^Discovery —/);
+  expect(
+    screen.queryByRole("region", { name: "Investigation details" }),
   ).toBeNull();
   await user.click(within(detail).getByRole("button", { name: "Pause" }));
   await waitFor(() =>
@@ -199,14 +205,15 @@ it("includes research results in History and requests only schedules on Schedule
       offset: 0,
     }),
   );
+  // Every kind uses the shared status words, as the Dashboard does.
   expect(
     screen.getByRole("button", { name: /Mechanism investigation/ }),
-  ).toHaveTextContent("Criteria assessed as met");
+  ).toHaveTextContent("Finished");
   expect(
     screen.getByRole("button", { name: /Fiscal policy proposals/ }),
-  ).toHaveTextContent("Completed");
+  ).toHaveTextContent("Finished");
   await user.click(screen.getByRole("tab", { name: "Scheduled" }));
-  await screen.findByText("Make time for recurring work.");
+  await screen.findByText("No schedules yet.");
   expect(mocks.invoke).toHaveBeenCalledWith("task_schedules");
   expect(mocks.invoke).not.toHaveBeenCalledWith(
     "automation_list",
@@ -243,7 +250,7 @@ it("retains access to the previous page when the next page is empty", async () =
 
 it("opens discovery links without a Research tab and refreshes the detail on task events", async () => {
   render(<TasksPage initialDiscoveryId="shared-id" />);
-  await screen.findByRole("region", { name: "Research discovery progress" });
+  await screen.findByRole("region", { name: "Discovery progress" });
   expect(mocks.invoke).toHaveBeenCalledWith("discovery_get", {
     id: "shared-id",
   });
@@ -264,7 +271,7 @@ it("opens discovery links without a Research tab and refreshes the detail on tas
 
 it("preserves research details when a background refresh fails", async () => {
   render(<TasksPage initialDiscoveryId="shared-id" />);
-  await screen.findByRole("region", { name: "Research discovery progress" });
+  await screen.findByRole("region", { name: "Discovery progress" });
   const handler = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation((command, args) =>
     command === "discovery_get"
@@ -276,7 +283,7 @@ it("preserves research details when a background refresh fails", async () => {
     "Could not read discovery",
   );
   expect(
-    screen.getByRole("region", { name: "Research discovery progress" }),
+    screen.getByRole("region", { name: "Discovery progress" }),
   ).toBeVisible();
 });
 
@@ -302,12 +309,12 @@ it("ignores an older detail response after selecting a different automation kind
   fireEvent.click(
     screen.getByRole("button", { name: /Mechanism investigation/ }),
   );
-  await screen.findByRole("region", { name: "Research automation details" });
+  await screen.findByRole("region", { name: "Investigation details" });
   await act(async () => resolve(discovery));
   expect(
-    screen.getByRole("region", { name: "Research automation details" }),
+    screen.getByRole("region", { name: "Investigation details" }),
   ).toBeVisible();
   expect(
-    screen.queryByRole("region", { name: "Research discovery progress" }),
+    screen.queryByRole("region", { name: "Discovery progress" }),
   ).toBeNull();
 });

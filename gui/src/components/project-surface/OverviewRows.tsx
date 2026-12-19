@@ -103,9 +103,7 @@ export function OverviewRowView({
         disabled={busy && row.action.kind === "fetch"}
         onClick={() => onAction(row.action)}
       >
-        {busy && row.action.kind === "fetch"
-          ? "Checking…"
-          : `${row.action.label} →`}
+        {busy && row.action.kind === "fetch" ? "Checking…" : row.action.label}
       </button>
     </div>
   );

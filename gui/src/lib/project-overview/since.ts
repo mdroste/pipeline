@@ -5,7 +5,7 @@ import type { ProjectHome } from "../projectClient";
 import type { Visit } from "./visits";
 import { after, block, clip, overviewDay, plural, time } from "./presentation";
 import { diffFiles, snapshotFiles } from "./visits";
-import { listedRunStatus, runFinished } from "../reportPresentation";
+import { runFinished, runStatusLabel } from "../reportPresentation";
 
 /** Since you were last here: what changed without the researcher. */
 export function sinceBlock(
@@ -103,7 +103,7 @@ export function sinceBlock(
     rows.push({
       id: `review-${run.run_id}`,
       text: `Review finished: ${run.title || run.input_name}`,
-      detail: [run.profile_name, listedRunStatus(run.status)]
+      detail: [run.profile_name, runStatusLabel(run.status)]
         .filter(Boolean)
         .join(" · "),
       attention: !runFinished(run.status),

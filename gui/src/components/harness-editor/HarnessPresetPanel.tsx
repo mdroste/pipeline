@@ -1,10 +1,17 @@
 import type { ConversationProvider } from "../../lib/workspaceProviders";
 import { presetDescription, systemPromptNote } from "./harnessCopy";
 // Detail panel for one harness preset: editable header with a generated
-// summary, ownership badges, use/clone/restore/save actions, and Instructions
-// and Modules tabs. Built-ins render read-only; clones own their copy.
+// summary, ownership tags, use/clone/restore/save actions, and System prompt
+// and Tools & context tabs (ui/Tabs; only the current tab is mounted, and
+// the draft lives in the page). Built-ins render read-only; clones own their
+// copy.
 
-import { useState, type KeyboardEvent } from "react";
+import { useState } from "react";
+import Button from "../../ui/Button";
+import Tabs from "../../ui/Tabs";
+import Tag from "../../ui/Tag";
+import TextField from "../../ui/TextField";
+import Tooltip from "../../ui/Tooltip";
 import type {
   EffectiveHarness,
   HarnessCatalog,
@@ -47,16 +54,10 @@ interface Props {
 }
 
 type TabId = "instructions" | "modules";
-const TABS: Array<[TabId, string]> = [
-  ["instructions", "System prompt"],
-  ["modules", "Tools & context"],
-];
-
-const primaryButton = "ui-button ui-button--primary ui-button--sm";
-const secondaryButton =
-  "rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800";
-const inputClass =
-  "w-full rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100";
+const TABS = [
+  { value: "instructions", label: "System prompt" },
+  { value: "modules", label: "Tools & context" },
+] as const satisfies ReadonlyArray<{ value: TabId; label: string }>;
 
 function HarnessPresetPanel({
   runtime = "codex",
@@ -96,226 +97,151 @@ function HarnessPresetPanel({
           (hit) => hit.level === "error",
         )));
 
-  const handleTabKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    current: TabId,
-  ) => {
-    const index = TABS.findIndex(([id]) => id === current);
-    let next = index;
-    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
-    else if (event.key === "ArrowLeft")
-      next = (index - 1 + TABS.length) % TABS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
-    else return;
-    event.preventDefault();
-    setTab(TABS[next][0]);
-    document.getElementById(`harness-tab-${TABS[next][0]}`)?.focus();
-  };
-
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="space-y-3 border-b border-gray-200 p-4 dark:border-gray-700">
+      <header className="space-y-3 border-b border-line p-4">
         <div className="flex flex-wrap items-center gap-2">
           {readOnly ? (
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-              {preset.name}
-            </h2>
+            <h2 className="text-base font-semibold text-ink">{preset.name}</h2>
           ) : (
-            <input
-              aria-label="Profile name"
+            <TextField
+              label="Profile name"
+              hideLabel
               value={draft.name}
               disabled={busy}
               onChange={(event) => onDraft({ name: event.target.value })}
-              className={`${inputClass} max-w-sm text-base font-semibold`}
+              className="w-full max-w-sm"
+              inputClassName="text-base font-semibold"
             />
           )}
-          <span
-            className={`rounded-full px-2 py-0.5 text-ui-meta font-medium ${readOnly ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300" : "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"}`}
-          >
-            {readOnly ? "Built-in" : "Custom"}
-          </span>
-          {!readOnly && sourcePreset && (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-              based on {sourcePreset.name}
-            </span>
-          )}
-          {inUse && (
-            <span className="rounded-full bg-success-soft px-2 py-0.5 text-ui-meta font-medium text-success">
-              In use by this conversation
-            </span>
-          )}
-          {dirty && (
-            <span className="rounded-full bg-warning-soft px-2 py-0.5 text-ui-meta font-medium text-warning">
-              Unsaved
-            </span>
-          )}
+          <Tag>{readOnly ? "Built-in" : "Custom"}</Tag>
+          {!readOnly && sourcePreset && <Tag>based on {sourcePreset.name}</Tag>}
+          {inUse && <Tag>In use by this conversation</Tag>}
+          {dirty && <Tag tone="attention">Unsaved</Tag>}
         </div>
-        <p
-          data-testid="preset-summary"
-          className="text-xs text-gray-600 dark:text-gray-300"
-        >
+        <p data-testid="preset-summary" className="text-xs text-ink-muted">
           {summary}
         </p>
         {!readOnly && (
-          <p className="text-ui-meta text-gray-500">
+          <p className="text-ui-meta text-ink-muted">
             {preset.workspaceId
               ? "Available in this project."
               : "Available in all conversations."}{" "}
-            Saving changes affects future turns in every conversation using this
-            profile. Duplicate it to customize only this conversation.
+            Saving changes affects future replies in every conversation using
+            this profile. Duplicate it to customize only this conversation.
           </p>
         )}
         {readOnly ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {presetDescription(preset)}
-          </p>
+          <p className="text-xs text-ink-muted">{presetDescription(preset)}</p>
         ) : (
-          <input
-            aria-label="Profile description"
+          <TextField
+            label="Profile description"
+            hideLabel
             value={draft.description}
             disabled={busy}
             placeholder="One line shown in the profile list"
             onChange={(event) => onDraft({ description: event.target.value })}
-            className={`${inputClass} text-ui-label`}
           />
         )}
-        <p
-          data-testid="system-prompt-note"
-          className="text-xs text-gray-600 dark:text-gray-300"
-        >
+        <p data-testid="system-prompt-note" className="text-xs text-ink-muted">
           {systemPromptNote(draft, runtime)}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {!inUse && (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               disabled={busy || dirty}
-              title={dirty ? "Save or discard changes first" : undefined}
               onClick={onUse}
-              className={primaryButton}
             >
               Use in this conversation
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            disabled={busy || dirty}
-            title={dirty ? "Save or discard changes first" : undefined}
-            onClick={onClone}
-            className={secondaryButton}
-          >
+          <Button size="sm" disabled={busy || dirty} onClick={onClone}>
             Duplicate profile
-          </button>
+          </Button>
           {!readOnly && sourcePreset && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onRestore}
-              title={`Replace this profile's instructions and modules with ${sourcePreset.name}'s current values; the name is kept.`}
-              className={secondaryButton}
+            <Tooltip
+              label={`Replace this profile's instructions and modules with ${sourcePreset.name}'s current values; the name is kept.`}
             >
-              Restore from {sourcePreset.name}
-            </button>
+              <Button size="sm" disabled={busy} onClick={onRestore}>
+                Restore from {sourcePreset.name}
+              </Button>
+            </Tooltip>
           )}
           {dirty && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={busy || invalid}
                 onClick={onSave}
-                className={primaryButton}
               >
                 Save profile
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onDiscard}
-                className={secondaryButton}
-              >
+              </Button>
+              <Button size="sm" disabled={busy} onClick={onDiscard}>
                 Discard
-              </button>
+              </Button>
             </>
           )}
         </div>
+        {dirty && (
+          <p className="text-ui-meta text-ink-muted">
+            Save or discard your changes to use or duplicate this profile.
+          </p>
+        )}
         {readOnly && (
-          <p className="text-ui-meta text-gray-500 dark:text-gray-400">
+          <p className="text-ui-meta text-ink-muted">
             Duplicate a built-in profile to customize it.
           </p>
         )}
       </header>
 
-      <div
-        role="tablist"
-        aria-label="Profile sections"
-        className="flex gap-0.5 border-b border-line px-2.5 py-1"
+      <Tabs
+        label="Profile sections"
+        value={tab}
+        onChange={setTab}
+        tabs={TABS}
+        className="px-2.5"
+        panelClassName="min-h-0 flex-1 overflow-auto p-4"
       >
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            id={`harness-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            aria-controls={`harness-panel-${id}`}
-            tabIndex={tab === id ? 0 : -1}
-            onClick={() => setTab(id)}
-            onKeyDown={(event) => handleTabKeyDown(event, id)}
-            className="ui-tab"
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <section
-        id="harness-panel-instructions"
-        role="tabpanel"
-        aria-labelledby="harness-tab-instructions"
-        hidden={tab !== "instructions"}
-        className="min-h-0 flex-1 overflow-auto p-4"
-      >
-        <HarnessInstructionsEditor
-          runtime={runtime}
-          value={draft.instructions}
-          baseInstructions={draft.baseInstructions}
-          onBaseChange={(baseInstructions) => onDraft({ baseInstructions })}
-          onChange={(instructions) => onDraft({ instructions })}
-          readOnly={readOnly}
-          busy={busy}
-          promptLayers={catalog.promptLayers}
-          blocks={instructionBlocks(catalog.presets)}
-          effective={effective}
-          inUse={inUse}
-        />
-      </section>
-      <section
-        id="harness-panel-modules"
-        role="tabpanel"
-        aria-labelledby="harness-tab-modules"
-        hidden={tab !== "modules"}
-        className="min-h-0 flex-1 overflow-auto p-4"
-      >
-        <p className="mb-3 rounded border border-gray-200 p-3 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-300">
-          The assistant’s enabled tools follow this conversation’s access
-          settings:{" "}
-          {effective.mode === "inspect" ? "read only" : "edits allowed"},
-          command network {effective.commandNetwork ? "allowed" : "blocked"}.
-          Use Access &amp; inheritance to change those permissions. The choices
-          below control additional project capabilities.
-        </p>
-        <HarnessModulesEditor
-          catalog={catalog.modules}
-          selected={draft.modules}
-          readOnly={readOnly}
-          availability={effective.moduleAvailability}
-          busy={busy}
-          onChange={(modules) => onDraft({ modules })}
-          onSwitchToEdit={onSwitchToEdit}
-          conversationMode={effective.mode}
-        />
-      </section>
+        {tab === "instructions" ? (
+          <HarnessInstructionsEditor
+            runtime={runtime}
+            value={draft.instructions}
+            baseInstructions={draft.baseInstructions}
+            onBaseChange={(baseInstructions) => onDraft({ baseInstructions })}
+            onChange={(instructions) => onDraft({ instructions })}
+            readOnly={readOnly}
+            busy={busy}
+            promptLayers={catalog.promptLayers}
+            blocks={instructionBlocks(catalog.presets)}
+            effective={effective}
+            inUse={inUse}
+          />
+        ) : (
+          <>
+            <p className="mb-3 rounded border border-line p-3 text-xs text-ink-muted">
+              The assistant’s enabled tools follow this conversation’s access
+              settings:{" "}
+              {effective.mode === "inspect" ? "read only" : "edits allowed"},
+              command network {effective.commandNetwork ? "allowed" : "blocked"}
+              . Use Access &amp; inheritance to change those permissions. The
+              choices below control additional project capabilities.
+            </p>
+            <HarnessModulesEditor
+              catalog={catalog.modules}
+              selected={draft.modules}
+              readOnly={readOnly}
+              availability={effective.moduleAvailability}
+              busy={busy}
+              onChange={(modules) => onDraft({ modules })}
+              onSwitchToEdit={onSwitchToEdit}
+              conversationMode={effective.mode}
+            />
+          </>
+        )}
+      </Tabs>
     </div>
   );
 }

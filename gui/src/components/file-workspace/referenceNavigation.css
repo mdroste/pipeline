@@ -3,7 +3,7 @@
   max-height: 45%;
   overflow: auto;
   border-top: 1px solid var(--ui-border);
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
   color: var(--ui-text);
   font-size: var(--ui-text-meta);
   overflow-wrap: anywhere;
@@ -11,40 +11,45 @@
 .reference-tools section,
 .reference-tools p,
 .reference-tools details {
-  padding: 4px 10px;
+  padding: var(--ui-space-1) var(--ui-space-2-5);
 }
 .reference-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
-  padding: 2px 6px;
+  gap: var(--ui-space-0-5) var(--ui-space-2);
+  padding: var(--ui-space-0-5) var(--ui-space-1-5);
   position: sticky;
   top: 0;
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
 }
-.reference-tools button {
+.reference-tools button:not(.ui-select-trigger) {
   padding: 3px 6px;
   border-radius: var(--ui-radius-sm);
   color: inherit;
   text-align: left;
 }
-.reference-tools button:hover {
+.reference-tools button:not(.ui-select-trigger):hover {
   background: var(--ui-sunken);
 }
-.reference-tools select {
+.reference-root {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+.reference-root .ui-select-trigger {
   max-width: 75%;
 }
 .reference-hit {
   border-top: 1px solid var(--ui-border);
-  padding: 4px 0;
+  padding: var(--ui-space-1) 0;
 }
 .reference-hit button {
-  font-weight: 550;
+  font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .reference-hit pre {
-  margin: 4px 6px;
+  margin: var(--ui-space-1) var(--ui-space-1-5);
   white-space: pre-wrap;
   font: 12px/1.5 var(--file-mono);
 }

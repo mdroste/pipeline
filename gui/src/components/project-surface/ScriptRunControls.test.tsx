@@ -15,6 +15,7 @@ import type {
 const mocks = vi.hoisted(() => ({
   listExecutionProfiles: vi.fn(),
   listExecutions: vi.fn(),
+  executionSummary: vi.fn(),
   runExecution: vi.fn(),
   cancelExecution: vi.fn(),
   previewExecution: vi.fn(),
@@ -75,6 +76,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listExecutionProfiles.mockResolvedValue([profile()]);
   mocks.listExecutions.mockResolvedValue([]);
+  // A single-run read returns what the list mock would show for that run.
+  mocks.executionSummary.mockImplementation(async (ws: string, id: string) => {
+    const all: ResearchExecution[] =
+      (await mocks.listExecutions.getMockImplementation()?.(ws)) ?? [];
+    return all.find((item) => item.id === id) ?? null;
+  });
   mocks.previewExecution.mockResolvedValue(preview(true));
   mocks.authorizeExecution.mockResolvedValue(preview(true));
   mocks.runExecution.mockResolvedValue(run("running"));

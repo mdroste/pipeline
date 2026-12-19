@@ -1,5 +1,4 @@
 import { useId, useRef, useState } from "react";
-import useModalDialog from "../../hooks/useModalDialog";
 import { researchClient } from "../../lib/workbench/researchClient";
 import {
   documentRole,
@@ -8,7 +7,12 @@ import {
 } from "../../lib/documentTypes";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button, input, primaryButton, folderName, op } from "./shared";
+import Button from "../../ui/Button";
+import Dialog from "../../ui/Dialog";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
+import { folderName, op } from "./shared";
 
 export default function ImportDocumentDialog({
   workspaceId,
@@ -33,14 +37,7 @@ export default function ImportDocumentDialog({
   const operationId = useRef(op());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const heading = useId();
-  const dialog = useModalDialog<HTMLDivElement>(
-    () => {
-      if (!busy) onClose();
-    },
-    true,
-    true,
-  );
+  const typeLabel = useId();
   const submit = async () => {
     if (busy || !title.trim()) return;
     setBusy(true);
@@ -66,73 +63,68 @@ export default function ImportDocumentDialog({
       setBusy(false);
     }
   };
+  const locked = busy || Boolean(imported.current);
   return (
-    <div
-      ref={dialog}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={heading}
-      tabIndex={-1}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--ui-scrim)] p-4"
-    >
-      <form
-        className="ui-overlay-frame w-full max-w-md space-y-4 p-6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <h2 id={heading} className="text-base font-semibold">
-          Add document
-        </h2>
-        <p className="truncate text-xs text-ink-muted" title={path}>
+    <Dialog
+      open
+      size="sm"
+      title="Add document"
+      description={
+        <span className="block truncate" title={path}>
           {folderName(path)}
-        </p>
-        <label className="block space-y-1 text-sm">
-          Name
-          <input
-            className={input}
-            data-autofocus
-            value={title}
-            maxLength={500}
-            disabled={busy || Boolean(imported.current)}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-        <label className="block space-y-1 text-sm">
-          Document type
-          <select
-            className={input}
-            value={type}
-            disabled={busy || Boolean(imported.current)}
-            onChange={(e) => setType(e.target.value as DocumentType)}
-          >
-            {documentTypes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            className={button}
-            disabled={busy}
-            onClick={onClose}
-          >
+        </span>
+      }
+      onClose={onClose}
+      dismissible={!busy}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+      bodyClassName="space-y-4"
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
             Cancel
-          </button>
-          <button className={primaryButton} disabled={busy || !title.trim()}>
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !title.trim()}
+          >
             {busy ? "Adding…" : "Add document"}
-          </button>
-        </div>
-      </form>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      <TextField
+        label="Name"
+        data-autofocus
+        value={title}
+        maxLength={500}
+        disabled={locked}
+        onChange={(e) => setTitle(e.target.value)}
+      />
+      <div className="space-y-1">
+        <span id={typeLabel} className="ui-field-label">
+          Document type
+        </span>
+        <Select
+          labelledBy={typeLabel}
+          className="w-full"
+          value={type}
+          disabled={locked}
+          onChange={setType}
+          options={documentTypes.map((item) => ({
+            value: item.id,
+            label: item.label,
+          }))}
+        />
+      </div>
+      {error && (
+        <Notice tone="error" role="alert" title="Couldn't add the document.">
+          {error}
+        </Notice>
+      )}
+    </Dialog>
   );
 }

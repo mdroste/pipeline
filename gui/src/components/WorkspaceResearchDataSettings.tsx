@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState } from "react";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import ReportIssueLink from "./ReportIssueLink";
+import { Button, Notice, Skeleton } from "../ui";
+import { SectionHeader } from "./settings/controls";
 const Release = lazy(() => import("./WorkspaceReleasePanel"));
 const Retention = lazy(() => import("./WorkspaceStorageRetention"));
 
@@ -37,35 +39,39 @@ export default function WorkspaceResearchDataSettings({
       tabIndex={-1}
       className={mode === "data" ? "settings-card settings-anchor" : "mt-5"}
     >
-      <h2 className="text-base font-semibold">
-        {mode === "data"
-          ? "Research backups & cleanup"
-          : "Research diagnostics"}
-      </h2>
-      <p className="mt-2 text-sm text-gray-500">
-        Applies to all projects and conversations on this computer.
-      </p>
+      <SectionHeader
+        title={
+          mode === "data"
+            ? "Research backups & cleanup"
+            : "Research diagnostics"
+        }
+        description="Applies to all projects and conversations on this computer."
+      />
       {!expanded && (
-        <button
-          type="button"
+        <Button
+          size="sm"
           disabled={busy}
-          className="mt-3 rounded border px-3 py-2 text-sm"
+          className="mt-1"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           Manage research data
-        </button>
+        </Button>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
+        <Notice tone="error" role="alert" className="mt-3">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {open && (
         <Suspense
           fallback={
-            <p className="mt-4 text-sm">Opening research data settings…</p>
+            <Skeleton
+              label="Opening research data settings…"
+              lines={3}
+              className="mt-4"
+            />
           }
         >
           <div className="mt-5 space-y-6">

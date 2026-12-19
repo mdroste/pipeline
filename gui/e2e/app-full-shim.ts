@@ -7,6 +7,7 @@ import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";
 import { coreWorkspaceFixture } from "./coreWorkspaceFixture";
 import { dropboxSyncFixture } from "./dropboxSyncFixture";
+import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
 
 const now = "2026-09-29T17:20:00Z";
 const params = new URLSearchParams(window.location.search);
@@ -49,7 +50,7 @@ const settings = {
   preferred_provider: "claude",
   default_parallel_agents: ["claude", "codex"],
   max_workers: 3,
-  active_profile: "auto_paper_review",
+  active_profile: "auto-paper-review",
   claude_model: "",
   claude_effort: "high",
   codex_model: "",
@@ -136,37 +137,10 @@ const pipelineConfig = {
 };
 
 const profiles = [
-  { id: "auto_paper_review", name: "Auto Paper Review", step_count: 12, builtin: true },
+  { id: "auto-paper-review", name: "Paper Review", step_count: 12, builtin: true },
   { id: "draft_review_loop", name: "Draft → review → revise loop", step_count: 5, builtin: false },
   { id: "replication_audit", name: "Replication package audit", step_count: 7, builtin: false },
   { id: "referee_response", name: "Referee response letter", step_count: 4, builtin: false },
-];
-
-const runs = [
-  {
-    run_id: "run-2026-09-28-a", created: "2026-09-28T21:14:00Z", input_name: "minwage_draft_v7.pdf",
-    input_path: "/Users/mike/Papers/minwage/minwage_draft_v7.pdf", input_mode: "document",
-    profile_id: "auto_paper_review", profile_name: "Auto Paper Review", provider: "claude",
-    status: "complete", duration_secs: 1841, input_tokens: 412_000, output_tokens: 58_200,
-    cached_input_tokens: 156_000, cache_write_input_tokens: 61_000, step_count: 12, artifact_count: 19,
-    failed_steps: [], resumable: false, title: "Minimum wage draft v7 — full review", tags: ["minwage", "revision"],
-  },
-  {
-    run_id: "run-2026-09-27-b", created: "2026-09-27T16:03:00Z", input_name: "minwage_draft_v6.pdf",
-    input_path: "/Users/mike/Papers/minwage/minwage_draft_v6.pdf", input_mode: "document",
-    profile_id: "auto_paper_review", profile_name: "Auto Paper Review", provider: "codex",
-    status: "complete", duration_secs: 2210, input_tokens: 388_000, output_tokens: 61_900,
-    cached_input_tokens: 0, cache_write_input_tokens: 0, step_count: 12, artifact_count: 17,
-    failed_steps: [], resumable: false, title: "Minimum wage draft v6", tags: ["minwage"],
-  },
-  {
-    run_id: "run-2026-09-25-c", created: "2026-09-25T09:41:00Z", input_name: "replication_pkg",
-    input_path: "/Users/mike/Papers/minwage/replication", input_mode: "folder",
-    profile_id: "replication_audit", profile_name: "Replication package audit", provider: "claude",
-    status: "partial", duration_secs: 3105, input_tokens: 96_000, output_tokens: 22_400,
-    cached_input_tokens: 12_000, cache_write_input_tokens: 9_000, step_count: 7, artifact_count: 9,
-    failed_steps: ["stata_rerun"], resumable: true, title: "Replication audit — county panel", tags: ["minwage"],
-  },
 ];
 
 const workspace = {
@@ -358,7 +332,7 @@ const depsReport = {
 };
 
 const executionPlan = {
-  profileId: "auto_paper_review",
+  profileId: "auto-paper-review",
   profileConfigSnapshotId: "snap-1",
   profileSnapshotId: "snap-1",
   inputMode: "document",
@@ -407,6 +381,7 @@ const finishedTask = {
 const commandData: Record<string, unknown> = {
   mark_smoke_ready: true,
   set_sidebar_menu_collapsed: null,
+  traffic_light_center: 16,
   get_execution_plan: () => ({ ...executionPlan, matchWritingAvailable: params.get("match") === "1" }),
   list_analyzers: analyzers,
   get_settings: { settings, warnings: [] },
@@ -423,16 +398,16 @@ const commandData: Record<string, unknown> = {
   update_has_local_jobs: false,
   get_batch_status: [],
   // `?match=1` stands in for Declaude with About you filled in.
-  get_run_setup: { profileId: "auto_paper_review", profileConfigSnapshotId: "snap-1", inputMode: "document", variables: pipelineConfig.variables, inputSlots: [], matchWritingAvailable: params.get("match") === "1" },
+  get_run_setup: { profileId: "auto-paper-review", profileConfigSnapshotId: "snap-1", inputMode: "document", variables: pipelineConfig.variables, inputSlots: [], matchWritingAvailable: params.get("match") === "1" },
   get_pipeline_config: pipelineConfig,
+  get_profile_config: pipelineConfig,
   save_pipeline_config: true,
   list_profiles: profiles,
-  get_active_profile: "auto_paper_review",
+  get_active_profile: "auto-paper-review",
   get_model_catalog: modelCatalog,
   get_model_roster: [],
   review_pdf_options: { method: "pdftotext" },
-  list_runs: runs,
-  runs_disk_usage: { count: 38, bytes: 6_400_000_000 },
+  list_runs: reviewRuns,
   list_trashed_runs: [],
   list_projects: { projects: [{ schema_version: 1, id: "proj-minwage", name: "Minimum wage revision", description: "AEJ: Applied second round", created: "2026-08-30T12:00:00Z", updated: now, run_ids: ["run-2026-09-28-a", "run-2026-09-27-b"] }], warnings: [] },
   list_trashed_projects: [],
@@ -523,6 +498,7 @@ const commandData: Record<string, unknown> = {
     return {};
   },
   workbench_project_check_for_changes: 1,
+  workbench_project_checks: { checks: [], meaning: "", checkedAt: now },
   workbench_project_capabilities: { fileAcceptance: false, hostExecution: false },
   workbench_list_papers: projectKind === "rich" ? [
     manuscript,
@@ -555,12 +531,12 @@ const commandData: Record<string, unknown> = {
       {
         id: "iss-1", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification",
         status: "open", note: "", created: "2026-09-27T16:40:00Z", updated: now, decision_updated: now,
-        occurrences: [{ key: "occ-1", run_id: "run-2026-09-28-a", issue_id: "iss-1", observed_at: now, profile_id: "auto_paper_review", profile_name: "Auto Paper Review", input_name: "minwage_draft_v7.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification", body: "Event-study confidence bands widen before treatment; the no-anticipation claim in Section 5.2 overstates the evidence.", evidence: [] }],
+        occurrences: [{ key: "occ-1", run_id: "run-2026-09-28-a", issue_id: "iss-1", observed_at: now, profile_id: "auto-paper-review", profile_name: "Paper Review", input_name: "minwage_draft_v7.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification", body: "Event-study confidence bands widen before treatment; the no-anticipation claim in Section 5.2 overstates the evidence.", evidence: [] }],
       },
       {
         id: "iss-2", title: "Clustering level inconsistent between Tables 3 and 4", severity: "medium", section: "Inference",
         status: "addressed", note: "Re-estimated with commuting-zone clusters.", created: "2026-09-25T10:00:00Z", updated: now, decision_updated: now,
-        occurrences: [{ key: "occ-2", run_id: "run-2026-09-27-b", issue_id: "iss-2", observed_at: "2026-09-27T16:40:00Z", profile_id: "auto_paper_review", profile_name: "Auto Paper Review", input_name: "minwage_draft_v6.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Clustering level inconsistent between Tables 3 and 4", severity: "medium", section: "Inference", body: "Table 3 clusters by state; Table 4 by county pair.", evidence: [] }],
+        occurrences: [{ key: "occ-2", run_id: "run-2026-09-27-b", issue_id: "iss-2", observed_at: "2026-09-27T16:40:00Z", profile_id: "auto-paper-review", profile_name: "Paper Review", input_name: "minwage_draft_v6.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Clustering level inconsistent between Tables 3 and 4", severity: "medium", section: "Inference", body: "Table 3 clusters by state; Table 4 by county pair.", evidence: [] }],
       },
     ],
   },
@@ -666,6 +642,7 @@ const commandData: Record<string, unknown> = {
   discovery_list: [],
   get_auto_review_catalog: { passes: [] },
   ...aboutYouCommands(params, now),
+  ...finishedReviewCommands,
 };
 
 const misses = new Set<string>();

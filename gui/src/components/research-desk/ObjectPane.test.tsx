@@ -34,15 +34,15 @@ it("stops saying it is opening after a failed read, and can try again", async ()
   );
   expect(
     await screen.findByRole("heading", {
-      name: "This item could not be opened",
+      name: "Couldn't open this item",
     }),
   ).toBeInTheDocument();
   expect(onError).toHaveBeenCalledWith("Source is unavailable");
 
   read.mockResolvedValue({ title: "Card (1994)", text: "Body" });
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() =>
     expect(screen.getByRole("heading", { name: "Card (1994)" })).toBeVisible(),
   );
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });

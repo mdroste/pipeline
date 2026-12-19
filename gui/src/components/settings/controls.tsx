@@ -3,6 +3,7 @@ import { useId } from "react";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 
 import InfoButton from "../InfoButton";
+import Select from "../../ui/Select";
 import { input } from "../../ui/classes";
 
 export function SettingsCard({
@@ -55,7 +56,7 @@ export function CatalogStatus({
   onRefresh: () => void;
 }) {
   return (
-    <div className="mt-1.5 flex items-start justify-between gap-3 text-ui-meta text-gray-500 dark:text-neutral-400">
+    <div className="mt-1.5 flex items-start justify-between gap-3 text-ui-meta text-ink-muted">
       <span>
         {loading
           ? "Loading models…"
@@ -144,23 +145,27 @@ export function SubsectionHeader({
   help?: React.ReactNode;
 }) {
   return (
-    <div className="mb-3 flex items-center gap-1.5 pl-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-neutral-400">
+    <div className="mb-3 flex items-center gap-1.5 pl-4 text-ui-label font-medium text-ink">
       <span>{label}</span>
       {help && <InfoButton label={label}>{help}</InfoButton>}
     </div>
   );
 }
 
+/** The on/off control for every settings preference; it looks like
+ * ui/Switch, with the description beside the label in a settings row. */
 export function Toggle({
   label,
   description,
   checked,
   onChange,
+  disabled = false,
 }: {
   label: string;
   description?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
   const descriptionId = useId();
   return (
@@ -179,6 +184,7 @@ export function Toggle({
         aria-label={label}
         aria-describedby={description ? descriptionId : undefined}
         aria-checked={checked}
+        disabled={disabled}
         onClick={(event) => {
           event.stopPropagation();
           onChange(!checked);
@@ -190,5 +196,55 @@ export function Toggle({
         </span>
       </button>
     </div>
+  );
+}
+
+export interface SettingOption<T extends string | number> {
+  value: T;
+  label: string;
+  description?: string;
+  group?: string;
+}
+
+/**
+ * ui/Select for a settings value, which may be a number. `label` names the
+ * control; search results reach it by that name.
+ */
+export function SettingSelect<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  id,
+  describedBy,
+  disabled,
+  className = "w-full",
+}: {
+  label: string;
+  value: T;
+  options: readonly SettingOption<T>[];
+  onChange: (value: T) => void;
+  id?: string;
+  describedBy?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <Select
+      label={label}
+      id={id}
+      describedBy={describedBy}
+      disabled={disabled}
+      className={className}
+      value={String(value)}
+      options={options.map((option) => ({
+        ...option,
+        value: String(option.value),
+      }))}
+      onChange={(next) => {
+        const chosen = options.find((option) => String(option.value) === next);
+        if (chosen) onChange(chosen.value);
+      }}
+    />
   );
 }

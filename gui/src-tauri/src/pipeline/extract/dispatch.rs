@@ -27,14 +27,20 @@ pub async fn extract(
     let effective_method = crate::settings::resolve_pdf_extractor(configured_method).to_string();
     // Find the main LaTeX file once, off the async workers: a captured
     // project's search reads and parses its whole source map.
+    // A folder that could mean several documents fails rather than falling
+    // through to a PDF beside it.
     let main_tex = if path.is_dir() {
         let directory = path.clone();
-        crate::run_scope::spawn_blocking(move || find_main_tex(&directory))
+        crate::run_scope::spawn_blocking(move || select_main_tex(&directory))
             .await
             .map_err(|error| format!("LaTeX project search failed: {error}"))?
+            .chosen()?
     } else {
         None
     };
+    if let Some(choice) = &main_tex {
+        extraction_log(app, choice.note());
+    }
     if ext_eq(&path, "pdf") || (path.is_dir() && main_tex.is_none()) {
         let source = if cfg_method.is_empty() || cfg_method == "auto" {
             "global setting"
@@ -107,7 +113,8 @@ pub async fn extract(
     // Non-LLM paths: run blocking I/O on a separate thread
     let native_result = crate::run_scope::spawn_blocking(move || {
         if path.is_dir() {
-            if let Some(tex_path) = main_tex {
+            if let Some(choice) = main_tex {
+                let tex_path = choice.main.clone();
                 // Must be canonical: extract_latex compares it against canonicalized
                 // include paths via starts_with. A non-canonical root silently defeats
                 // the path-traversal check.
@@ -117,7 +124,9 @@ pub async fn extract(
                         crate::file_viewer::display_path(&path)
                     )
                 })?;
-                let mut warnings = staged::notes(&root_dir);
+                // The report names the file it reviewed.
+                let mut warnings = vec![choice.note()];
+                warnings.extend(staged::notes(&root_dir));
                 let text = extract_latex(&tex_path, &root_dir, &mut warnings)?;
                 if text.trim().is_empty() {
                     return Err("LaTeX extraction produced empty output".to_string());

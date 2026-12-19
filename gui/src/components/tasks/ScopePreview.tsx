@@ -9,9 +9,12 @@ import type {
   SessionChoice,
   Step,
   TaskRun,
+  Trigger,
 } from "../../lib/taskTypes";
+import Button from "../../ui/Button";
 import { childLists } from "./language";
 import {
+  describeTrigger,
   eventDescription,
   localZone,
   scheduledTime,
@@ -27,17 +30,21 @@ export function flattenSteps(steps: Step[]): Step[] {
 const object = (v: Json | undefined) =>
   v && typeof v === "object" && !Array.isArray(v) ? v : null;
 
+/** What a prepared automation will do, where, and when. The detail pane
+ * shows it for a draft; setup's review screen shows it before Start. */
 export default function ScopePreview({
   run,
   background,
   onBackgroundSetup,
+  heading = true,
 }: {
   run: TaskRun;
   background: boolean | null;
   onBackgroundSetup?: () => void;
+  /** Off on the review screen, which has its own heading. */
+  heading?: boolean;
 }) {
   const [session, setSession] = useState<SessionChoice | null>(null);
-  const [copyStatus, setCopyStatus] = useState("");
   useEffect(() => {
     let current = true;
     setSession(null);
@@ -83,7 +90,7 @@ export default function ScopePreview({
       : localZone();
   return (
     <div className="task-scope">
-      <h3>Ready to start</h3>
+      {heading && <h3>Ready to start</h3>}
       <dl>
         <dt>Conversation</dt>
         <dd>
@@ -142,6 +149,17 @@ export default function ScopePreview({
             <dd>{outputs.join(" · ")}</dd>
           </>
         )}
+        {trigger && trigger.kind !== "event" && (
+          <>
+            <dt>Repeats</dt>
+            <dd>
+              {describeTrigger(
+                trigger as unknown as Trigger,
+                run.scope.projectName || session?.workspaceName,
+              )}
+            </dd>
+          </>
+        )}
         <dt>Limits</dt>
         <dd>
           {run.chain.limits.maxActions} actions ·{" "}
@@ -183,11 +201,7 @@ export default function ScopePreview({
         <p>
           Background mode:{" "}
           <strong>
-            {background === null
-              ? "Could not check"
-              : background
-                ? "On"
-                : "Off"}
+            {background === null ? "Couldn't check" : background ? "On" : "Off"}
           </strong>
           .{" "}
           {background
@@ -195,9 +209,9 @@ export default function ScopePreview({
             : "Keep the Pipeline window open."}
         </p>
         {background !== true && onBackgroundSetup && (
-          <button type="button" onClick={onBackgroundSetup}>
+          <Button size="sm" onClick={onBackgroundSetup}>
             Set up background running
-          </button>
+          </Button>
         )}
         {trigger?.kind === "event" && object(trigger.on) ? (
           <>
@@ -228,36 +242,6 @@ export default function ScopePreview({
           </>
         )}
       </section>
-      <details>
-        <summary>Details</summary>
-        <p>Conversation ID: {run.scope.sessionId || "None"}</p>
-        <p>Project ID: {run.scope.workspaceId || "None"}</p>
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(
-                JSON.stringify(
-                  {
-                    conversationId: run.scope.sessionId,
-                    projectId: run.scope.workspaceId,
-                  },
-                  null,
-                  2,
-                ),
-              );
-              setCopyStatus("IDs copied.");
-            } catch {
-              setCopyStatus(
-                "Could not copy the IDs. Select them above to copy.",
-              );
-            }
-          }}
-        >
-          Copy IDs
-        </button>
-        {copyStatus && <p role="status">{copyStatus}</p>}
-      </details>
     </div>
   );
 }

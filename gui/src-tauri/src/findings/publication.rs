@@ -93,6 +93,7 @@ pub(crate) fn check_publication(
                     "The workflow did not deliver its declared {product} from '{}'. {reason}",
                     step.label
                 ),
+                ..Default::default()
             });
         }
     };

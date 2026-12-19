@@ -8,6 +8,7 @@ const SettingsPage = (props: ComponentProps<typeof SettingsPageComponent>) => (
   <SettingsPageComponent initialSection="workflow" {...props} />
 );
 import { makeSettings, paddleEngine } from "../test/settingsFixtures";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 import type { EngineStatus } from "../lib/engineTypes";
 import type { Settings } from "../lib/settingsTypes";
 
@@ -43,7 +44,6 @@ describe("SettingsPage workflow", () => {
     mockLoad(makeSettings());
     render(
       <SettingsPage
-        initialSection="providers"
         onClose={() => {}}
         theme="light"
         onThemeChange={() => {}}
@@ -51,9 +51,9 @@ describe("SettingsPage workflow", () => {
     );
 
     await screen.findByRole("heading", { name: "Review models" });
-    await user.click(screen.getAllByText("Combine results")[0]);
+    await user.click(screen.getAllByText("Combining reviewer findings")[0]);
     const mergeProviders = screen.getByRole("group", {
-      name: "Combine results providers",
+      name: "Combining reviewer findings providers",
     });
     await user.click(
       within(mergeProviders).getByRole("button", { name: "ChatGPT" }),
@@ -82,7 +82,6 @@ describe("SettingsPage workflow", () => {
     mockLoad(settings);
     render(
       <SettingsPage
-        initialSection="providers"
         onClose={() => {}}
         theme="light"
         onThemeChange={() => {}}
@@ -90,10 +89,10 @@ describe("SettingsPage workflow", () => {
     );
 
     await screen.findByRole("heading", { name: "Review models" });
-    await user.click(screen.getAllByText("Sequential steps")[0]);
+    await user.click(screen.getAllByText("Follow-up steps")[0]);
     await user.click(
       within(
-        screen.getByRole("group", { name: "Sequential steps providers" }),
+        screen.getByRole("group", { name: "Follow-up steps providers" }),
       ).getByRole("button", { name: "Default review model" }),
     );
 
@@ -113,7 +112,6 @@ describe("SettingsPage workflow", () => {
     mockLoad({ ...makeSettings(), openai_api_key: "", google_api_key: "key" });
     render(
       <SettingsPage
-        initialSection="providers"
         onClose={() => {}}
         theme="light"
         onThemeChange={() => {}}
@@ -135,7 +133,9 @@ describe("SettingsPage workflow", () => {
     );
 
     await user.click(
-      await screen.findByLabelText("Enable usage-limit fallback"),
+      await screen.findByRole("switch", {
+        name: "Continue after an account usage limit",
+      }),
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
@@ -149,11 +149,75 @@ describe("SettingsPage workflow", () => {
     );
   });
 
+  it("prefers a backup that can take over Claude subscription calls", async () => {
+    const user = userEvent.setup();
+    mockLoad({ ...makeSettings(), google_api_key: "key" });
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+        dependencies={{
+          ready: true,
+          deps: [
+            {
+              name: "ChatGPT (reviews)",
+              found: true,
+              version: "",
+              path: "",
+              required: false,
+              hint: "",
+              authenticated: true,
+            },
+          ],
+        }}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("switch", {
+        name: "Continue after an account usage limit",
+      }),
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "save_settings",
+        expect.objectContaining({
+          settings: expect.objectContaining({
+            usage_limit_fallback_agent: "codex",
+          }),
+        }),
+      ),
+    );
+    expect(
+      screen.queryByText(/Claude subscription calls won’t use this backup/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says when Claude subscription calls can't use the backup", async () => {
+    mockLoad({
+      ...makeSettings(),
+      google_api_key: "key",
+      usage_limit_fallback_agent: "antigravity",
+    });
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    expect(
+      await screen.findByText(
+        /Claude subscription calls won’t use this backup/,
+      ),
+    ).toBeVisible();
+  });
+
   it("explains that a backup needs a second connected provider", async () => {
     mockLoad(makeSettings());
     render(
       <SettingsPage
-        initialSection="providers"
         onClose={() => {}}
         theme="light"
         onThemeChange={() => {}}
@@ -182,7 +246,9 @@ describe("SettingsPage workflow", () => {
       />,
     );
     expect(
-      await screen.findByLabelText("Enable usage-limit fallback"),
+      await screen.findByRole("switch", {
+        name: "Continue after an account usage limit",
+      }),
     ).toBeDisabled();
     expect(
       screen.getByText(/Connect a second provider to use a backup/),
@@ -205,10 +271,10 @@ describe("SettingsPage workflow", () => {
     const maxConcurrentAgents = screen.getByLabelText("Model calls at once");
     expect(maxConcurrentAgents).toHaveValue("16");
     expect(maxConcurrentAgents).toHaveAttribute("max", "20");
-    const timeLimit = screen.getByLabelText("Step time limit");
-    expect(timeLimit).toHaveValue("2700");
-    expect(timeLimit).toHaveDisplayValue("45 minutes (default)");
-    await user.selectOptions(timeLimit, "7200");
+    const timeLimit = screen.getByRole("combobox", { name: "Step time limit" });
+    expect(selectValue(timeLimit)).toBe("2700");
+    expect(timeLimit).toHaveTextContent("45 minutes (default)");
+    await chooseOption(user, timeLimit, "120 minutes");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: { step_timeout_secs: 7200 },
@@ -217,10 +283,12 @@ describe("SettingsPage workflow", () => {
     expect(screen.getByLabelText("Step retries")).toHaveValue("1");
 
     await user.click(screen.getByRole("button", { name: "PDF extraction" }));
-    const pdfTimeLimit = screen.getByLabelText("PDF extraction time limit");
-    expect(pdfTimeLimit).toHaveValue("2700");
-    expect(pdfTimeLimit).toHaveDisplayValue("45 minutes (default)");
-    await user.selectOptions(pdfTimeLimit, "3600");
+    const pdfTimeLimit = screen.getByRole("combobox", {
+      name: "PDF extraction time limit",
+    });
+    expect(selectValue(pdfTimeLimit)).toBe("2700");
+    expect(pdfTimeLimit).toHaveTextContent("45 minutes (default)");
+    await chooseOption(user, pdfTimeLimit, "60 minutes");
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
         settings: {
@@ -230,7 +298,7 @@ describe("SettingsPage workflow", () => {
     );
   });
 
-  it("offers only the PaddleOCR-VL Full Parser as a local PDF extractor", async () => {
+  it("offers only the Full Parser as a local PDF extractor", async () => {
     mockLoad(makeSettings(), [], [paddleEngine()]);
     render(
       <SettingsPage
@@ -244,21 +312,21 @@ describe("SettingsPage workflow", () => {
     );
     expect(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL Full Parser/,
+        name: /^Full Parser — Best quality/,
       }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("radio", { name: /PaddleOCR-VL.*Q8/ }),
     ).not.toBeInTheDocument();
     const engineHeading = screen.getByRole("heading", {
-      name: "Local parser",
+      name: "Full Parser",
     });
     expect(engineHeading).toBeVisible();
-    expect(screen.getByText("not installed")).toBeVisible();
+    expect(screen.getByText("Not installed")).toBeVisible();
     expect(screen.queryByText("Speed and memory")).not.toBeVisible();
     expect(screen.queryByText("Document structure")).not.toBeVisible();
     expect(
-      screen.queryByLabelText("PaddleOCR-VL concurrent pages"),
+      screen.queryByRole("combobox", { name: "Concurrent pages" }),
     ).not.toBeVisible();
     expect(
       screen.queryByRole("switch", {
@@ -281,7 +349,7 @@ describe("SettingsPage workflow", () => {
     );
 
     const paddle = screen.getByRole("radio", {
-      name: /Local parser: PaddleOCR-VL Full Parser/,
+      name: /^Full Parser — Best quality/,
     });
     const llm = screen.getByRole("radio", { name: /^Selected model\b/ });
     const pdftotext = screen.getByRole("radio", { name: /^pdftotext\b/ });
@@ -298,7 +366,7 @@ describe("SettingsPage workflow", () => {
     ).toBeTruthy();
   });
 
-  it("reveals PaddleOCR-VL settings when the local engine is installed", async () => {
+  it("reveals Full Parser tuning when the parser is installed", async () => {
     mockLoad(makeSettings(), [], [paddleEngine({ installed: true })]);
     render(
       <SettingsPage
@@ -311,10 +379,10 @@ describe("SettingsPage workflow", () => {
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
     expect(await screen.findByText("Document structure")).not.toBeVisible();
-    await userEvent.click(await screen.findByText("PaddleOCR settings"));
+    await userEvent.click(await screen.findByText("Full Parser tuning"));
 
     const engineHeading = screen.getByRole("heading", {
-      name: "Local parser",
+      name: "Full Parser",
     });
     const recognitionSettings = await screen.findByText("Speed and memory");
     expect(
@@ -344,9 +412,7 @@ describe("SettingsPage workflow", () => {
 
     expect(screen.getByRole("radio", { name: /^Automatic/ })).toBeChecked();
     expect(
-      await screen.findByText(
-        /Uses PaddleOCR-VL Full Parser if it’s installed/,
-      ),
+      await screen.findByText(/Uses the Full Parser if it’s installed/),
     ).toBeVisible();
 
     await user.click(screen.getByRole("radio", { name: /^Selected model/ }));
@@ -357,7 +423,7 @@ describe("SettingsPage workflow", () => {
     );
   });
 
-  it("shows and saves PaddleOCR-VL performance controls", async () => {
+  it("shows and saves Full Parser performance controls", async () => {
     const user = userEvent.setup();
     mockLoad(makeSettings(), [], [paddleEngine({ installed: true })]);
     render(
@@ -370,33 +436,20 @@ describe("SettingsPage workflow", () => {
     await user.click(
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
-    await userEvent.click(await screen.findByText("PaddleOCR settings"));
+    await userEvent.click(await screen.findByText("Full Parser tuning"));
     await user.click(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL Full Parser/,
+        name: /^Full Parser — Best quality/,
       }),
     );
 
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL concurrent pages"),
-      "2",
-    );
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL image batch size"),
-      "2048",
-    );
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL Flash Attention"),
-      "on",
-    );
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL maximum page output"),
-      "8192",
-    );
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL page retries"),
-      "2",
-    );
+    const choose = (name: string, label: string) =>
+      chooseOption(user, screen.getByRole("combobox", { name }), label);
+    await choose("Concurrent pages", "2 pages (faster)");
+    await choose("Image batch size", "2,048 tokens (faster)");
+    await choose("Flash Attention", "On");
+    await choose("Maximum page output", "8,192 tokens (very dense pages)");
+    await choose("Page retries", "2 retries");
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
@@ -425,20 +478,21 @@ describe("SettingsPage workflow", () => {
     await user.click(
       await screen.findByRole("button", { name: "PDF extraction" }),
     );
-    await userEvent.click(await screen.findByText("PaddleOCR settings"));
+    await userEvent.click(await screen.findByText("Full Parser tuning"));
     await user.click(
       screen.getByRole("radio", {
-        name: /Local parser: PaddleOCR-VL Full Parser/,
+        name: /^Full Parser — Best quality/,
       }),
     );
-    const layoutThreshold = screen.getByLabelText(
-      "PaddleOCR-VL layout confidence threshold",
-    );
-    expect(layoutThreshold).toHaveDisplayValue("0.30 (recommended)");
-    await user.selectOptions(layoutThreshold, "0.7");
-    await user.selectOptions(
-      screen.getByLabelText("PaddleOCR-VL overlapping layout boxes"),
-      "union",
+    const layoutThreshold = screen.getByRole("combobox", {
+      name: "Layout confidence threshold",
+    });
+    expect(layoutThreshold).toHaveTextContent("0.30 (recommended)");
+    await chooseOption(user, layoutThreshold, "0.70 (fewest regions)");
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Overlapping layout boxes" }),
+      "Keep both",
     );
     await user.click(
       screen.getByRole("switch", { name: "Merge tables across pages" }),

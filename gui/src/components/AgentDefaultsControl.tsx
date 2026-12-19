@@ -1,11 +1,10 @@
 import ModelPicker from "./ModelPicker";
 import type { ReactNode } from "react";
+import Button from "../ui/Button";
+import Select from "../ui/Select";
+import Tooltip from "../ui/Tooltip";
 import { providerAvailability } from "../lib/connections";
-import {
-  unsetEffortLabel,
-  unsetEffortOption,
-  withoutDefaultModel,
-} from "../lib/modelChoice";
+import { unsetEffortOption, withoutDefaultModel } from "../lib/modelChoice";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { ModelCatalog, ModelSelection } from "../lib/reviewModelTypes";
 import {
@@ -42,13 +41,15 @@ interface Props {
   }) => void;
 }
 
+// Provider chips are small toggle Buttons: the chosen one takes the
+// selection fill and indicator border, as in ui/foundations.css.
 const chipClass =
-  "rounded-full border px-2.5 py-1 text-[0.8125rem] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
-const chipOn = "ui-selected";
+  "rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+const chipOn = "border-selection-indicator bg-selection-soft text-ink";
 const chipMissing =
-  "border-dashed border-gray-300 bg-transparent text-gray-400 hover:border-gray-500 dark:border-neutral-700 dark:text-neutral-500 dark:hover:border-neutral-500";
+  "border-dashed border-line-strong bg-transparent text-ink-muted hover:border-ink-muted";
 const chipOff =
-  "border-gray-300 bg-white text-gray-600 hover:border-gray-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-neutral-500";
+  "border-line-strong bg-surface text-ink-muted hover:border-ink-muted";
 
 export default function AgentDefaultsControl({
   agents,
@@ -116,7 +117,7 @@ export default function AgentDefaultsControl({
           className={
             stacked
               ? "text-ui-label font-medium text-ink"
-              : "text-xs font-medium text-gray-700 dark:text-neutral-300"
+              : "text-xs font-medium text-ink"
           }
         >
           {label}
@@ -126,7 +127,7 @@ export default function AgentDefaultsControl({
             className={
               stacked
                 ? "mt-1 text-ui-meta leading-5 text-ink-muted"
-                : "mt-0.5 text-[0.8125rem] leading-4 text-gray-500 dark:text-neutral-500"
+                : "mt-0.5 text-ui-label leading-4 text-ink-muted"
             }
           >
             {help}
@@ -139,35 +140,41 @@ export default function AgentDefaultsControl({
         className="flex flex-wrap gap-1.5"
       >
         {inherit && (
-          <button
-            type="button"
+          <Button
+            size="sm"
             aria-pressed={inheriting}
             disabled={disabled}
             onClick={inherit.onSelect}
             className={`${chipClass} ${inheriting ? chipOn : chipOff}`}
           >
             {inherit.label}
-          </button>
+          </Button>
         )}
         {providers.map((provider) => {
           const active = !inheriting && agents.includes(provider);
           const missing = notConnected(provider);
-          return (
-            <button
+          const chip = (
+            <Button
               key={provider}
-              type="button"
+              size="sm"
               aria-pressed={active}
               disabled={disabled}
-              title={missing ? "Not connected" : undefined}
               onClick={() => updateAgents(provider)}
               className={
                 stacked
-                  ? `min-h-8 rounded-ui-sm border px-2.5 py-1 text-ui-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${active ? "border-inverse bg-inverse text-on-inverse" : missing ? "border-dashed border-line-strong text-ink-muted hover:border-ink-muted" : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink"}`
+                  ? `min-h-8 transition-colors disabled:opacity-50 ${active ? chipOn : missing ? "border-dashed border-line-strong text-ink-muted hover:border-ink-muted" : "border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink"}`
                   : `${chipClass} ${active ? chipOn : missing ? chipMissing : chipOff}`
               }
             >
               {PROVIDER_LABELS[provider]}
-            </button>
+            </Button>
+          );
+          return missing ? (
+            <Tooltip key={provider} label="Not connected">
+              {chip}
+            </Tooltip>
+          ) : (
+            chip
           );
         })}
       </div>
@@ -208,7 +215,7 @@ export default function AgentDefaultsControl({
               className={
                 stacked
                   ? "grid grid-cols-1 gap-2"
-                  : "flex flex-wrap items-center gap-2 rounded-md border border-gray-200 px-2.5 py-2 dark:border-neutral-800"
+                  : "flex flex-wrap items-center gap-2 rounded-md border border-line px-2.5 py-2"
               }
             >
               {(!stacked || multi) && (
@@ -256,40 +263,32 @@ export default function AgentDefaultsControl({
                     }
                   >
                     {stacked && <span>Thinking</span>}
-                    <select
-                      aria-label={`${label} ${PROVIDER_LABELS[provider]} thinking`}
-                      title={
-                        effortOverrides[key] ||
-                        effortOverrides[provider] ||
-                        unsetEffortLabel(settings, provider, catalog, selection)
-                      }
+                    <Select
+                      size={stacked ? "md" : "sm"}
+                      label={`${label} ${PROVIDER_LABELS[provider]} thinking`}
                       value={
                         effortOverrides[key] ?? effortOverrides[provider] ?? ""
                       }
                       disabled={disabled}
-                      onChange={(event) =>
-                        updateEffort(provider, key, event.target.value)
-                      }
-                      className={
-                        stacked
-                          ? "min-h-9 w-full min-w-0 rounded-ui-sm border border-line bg-surface px-2 py-1.5 text-ui-label text-ink focus:border-line-strong focus:outline-none focus:ring-2 focus:ring-accent-soft disabled:opacity-50"
-                          : "min-w-0 rounded border border-gray-300 bg-white px-1.5 py-1 text-[0.8125rem] text-gray-800 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-                      }
-                    >
-                      <option value="">
-                        {unsetEffortOption(
-                          settings,
-                          provider,
-                          catalog,
-                          selection,
-                        )}
-                      </option>
-                      {efforts.map((effort) => (
-                        <option key={effort} value={effort}>
-                          {effort.charAt(0).toUpperCase() + effort.slice(1)}
-                        </option>
-                      ))}
-                    </select>
+                      className={stacked ? "w-full min-w-0" : "min-w-0"}
+                      options={[
+                        {
+                          value: "",
+                          label: unsetEffortOption(
+                            settings,
+                            provider,
+                            catalog,
+                            selection,
+                          ),
+                        },
+                        ...efforts.map((effort) => ({
+                          value: effort,
+                          label:
+                            effort.charAt(0).toUpperCase() + effort.slice(1),
+                        })),
+                      ]}
+                      onChange={(next) => updateEffort(provider, key, next)}
+                    />
                   </label>
                 )}
               </div>

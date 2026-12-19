@@ -124,9 +124,10 @@ it("compares saved outputs by run ID and exports only the selected bytes", async
     />,
   );
   await screen.findByRole("img", { name: "plot.png" });
-  fireEvent.change(screen.getByLabelText("Compare plots"), {
-    target: { value: "b/art/plot.png" },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "Compare plots" }));
+  fireEvent.click(
+    screen.getByRole("option", { name: /^plot\.png · Dec 1[12], 2026/ }),
+  );
   await waitFor(() =>
     expect(screen.getAllByRole("img", { name: "plot.png" })).toHaveLength(2),
   );
@@ -184,4 +185,57 @@ it("loads the chosen data dictionary and offers the variables in CodeMirror", as
   } finally {
     mock.mockRestore();
   }
+});
+
+it("shows the results bar only after a command runs, and Start fresh ends the session", async () => {
+  const session = {
+    language: "python",
+    id: "python-b",
+    interpreter: "python",
+    busy: false,
+    stopping: false,
+  };
+  vi.mocked(scriptClient.status).mockResolvedValue(session);
+  vi.mocked(scriptClient.stop).mockResolvedValue(undefined as never);
+  vi.mocked(scriptClient.submit).mockResolvedValue({
+    session,
+    success: true,
+    output: "done",
+    plots: [],
+    truncated: false,
+  });
+  render(
+    <ScriptWorkbench
+      workspaceId="ws"
+      paths={["a.py"]}
+      root="/project"
+      showProfile={false}
+      onRun={() => {}}
+    >
+      <SourceEditor path="ws/a.py" scriptPath="a.py" value="x = 1" />
+    </ScriptWorkbench>,
+  );
+  await waitFor(() => expect(scriptClient.status).toHaveBeenCalled());
+  expect(
+    screen.queryByRole("region", { name: "Interactive results" }),
+  ).toBeNull();
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Source editor" }), {
+    key: "Enter",
+    shiftKey: true,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /session and run|Resume and run/,
+    }),
+  );
+  const bar = await screen.findByRole("region", {
+    name: "Interactive results",
+  });
+  expect(
+    await within(bar).findByText("Python · Variables kept from the last run"),
+  ).toBeVisible();
+  fireEvent.click(within(bar).getByRole("button", { name: "Start fresh" }));
+  await waitFor(() =>
+    expect(scriptClient.stop).toHaveBeenCalledWith("ws", "python-b"),
+  );
 });

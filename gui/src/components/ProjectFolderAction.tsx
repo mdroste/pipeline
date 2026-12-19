@@ -1,27 +1,39 @@
 import { lazy, Suspense, useState } from "react";
+import { Button } from "../ui";
+import Notice from "../ui/Notice";
+import Tooltip from "../ui/Tooltip";
 import { useProjectEnvironment } from "../lib/projectEnvironment";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { confirmDialog } from "./DialogService";
+import { restoreProject } from "./projectActions";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
 
-export default function ProjectFolderAction({
+/**
+ * Open a research folder as a project: an existing project for that folder
+ * opens (after restoring it from Deleted projects if needed); otherwise the
+ * new-project form opens with the folder filled in. `dialogs` must stay
+ * mounted outside any menu that starts it, since a menu closes on choice.
+ */
+export function useOpenFolder({
   onOpenProject,
-  refresh,
-  disabled = false,
+  onErrorChange,
 }: {
   onOpenProject: (id: string, destination: "files") => Promise<unknown>;
-  refresh?: () => unknown;
-  disabled?: boolean;
+  onErrorChange?: (message: string | null) => void;
 }) {
   const { choose, embeddedDialogs } = useProjectEnvironment();
   const [initialFolder, setInitialFolder] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [error, setLocalError] = useState<string | null>(null);
+  const setError = (message: string | null) => {
+    setLocalError(message);
+    onErrorChange?.(message);
+  };
   const openFolder = async () => {
     if (pending) return;
     setPending(true);
-    setActionError(null);
+    setError(null);
     try {
       const folder = await choose({ directory: true, multiple: false });
       if (typeof folder !== "string") return;
@@ -33,57 +45,82 @@ export default function ProjectFolderAction({
           if (
             !(await confirmDialog(
               `Restore “${existing.name}” to open its folder?`,
-              { title: "Archived project", confirmLabel: "Restore and open" },
+              {
+                title: `Restore “${existing.name}”?`,
+                confirmLabel: "Restore and open",
+              },
             ))
           )
             return;
-          await workspaceClient.updateWorkspace({
-            workspaceId: existing.id,
-            expectedRevision: existing.revision,
-            archived: false,
-            operationId: crypto.randomUUID(),
-          });
-          await refresh?.();
+          await restoreProject(existing);
         }
         await onOpenProject(existing.id, "files");
       } else {
         setInitialFolder(folder);
       }
     } catch (cause) {
-      setActionError(workbenchErrorMessage(cause));
+      setError(`Couldn't open the folder. ${workbenchErrorMessage(cause)}`);
     } finally {
       setPending(false);
     }
   };
+  const dialogs = initialFolder && (
+    <Suspense
+      fallback={
+        <p role="status" className="sr-only">
+          Opening new project…
+        </p>
+      }
+    >
+      <ProjectDialog
+        initialFolder={initialFolder}
+        onClose={() => setInitialFolder(null)}
+        onCreated={async (project) => {
+          await onOpenProject(project.id, "files");
+          setInitialFolder(null);
+        }}
+      />
+    </Suspense>
+  );
+  return { openFolder, pending, error, dialogs };
+}
 
+export default function ProjectFolderAction({
+  onOpenProject,
+  disabled = false,
+  size = "md",
+  className,
+  onErrorChange,
+}: {
+  onOpenProject: (id: string, destination: "files") => Promise<unknown>;
+  disabled?: boolean;
+  size?: "sm" | "md";
+  className?: string;
+  /** Show the error elsewhere (below a row of actions) instead of inline. */
+  onErrorChange?: (message: string | null) => void;
+}) {
+  const { openFolder, pending, error, dialogs } = useOpenFolder({
+    onOpenProject,
+    onErrorChange,
+  });
   return (
     <>
-      <button
-        type="button"
-        className="ui-button"
-        disabled={pending || disabled}
-        onClick={() => void openFolder()}
-        title="Open a research folder or local Git repository"
-      >
-        Open folder
-      </button>
-      {actionError && (
-        <p className="text-ui-label text-danger" role="alert">
-          {actionError}
-        </p>
+      <Tooltip label="Open a research folder or local Git repository">
+        <Button
+          size={size}
+          className={className}
+          disabled={pending || disabled}
+          onClick={() => void openFolder()}
+        >
+          Open folder
+        </Button>
+      </Tooltip>
+      {error && !onErrorChange && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
       )}
-      {initialFolder && (
-        <Suspense fallback={<p role="status">Opening new project…</p>}>
-          <ProjectDialog
-            initialFolder={initialFolder}
-            onClose={() => setInitialFolder(null)}
-            onCreated={async (project) => {
-              await onOpenProject(project.id, "files");
-              setInitialFolder(null);
-            }}
-          />
-        </Suspense>
-      )}
+      {dialogs}
     </>
   );
 }

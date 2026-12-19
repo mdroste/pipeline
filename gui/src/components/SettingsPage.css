@@ -7,11 +7,8 @@
   @apply min-w-0 flex-1 overflow-y-auto;
   container: settings-content / inline-size;
 }
-.settings-eyebrow {
-  @apply mb-2 text-ui-meta font-semibold uppercase tracking-widest text-ink-muted;
-}
 .settings-save-status {
-  @apply mx-3 mt-4 max-w-full border-t border-gray-200 pt-4 text-ui-meta leading-relaxed dark:border-neutral-800;
+  @apply mx-3 mt-4 max-w-full border-t border-line pt-4 text-ui-meta leading-relaxed;
   overflow-wrap: anywhere;
 }
 .settings-save-status:empty {
@@ -28,24 +25,21 @@
 }
 .settings-anchor:focus-visible {
   outline: 2px solid var(--ui-focus);
-  outline-offset: 3px;
-}
-.settings-text-link {
-  @apply pt-2.5 text-xs font-medium text-blue-700 dark:text-neutral-300;
+  outline-offset: 2px;
 }
 .settings-provider-header {
   @apply flex flex-wrap items-center gap-x-3 gap-y-1;
 }
 .settings-provider-header > h3 {
   flex: 1;
-  font-size: 0.875rem;
+  font-size: var(--ui-text-body);
   font-weight: 600;
 }
 .settings-disclosure {
   @apply pt-2;
 }
 .settings-disclosure summary {
-  @apply cursor-pointer text-[0.8125rem] font-medium;
+  @apply cursor-pointer text-ui-label font-medium;
 }
 .settings-disclosure summary > span {
   @apply ml-1.5 text-ui-meta font-normal text-ink-muted;
@@ -53,7 +47,7 @@
 .settings-shell button:focus-visible,
 .settings-shell summary:focus-visible {
   outline: 2px solid var(--ui-focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 /* Settings has an independent category rail and one scrolling content pane. */
 .settings-page-body {
@@ -97,7 +91,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: var(--ui-space-0-5);
   overflow-y: auto;
 }
 .settings-search-bar {
@@ -120,21 +114,17 @@
 }
 .settings-search-bar input {
   width: 100%;
-  padding-left: 2rem;
+  padding-left: var(--ui-space-8);
   font-size: var(--ui-text-label);
 }
 .dark .settings-search-bar input {
   background: var(--ui-raised);
-  border-color: var(--ui-border);
+  border-color: var(--ui-control-border);
   color-scheme: dark;
 }
 .dark .settings-search-bar input::placeholder {
   color: var(--ui-muted);
   opacity: 1;
-}
-.settings-search-results h1 {
-  font-size: 1.25rem;
-  font-weight: 600;
 }
 .settings-search-result {
   @apply flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-ui-md border border-line bg-surface text-left text-ui-label hover:border-line-strong;
@@ -157,7 +147,7 @@
   border-bottom: 0;
 }
 .settings-row-plain {
-  padding: 0.5rem 0;
+  padding: var(--ui-space-2) 0;
 }
 .settings-row-copy {
   min-width: 0;
@@ -166,18 +156,18 @@
 .settings-row-label {
   display: block;
   font-size: var(--ui-text-label);
-  line-height: 1.4;
+  line-height: var(--ui-leading-snug);
   font-weight: 500;
 }
 .settings-row-description,
 .settings-field-help {
   @apply text-ink-muted;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  margin-top: 0.125rem;
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-snug);
+  margin-top: var(--ui-space-0-5);
 }
 .settings-field-help {
-  margin-bottom: 0.35rem;
+  margin-bottom: var(--ui-space-1-5);
 }
 .settings-row-control {
   width: 14rem;
@@ -210,18 +200,18 @@
 .settings-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--ui-space-2);
 }
 .settings-error {
   @apply text-danger;
-  font-size: 0.8125rem;
-  margin-top: 0.5rem;
+  font-size: var(--ui-text-label);
+  margin-top: var(--ui-space-2);
   overflow-wrap: anywhere;
 }
 .settings-inline-status {
   @apply text-ink-muted;
-  font-size: 0.75rem;
-  margin-top: 0.5rem;
+  font-size: var(--ui-text-meta);
+  margin-top: var(--ui-space-2);
 }
 .settings-segmented {
   @apply flex rounded-ui-sm bg-sunken p-0.5;
@@ -230,11 +220,11 @@
   flex: 1;
   position: relative;
   text-align: center;
-  padding: 0.25rem 0.5rem;
+  padding: var(--ui-space-1) var(--ui-space-2);
   min-height: 1.75rem;
-  font-size: 0.8125rem;
+  font-size: var(--ui-text-label);
   cursor: pointer;
-  border-radius: 0.3rem;
+  border-radius: var(--ui-radius-xs);
 }
 .settings-segmented input {
   position: absolute;
@@ -248,32 +238,32 @@
   @apply bg-raised shadow-ui-1;
 }
 .settings-reading-preview {
-  @apply rounded-lg bg-gray-50 text-gray-600 dark:bg-neutral-950 dark:text-neutral-300;
-  padding: 0.625rem 0.75rem;
-  margin-top: 0.625rem;
-  font-size: 0.875rem;
-  line-height: 1.6;
+  @apply rounded-lg bg-sunken text-ink-muted;
+  padding: var(--ui-space-2-5) var(--ui-space-3);
+  margin-top: var(--ui-space-2-5);
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-relaxed);
 }
 .settings-provider-scope {
   @apply border-t border-line;
-  padding-top: 0.625rem;
-  margin-top: 0.625rem;
+  padding-top: var(--ui-space-2-5);
+  margin-top: var(--ui-space-2-5);
 }
 .settings-provider-header + .settings-provider-scope {
   border-top: 0;
   padding-top: 0;
-  margin-top: 0.625rem;
+  margin-top: var(--ui-space-2-5);
 }
 .settings-provider-scope > h3 {
-  font-size: 0.875rem;
+  font-size: var(--ui-text-body);
   font-weight: 600;
-  margin-bottom: 0.25rem;
+  margin-bottom: var(--ui-space-1);
 }
 .settings-provider-scope .max-w-3xl {
   max-width: none;
 }
 .settings-provider-scope .space-y-8 > :not([hidden]) ~ :not([hidden]) {
-  margin-top: 1rem;
+  margin-top: var(--ui-space-4);
 }
 .settings-provider-scope .space-y-8 > section {
   border: 0;
@@ -287,36 +277,29 @@
   flex-basis: 100%;
   margin: 0;
 }
-.settings-status-badge {
-  @apply inline-block rounded-md bg-sunken text-ink-muted;
-  font-size: var(--ui-text-meta);
-  line-height: 1.5;
-  padding: 0.125rem 0.4375rem;
-  font-weight: 500;
-}
 .settings-credential {
-  margin-top: 0.5rem;
+  margin-top: var(--ui-space-2);
 }
 .settings-credential-entry {
   display: flex;
-  gap: 0.375rem;
-  margin-top: 0.3rem;
+  gap: var(--ui-space-1-5);
+  margin-top: var(--ui-space-1);
 }
 .settings-credential-entry button {
   flex-shrink: 0;
 }
 .settings-credential-summary {
   @apply flex flex-wrap items-center justify-between gap-3 text-ink-muted;
-  font-size: 0.8125rem;
+  font-size: var(--ui-text-label);
 }
 .settings-model-stage {
-  padding: 0.6rem 0;
+  padding: var(--ui-space-2-5) 0;
 }
 .settings-model-stage summary {
   display: grid;
   grid-template-columns: 1fr 1.7fr auto;
   align-items: center;
-  gap: 1rem;
+  gap: var(--ui-space-4);
   cursor: pointer;
   list-style: none;
 }
@@ -327,12 +310,12 @@
   @apply text-ink-muted;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8125rem;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-text-label);
 }
 .settings-stage-edit {
   @apply text-ink-muted;
-  font-size: 0.75rem;
+  font-size: var(--ui-text-meta);
 }
 .settings-model-stage summary:hover .settings-stage-edit {
   text-decoration: underline;
@@ -340,8 +323,8 @@
 }
 .settings-stage-body {
   @apply rounded-lg bg-sunken;
-  margin-top: 0.625rem;
-  padding: 0.75rem;
+  margin-top: var(--ui-space-2-5);
+  padding: var(--ui-space-3);
 }
 .settings-jump-nav {
   @apply mx-auto flex max-w-[980px] flex-wrap gap-1;
@@ -353,9 +336,9 @@
 .settings-capabilities > div {
   display: grid;
   grid-template-columns: 5rem 1fr;
-  gap: 1rem;
-  font-size: 0.8125rem;
-  margin: 0.75rem 0;
+  gap: var(--ui-space-4);
+  font-size: var(--ui-text-label);
+  margin: var(--ui-space-3) 0;
 }
 .settings-capabilities dt {
   font-weight: 500;
@@ -371,14 +354,14 @@
   --settings-card-padding: 0.75rem 1rem;
 }
 [data-density="compact"] .settings-nav-item {
-  padding-top: 0.4rem;
-  padding-bottom: 0.4rem;
+  padding-top: var(--ui-space-1-5);
+  padding-bottom: var(--ui-space-1-5);
 }
 @container settings-content (max-width: 42rem) {
   .settings-row {
     flex-direction: column;
     align-items: stretch;
-    gap: 0.5rem;
+    gap: var(--ui-space-2);
   }
   .settings-row > [role="radiogroup"] {
     align-self: flex-start;
@@ -462,19 +445,19 @@
 }
 .settings-page-heading .ui-page-header h1 {
   font-size: var(--ui-text-page);
-  letter-spacing: -0.035em;
+  letter-spacing: var(--ui-tracking-page);
 }
 .settings-page-heading .ui-page-description {
-  margin-top: 0.25rem;
-  line-height: 1.45;
+  margin-top: var(--ui-space-1);
+  line-height: var(--ui-leading-snug);
 }
 .settings-section-header {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--ui-space-2);
 }
 .settings-section-title {
   color: var(--ui-text);
   font-size: var(--ui-text-body);
-  line-height: 1.4;
+  line-height: var(--ui-leading-snug);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -482,5 +465,5 @@
   margin-top: 0.1875rem;
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  line-height: 1.45;
+  line-height: var(--ui-leading-snug);
 }

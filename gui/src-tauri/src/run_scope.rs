@@ -1,7 +1,8 @@
 //! Per-run execution scope.
 //!
 //! A run owns its cancellation state, the child processes it spawned, its
-//! console transcript sink, its token totals, its frozen settings snapshot, and
+//! console transcript sink, its token totals, the model calls it made outside
+//! workflow steps until it assigns them a stage, its frozen settings snapshot, and
 //! its API write quota. These used to be process globals, which limited
 //! Pipeline to one run at a time. Each run now executes inside a [`RunScope`]
 //! carried as a tokio task-local, and as a thread-local inside blocking work
@@ -14,6 +15,8 @@
 //! guard) resolves to one shared fallback scope that behaves like the former
 //! globals.
 
+pub(crate) mod paddle;
+
 use std::cell::RefCell;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -25,6 +28,7 @@ use crate::settings::Settings;
 pub struct RunScope {
     key: String,
     cancelled: AtomicBool,
+    pub(crate) paddle: paddle::PaddlePause,
     /// Advances on every run or pass cancellation, so waiters never miss a
     /// wakeup that races with their subscription.
     epoch: AtomicU64,
@@ -38,6 +42,9 @@ pub struct RunScope {
     pub(crate) allowance: std::sync::OnceLock<crate::usage_allowance::Allowance>,
     pub(crate) dispatch_budget: Mutex<crate::pipeline::executor::budget_dispatch::DispatchBudget>,
     usage: Mutex<CallUsage>,
+    /// Model calls made outside workflow steps (reading the document with a
+    /// model, planning the review) that the run has not yet given a stage.
+    stage_calls: Mutex<Vec<crate::models::StepCallRecord>>,
     pub(crate) review_budget: Mutex<Option<Arc<Mutex<crate::pipeline::review_budget::State>>>>,
     log_sink: Mutex<Option<std::fs::File>>,
     settings: Mutex<Option<(u64, Settings)>>,
@@ -59,6 +66,9 @@ thread_local! {
 static FALLBACK: LazyLock<Arc<RunScope>> = LazyLock::new(|| Arc::new(RunScope::new("shared")));
 static ACTIVE: Mutex<Vec<Arc<RunScope>>> = Mutex::new(Vec::new());
 static SETTINGS_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+/// Upper bound on held stage calls. Planning makes at most five calls, and
+/// model extraction one per page range plus repairs.
+const MAX_STAGE_CALLS: usize = 256;
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -205,6 +215,7 @@ impl RunScope {
         Self {
             key: key.into(),
             cancelled: AtomicBool::new(false),
+            paddle: Default::default(),
             epoch: AtomicU64::new(0),
             signal: tokio::sync::watch::channel(0).0,
             children: Mutex::new(Vec::new()),
@@ -212,6 +223,7 @@ impl RunScope {
             allowance: Default::default(),
             dispatch_budget: Mutex::default(),
             usage: Mutex::new(CallUsage::default()),
+            stage_calls: Mutex::new(Vec::new()),
             review_budget: Mutex::new(None),
             log_sink: Mutex::new(None),
             settings: Mutex::new(None),
@@ -376,6 +388,30 @@ impl RunScope {
 
     pub fn usage(&self) -> CallUsage {
         *lock(&self.usage)
+    }
+
+    /// Hold one model call made outside a workflow step until the run assigns
+    /// it to a stage. Calls outside any run are not kept, and the list is
+    /// bounded; the run's usage total still counts every call.
+    pub fn record_stage_call(&self, record: crate::models::StepCallRecord) {
+        if self.is_fallback() {
+            return;
+        }
+        let mut calls = lock(&self.stage_calls);
+        if calls.len() < MAX_STAGE_CALLS {
+            calls.push(record);
+        }
+    }
+
+    /// The held stage calls in the order they finished, leaving none behind.
+    pub fn take_stage_calls(&self) -> Vec<crate::models::StepCallRecord> {
+        std::mem::take(&mut *lock(&self.stage_calls))
+    }
+
+    /// Drops held stage calls. A batch runs several jobs in one scope, and a
+    /// job that failed during preparation must not charge them to the next.
+    pub fn reset_stage_calls(&self) {
+        lock(&self.stage_calls).clear();
     }
 
     pub fn set_log_sink(&self, file: Option<std::fs::File>) {
@@ -611,9 +647,10 @@ mod tests {
             ("pipeline/executor/budget_estimate.rs", 1),
             // The shared ChatGPT connection outlives every run that uses it:
             // its launch, its startup thread cleanup and that cleanup's journal
-            // write, the Settings status read, and a recovery action's journal
-            // write all run outside any Review and read no run state.
-            ("pipeline/codex_server/connection.rs", 5),
+            // write, the Settings status read, a recovery action's journal
+            // write, and showing a saved receipt in its folder all run outside
+            // any Review and read no run state.
+            ("pipeline/codex_server/connection.rs", 6),
             // Interrupting a dropped turn, or deleting the thread of a settled
             // call that was cut short, outlives its run; neither reads a scope.
             ("pipeline/codex_server/invocation.rs", 2),
@@ -667,5 +704,38 @@ mod tests {
         assert!(find("scope-test-registry").is_some());
         drop(run);
         assert!(find("scope-test-registry").is_none());
+    }
+
+    #[test]
+    fn stage_calls_stay_with_their_run_and_are_taken_once() {
+        let call = |model: &str| crate::models::StepCallRecord {
+            model: model.into(),
+            ..Default::default()
+        };
+        let run = ActiveScope::begin("scope-test-stage-calls");
+        let other = ActiveScope::begin("scope-test-stage-calls-other");
+        FALLBACK.record_stage_call(call("outside a run"));
+        block_on(scoped(run.scope().clone(), async move {
+            current().record_stage_call(call("planning"));
+            // Range calls run in spawned tasks that keep the run's scope.
+            spawn(async move { current().record_stage_call(call("extraction")) })
+                .await
+                .unwrap();
+        }));
+        let held: Vec<String> = run
+            .scope()
+            .take_stage_calls()
+            .into_iter()
+            .map(|call| call.model)
+            .collect();
+        assert_eq!(held, ["planning", "extraction"]);
+        assert!(run.scope().take_stage_calls().is_empty());
+        assert!(other.scope().take_stage_calls().is_empty());
+        assert!(FALLBACK.take_stage_calls().is_empty());
+
+        for _ in 0..MAX_STAGE_CALLS + 3 {
+            run.scope().record_stage_call(call("repair"));
+        }
+        assert_eq!(run.scope().take_stage_calls().len(), MAX_STAGE_CALLS);
     }
 }

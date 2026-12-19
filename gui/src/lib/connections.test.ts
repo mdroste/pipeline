@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   connectionAvailability,
+  permitsUsageFallback,
   providerAvailability,
   reviewConnectionId,
 } from "./connections";
@@ -152,4 +153,15 @@ it("keeps the three Claude connections separate regardless of saved keys", () =>
       signedIn,
     ),
   ).toBe("unknown");
+});
+
+describe("permitsUsageFallback", () => {
+  it("never lets a Claude subscription call switch to API billing", () => {
+    expect(permitsUsageFallback("claude", "codex")).toBe(true);
+    expect(permitsUsageFallback("claude", "google-api")).toBe(false);
+    expect(permitsUsageFallback("claude", "openai-api")).toBe(false);
+    expect(permitsUsageFallback("claude", "local")).toBe(false);
+    expect(permitsUsageFallback("codex", "google-api")).toBe(true);
+    expect(permitsUsageFallback("anthropic-api", "local")).toBe(true);
+  });
 });

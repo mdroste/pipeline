@@ -3,14 +3,16 @@
 use super::super::core::{extraction_log, read_utf8_capped, stage_hashed_pdf};
 use super::super::document::scan_math_quality;
 use super::super::structured::atomic_write_cache;
+use super::attachment::{fitted_ranges, AttachLimits, Attachment};
 use super::cache::llm_extraction_cache_path;
-use super::native::pdftotext_page_baseline;
+use super::native::{inked_pages, pdftotext_page_baseline};
 use super::page_quality::{
     find_suspect_pages, group_into_ranges, llm_initial_ranges, parse_page_sections,
     rebuild_from_sections, split_ranges,
 };
 use super::range_calls::{run_ranges, RangeBudget};
 use crate::models::ExtractionResult;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Max output tokens for extraction calls on direct-API paths. Analysis
@@ -60,55 +62,82 @@ pub(in crate::pipeline::extract) fn source_line(attach: bool, prompt_path: &str)
     }
 }
 
-/// `source` parsed at most once per `run_llm_ranges` call and shared by its
-/// range calls, each of which splits its own copy. Holds None when the file
-/// isn't a readable PDF.
-type ParsedSource = std::sync::Arc<std::sync::OnceLock<Option<lopdf::Document>>>;
-
-/// A PDF holding only pages `start..=end` of `source`, written beside it, so
-/// a direct-API call sends the pages it transcribes rather than the whole
-/// document. None when the file can't be split (for example, encrypted);
-/// the caller then attaches the whole PDF.
-#[cfg(test)]
-fn page_excerpt(source: &Path, start: u32, end: u32) -> Option<tempfile::TempPath> {
-    page_excerpt_from(source, &ParsedSource::default(), start, end)
+/// Pages without a text layer whose transcription came back empty. Each is
+/// rendered once to tell a blank page from one with marks the model did not
+/// read, such as a scan.
+#[derive(Default)]
+struct UnreadPages {
+    checked: BTreeSet<u32>,
+    inked: BTreeSet<u32>,
+    /// The renderer could not run, so blank and unread pages look alike.
+    unchecked: bool,
 }
 
-/// `page_excerpt`, splitting a copy of `parsed`, which is filled from
-/// `source` on first use. A copy equals a fresh parse of the same file.
-fn page_excerpt_from(
-    source: &Path,
-    parsed: &ParsedSource,
-    start: u32,
-    end: u32,
-) -> Option<tempfile::TempPath> {
-    let mut document = parsed
-        .get_or_init(|| lopdf::Document::load(source).ok())
-        .clone()?;
-    if document.is_encrypted() {
-        return None;
+impl UnreadPages {
+    fn empty(sections: &BTreeMap<u32, String>, baseline: &[usize]) -> Vec<u32> {
+        (1..=baseline.len() as u32)
+            .filter(|page| baseline[*page as usize - 1] == 0)
+            .filter(|page| {
+                sections
+                    .get(page)
+                    .is_some_and(|text| text.trim().is_empty())
+            })
+            .collect()
     }
-    let pages = document.get_pages();
-    if !(start..=end).all(|page| pages.contains_key(&page)) {
-        return None;
+
+    async fn check(&mut self, pdf: &Path, sections: &BTreeMap<u32, String>, baseline: &[usize]) {
+        let pages: Vec<u32> = Self::empty(sections, baseline)
+            .into_iter()
+            .filter(|page| !self.checked.contains(page))
+            .collect();
+        if pages.is_empty() || self.unchecked {
+            return;
+        }
+        self.checked.extend(&pages);
+        let pdf = pdf.to_path_buf();
+        match crate::run_scope::spawn_blocking(move || inked_pages(&pdf, &pages)).await {
+            Ok(Ok(inked)) => self.inked.extend(inked),
+            _ => self.unchecked = true,
+        }
     }
-    let outside = pages
-        .keys()
-        .copied()
-        .filter(|page| !(start..=end).contains(page))
-        .collect::<Vec<_>>();
-    document.delete_pages(&outside);
-    document.prune_objects();
-    document.compress();
-    let file = tempfile::Builder::new()
-        .prefix(&format!("pages_{start}_{end}_"))
-        .suffix(".pdf")
-        .tempfile_in(source.parent()?)
-        .ok()?;
-    let path = file.into_temp_path();
-    document.save(&path).ok()?;
-    let written = lopdf::Document::load(&path).ok()?.get_pages().len();
-    (written == (end - start + 1) as usize).then_some(path)
+
+    fn inked(&self) -> impl Iterator<Item = u32> + '_ {
+        self.inked.iter().copied()
+    }
+
+    /// The quality note for pages still empty, or an error when no page has
+    /// any text.
+    fn notes(
+        &self,
+        sections: &BTreeMap<u32, String>,
+        baseline: &[usize],
+    ) -> Result<Vec<String>, String> {
+        if sections.values().all(|text| text.trim().is_empty()) {
+            return Err(
+                "LLM extraction returned no text for any page. The PDF may consist of scanned \
+                 images the model could not read; try the PaddleOCR-VL Full Parser instead."
+                    .to_string(),
+            );
+        }
+        let pages: Vec<String> = Self::empty(sections, baseline)
+            .into_iter()
+            .filter(|page| self.unchecked || self.inked.contains(page))
+            .map(|page| page.to_string())
+            .collect();
+        if pages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let what = if self.unchecked {
+            "they may be blank or scanned images"
+        } else {
+            "they are not blank, so they may be scanned images"
+        };
+        Ok(vec![format!(
+            "No text was transcribed from page(s) {}, which have no text layer; {what}. \
+             Consult the page images.",
+            pages.join(", ")
+        )])
+    }
 }
 
 /// Request one bounded, explicit page range. Every requested page marker is
@@ -121,22 +150,22 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     prompt_path: String,
     start: u32,
     end: u32,
-    attach: bool,
+    attachment: Option<Attachment>,
     timeout_secs: u64,
     read_dirs: Vec<String>,
     settings: std::sync::Arc<crate::settings::Settings>,
-    parsed: ParsedSource,
 ) -> Result<std::collections::BTreeMap<u32, String>, String> {
+    let attach = attachment.is_some();
     // Attach only this range's pages when the PDF can be split. The model
     // then numbers the excerpt's pages from 1, and they are mapped back.
-    let excerpt = if attach && start > 0 && end >= start {
-        let source = path.clone();
-        crate::run_scope::spawn_blocking(move || page_excerpt_from(&source, &parsed, start, end))
-            .await
-            .ok()
-            .flatten()
-    } else {
-        None
+    let excerpt = match attachment {
+        Some(attachment) => {
+            let source = path.clone();
+            crate::run_scope::spawn_blocking(move || attachment.for_range(&source, start, end))
+                .await
+                .map_err(|error| format!("PDF excerpt task failed: {error}"))??
+        }
+        None => None,
     };
     let offset = if excerpt.is_some() { start - 1 } else { 0 };
     let span = if start == end {
@@ -184,10 +213,38 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     request.max_output_tokens = Some(EXTRACTION_MAX_OUTPUT_TOKENS);
     request.output_schema = Some(crate::output::text_artifact_schema());
     // Extraction runs on the default (review) model, at its thinking level.
-    let effort = settings.model_effort(&settings.preferred_provider);
-    request.effort = (!effort.trim().is_empty()).then(|| effort.to_string());
+    // Resolve it as the dispatcher would, so the saved call record names it.
+    let provider = match settings.preferred_provider.as_str() {
+        "" => "claude".to_string(),
+        provider => provider.to_string(),
+    };
+    let resolution = crate::cancellation::await_or_cancel(
+        crate::model_catalog::resolve(&provider, &settings, None),
+        None,
+    )
+    .await??;
+    let mut effort = settings
+        .model_effort(&settings.preferred_provider)
+        .to_string();
+    if !resolution.supported_efforts.is_empty() && !resolution.supported_efforts.contains(&effort) {
+        effort.clear();
+    }
+    request.agent = Some(provider.clone());
+    request.command_model = resolution.command_model.clone();
+    request.display_model = Some(resolution.resolved_model.clone());
+    request.model_policy = Some(resolution.selection.label());
+    request.effort = (!effort.trim().is_empty()).then(|| effort.clone());
+    request.model_resolved = true;
     request.settings = settings;
-    let raw = crate::pipeline::call::execute_text(request).await?;
+    let call = crate::pipeline::call::execute_owned(request).await;
+    crate::pipeline::provenance::hold_stage_call(
+        "extraction",
+        &provider,
+        &resolution,
+        &effort,
+        &call,
+    );
+    let raw = call.output?;
     drop(excerpt);
     let text = crate::output::extract_text_artifact(&raw)?;
     let (_, sections) = parse_page_sections(&text)
@@ -225,13 +282,13 @@ pub(super) async fn run_llm_ranges(
     path: &Path,
     prompt_path: &str,
     ranges: &[(u32, u32)],
-    attach: bool,
+    attachment: Option<&Attachment>,
     budget: RangeBudget,
     read_dirs: &[String],
     settings: std::sync::Arc<crate::settings::Settings>,
 ) -> Result<(std::collections::BTreeMap<u32, String>, Vec<String>), String> {
-    // Parsed on the first range that splits the PDF, then dropped on return.
-    let parsed = ParsedSource::default();
+    // The PDF is parsed on the first range that splits it, unless the
+    // attachment check already did, and every range shares that parse.
     run_ranges(app, ranges, budget, |start, end, timeout| {
         request_llm_pages(
             app.clone(),
@@ -239,11 +296,10 @@ pub(super) async fn run_llm_ranges(
             prompt_path.to_string(),
             start,
             end,
-            attach,
+            attachment.cloned(),
             timeout,
             read_dirs.to_vec(),
             settings.clone(),
-            parsed.clone(),
         )
     })
     .await
@@ -315,49 +371,44 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         if let Ok(cached) = read_utf8_capped(path, crate::pipeline::claude::MAX_STDOUT_BYTES) {
             if let Some((_, sections)) = parse_page_sections(&cached) {
                 if find_suspect_pages(&sections, &baseline).is_empty() {
-                    extraction_log(
-                        app,
-                        format!(
-                            "LLM extraction: reused a verified cached transcription for {hash}"
-                        ),
-                    );
-                    let mut quality_notes = scan_math_quality(&cached);
-                    quality_notes.sort();
-                    quality_notes.dedup();
-                    return Ok(ExtractionResult {
-                        text: cached,
-                        method: "llm".to_string(),
-                        source_path: original_source_path,
-                        paper_hash: hash.to_string(),
-                        quality_notes,
-                    });
+                    let mut checked = UnreadPages::default();
+                    checked.check(&staged_path, &sections, &baseline).await;
+                    if let Ok(unread) = checked.notes(&sections, &baseline) {
+                        extraction_log(
+                            app,
+                            format!(
+                                "LLM extraction: reused a verified cached transcription for {hash}"
+                            ),
+                        );
+                        let mut quality_notes = scan_math_quality(&cached);
+                        quality_notes.sort();
+                        quality_notes.dedup();
+                        quality_notes.extend(unread);
+                        return Ok(ExtractionResult {
+                            text: cached,
+                            method: "llm".to_string(),
+                            source_path: original_source_path,
+                            paper_hash: hash.to_string(),
+                            quality_notes,
+                        });
+                    }
                 }
             }
         }
     }
 
-    // Anthropic and OpenAI cap PDF inputs at 100 pages per request, and the
-    // attach path sends the whole file with every chunk call; base64 also
-    // inflates the body by 4/3, so bound the raw size well under their 32 MB
-    // request limit. Fail before the first model call with the actual
-    // constraint instead of a raw provider HTTP error mid-run.
-    if attach && matches!(settings.preferred_provider.as_str(), "claude" | "codex") {
-        const MAX_ATTACH_PAGES: usize = 100;
-        const MAX_ATTACH_RAW_BYTES: u64 = 24 * 1024 * 1024;
-        let bytes = std::fs::metadata(&staged_path)
-            .map(|meta| meta.len())
-            .unwrap_or(0);
-        if baseline.len() > MAX_ATTACH_PAGES || bytes > MAX_ATTACH_RAW_BYTES {
-            return Err(format!(
-                "This PDF ({} pages, {} MB) is over the direct-API attachment limits for LLM \
-                 extraction ({MAX_ATTACH_PAGES} pages, {} MB). Use a CLI provider, or \
-                 PaddleOCR-VL / pdftotext extraction instead.",
-                baseline.len(),
-                bytes / 1024 / 1024,
-                MAX_ATTACH_RAW_BYTES / 1024 / 1024
-            ));
-        }
-    }
+    // One parse serves the attachment check and every range's excerpt.
+    let attachment = if attach {
+        let (source, pages) = (staged_path.clone(), baseline.len());
+        let limits = AttachLimits::for_provider(&settings.preferred_provider);
+        let attachment =
+            crate::run_scope::spawn_blocking(move || Attachment::prepare(&source, pages, limits))
+                .await
+                .map_err(|error| format!("PDF attachment check failed: {error}"))??;
+        Some(attachment)
+    } else {
+        None
+    };
 
     let prompt_path = staged_path.to_string_lossy().replace('\\', "/");
     // Direct APIs receive the selected PDF as an attachment and need no file
@@ -367,7 +418,12 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         .into_iter()
         .collect::<Vec<_>>();
 
-    let ranges = llm_initial_ranges(&baseline);
+    let ranges = fitted_ranges(
+        attachment.as_ref(),
+        &staged_path,
+        llm_initial_ranges(&baseline),
+    )
+    .await?;
     extraction_log(
         app,
         format!(
@@ -382,7 +438,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         &staged_path,
         &prompt_path,
         &ranges,
-        attach,
+        attachment.as_ref(),
         RangeBudget::initial(deadline),
         &read_dirs,
         settings.clone(),
@@ -391,10 +447,21 @@ pub(in crate::pipeline::extract) async fn extract_llm(
 
     // Failed ranges left their pages out of `sections`, so they surface here
     // as suspects alongside implausibly short pages, and the targeted retry
-    // pass re-requests both in smaller ranges.
-    let suspects = find_suspect_pages(&sections, &baseline);
+    // pass re-requests both in smaller ranges. So do pages without a text
+    // layer that came back empty although they carry marks, such as scans.
+    let mut unread = UnreadPages::default();
+    unread.check(&staged_path, &sections, &baseline).await;
+    let mut suspects = find_suspect_pages(&sections, &baseline);
+    suspects.extend(unread.inked());
+    suspects.sort_unstable();
+    suspects.dedup();
     if !suspects.is_empty() {
-        let retry_ranges = split_ranges(&group_into_ranges(&suspects), 2);
+        let retry_ranges = fitted_ranges(
+            attachment.as_ref(),
+            &staged_path,
+            split_ranges(&group_into_ranges(&suspects), 2),
+        )
+        .await?;
         extraction_log(
             app,
             format!(
@@ -408,7 +475,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
             &staged_path,
             &prompt_path,
             &retry_ranges,
-            attach,
+            attachment.as_ref(),
             RangeBudget::remaining(deadline),
             &read_dirs,
             settings,
@@ -433,9 +500,12 @@ pub(in crate::pipeline::extract) async fn extract_llm(
                 .join(", ")
         ));
     }
+    unread.check(&staged_path, &sections, &baseline).await;
+    let unread_notes = unread.notes(&sections, &baseline)?;
     let final_text = rebuild_from_sections("", &sections);
     let mut quality_notes = Vec::new();
     quality_notes.extend(scan_math_quality(&final_text));
+    quality_notes.extend(unread_notes);
     if let Some(path) = cache_path {
         if let Err(error) = atomic_write_cache(&path, final_text.as_bytes()) {
             extraction_log(
@@ -459,85 +529,85 @@ mod tests {
     use super::*;
     use crate::run_scope::fixtures::{hanging_provider, until_called};
 
-    /// A PDF whose page n shows the text "Page n".
-    fn numbered_pdf(pages: u32) -> Vec<u8> {
+    #[tokio::test]
+    async fn empty_pages_without_text_are_noted_only_when_they_carry_marks() {
         use lopdf::{dictionary, Document, Object, Stream};
+        if super::super::native::find_command("pdftoppm").is_none() {
+            return;
+        }
         let mut document = Document::with_version("1.5");
         let pages_id = document.new_object_id();
         let font = document.add_object(dictionary! {
             "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
         });
-        let kids = (1..=pages)
-            .map(|page| {
-                let content = format!("BT /F1 18 Tf 72 720 Td (Page {page}) Tj ET");
-                let contents =
-                    document.add_object(Stream::new(dictionary! {}, content.into_bytes()));
-                Object::Reference(document.add_object(dictionary! {
-                    "Type" => "Page",
-                    "Parent" => pages_id,
-                    "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
-                    "Contents" => contents,
-                    "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
-                }))
-            })
-            .collect::<Vec<_>>();
+        let kids = [
+            "0 0 0 rg 100 100 300 400 re f",
+            "",
+            "BT /F1 18 Tf 72 720 Td (Results) Tj ET",
+        ]
+        .into_iter()
+        .map(|content| {
+            let contents =
+                document.add_object(Stream::new(dictionary! {}, content.as_bytes().to_vec()));
+            Object::Reference(document.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => pages_id,
+                "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                "Contents" => contents,
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            }))
+        })
+        .collect::<Vec<_>>();
         document.objects.insert(
             pages_id,
-            Object::Dictionary(dictionary! {
-                "Type" => "Pages", "Kids" => kids, "Count" => pages,
-            }),
+            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => 3 }),
         );
         let catalog = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
         document.trailer.set("Root", catalog);
-        let mut bytes = Vec::new();
-        document.save_to(&mut bytes).unwrap();
-        bytes
-    }
-
-    #[test]
-    fn a_range_call_attaches_only_its_own_pages() {
         let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("input.pdf");
-        std::fs::write(&source, numbered_pdf(20)).unwrap();
-        let excerpt = page_excerpt(&source, 9, 12).unwrap();
-        let mut document = lopdf::Document::load(&excerpt).unwrap();
-        document.decompress();
-        let pages = document.get_pages();
-        assert_eq!(pages.len(), 4);
-        let first = document.get_page_content(pages[&1]);
-        assert!(String::from_utf8_lossy(&first).contains("Page 9"));
-        let last = document.get_page_content(pages[&4]);
-        assert!(String::from_utf8_lossy(&last).contains("Page 12"));
-        assert!(
-            std::fs::metadata(&excerpt).unwrap().len() < std::fs::metadata(&source).unwrap().len()
+        let pdf = dir.path().join("scan.pdf");
+        document.save(&pdf).unwrap();
+        let baseline = pdftotext_page_baseline(&pdf).unwrap();
+        assert_eq!(&baseline[..2], [0, 0]);
+
+        // A provider that returned only the page markers.
+        let markers_only: BTreeMap<u32, String> =
+            [(1, String::new()), (2, "\n".into()), (3, "Results".into())].into();
+        let mut unread = UnreadPages::default();
+        unread.check(&pdf, &markers_only, &baseline).await;
+        // The drawn page goes to the targeted retry; the blank page does not.
+        assert_eq!(unread.inked().collect::<Vec<_>>(), [1]);
+        let notes = unread.notes(&markers_only, &baseline).unwrap();
+        assert_eq!(
+            notes,
+            ["No text was transcribed from page(s) 1, which have no text layer; they are not blank, so they may be scanned images. Consult the page images."]
         );
-        // Ranges outside the document, and files that aren't PDFs, fall back
-        // to attaching the whole file.
-        assert!(page_excerpt(&source, 19, 21).is_none());
-        std::fs::write(&source, b"not a pdf").unwrap();
-        assert!(page_excerpt(&source, 1, 1).is_none());
-        // The excerpt is removed when the call is done with it.
-        let path = excerpt.to_path_buf();
-        drop(excerpt);
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn ranges_split_copies_of_one_shared_parse() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("input.pdf");
-        std::fs::write(&source, numbered_pdf(20)).unwrap();
-        let parsed = ParsedSource::default();
-        let read = |path: tempfile::TempPath| std::fs::read(&path).unwrap();
-        for (start, end) in [(9, 12), (1, 8), (9, 12), (19, 21), (17, 20)] {
-            let shared = page_excerpt_from(&source, &parsed, start, end).map(read);
-            let fresh = page_excerpt(&source, start, end).map(read);
-            assert_eq!(shared, fresh, "pages {start}-{end}");
-        }
-        // Later ranges split the first parse rather than reading the file again.
-        std::fs::write(&source, b"not a pdf").unwrap();
-        assert!(page_excerpt_from(&source, &parsed, 1, 1).is_some());
-        assert!(page_excerpt(&source, 1, 1).is_none());
+        // Once the retry reads the drawn page, nothing is noted.
+        let read: BTreeMap<u32, String> = [
+            (1, "Figure 1".into()),
+            (2, String::new()),
+            (3, "Results".into()),
+        ]
+        .into();
+        unread.check(&pdf, &read, &baseline).await;
+        assert_eq!(
+            unread.notes(&read, &baseline).unwrap(),
+            Vec::<String>::new()
+        );
+        // Without the renderer, every empty page without text is listed.
+        let blind = UnreadPages {
+            unchecked: true,
+            ..Default::default()
+        };
+        assert!(blind.notes(&markers_only, &baseline).unwrap()[0]
+            .contains("page(s) 1, 2, which have no text layer; they may be blank"));
+        // No text on any page fails the extraction.
+        let nothing: BTreeMap<u32, String> =
+            [(1, String::new()), (2, String::new()), (3, " ".into())].into();
+        assert!(unread
+            .notes(&nothing, &baseline)
+            .unwrap_err()
+            .contains("no text for any page"));
     }
 
     #[tokio::test]
@@ -599,7 +669,7 @@ mod tests {
                     Path::new("paper.pdf"),
                     "paper.pdf",
                     &[(1, 1), (2, 2), (3, 3)],
-                    false,
+                    None,
                     RangeBudget::remaining(
                         tokio::time::Instant::now() + std::time::Duration::from_secs(20),
                     ),
@@ -643,7 +713,7 @@ mod tests {
                 Path::new("paper.pdf"),
                 "paper.pdf",
                 &[(1, 1), (2, 2)],
-                false,
+                None,
                 RangeBudget::remaining(
                     tokio::time::Instant::now() + std::time::Duration::from_secs(300),
                 ),

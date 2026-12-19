@@ -246,6 +246,7 @@
   --ui-sunken: rgb(var(--color-neutral-100));
   --ui-border: rgb(var(--color-neutral-200));
   --ui-border-strong: rgb(var(--color-neutral-300));
+  --ui-control-border: rgb(var(--color-neutral-500));
   --ui-text: rgb(var(--color-neutral-900));
   --ui-muted: rgb(var(--color-neutral-600));
   --ui-accent: rgb(var(--color-accent-600));
@@ -262,6 +263,7 @@
   --ui-sunken: rgb(var(--color-neutral-900));
   --ui-border: rgb(var(--color-neutral-800));
   --ui-border-strong: rgb(var(--color-neutral-700));
+  --ui-control-border: rgb(var(--color-neutral-400) / 0.75);
   --ui-text: rgb(var(--color-neutral-200));
   --ui-muted: rgb(var(--color-neutral-400));
   --ui-accent: rgb(var(--color-accent-300));

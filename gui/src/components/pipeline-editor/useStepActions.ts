@@ -1,3 +1,10 @@
+import checkPrompt from "../../../src-tauri/prompts/auto_review/check_comments.md?raw";
+import rankPrompt from "../../../src-tauri/prompts/auto_review/rank_findings.md?raw";
+import {
+  reviewStage,
+  reviewStages,
+  type ReviewStage,
+} from "../../lib/reviewStages";
 import { workflowSchemaClient } from "../../lib/workflowSchemaClient";
 
 import type {
@@ -9,6 +16,7 @@ import type {
 } from "../../lib/workflowTypes";
 
 import { confirmDialog, notify } from "../DialogService";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 import { type AddStepDraft } from "./AddStepDialog";
 
@@ -78,7 +86,11 @@ export function useStepActions(
       parallel.removed > 0 &&
       !(await confirmDialog(
         `This step reads results from ${parallel.removed} other step${parallel.removed === 1 ? "" : "s"}. Parallel steps run independently, so switching removes that access${parallel.addsPrimary ? " and lets the step read the primary input instead" : ""}. Continue?`,
-        { destructive: true },
+        {
+          title: "Change when this step runs?",
+          confirmLabel: "Change and remove access",
+          destructive: true,
+        },
       ))
     ) {
       return;
@@ -89,7 +101,11 @@ export function useStepActions(
       lost.length > 0 &&
       !(await confirmDialog(
         `A sequential step runs once with one agent, so switching ${lost.join(" and ")}. Continue?`,
-        { destructive: true },
+        {
+          title: "Change when this step runs?",
+          confirmLabel: "Change step",
+          destructive: true,
+        },
       ))
     ) {
       return;
@@ -182,7 +198,11 @@ export function useStepActions(
       removedSelectors > 0 &&
       !(await confirmDialog(
         `This change removes ${removedSelectors} artifact access rule${removedSelectors === 1 ? "" : "s"} from review steps. Continue?`,
-        { destructive: true },
+        {
+          title: "Remove access rules?",
+          confirmLabel: "Change and remove rules",
+          destructive: true,
+        },
       ))
     ) {
       return;
@@ -216,7 +236,11 @@ export function useStepActions(
             : []),
           ...(named.length ? [plural(named.length, "named output")] : []),
         ].join(" and ")}. Continue?`,
-        { destructive: true },
+        {
+          title: "Disable this step?",
+          confirmLabel: "Disable step",
+          destructive: true,
+        },
       ))
     ) {
       return;
@@ -261,9 +285,7 @@ export function useStepActions(
         activeProfileRef.current === profile
       ) {
         notify(
-          `Failed to reset the parallel context template: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `Couldn't reset the parallel context template. ${workbenchErrorMessage(error)}`,
         );
       }
     }
@@ -327,7 +349,31 @@ export function useStepActions(
       .filter((step) => step.enabled)
       .map((step) => ({ kind: "step", step: step.id, parts: ["report"] }));
     const primaryParts = primaryPartsForMode(inputMode);
+    const stage =
+      draft.mode === "guided" && draft.output in reviewStages
+        ? (draft.output as ReviewStage)
+        : undefined;
     const context = (() => {
+      if (stage === "checked-findings" || stage === "ranked-findings") {
+        const check = stage === "checked-findings";
+        const sources = config.steps.filter(
+          (s) =>
+            s.enabled &&
+            reviewStage(s) === (check ? "review-comments" : "checked-findings"),
+        );
+        if (!sources.length)
+          throw new Error(
+            check
+              ? "Add a step that produces Review comments first."
+              : "Add a step that produces Checked findings first.",
+          );
+        const include: ArtifactSelector[] = (
+          check ? sources : sources.slice(-1)
+        ).map((s) => ({ kind: "step", step: s.id, parts: ["report"] }));
+        if (check && primaryParts.length)
+          include.unshift({ kind: "primary", parts: primaryParts });
+        return { include };
+      }
       if (
         draft.mode === "adaptive" ||
         draft.mode === "blank" ||
@@ -350,6 +396,11 @@ export function useStepActions(
 
     const prompt = (() => {
       if (template) return template.prompt;
+      if (stage === "checked-findings" || stage === "ranked-findings")
+        return [
+          draft.instructions,
+          stage === "checked-findings" ? checkPrompt : rankPrompt,
+        ].join("\n\n");
       if (draft.mode === "blank") {
         return draft.phase === "parallel"
           ? `# ${draft.label}\n\nDescribe what this step should evaluate.\n\n## Method\n\n...\n\n## Output structure\n\n...`
@@ -368,9 +419,11 @@ export function useStepActions(
         contextBlocks.push("PRIOR OUTPUTS:\n{prior_outputs}");
       }
       const outputInstruction =
-        draft.output === "issues"
-          ? "Populate the configured issues schema with the completed findings."
-          : "Return a clear, self-contained markdown report.";
+        stage === "review-comments"
+          ? "Return only specific, supported comments using the supplied schema. Include evidence and the smallest credible remedy. Return an empty findings list if appropriate."
+          : draft.output === "issues"
+            ? "Populate the configured issues schema with the completed findings."
+            : "Return a clear, self-contained markdown report.";
       return [
         `# ${draft.label}`,
         ...contextBlocks,
@@ -397,8 +450,15 @@ export function useStepActions(
           prompt,
           after: [],
           context,
-          output_schema:
-            draft.mode === "guided" && draft.output === "issues"
+          output_schema: stage
+            ? {
+                type: "object",
+                "x-pipeline-schema": stage,
+                ...(stage === "checked-findings"
+                  ? { "x-pipeline-group-size": 14 }
+                  : {}),
+              }
+            : draft.mode === "guided" && draft.output === "issues"
               ? ISSUES_SCHEMA
               : null,
         };
@@ -412,7 +472,7 @@ export function useStepActions(
     steps.splice(insertionIndex < 0 ? steps.length : insertionIndex, 0, step);
     const publishesFindings =
       draft.mode === "guided" &&
-      draft.output === "issues" &&
+      (draft.output === "issues" || stage === "ranked-findings") &&
       step.phase === "sequential";
     setConfig({
       ...config,
@@ -449,8 +509,8 @@ export function useStepActions(
       : "";
     if (
       !(await confirmDialog(`Remove “${step?.label ?? id}”?${consequence}`, {
-        title: "Remove step",
-        confirmLabel: "Remove",
+        title: "Remove this step?",
+        confirmLabel: "Remove step",
         destructive: true,
       }))
     )

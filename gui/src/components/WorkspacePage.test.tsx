@@ -13,6 +13,7 @@ import { appEvents } from "../lib/appEvents";
 import * as platform from "../lib/platform";
 import * as voice from "../lib/workbench/voiceClient";
 import WorkspacePage from "./WorkspacePage";
+import { selectValue } from "../test/selectHelpers";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import type {
   ConversationSnapshot,
@@ -372,7 +373,7 @@ it("offers a way out when no conversation exists to type into", async () => {
   ).not.toBeInTheDocument();
 });
 
-it("opens the project view picker while leaving a message draft untouched", async () => {
+it("chooses project sections in the sidebar, with no second view picker in the desk bar", async () => {
   localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");
   localStorage.setItem(`pipeline.workspace.view.${workspace.id}`, "assistant");
@@ -384,16 +385,10 @@ it("opens the project view picker while leaving a message draft untouched", asyn
   await mount();
   const draft = screen.getByLabelText("Message");
   fireEvent.change(draft, { target: { value: "Keep my assumptions" } });
-  fireEvent.click(screen.getByRole("button", { name: "Find a project view" }));
-  const search = await screen.findByRole("combobox", {
-    name: "Find a project view",
-  });
-  fireEvent.change(search, { target: { value: "execution settings" } });
-  fireEvent.keyDown(search, { key: "Enter" });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Find a project view" }),
-  ).toHaveTextContent("Command settings");
+    screen.queryByRole("button", { name: "Find a project view" }),
+  ).toBeNull();
+  expect(screen.queryByText("Project views")).toBeNull();
   expect(draft).toHaveValue("Keep my assumptions");
   expect(mocks.sendTurn).not.toHaveBeenCalled();
 });
@@ -561,7 +556,11 @@ it("opens a linked file beside the chat in a collapsible, resizable pane", async
   expect(
     await within(panel).findByText("Ln 2, Col 1", {}, { timeout: 5000 }),
   ).toBeVisible();
-  expect(within(panel).getByLabelText("Source language")).toHaveValue("python");
+  expect(
+    selectValue(
+      within(panel).getByRole("combobox", { name: "Source language" }),
+    ),
+  ).toBe("python");
   expect(
     within(panel).getByRole("button", { name: "Show file list" }),
   ).toBeVisible();
@@ -595,7 +594,7 @@ it("opens the attach menu lazily and offers only things added to a message", asy
   fireEvent.click(attach);
   expect(screen.getByRole("menuitem", { name: /^Add files/ })).toHaveFocus();
   expect(
-    screen.getByRole("menuitem", { name: /^Add a project document/ }),
+    screen.getByRole("menuitem", { name: /^Add a source from this project/ }),
   ).toBeInTheDocument();
   // Navigation, settings, and unavailable features are not attachments.
   for (const name of [/Voice input/, /^Projects/, /Assistant settings/])
@@ -649,7 +648,7 @@ it("jumps to an older response through search while keeping at most 50 transcrip
   expect(
     screen.queryByRole("button", { name: "Return to conversation" }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "↓ Latest" }));
+  fireEvent.click(screen.getByRole("button", { name: /Jump to latest/ }));
   expect(
     document.getElementById("workspace-message-message-404"),
   ).toBeInTheDocument();
@@ -690,10 +689,10 @@ it("imports several files, reports failed extraction, and explicitly selects rea
   fireEvent.click(screen.getByRole("menuitem", { name: /^Add files/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Choose files…" }));
   await screen.findByText("paper.md");
-  await screen.findByText("Text unavailable: No readable text");
+  await screen.findByText("Couldn't read the text: No readable text");
   expect(mocks.importPaper).toHaveBeenCalledTimes(2);
   const buttons = screen.getAllByRole("button", {
-    name: "Use in conversation",
+    name: "Send with every message",
   });
   expect(buttons[0]).toBeDisabled();
   fireEvent.click(buttons[1]);
@@ -779,7 +778,7 @@ it("sends with the saved model after the bottom model selector fails to save", a
   });
   mocks.updateSession.mockRejectedValue(new Error("Store unavailable"));
   fireEvent.click(option);
-  await screen.findByText(/Model selection could not be saved/);
+  await screen.findByText(/Couldn't save the model selection/);
   mocks.sendTurn.mockResolvedValueOnce({
     epoch: 1,
     threadId: "thread",
@@ -930,11 +929,13 @@ it("retains unsaved assistant instructions and the message across inspector swit
   fireEvent.change(screen.getByLabelText("Message"), {
     target: { value: "Draft message" },
   });
-  fireEvent.click(
-    within(
-      screen.getByLabelText("Message").closest(".workspace-composer")!,
-    ).getByRole("button", { name: "Assistant settings" }),
-  );
+  const openSettings = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Assistant settings…" }),
+    );
+  };
+  openSettings();
   const instructions = await screen.findByLabelText("Additional instructions");
   fireEvent.click(
     screen.getByText("Create a customized profile", { selector: "summary" }),
@@ -945,16 +946,12 @@ it("retains unsaved assistant instructions and the message across inspector swit
   fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Outline" }));
   expect(instructions).not.toBeVisible();
-  fireEvent.click(
-    within(
-      screen.getByLabelText("Message").closest(".workspace-composer")!,
-    ).getByRole("button", { name: "Assistant settings" }),
-  );
+  openSettings();
   expect(instructions).toBeVisible();
   expect(instructions).toHaveValue("Keep these exact assumptions");
   expect(screen.getByLabelText("Message")).toHaveValue("Draft message");
   expect(
-    screen.queryByRole("separator", { name: "Resize research workspace" }),
+    screen.queryByRole("separator", { name: "Resize assistant settings" }),
   ).not.toBeInTheDocument();
 });
 
@@ -1032,11 +1029,11 @@ describe("while the chat fills the page", () => {
     expect(project).not.toBeVisible();
   });
 
-  it("Review edits shows the project pane", async () => {
+  it("Assistant edits shows the project pane", async () => {
     filedInProject();
     snapshot.session.overrides = { automaticWorkingCopy: true };
     const project = await hiddenProject();
-    fireEvent.click(screen.getByRole("button", { name: "Review edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Assistant edits" }));
     await waitFor(() => expect(project).toBeVisible());
   });
 });
@@ -1129,17 +1126,15 @@ it.each([2, 20, 200])(
     expect(
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual([
-      "Switch conversation…",
+      "Assistant settings…",
       "Outline",
-      "Context",
-      "Activity & follow-ups",
+      "What the assistant sees",
+      "Activity and queued messages",
       "Export conversation",
       "Archive conversation",
     ]);
     const emit = vi.spyOn(appEvents, "emit");
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: "Switch conversation…" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Find conversation" }));
     expect(emit).toHaveBeenCalledWith("open-search", { kind: "Conversations" });
     emit.mockRestore();
   },

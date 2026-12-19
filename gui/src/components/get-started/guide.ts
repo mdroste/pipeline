@@ -1,6 +1,11 @@
 // Content and pure status derivation for the Get started sheet.
 
 import type { AccountStatus } from "../../lib/chatgptAccountClient";
+import {
+  chatgptConnectionState,
+  dependencyConnectionState,
+  type ConnectionState,
+} from "../../lib/connectionStatus";
 import type { DepsReport, DepStatus, Settings } from "../../lib/settingsTypes";
 import type { ToolchainKind } from "../../lib/workbench/toolchains";
 
@@ -41,7 +46,7 @@ export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
     },
   };
 
-/** The order the Project tools step lists tools in. */
+/** The order the guide lists research tools in. */
 export const TOOL_ORDER: readonly ToolchainKind[] = [
   "latex",
   "stata",
@@ -67,8 +72,9 @@ export interface ConnectionRow {
   id: "chatgpt" | "claude" | "api" | "local";
   name: string;
   use: string;
-  status: string;
-  tone: Tone;
+  /** null when nothing is set up yet; the row then offers its action alone. */
+  state: ConnectionState | null;
+  /** Plain text; `code` spans are commands to type in Terminal. */
   detail?: string;
   /** Settings → Models anchor. */
   target: string;
@@ -80,7 +86,7 @@ export interface ApiCheck {
   checking: boolean;
 }
 
-const apiProviders = [
+export const API_PROVIDERS = [
   {
     label: "Anthropic",
     provider: "claude",
@@ -101,8 +107,10 @@ const apiProviders = [
   },
 ] as const;
 
+export type ApiKeyField = (typeof API_PROVIDERS)[number]["field"];
+
 export function savedApiProviders(settings: Settings) {
-  return apiProviders.filter(({ field }) => settings[field]?.trim());
+  return API_PROVIDERS.filter(({ field }) => settings[field]?.trim());
 }
 
 export interface ConnectionInputs {
@@ -126,36 +134,41 @@ function chatgptRow({
   const row = {
     id: "chatgpt" as const,
     name: "ChatGPT",
-    use: "Your ChatGPT subscription",
+    use: "Use your ChatGPT plan.",
     target: "workspace-provider",
   };
-  if (accountError)
-    return {
-      ...row,
-      status: "Could not check",
-      tone: "error",
-      detail:
-        "Install the Codex command-line tool, then choose Sign in to ChatGPT in Settings.",
-    };
-  if (account === undefined)
-    return { ...row, status: "Checking…", tone: "idle" };
-  if (!account?.account)
-    return {
-      ...row,
-      status: "Could not check",
-      tone: "idle",
-      detail: "Open Settings to see the ChatGPT account.",
-    };
-  if (account.account.status === "chatgpt")
-    return { ...row, status: "Signed in", tone: "ok" };
-  if (account.loginInProgress)
-    return { ...row, status: "Sign-in in progress", tone: "attention" };
-  return {
-    ...row,
-    status: "Not signed in",
-    tone: "idle",
-    detail: "Choose Sign in to ChatGPT in Settings.",
-  };
+  const state = chatgptConnectionState(account, accountError);
+  switch (state) {
+    case "checking":
+      return { ...row, state };
+    case "not-checked":
+      return { ...row, state, detail: "Couldn't read the ChatGPT account." };
+    case "problem":
+      return {
+        ...row,
+        state,
+        detail: accountError
+          ? "Couldn't check the ChatGPT account. Install the Codex command-line tool, then choose Retry."
+          : (account?.error ??
+            "Pipeline can't use this kind of ChatGPT account. Sign in with a ChatGPT plan."),
+      };
+    case "connected": {
+      const { email, planType } = account!.account;
+      return {
+        ...row,
+        state,
+        detail: `Signed in${email ? ` as ${email}` : ""}${planType ? ` (${planType})` : ""}.`,
+      };
+    }
+    default:
+      return account?.loginInProgress
+        ? {
+            ...row,
+            state,
+            detail: "Finish signing in to ChatGPT in your browser.",
+          }
+        : { ...row, state: null };
+  }
 }
 
 function claudeRow({
@@ -164,88 +177,83 @@ function claudeRow({
 }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "claude" as const,
-    name: "Claude Code",
-    use: "Your Claude subscription",
+    name: "Claude",
+    use: "Use your Claude plan through Claude Code.",
     target: "anthropic-provider",
   };
   const claude = dep(dependencies, "Claude CLI");
   if (!claude)
     return {
       ...row,
-      status: dependenciesLoading ? "Checking…" : "Not yet checked",
-      tone: "idle",
+      state: dependencyConnectionState(undefined, dependenciesLoading),
     };
   if (!claude.found)
     return {
       ...row,
-      status: "Not installed",
-      tone: "idle",
-      detail: "Install Claude Code, then run claude auth login.",
+      state: null,
+      detail:
+        "Install Claude Code, run `claude auth login` in Terminal, then choose Check again.",
     };
   if (claude.cli_auth_status === "signed_in")
-    return { ...row, status: "Installed and signed in", tone: "ok" };
+    return { ...row, state: "connected" };
   if (claude.cli_auth_status === "signed_out")
     return {
       ...row,
-      status: "Installed, not signed in",
-      tone: "attention",
-      detail: "Run claude auth login in a terminal.",
+      state: "sign-in-needed",
+      detail: "Run `claude auth login` in Terminal, then choose Check again.",
     };
   return {
     ...row,
-    status: "Installed; sign-in not confirmed",
-    tone: "attention",
-    detail: "Run claude auth status in a terminal.",
+    state: "not-checked",
+    detail:
+      "Run `claude auth status` in Terminal to confirm the sign-in, then choose Check again.",
   };
 }
 
 function apiRow({ settings, apiCheck }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "api" as const,
-    name: "API keys",
-    use: "The provider bills each use",
+    name: "API key",
+    use: "Anthropic, OpenAI, or Gemini. The provider bills each use.",
     target: "anthropic-provider",
   };
-  if (settings === undefined)
-    return { ...row, status: "Checking…", tone: "idle" };
+  if (settings === undefined) return { ...row, state: "checking" };
   if (!settings)
     return {
       ...row,
-      status: "Could not check",
-      tone: "idle",
-      detail: "Open Settings to see saved keys.",
+      state: "not-checked",
+      detail: "Couldn't read your saved keys.",
     };
   const saved = savedApiProviders(settings);
-  if (!saved.length) return { ...row, status: "None saved", tone: "idle" };
+  if (!saved.length) return { ...row, state: null };
   row.target = saved[0].target;
+  const names = saved.map((provider) => provider.label).join(", ");
   if (apiCheck?.checking)
     return {
       ...row,
-      status: "Checking…",
-      tone: "idle",
-      detail: "Contacting the saved providers.",
+      state: "checking",
+      detail: `Contacting ${names}.`,
     };
   if (apiCheck?.verified.length)
     return {
       ...row,
-      status: `Verified: ${apiCheck.verified.join(", ")}`,
-      tone: "ok",
-      detail: apiCheck.failed.length
-        ? `Could not verify: ${apiCheck.failed.join(", ")}.`
-        : undefined,
+      state: "connected",
+      detail: `Verified: ${apiCheck.verified.join(", ")}.${
+        apiCheck.failed.length
+          ? ` Couldn't verify ${apiCheck.failed.join(", ")}.`
+          : ""
+      }`,
     };
   if (apiCheck?.failed.length)
     return {
       ...row,
-      status: "Connection check failed",
-      tone: "attention",
-      detail: `Could not verify ${apiCheck.failed.join(", ")}. Check your key and network connection, then retry.`,
+      state: "problem",
+      detail: `Couldn't verify ${apiCheck.failed.join(", ")}. Check the key and your network connection, then verify again.`,
     };
   return {
     ...row,
-    status: `Saved: ${saved.map((provider) => provider.label).join(", ")}`,
-    tone: "attention",
-    detail: "Connection unverified.",
+    state: "not-checked",
+    detail: `Saved: ${names}. Verify the key before your first review.`,
   };
 }
 
@@ -255,20 +263,17 @@ function localRow({
 }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "local" as const,
-    name: "Local model server",
-    use: "A server you run, such as Ollama",
+    name: "Local server",
+    use: "Ollama, LM Studio, or another server you run.",
     target: "local-provider",
   };
   const local = dep(dependencies, "Local LLM server");
   if (!local)
     return {
       ...row,
-      status: dependenciesLoading ? "Checking…" : "Not yet checked",
-      tone: "idle",
+      state: dependencyConnectionState(undefined, dependenciesLoading),
     };
-  return local.found
-    ? { ...row, status: "Running", tone: "ok" }
-    : { ...row, status: "Not running", tone: "idle" };
+  return local.found ? { ...row, state: "connected" } : { ...row, state: null };
 }
 
 export function connectionRows(inputs: ConnectionInputs): ConnectionRow[] {
@@ -281,20 +286,16 @@ export function connectionRows(inputs: ConnectionInputs): ConnectionRow[] {
 }
 
 export function connectionSummary(rows: ConnectionRow[]) {
-  const ready = (id: ConnectionRow["id"]) =>
-    rows.some((row) => row.id === id && row.tone === "ok");
-  const conversations =
-    ready("chatgpt") || ready("claude") || ready("api") || ready("local");
-  if (conversations)
+  if (rows.some((row) => row.state === "connected"))
     return "A model is connected, so reviews and conversations can run.";
-  if (rows.some((row) => row.id === "api" && row.tone === "attention"))
-    return "API key saved. Verify the connection before starting a review.";
-  return "Connect at least one model before your first review. The examples at the end of this guide need no connection.";
+  if (rows.some((row) => row.id === "api" && row.state === "not-checked"))
+    return "API key saved. Verify it before starting a review.";
+  return "Connect at least one model before your first review. The examples need no connection.";
 }
 
 /** Names of the connections that are ready to use. */
 export function readyConnections(rows: ConnectionRow[]): string[] {
-  return rows.filter((row) => row.tone === "ok").map((row) => row.name);
+  return rows.filter((row) => row.state === "connected").map((row) => row.name);
 }
 
 /** Whether the PDF tools bundled with Pipeline are present; null before the check. */

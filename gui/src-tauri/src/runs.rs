@@ -57,8 +57,9 @@ mod visuals;
 mod writer;
 
 pub use artifacts::{
-    open_artifact_stream, openable_artifact_path, read_artifact, read_page_artifact,
-    read_pdf_artifact_bytes, read_pdf_artifact_page, read_pdf_artifact_raw, stored_artifact_path,
+    open_artifact_stream, openable_artifact_path, read_artifact, read_artifact_with,
+    read_page_artifact, read_pdf_artifact_bytes, read_pdf_artifact_page, read_pdf_artifact_raw,
+    stored_artifact_path,
 };
 pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
 pub(crate) use history::load_latest_report_for_lineage;
@@ -88,8 +89,8 @@ pub(crate) use stored::{
     RECORD_PATH as COMPACTION_RECORD_PATH,
 };
 pub use trash::{
-    delete_run, empty_expired_trash, list_trashed_runs, permanently_delete_trashed_run,
-    restore_trashed_run, TrashedRun, TRASH_RETENTION_DAYS,
+    delete_run, empty_expired_trash, is_in_trash, list_trashed_runs,
+    permanently_delete_trashed_run, restore_trashed_run, TrashedRun, TRASH_RETENTION_DAYS,
 };
 pub use writer::RunWriter;
 
@@ -121,7 +122,8 @@ use retention::{
 };
 #[cfg(test)]
 use trash::{
-    empty_expired_trash_at, list_trashed_runs_in, record_trashed_at, restore_trashed_run_at,
+    empty_expired_trash_at, is_in_trash_at, list_trashed_runs_in, record_trashed_at,
+    restore_trashed_run_at,
 };
 #[cfg(test)]
 mod tests;

@@ -92,6 +92,62 @@ fn jpeg_dimension_parser_reads_start_of_frame() {
     assert_eq!(jpeg_dimensions(&bytes), (Some(1008), Some(1200)));
 }
 
+/// A baseline JPEG whose frame header follows `padding` bytes of an APP1
+/// segment chain, so it sits past the first read chunk when padding is large.
+fn padded_jpeg(padding: usize, trailing: usize) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xd8];
+    let mut left = padding;
+    while left > 0 {
+        let len = left.min(60_000);
+        bytes.extend([0xff, 0xe1]);
+        bytes.extend(((len + 2) as u16).to_be_bytes());
+        bytes.extend(std::iter::repeat_n(0x20, len));
+        left -= len;
+    }
+    bytes.extend([
+        0xff, 0xc0, 0x00, 0x11, 0x08, 0x04, 0xb0, 0x03, 0xf0, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11,
+        0x01, 0x03, 0x11, 0x01,
+    ]);
+    bytes.extend(std::iter::repeat_n(0x00, trailing));
+    bytes.extend([0xff, 0xd9]);
+    bytes
+}
+
+#[test]
+fn image_dimensions_read_only_as_far_as_the_frame_header() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("page.jpg");
+    for (padding, trailing, expected) in [
+        (0, 2_000_000, (Some(1008), Some(1200))),
+        (10_000, 0, (Some(1008), Some(1200))),
+        (300_000, 10, (Some(1008), Some(1200))),
+        // Past the 1 MiB bound the frame header is not found, as before.
+        (1_100_000, 10, (None, None)),
+    ] {
+        let bytes = padded_jpeg(padding, trailing);
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(image_dimensions(&path), expected, "padding {padding}");
+        let bounded = &bytes[..bytes.len().min(1024 * 1024)];
+        assert_eq!(jpeg_dimensions(bounded), expected, "padding {padding}");
+    }
+    fs::write(&path, b"GIF89a\x01\x00\x01\x00 not a jpeg at all").unwrap();
+    assert_eq!(image_dimensions(&path), (None, None));
+    fs::write(&path, [0xff, 0xd8, 0xff]).unwrap();
+    assert_eq!(image_dimensions(&path), (None, None));
+}
+
+#[test]
+fn file_hashes_stream_and_match_the_whole_file_digest() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("paper.docx");
+    let bytes: Vec<u8> = (0..200_003u32).map(|value| (value % 251) as u8).collect();
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(
+        bundle::file_sha256(&path).unwrap(),
+        format!("{:x}", Sha256::digest(&bytes))[..16].to_string()
+    );
+}
+
 fn extraction(text: &str) -> ExtractionResult {
     ExtractionResult {
         text: text.to_string(),

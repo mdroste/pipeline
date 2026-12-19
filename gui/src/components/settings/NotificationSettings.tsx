@@ -7,6 +7,7 @@ import {
   playNotificationSound,
   requestDesktopNotifications,
 } from "../../lib/appNotifications";
+import Button from "../../ui/Button";
 
 export default function NotificationSettings() {
   const { preferences: p, update, feedback } = usePreferenceEditor();
@@ -76,7 +77,7 @@ export default function NotificationSettings() {
                   "Notifications are blocked by your system. Allow Pipeline notifications in system settings, then try again.",
                 );
             } catch {
-              setPermissionError("Could not turn on desktop notifications.");
+              setPermissionError("Couldn’t turn on desktop notifications.");
             } finally {
               setBusy(false);
             }
@@ -93,9 +94,8 @@ export default function NotificationSettings() {
           saved={feedback.key === "desktopNotifications" && feedback.saved}
         />
       </div>
-      <button
-        type="button"
-        className="settings-button mt-4"
+      <Button
+        className="mt-4"
         onClick={() =>
           void deliverNotice({
             id: "preview",
@@ -106,7 +106,7 @@ export default function NotificationSettings() {
         }
       >
         Test completion notification
-      </button>
+      </Button>
       <p className="settings-row-description mt-2">
         The test follows the settings above. If Quiet while I’m using Pipeline
         is on, nothing appears.

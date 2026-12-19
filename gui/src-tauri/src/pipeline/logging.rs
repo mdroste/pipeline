@@ -18,7 +18,7 @@ use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 mod response;
-pub use response::{emit_response, ResponsePreview};
+pub use response::{emit_finished, emit_response, ResponsePreview};
 
 pub const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -36,6 +36,9 @@ pub struct LogSession {
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallUsage {
     pub input_tokens: u64,
+    /// Largest individual input actually observed, including cache hits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_input_tokens: Option<u64>,
     pub output_tokens: u64,
     /// Input tokens served from a provider cache. This is a subset of
     /// `input_tokens`, which remains the total logical input size.
@@ -65,6 +68,7 @@ impl CallUsage {
     }
 
     pub fn add_usage(&mut self, other: CallUsage) {
+        self.peak_input_tokens = self.peak_input_tokens.max(other.peak_input_tokens);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
         self.cached_input_tokens = self
@@ -480,6 +484,7 @@ mod tests {
     fn measure_usage_sums_calls_in_scope() {
         let (_, usage) = block_on(measure_usage(async {
             record_usage(CallUsage {
+                peak_input_tokens: Some(73),
                 input_tokens: 100,
                 output_tokens: 20,
                 cached_input_tokens: 40,
@@ -493,6 +498,7 @@ mod tests {
                 },
             });
             record_usage(CallUsage {
+                peak_input_tokens: Some(50),
                 input_tokens: 50,
                 output_tokens: 10,
                 cached_input_tokens: 5,
@@ -507,6 +513,7 @@ mod tests {
             });
         }));
         assert_eq!(usage.input_tokens, 150);
+        assert_eq!(usage.peak_input_tokens, Some(73));
         assert_eq!(usage.output_tokens, 30);
         assert_eq!(usage.cached_input_tokens, 45);
         assert_eq!(usage.cache_write_input_tokens, 10);

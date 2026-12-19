@@ -2,6 +2,7 @@
 // raw values, clipping flags and extended missing codes through every sort.
 import { useMemo, useState } from "react";
 import type { FileTable } from "../../../lib/fileWorkspaceClient";
+import Select from "../../../ui/Select";
 
 type Filter = "contains" | "equals" | "above" | "below" | "missing" | "present";
 type Sort = "original" | "ascending" | "descending";
@@ -11,6 +12,19 @@ export interface Query {
   text: string;
   sort: Sort;
 }
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "contains", label: "Contains" },
+  { value: "equals", label: "Equals" },
+  { value: "above", label: "Greater than" },
+  { value: "below", label: "Less than" },
+  { value: "missing", label: "Missing" },
+  { value: "present", label: "Nonmissing" },
+];
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "original", label: "File order" },
+  { value: "ascending", label: "Ascending" },
+  { value: "descending", label: "Descending" },
+];
 const initial: Query = {
   column: 0,
   filter: "contains",
@@ -269,32 +283,26 @@ export function useExplore(table: FileTable | null) {
             Loaded rows only · {result.indices.length} of {table.rows.length}{" "}
             match
           </strong>
-          <select
+          <Select
+            size="sm"
             className="max-w-44"
-            aria-label="Explore column"
-            value={column}
-            onChange={(e) =>
-              setQuery({ ...initial, column: Number(e.target.value) })
+            label="Explore column"
+            value={String(column)}
+            onChange={(value) =>
+              setQuery({ ...initial, column: Number(value) })
             }
-          >
-            {table.columns.map((name, i) => (
-              <option value={i} key={i}>
-                {name || "Column " + (i + 1)}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter condition"
+            options={table.columns.map((name, i) => ({
+              value: String(i),
+              label: name || "Column " + (i + 1),
+            }))}
+          />
+          <Select
+            size="sm"
+            label="Filter condition"
             value={query.filter}
-            onChange={(e) => update({ filter: e.target.value as Filter })}
-          >
-            <option value="contains">Contains</option>
-            <option value="equals">Equals</option>
-            <option value="above">Greater than</option>
-            <option value="below">Less than</option>
-            <option value="missing">Missing</option>
-            <option value="present">Nonmissing</option>
-          </select>
+            onChange={(filter) => update({ filter })}
+            options={FILTERS}
+          />
           {!["missing", "present"].includes(query.filter) && (
             <input
               aria-label="Filter value"
@@ -304,32 +312,34 @@ export function useExplore(table: FileTable | null) {
               onChange={(e) => update({ text: e.target.value })}
             />
           )}
-          <select
-            aria-label="Sort rows"
+          <Select
+            size="sm"
+            label="Sort rows"
             value={query.sort}
-            onChange={(e) => update({ sort: e.target.value as Sort })}
-          >
-            <option value="original">File order</option>
-            <option value="ascending">Ascending</option>
-            <option value="descending">Descending</option>
-          </select>
+            onChange={(sort) => update({ sort })}
+            options={SORTS}
+          />
           {table.columns.length > 1 && (
-            <select
+            <Select
+              size="sm"
               className="max-w-44"
-              aria-label="Scatter against"
-              value={y}
-              onChange={(e) => setOther(Number(e.target.value))}
-            >
-              <option value={-1}>Scatter against…</option>
-              {table.columns.map(
-                (name, i) =>
-                  i !== column && (
-                    <option key={i} value={i}>
-                      {name || "Column " + (i + 1)}
-                    </option>
-                  ),
-              )}
-            </select>
+              label="Scatter against"
+              value={String(y)}
+              onChange={(value) => setOther(Number(value))}
+              options={[
+                { value: "-1", label: "Scatter against…" },
+                ...table.columns.flatMap((name, i) =>
+                  i === column
+                    ? []
+                    : [
+                        {
+                          value: String(i),
+                          label: name || "Column " + (i + 1),
+                        },
+                      ],
+                ),
+              ]}
+            />
           )}
           <button
             onClick={() => {
@@ -389,7 +399,7 @@ export function useExplore(table: FileTable | null) {
                       className="flex-1 rounded-t-sm"
                       style={{
                         height: (100 * bar.count) / peak + "%",
-                        background: "var(--ui-accent, #3878ac)",
+                        background: "var(--ui-accent)",
                       }}
                       title={bar.label + " · " + bar.count}
                       key={index}

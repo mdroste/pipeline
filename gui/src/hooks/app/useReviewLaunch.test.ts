@@ -96,15 +96,17 @@ async function setupReview() {
   return hook;
 }
 
-it("freezes the normalized preview note even if the draft later changes", async () => {
+it("starts the normalized note that Review details showed", async () => {
   const { result } = await setupReview();
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   expect(client.executionPlan).toHaveBeenLastCalledWith(
     expect.objectContaining({ authorNote: "Model\n{var:literal}" }),
   );
-  act(() => result.current.setup.setAuthorNote("Next draft"));
+  // The plan was not shown before, so Review details opens to confirm it.
+  expect(result.current.launch.summary.confirming).toBe(true);
+  expect(queue.enqueue).not.toHaveBeenCalled();
   await act(async () => {
     await result.current.launch.startPreparedLaunch();
   });
@@ -113,6 +115,22 @@ it("freezes the normalized preview note even if the draft later changes", async 
       authorNote: "Model\n{var:literal}",
       expectedProfileSnapshotId: "prepared",
     }),
+  );
+});
+
+it("prepares again instead of starting a plan the draft no longer matches", async () => {
+  const { result } = await setupReview();
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  act(() => result.current.setup.setAuthorNote("Next draft"));
+  expect(result.current.launch.summary.prepared).toBeNull();
+  await act(async () => {
+    await result.current.launch.startPreparedLaunch();
+  });
+  expect(queue.enqueue).not.toHaveBeenCalled();
+  expect(client.executionPlan).toHaveBeenLastCalledWith(
+    expect.objectContaining({ authorNote: "Next draft" }),
   );
 });
 
@@ -137,7 +155,7 @@ it.each([false, true])(
       }),
     );
     await act(async () => {
-      await result.current.launch.handleGenerate();
+      await result.current.launch.handleStart();
     });
     const expected = {
       review: { provider: "claude", model: "primary-model", effort: "high" },
@@ -150,14 +168,6 @@ it.each([false, true])(
     };
     expect(client.executionPlan).toHaveBeenLastCalledWith(
       expect.objectContaining({ runParallelOverrides: expected }),
-    );
-    act(() =>
-      result.current.setup.setParallelOverrides({
-        review: { provider: "codex", model: "other-model", effort: "" },
-        agents: [],
-        model_overrides: {},
-        effort_overrides: {},
-      }),
     );
     await act(async () => {
       await result.current.launch.startPreparedLaunch();
@@ -210,7 +220,7 @@ it.each([
       });
     });
     await act(async () => {
-      await result.current.launch.handleGenerate();
+      await result.current.launch.handleStart();
     });
     const expected = legacy
       ? {
@@ -228,7 +238,7 @@ it.each([
     expect(client.executionPlan).toHaveBeenLastCalledWith(
       expect.objectContaining({ runParallelOverrides: expected }),
     );
-    expect(result.current.launch.runPreview?.parallelOverrides).toEqual(
+    expect(result.current.launch.summary.prepared?.parallelOverrides).toEqual(
       expected,
     );
     await act(async () => {
@@ -246,10 +256,10 @@ it("does not fall back to workflow models when primary defaults cannot be loaded
     new Error("Settings unavailable"),
   );
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   expect(client.executionPlan).not.toHaveBeenCalled();
-  expect(result.current.launch.runPreview).toBeNull();
+  expect(result.current.launch.summary.prepared).toBeNull();
   expect(result.current.launch.launchError).toContain("Settings unavailable");
 });
 
@@ -263,18 +273,18 @@ it("rebuilds an edited preview while retaining entered workflow options", async 
     inputSlots: [],
   });
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   const pending = result.current.setup.pendingRun!;
   await act(async () => {
     await result.current.launch.launch(pending, { audience: "economists" });
   });
-  act(() => result.current.launch.editPreviewAuthorNote());
-  expect(result.current.launch.runPreview).toBeNull();
+  act(() => result.current.launch.summary.onEditAuthorNote());
+  expect(result.current.launch.summary.detailsOpen).toBe(false);
   expect(result.current.setup.authorNoteFocusKey).toBe(1);
   act(() => result.current.setup.setAuthorNote("Focus on assumptions"));
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   expect(client.executionPlan).toHaveBeenLastCalledWith(
     expect.objectContaining({
@@ -294,7 +304,7 @@ it("copies the note and preview fingerprint into a batch and resets for New revi
     }),
   );
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   await act(async () => {
     await result.current.launch.startPreparedLaunch();
@@ -306,6 +316,11 @@ it("copies the note and preview fingerprint into a batch and resets for New revi
       expectedProfileSnapshotId: "prepared",
     }),
   );
+  const { router } = await import("../../lib/router");
+  expect(router.apply).toHaveBeenCalledWith({ page: "batch" });
+  expect(
+    JSON.parse(localStorage.getItem("pipeline.review.latestBatch")!),
+  ).toMatchObject({ keys: ["batch-a", "batch-b"] });
   await act(async () => {
     await result.current.launch.handleNewRun();
   });
@@ -316,7 +331,7 @@ it("retains a note after a queue failure, and blocks overlong drafts", async () 
   const { result } = await setupReview();
   queue.enqueue.mockRejectedValueOnce(new Error("Queue unavailable"));
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   await act(async () => {
     await result.current.launch.startPreparedLaunch();
@@ -326,7 +341,7 @@ it("retains a note after a queue failure, and blocks overlong drafts", async () 
   client.executionPlan.mockClear();
   act(() => result.current.setup.setAuthorNote("x".repeat(4001)));
   await act(async () => {
-    await result.current.launch.handleGenerate();
+    await result.current.launch.handleStart();
   });
   expect(client.executionPlan).not.toHaveBeenCalled();
 });
@@ -451,3 +466,91 @@ it.each([false, true])(
     expect(result.current.launch.launchRetry?.values.x).toBeUndefined();
   },
 );
+
+it("estimates one document quietly and starts that plan from the bar", async () => {
+  const { result } = await setupReview();
+  expect(result.current.launch.summary.estimateKey).not.toBeNull();
+  await act(async () => {
+    result.current.launch.summary.onEstimate();
+  });
+  expect(client.executionPlan).toHaveBeenCalledTimes(1);
+  expect(result.current.launch.summary.prepared).not.toBeNull();
+  expect(result.current.launch.summary.detailsOpen).toBe(false);
+  expect(result.current.launch.preparingRun).toBe(false);
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  expect(client.executionPlan).toHaveBeenCalledTimes(1);
+  expect(queue.enqueue).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedProfileSnapshotId: "prepared" }),
+  );
+});
+
+it("asks for confirmation in Review details when the estimate exceeds a limit", async () => {
+  client.executionPlan.mockResolvedValue({
+    readiness: { ready: true, deps: [] },
+    stages: [],
+    parallelAgents: [],
+    profileSnapshotId: "prepared",
+    profileConfigSnapshotId: "config",
+    usageEstimate: {
+      callsLow: 30,
+      callsHigh: 40,
+      inputTokensLow: 1,
+      inputTokensHigh: 2,
+      cachedInputTokensLow: 0,
+      cachedInputTokensHigh: 0,
+      outputTokensLow: 1,
+      outputTokensHigh: 2,
+      unpricedCalls: 0,
+      subscriptionCallsHigh: 0,
+      maxCalls: 20,
+      exceedsCallLimit: true,
+      exceedsCostLimit: false,
+    },
+  });
+  const { result } = await setupReview();
+  await act(async () => {
+    result.current.launch.summary.onEstimate();
+  });
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  expect(queue.enqueue).not.toHaveBeenCalled();
+  expect(result.current.launch.summary.confirming).toBe(true);
+  expect(result.current.launch.summary.confirmReasons[0]).toMatch(
+    /may exceed your limit/,
+  );
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  expect(queue.enqueue).toHaveBeenCalled();
+});
+
+it("reports a connection that stops the estimate without opening a dialog", async () => {
+  client.executionPlan.mockResolvedValue({
+    readiness: { ready: false, deps: [] },
+    stages: [],
+  });
+  const { result } = await setupReview();
+  await act(async () => {
+    result.current.launch.summary.onEstimate();
+  });
+  expect(result.current.launch.summary.estimate?.status).toBe("blocked");
+  expect(result.current.setup.showDeps).toBe(false);
+  act(() => result.current.launch.summary.onShowReadiness());
+  expect(result.current.setup.showDeps).toBe(true);
+  expect(result.current.setup.depsScope).toBe("review");
+});
+
+it("leaves a batch to be prepared on Start", async () => {
+  const { result } = await setupReview();
+  act(() =>
+    result.current.setup.setInputSelection({
+      paths: ["/a.pdf", "/b.pdf"],
+      interpretation: "batch",
+      selectionKind: "file",
+    }),
+  );
+  expect(result.current.launch.summary.estimateKey).toBeNull();
+});

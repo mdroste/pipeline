@@ -1,10 +1,11 @@
 //! Researcher-managed path rules. The lease spans each admitted agent write so
-//! a successful lock also covers commands which were already starting.
+//! a successful lock also covers commands which were already starting. A rule
+//! follows the file or folder it protects when Files moves or renames it.
 use super::*;
 
 pub fn list(store: &Store, ws: &str) -> WorkbenchResult<BTreeSet<String>> {
     valid_id(ws)?;
-    let conn = store.connection()?;
+    let conn = store.pooled_connection()?;
     let mut query = conn
         .prepare("SELECT path FROM agent_file_locks WHERE workspace_id=?1")
         .map_err(err)?;
@@ -106,10 +107,8 @@ fn update(
     }
     let _guard = lock_waiting(store, ws)?;
     let _lease = lease(store, ws, true)?;
-    if locked && research::jobs::workspace_active(ws) {
-        return Err(WorkbenchError::conflict(
-            "Finish the project's active jobs before locking files.",
-        ));
+    if locked {
+        research::jobs::ensure_project_idle(ws, "locking files")?;
     }
     scope(store, ws)?;
     let expected_root = match targets {
@@ -187,6 +186,98 @@ fn update(
     Ok(rules)
 }
 
+/// Carries the rules on `from`, and on anything under it, over to `to` when
+/// the entry moves, so a renamed folder stays protected. An entry moved out of
+/// a locked folder keeps a lock of its own. New rules are written before the
+/// move and old ones removed after it, so the entry is never unprotected.
+/// Runs under the project lock that every move takes.
+pub(super) fn carry_through_move(
+    store: &Store,
+    ws: &str,
+    from: &str,
+    to: &str,
+    operation: impl FnOnce() -> WorkbenchResult<()>,
+) -> WorkbenchResult<()> {
+    let rules = list(store, ws)?;
+    let mut moved: Vec<(Option<&String>, String)> = rules
+        .iter()
+        .filter_map(|rule| {
+            let rest = below(rule, from)?;
+            Some((
+                Some(rule),
+                std::iter::once(to)
+                    .chain(rest)
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            ))
+        })
+        .filter(|(old, new)| old.is_none_or(|old| old != new))
+        .collect();
+    let inherited = rules
+        .iter()
+        .any(|rule| below(from, rule).is_some_and(|rest| !rest.is_empty()));
+    let covered = rules
+        .iter()
+        .chain(moved.iter().map(|(_, new)| new))
+        .any(|rule| below(to, rule).is_some());
+    if inherited && !covered {
+        moved.push((None, to.to_owned()));
+    }
+    if moved.is_empty() {
+        return operation();
+    }
+    let _lease = lease(store, ws, true)?;
+    let added: Vec<&str> = moved
+        .iter()
+        .map(|(_, new)| new.as_str())
+        .filter(|new| !rules.contains(*new))
+        .collect();
+    write_rules(store, ws, &added, true)?;
+    if let Err(error) = operation() {
+        let _ = write_rules(store, ws, &added, false);
+        return Err(error);
+    }
+    let removed: Vec<&str> = moved
+        .iter()
+        .filter_map(|(old, _)| old.map(String::as_str))
+        .filter(|old| !moved.iter().any(|(_, new)| new == old))
+        .collect();
+    // The entry has moved. A rule left on its old path would only protect a
+    // path that no longer exists, so this cleanup cannot fail the move.
+    let _ = write_rules(store, ws, &removed, false);
+    Ok(())
+}
+
+/// The components of `path` beneath `prefix`, when `path` is `prefix` or lies
+/// under it.
+fn below<'a>(path: &'a str, prefix: &str) -> Option<Vec<&'a str>> {
+    let mut parts = path.split('/');
+    for expected in prefix.split('/') {
+        match parts.next() {
+            Some(part) if normalized(part) == normalized(expected) => {}
+            _ => return None,
+        }
+    }
+    Some(parts.collect())
+}
+
+fn write_rules(store: &Store, ws: &str, paths: &[&str], insert: bool) -> WorkbenchResult<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let sql = if insert {
+        "INSERT OR IGNORE INTO agent_file_locks (workspace_id,path) VALUES (?1,?2)"
+    } else {
+        "DELETE FROM agent_file_locks WHERE workspace_id=?1 AND path=?2"
+    };
+    let mut db = store.connection()?;
+    let tx = db.transaction().map_err(err)?;
+    for path in paths {
+        tx.execute(sql, params![ws, path]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
 fn normalized(path: &str) -> String {
     if cfg!(any(windows, target_os = "macos")) {
         path.to_lowercase()
@@ -241,24 +332,26 @@ pub(super) fn admit(
     let guard = lease(store, ws, false)?;
     let rules = list(store, ws)?;
     check(&rules, path)?;
-    // Resolve native aliases, including short Windows directory names, for
-    // existing files and for creates beneath an existing parent.
+    // Resolve native aliases, including short Windows directory names, through
+    // the deepest part of the path that exists. A create adds the folders
+    // below it, and new folders have no alias. Anything that resolves outside
+    // the project is refused.
     if !rules.is_empty() {
         let target = folder.join(path);
-        let actual = if target.exists() {
-            target.canonicalize().map_err(err)?
-        } else {
-            target
+        let mut existing = target.as_path();
+        let mut created = Vec::new();
+        while fs::symlink_metadata(existing).is_err() {
+            created.push(
+                existing
+                    .file_name()
+                    .ok_or_else(|| WorkbenchError::invalid("Invalid file path"))?,
+            );
+            existing = existing
                 .parent()
-                .ok_or_else(|| WorkbenchError::invalid("Invalid file path"))?
-                .canonicalize()
-                .map_err(err)?
-                .join(
-                    target
-                        .file_name()
-                        .ok_or_else(|| WorkbenchError::invalid("Invalid file path"))?,
-                )
-        };
+                .ok_or_else(|| WorkbenchError::invalid("Invalid file path"))?;
+        }
+        let mut actual = existing.canonicalize().map_err(err)?;
+        actual.extend(created.iter().rev());
         let root = folder.canonicalize().map_err(err)?;
         let relative = actual
             .strip_prefix(root)
@@ -422,6 +515,89 @@ mod tests {
             set_selection(&f.store, &f.ws, &batch, false).unwrap(),
             BTreeSet::from(["data".into(), "talk/notes.txt".into()])
         );
+    }
+
+    #[test]
+    fn creates_in_new_folders_are_admitted_unless_a_locked_folder_holds_them() {
+        let f = fixture();
+        fs::create_dir(f.root.join("seminar")).unwrap();
+        fs::write(f.root.join("seminar/talk.tex"), "slides").unwrap();
+        set(&f.store, &f.ws, "seminar/talk.tex", true).unwrap();
+        assert!(admit(&f.store, &f.ws, &f.root, "new/dir/file.md").is_ok());
+        assert!(admit(&f.store, &f.ws, &f.root, "seminar/new/x.tex").is_ok());
+        assert!(admit(&f.store, &f.ws, &f.root, "seminar/talk.tex").is_err());
+        set(&f.store, &f.ws, "seminar", true).unwrap();
+        assert!(admit(&f.store, &f.ws, &f.root, "new/dir/file.md").is_ok());
+        let refused = admit(&f.store, &f.ws, &f.root, "seminar/new/x.tex").unwrap_err();
+        assert!(refused.message.contains("locked seminar"), "{refused:?}");
+        #[cfg(unix)]
+        {
+            // An alias to a locked folder is seen through, even below a new folder.
+            std::os::unix::fs::symlink(f.root.join("seminar"), f.root.join("alias")).unwrap();
+            assert!(admit(&f.store, &f.ws, &f.root, "alias/new/x.tex").is_err());
+            std::os::unix::fs::symlink(f._temp.path(), f.root.join("outside")).unwrap();
+            assert!(admit(&f.store, &f.ws, &f.root, "outside/new/x.tex").is_err());
+            std::os::unix::fs::symlink(f.root.join("gone"), f.root.join("dangling")).unwrap();
+            assert!(admit(&f.store, &f.ws, &f.root, "dangling/x.tex").is_err());
+        }
+    }
+
+    fn move_in_files(
+        f: &super::super::test_support::Fixture,
+        from: &str,
+        to: &str,
+    ) -> WorkbenchResult<Value> {
+        studio::studio_mutate(
+            &f.store,
+            studio::StudioMutation {
+                workspace_id: f.ws.clone(),
+                operation_id: id("move").unwrap(),
+                action: studio::StudioAction::MoveEntry {
+                    from: from.into(),
+                    to: to.into(),
+                },
+            },
+        )
+    }
+
+    #[test]
+    fn a_lock_follows_the_file_or_folder_it_protects_when_it_moves() {
+        let f = fixture();
+        fs::create_dir_all(f.root.join("data/raw")).unwrap();
+        fs::write(f.root.join("data/raw/data.csv"), "rows").unwrap();
+        fs::write(f.root.join("data/notes.md"), "notes").unwrap();
+        fs::create_dir(f.root.join("paper")).unwrap();
+        fs::write(f.root.join("paper/fig.pdf"), "pdf").unwrap();
+        fs::write(f.root.join("taken.md"), "taken").unwrap();
+        set(&f.store, &f.ws, "data/raw", true).unwrap();
+        set(&f.store, &f.ws, "data/notes.md", true).unwrap();
+        set(&f.store, &f.ws, "paper", true).unwrap();
+
+        // A renamed folder keeps its rule, and the rules beneath it move along.
+        move_in_files(&f, "data", "source").unwrap();
+        assert_eq!(
+            list(&f.store, &f.ws).unwrap(),
+            BTreeSet::from([
+                "paper".into(),
+                "source/notes.md".into(),
+                "source/raw".into()
+            ])
+        );
+        assert!(admit(&f.store, &f.ws, &f.root, "source/raw/data.csv").is_err());
+        assert!(admit(&f.store, &f.ws, &f.root, "source/raw/new.csv").is_err());
+        // A new folder at the old path inherits nothing.
+        assert!(admit(&f.store, &f.ws, &f.root, "data/raw/new.csv").is_ok());
+
+        // A file moved out of a locked folder keeps a lock of its own.
+        move_in_files(&f, "paper/fig.pdf", "fig.pdf").unwrap();
+        assert!(admit(&f.store, &f.ws, &f.root, "fig.pdf").is_err());
+        assert!(list(&f.store, &f.ws).unwrap().contains("fig.pdf"));
+
+        // A move that fails leaves every rule as it was.
+        let before = list(&f.store, &f.ws).unwrap();
+        assert!(move_in_files(&f, "source/notes.md", "taken.md").is_err());
+        assert_eq!(list(&f.store, &f.ws).unwrap(), before);
+        assert!(admit(&f.store, &f.ws, &f.root, "taken.md").is_ok());
     }
 
     #[test]

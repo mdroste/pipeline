@@ -1,4 +1,10 @@
 //! Declared input identities and exact host-execution authorization.
+//!
+//! Inputs can run to many gigabytes, so each byte is hashed as few times as
+//! the guarantees allow: authorizing returns the preview it computed, and the
+//! queue reuses those input hashes once for the run it authorized. Everything
+//! else in the fingerprint is checked again, and the queue re-hashes inputs
+//! before launch, so a change in between still stops the run.
 
 use super::file_identity::{hash_regular_file, FileProblem, SNAPSHOT_BUDGET};
 use super::launch::launch_manifest;
@@ -8,8 +14,11 @@ use crate::workbench::research::{hash_bytes, now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub(crate) fn input_manifest(
     profile: &ExecutionProfile,
@@ -84,6 +93,48 @@ pub(crate) fn preview_for_profile(
     store: &Store,
     profile: &ExecutionProfile,
 ) -> WorkbenchResult<HostExecutionPreview> {
+    preview_with_inputs(store, profile, None)
+}
+
+/// Input hashes an authorization just computed, keyed by store and profile.
+type Handoff = HashMap<(PathBuf, String), (String, Instant, Value)>;
+fn authorized_inputs() -> &'static Mutex<Handoff> {
+    static HANDOFF: OnceLock<Mutex<Handoff>> = OnceLock::new();
+    HANDOFF.get_or_init(Mutex::default)
+}
+/// How long an authorization's input hashes stay reusable for its run.
+const HANDOFF_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// The preview a run is queued under. Right after the researcher authorized
+/// this profile, the authorization's input hashes are reused once instead of
+/// reading every input again; the rest of the preview is recomputed, and the
+/// result must still be authorized under the same fingerprint.
+pub(crate) fn authorized_preview(
+    store: &Store,
+    profile: &ExecutionProfile,
+) -> WorkbenchResult<HostExecutionPreview> {
+    let key = (store.root_path().to_path_buf(), profile.id.clone());
+    let handed = {
+        let mut handoff = authorized_inputs()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        handoff.retain(|_, (_, at, _)| at.elapsed() < HANDOFF_TTL);
+        handoff.remove(&key)
+    };
+    if let Some((fingerprint, _, inputs)) = handed {
+        let preview = preview_with_inputs(store, profile, Some(inputs))?;
+        if preview.authorized && preview.fingerprint == fingerprint {
+            return Ok(preview);
+        }
+    }
+    preview_for_profile(store, profile)
+}
+
+fn preview_with_inputs(
+    store: &Store,
+    profile: &ExecutionProfile,
+    known_inputs: Option<Value>,
+) -> WorkbenchResult<HostExecutionPreview> {
     let profile = profile.clone();
     let root = store
         .workspace(&profile.workspace_id)?
@@ -100,7 +151,10 @@ pub(crate) fn preview_for_profile(
             "Execution directory no longer belongs to this Workspace",
         ));
     }
-    let (inputs, _, _) = input_manifest(&profile)?;
+    let inputs = match known_inputs {
+        Some(inputs) => inputs,
+        None => input_manifest(&profile)?.0,
+    };
     if inputs["complete"] != true {
         return Err(WorkbenchError::invalid(input_problems(&inputs)));
     }
@@ -137,12 +191,26 @@ pub fn authorize_host_execution(
     profile_id: &str,
     fingerprint: &str,
 ) -> WorkbenchResult<HostExecutionPreview> {
-    let preview = preview_host_execution(store, profile_id)?;
+    let mut preview = preview_host_execution(store, profile_id)?;
     if preview.fingerprint != fingerprint {
         return Err(WorkbenchError::conflict(
             "The command or its inputs changed during review; preview it again",
         ));
     }
     open_connection(store)?.execute("INSERT INTO execution_authorizations(profile_id,fingerprint,authorized_at) VALUES(?1,?2,?3) ON CONFLICT(profile_id) DO UPDATE SET fingerprint=excluded.fingerprint,authorized_at=excluded.authorized_at",params![profile_id,fingerprint,now()]).map_err(|e|WorkbenchError::storage("Failed to authorize host execution",e))?;
-    preview_host_execution(store, profile_id)
+    // The preview just computed is the one now authorized; hashing every
+    // input again here would only repeat it.
+    preview.authorized = true;
+    authorized_inputs()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(
+            (store.root_path().to_path_buf(), preview.profile_id.clone()),
+            (
+                preview.fingerprint.clone(),
+                Instant::now(),
+                preview.inputs.clone(),
+            ),
+        );
+    Ok(preview)
 }

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import Notice from "../ui/Notice";
 
 // RFC-style quoted fields, including doubled quotes and embedded newlines.
 // Preserve text values: never infer numeric units, dates, or missing values.
@@ -44,7 +45,8 @@ export function parseResearchTable(
       return {
         rows: [],
         truncated: false,
-        error: "Malformed quoted field; inspect the source text.",
+        error:
+          "Couldn't read a quoted field in this table. Check the source text.",
       };
     else field += char;
     if (row.length >= 60 || field.length > 64 * 1024)
@@ -52,7 +54,7 @@ export function parseResearchTable(
         rows: [],
         truncated: true,
         error:
-          "Table exceeds 60 columns or a 64 KiB cell; inspect the source text.",
+          "This table has more than 60 columns or a cell over 64 KB, so it can't be previewed. Check the source text.",
       };
   }
   if (quoted)
@@ -60,7 +62,7 @@ export function parseResearchTable(
       rows: [],
       truncated: false,
       error:
-        "Incomplete quoted field; inspect the source text or next segment.",
+        "A quoted field continues past this part of the file. Check the source text or the next part.",
     };
   if (field || row.length || afterQuote) {
     cell();
@@ -90,14 +92,14 @@ export default function ResearchTablePreview({
       <p className="mb-2 break-all font-medium">{path}</p>
       {!table.error && (
         <p className="mb-2 text-ui-meta text-ink-muted">
-          {table.rows.length ? `Rows 1–${table.rows.length}` : "No rows"}
-          {partial ? " of this segment · Partial file" : ""}
+          {table.rows.length ? `Rows 1–${table.rows.length}` : "No rows."}
+          {partial ? " of this part · Partial file" : ""}
           {table.truncated ? " · Preview limited to 200 rows" : ""}
         </p>
       )}
       {table.error ? (
         <>
-          <p className="text-xs text-warning">{table.error}</p>
+          <Notice tone="warning">{table.error}</Notice>
           <pre className="mt-2 whitespace-pre-wrap break-words text-xs">
             {text}
           </pre>

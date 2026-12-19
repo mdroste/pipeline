@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
@@ -28,6 +29,13 @@ const mocks = vi.hoisted(() => ({
   workflowInputMode: { value: "document" },
 }));
 const { saveCollection, invoke, onCloseRequested, confirmDialog } = mocks;
+const dashboard = vi.hoisted(() => ({ fail: false }));
+vi.mock("./components/dashboard/DashboardPage", () => ({
+  default: () => {
+    if (dashboard.fail) throw new Error("The dashboard could not be drawn");
+    return <div>Dashboard workspace</div>;
+  },
+}));
 const appearance: AppTestAppearance = {
   systemIsDark: false,
   systemThemeListener: undefined,
@@ -167,9 +175,57 @@ describe("App navigation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: /^Review Feedback on a document$/ }),
+      screen.getByRole("button", {
+        name: /^Review a document Structured feedback on a draft$/,
+      }),
     );
     expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
+  });
+
+  it("keeps the sidebar when a page fails to render and offers Home", async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    dashboard.fail = true;
+    try {
+      localStorage.setItem("pipeline.ui.route", "#/dashboard");
+      render(<App />);
+
+      expect(
+        await screen.findByText("This view stopped working"),
+      ).toBeVisible();
+      // The error's own text waits behind Details.
+      expect(
+        screen.getByText("The dashboard could not be drawn"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Home" })).toBeVisible();
+      expect(localStorage.getItem("pipeline.ui.failedRoute")).toBe(
+        "#/dashboard",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Go to Home" }));
+      expect(
+        await screen.findByRole("heading", {
+          name: "What would you like to do?",
+        }),
+      ).toBeVisible();
+      expect(localStorage.getItem("pipeline.ui.failedRoute")).toBeNull();
+    } finally {
+      dashboard.fail = false;
+      errors.mockRestore();
+    }
+  });
+
+  it("opens Home instead of a page that failed at the last launch", async () => {
+    localStorage.setItem("pipeline.ui.route", "#/dashboard");
+    localStorage.setItem("pipeline.ui.failedRoute", "#/dashboard");
+    render(<App />);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "What would you like to do?",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("Dashboard workspace")).not.toBeInTheDocument();
   });
 
   it("says so when a listed conversation can't be opened", async () => {
@@ -252,7 +308,7 @@ describe("App navigation", () => {
 
       await waitFor(() =>
         expect(mocks.notify).toHaveBeenCalledWith(
-          `The conversation could not be ${word}: This conversation no longer exists. Choose another conversation.`,
+          `Couldn't ${word === "opened" ? "open" : "start"} the conversation. This conversation no longer exists. Choose another conversation.`,
         ),
       );
     },
@@ -316,7 +372,7 @@ describe("App navigation", () => {
           await screen.findByRole("button", { name: "Browse conversations" }),
         );
         await user.click(
-          await screen.findByRole("button", { name: "+ New conversation" }),
+          await screen.findByRole("button", { name: "New conversation" }),
         );
       } else {
         // Home starts conversations from the sidebar's New menu.
@@ -345,12 +401,23 @@ describe("App navigation", () => {
 
   it("reopens guided setup and the example Review from Home", async () => {
     const user = userEvent.setup();
+    // A first visit: no projects and no saved reviews, so Home offers both.
+    const original = invoke.getMockImplementation()!;
+    invoke.mockImplementation((command: string, args?: unknown) =>
+      command === "workbench_list_workspaces"
+        ? Promise.resolve({ sequence: 1, workspaces: [] })
+        : command === "list_runs"
+          ? Promise.resolve([])
+          : original(command, args),
+    );
     localStorage.setItem("pipeline.ui.page", "home");
     render(<App />);
     await screen.findByRole("heading", { name: "What would you like to do?" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Set up Pipeline" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Set up Pipeline" }),
+    );
     await screen.findByRole("dialog", { name: "Get started with Pipeline" });
     await user.keyboard("{Escape}");
     await user.click(
@@ -385,8 +452,9 @@ describe("App navigation", () => {
     await user.click(screen.getByRole("button", { name: "Projects" }));
     expect(localStorage.getItem("pipeline.ui.page")).not.toBe("project-index");
     await user.click(screen.getByRole("button", { name: "All projects" }));
+    // The sidebar's Projects list says so too; this is the page's.
     expect(
-      await screen.findByRole("button", { name: "Create your first project" }),
+      await within(screen.getByRole("main")).findByText("No projects yet."),
     ).toBeVisible();
     expect(invoke).not.toHaveBeenCalledWith(
       "workbench_project_home",
@@ -395,9 +463,9 @@ describe("App navigation", () => {
     expect(localStorage.getItem("pipeline.ui.page")).toBe("project-index");
   });
 
-  it("keeps a concise privacy link beside Preview without an acknowledgement step", async () => {
+  it("keeps a concise privacy link beside Start review without an acknowledgement step", async () => {
     render(<App />);
-    const preview = await screen.findByRole("button", { name: "Preview" });
+    const preview = await screen.findByRole("button", { name: "Start review" });
     const privacy = screen.getByRole("button", { name: "Data and privacy" });
     expect(privacy).toBeVisible();
     expect(preview.parentElement).toContainElement(privacy);
@@ -446,11 +514,11 @@ describe("App navigation", () => {
       await screen.findByRole("button", { name: "Make settings dirty" }),
     );
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
 
     expect(confirmDialog).toHaveBeenCalledWith(
-      "You have unsaved settings changes. Leave and discard them?",
-      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ title: "Discard unsaved changes?" }),
     );
     expect(screen.getByText("Settings workspace")).toBeVisible();
     expect(screen.queryByText("History workspace")).not.toBeInTheDocument();
@@ -466,12 +534,12 @@ describe("App navigation", () => {
       await screen.findByRole("button", { name: "Make settings dirty" }),
     );
     // Activity is a destination now; the leave guard runs before it opens.
-    await user.click(screen.getByRole("button", { name: "All activity" }));
+    await user.click(screen.getByRole("button", { name: "Activity" }));
     await user.click(screen.getByRole("button", { name: "See all activity" }));
 
     expect(confirmDialog).toHaveBeenCalledWith(
-      "You have unsaved settings changes. Leave and discard them?",
-      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ title: "Discard unsaved changes?" }),
     );
     expect(screen.getByText("Settings workspace")).toBeVisible();
     expect(localStorage.getItem("pipeline.workspace.workspaceId")).toBeNull();
@@ -514,8 +582,8 @@ describe("App navigation", () => {
   it("keeps collection edits on the page when a save fails, then allows a successful retry", async () => {
     const user = userEvent.setup();
     render(<App />);
-    // Collections is no longer a rail destination; reach it by route (the
-    // in-app paths are History → Collections and a project's Reviews view).
+    // Reached by route here; the sidebar's Reviews → Collections and a
+    // project's Reviews view lead to the same page.
     await act(async () => {
       await router.navigate({ page: "projects" });
     });
@@ -524,7 +592,7 @@ describe("App navigation", () => {
     );
     saveCollection.mockResolvedValue(false);
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
     expect(
       screen.getByRole("button", { name: "Edit collection" }),
     ).toBeInTheDocument();
@@ -534,7 +602,7 @@ describe("App navigation", () => {
     expect(event.preventDefault).toHaveBeenCalled();
     saveCollection.mockResolvedValue(true);
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
     expect(await screen.findByText("History workspace")).toBeInTheDocument();
   });
 
@@ -553,7 +621,7 @@ describe("App navigation", () => {
         }),
     );
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
     const returning = router.navigate({ page: "projects" });
     await act(async () => resolve(true));
     await act(async () => {

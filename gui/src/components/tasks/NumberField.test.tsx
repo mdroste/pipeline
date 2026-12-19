@@ -70,6 +70,8 @@ it("lets the interval be retyped instead of snapping a cleared field to 1", () =
   fireEvent.change(input, { target: { value: "15" } });
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.blur(input);
-  expect(screen.getByLabelText("Interval unit")).toHaveValue("3600");
+  expect(
+    screen.getByRole("combobox", { name: "Interval unit" }),
+  ).toHaveAttribute("data-value", "3600");
   expect(onChange).toHaveBeenCalledWith({ ...trigger, seconds: 54000 });
 });

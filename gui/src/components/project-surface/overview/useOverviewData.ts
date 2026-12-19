@@ -1,14 +1,13 @@
-// All layouts subscribe to this single data owner. Display preferences never
+// Overview subscribes to this single data owner. Display preferences never
 // enter the project stamps or the lifetimes of native reads.
 import {
   workingDocuments,
   workingSourceResolver,
 } from "../../../lib/project-overview/documents";
-import { paperResources } from "./resources";
 import { documentType } from "../../../lib/documentTypes";
 import { isBehind, exhibitName } from "../../../lib/project-map/derive";
 import { useProjectEnvironment } from "../../../lib/projectEnvironment";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   TranscriptItem,
   WorkbenchSession,
@@ -82,12 +81,6 @@ export interface OverviewProps extends SurfaceApi {
   onImportPaper: (folder: boolean) => void;
   onAttachFolder: () => void;
   showProjectName?: boolean;
-  /** `open` is false while the options pane is hidden but kept mounted. */
-  options?: (
-    onClose: () => void,
-    open: boolean,
-    layout: ReactNode,
-  ) => ReactNode;
   error?: string | null;
   onDismissError?: () => void;
   busy?: boolean;
@@ -119,6 +112,7 @@ export function useOverviewData(props: OverviewProps) {
   );
   const { signals, loading, reload, checkRemote } = useProjectSignals({
     workspaceId,
+    name: workspace?.name,
     root: workspace?.root ?? null,
     sessionIds,
     enabled: active && !thin,
@@ -278,10 +272,6 @@ export function useOverviewData(props: OverviewProps) {
         : null,
     [signals.responses, data.applications, map],
   );
-  const resources = useMemo(
-    () => paperResources(map, reading.checks, theory, coverage, changed.length),
-    [map, reading.checks, theory, coverage, changed.length],
-  );
   // Include automation results alongside the grouped changes.
   const automationRows = useMemo(
     () => since?.rows.filter((row) => row.id.startsWith("automation-")),
@@ -292,7 +282,7 @@ export function useOverviewData(props: OverviewProps) {
       if (!embeddedDialogs) saveAttentionPreferences(workspaceId, next);
       setPreferences(next);
     } catch {
-      props.reportError("The priority could not be saved. Please try again.");
+      props.reportError("Couldn't save the priority.");
     }
   };
   const acknowledge = () => {
@@ -304,7 +294,7 @@ export function useOverviewData(props: OverviewProps) {
       );
       return true;
     } catch {
-      props.reportError("The activity marker could not be saved.");
+      props.reportError("Couldn't mark these changes seen.");
       return false;
     }
   };
@@ -340,7 +330,6 @@ export function useOverviewData(props: OverviewProps) {
     own,
     primary,
     sourceOf,
-    resources,
     documents,
     recentIds,
     derived,
@@ -359,22 +348,8 @@ export function useOverviewData(props: OverviewProps) {
   };
 }
 export type OverviewData = ReturnType<typeof useOverviewData>;
-export type OverviewPanel =
-  | "brief"
-  | "notes"
-  | "draft"
-  | "options"
-  | "add"
-  | "conversation"
-  | "needs"
-  | "since"
-  | "repository"
-  | "outline"
-  | "figures"
-  | "theory"
-  | "responses"
-  | "checks"
-  | "folder";
+/** The details Overview opens in a panel; everything else opens a view. */
+export type OverviewPanel = "brief" | "notes" | "draft" | "theory";
 export interface LayoutProps {
   model: OverviewData;
   project: OverviewProps;

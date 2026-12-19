@@ -51,6 +51,9 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
         let checkpoint: Checkpoint = decode(&record(store, &workspace.id, &cp, "checkpoint")?)?;
         if ["isolated", "review"].contains(&checkpoint.state.as_str()) {
             session_task_root(store, &workspace.id, &cp)?;
+            // The assistant must not find a file an unfinished save set aside
+            // missing from its copy.
+            tasks::recover_saves(store, &workspace.id, &cp)?;
             if file_mode == "direct" {
                 return Err(WorkbenchError::conflict("Accept or discard this conversation's changes in Review edits before switching to direct edits."));
             }

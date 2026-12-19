@@ -885,3 +885,38 @@ fn write_quota_is_run_owned_and_failed_reservations_roll_back() {
     );
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn write_tool_creates_no_folder_through_a_link_that_leaves_the_root() {
+    let run = crate::run_scope::ActiveScope::begin("write-tool-link-folders");
+    crate::run_scope::enter_blocking(run.scope().clone(), || {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("unit");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(root.join("inner")).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        // A link an earlier CLI attempt left in the write root.
+        std::os::unix::fs::symlink(&outside, root.join("x")).unwrap();
+        std::fs::write(root.join("plain.md"), "p").unwrap();
+        let access = ToolAccess::new(&[], Some(&root.to_string_lossy()));
+
+        let error = write_file_for_tool(&access, "x/new/dir/a.md", "x").unwrap_err();
+        assert!(error.contains("outside the artifact directory"), "{error}");
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+        // A file where a folder is expected is refused without creating anything.
+        let error = write_file_for_tool(&access, "plain.md/deeper/a.md", "x").unwrap_err();
+        assert!(error.contains("not a folder"), "{error}");
+
+        // A link that stays inside the root keeps working, as before.
+        std::os::unix::fs::symlink(root.join("inner"), root.join("alias")).unwrap();
+        write_file_for_tool(&access, "alias/sub/b.md", "b").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("inner/sub/b.md")).unwrap(),
+            "b"
+        );
+        write_file_for_tool(&access, "fresh/one/c.md", "c").unwrap();
+        assert!(root.join("fresh/one/c.md").is_file());
+    });
+}

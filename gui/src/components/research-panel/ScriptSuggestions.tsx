@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { guessPlatform } from "../../lib/workbench/toolchains";
+import Button from "../../ui/Button";
 
 // Only propose literal, relative outputs. Adding one changes the reviewed
 // profile, so never silently change the list or evaluate project code.
@@ -69,9 +70,9 @@ export default function ScriptSuggestions({
       {onAlias &&
         guessPlatform() === "macos" &&
         /^[\w ./-]+\.do$/i.test(path) && (
-          <button type="button" className="ui-button" onClick={onAlias}>
-            Use the stata login shell alias
-          </button>
+          <Button onClick={onAlias}>
+            Use the Stata command from your shell
+          </Button>
         )}
       {!!remaining.length && (
         <div className="space-y-1 text-xs">
@@ -80,14 +81,14 @@ export default function ScriptSuggestions({
             working folder.
           </p>
           {remaining.map((item) => (
-            <button
-              className="mr-1 rounded border border-line px-2 py-1"
-              type="button"
+            <Button
+              size="sm"
+              className="mr-1"
               key={item}
               onClick={() => onAdd(item)}
             >
               Add {item}
-            </button>
+            </Button>
           ))}
         </div>
       )}

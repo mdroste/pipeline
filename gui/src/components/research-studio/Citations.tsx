@@ -6,13 +6,16 @@ import {
   type CitationIndex,
   type ZoteroPreview,
 } from "../../lib/projectIntegrations";
-import { ErrorNotice, Field, useAction } from "./shared";
+import ReportIssueLink from "../ReportIssueLink";
+import { Button, Checkbox, Notice, TextField } from "../../ui";
+import { useAction, useRevealOnError } from "./shared";
 
 function ZoteroImport({ workspaceId }: { workspaceId: string }) {
   const [preview, setPreview] = useState<ZoteroPreview | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const { run, busy, error } = useAction();
+  const errorRef = useRevealOnError(error);
   const load = (collection: string | null, start = 0) =>
     void run(async () => {
       setPreview(
@@ -27,22 +30,27 @@ function ZoteroImport({ workspaceId }: { workspaceId: string }) {
     });
   return (
     <details>
-      <summary>Import selected Zotero metadata</summary>
+      <summary>Import references from Zotero</summary>
       <p className="text-xs">
-        Open Zotero with local application communication enabled. Selected
-        metadata is retained with its local database and item version.
-        Attachments require a separate import.
+        Open Zotero and turn on “Allow other applications on this computer to
+        communicate with Zotero” in its Advanced settings. Selected references
+        are kept in Sources without their attachments.
       </p>
-      <button className="ui-button" disabled={busy} onClick={() => load(null)}>
+      <Button disabled={busy} onClick={() => load(null)}>
         Choose collection
-      </button>
-      <ErrorNotice error={error} />
+      </Button>
+      {error && (
+        <Notice ref={errorRef} tone="error" role="alert">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
       {preview && (
         <>
           <p className="text-xs">
-            Database{" "}
-            {preview.serverId ?? "legacy (no server identity supplied)"} · API
-            v3 · {preview.collection || "collections"}
+            {preview.collection
+              ? "Choose the references to import."
+              : "Choose a collection."}
           </p>
           {preview.items
             .filter(
@@ -51,46 +59,42 @@ function ZoteroImport({ workspaceId }: { workspaceId: string }) {
             )
             .map((item) =>
               preview.collection ? (
-                <label className="block" key={item.key}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(item.key)}
-                    onChange={(event) =>
-                      setSelected((keys) =>
-                        event.target.checked
-                          ? [...keys, item.key]
-                          : keys.filter((key) => key !== item.key),
-                      )
-                    }
-                  />{" "}
-                  {item.data.title || item.key} · v{item.version}
-                </label>
+                <Checkbox
+                  key={item.key}
+                  label={item.data.title || item.key}
+                  checked={selected.includes(item.key)}
+                  onChange={(checked) =>
+                    setSelected((keys) =>
+                      checked
+                        ? [...keys, item.key]
+                        : keys.filter((key) => key !== item.key),
+                    )
+                  }
+                />
               ) : (
                 <p key={item.key}>
-                  <button
-                    className="underline"
+                  <Button
+                    variant="link"
                     disabled={busy}
                     onClick={() => load(item.key)}
                   >
                     {item.data.name || item.key}
-                  </button>
+                  </Button>
                 </p>
               ),
             )}
           {preview.hasMore && (
-            <button
-              className="ui-button"
+            <Button
               disabled={busy}
               onClick={() =>
                 load(preview.collection || null, preview.start + 100)
               }
             >
               Next 100 (clears selection)
-            </button>
+            </Button>
           )}
           {preview.collection && (
-            <button
-              className="ui-button"
+            <Button
               disabled={busy || !selected.length}
               onClick={() =>
                 void run(async () => {
@@ -100,14 +104,16 @@ function ZoteroImport({ workspaceId }: { workspaceId: string }) {
                     selected,
                   );
                   setNotice(
-                    `Retained ${selected.length} selected metadata records in Sources.`,
+                    selected.length === 1
+                      ? "Added 1 reference to Sources."
+                      : `Added ${selected.length} references to Sources.`,
                   );
                   setSelected([]);
                 })
               }
             >
-              Import selected metadata
-            </button>
+              Import selected references
+            </Button>
           )}
         </>
       )}
@@ -138,6 +144,7 @@ export default function Citations({
   const [basis, setBasis] = useState<readonly (string | null)[] | null>(null);
   const [query, setQuery] = useState("");
   const { run, busy, error } = useAction();
+  const errorRef = useRevealOnError(error);
   // Compared item by item, so typing doesn't serialize the manuscript.
   const signature = [sourceText, sourcePath, checkpointId, bibliographies];
   const checkedThisText =
@@ -152,17 +159,15 @@ export default function Citations({
     <details className="border-b px-3 py-2 text-sm">
       <summary>Citations</summary>
       <div className="space-y-3 max-h-80 overflow-auto py-2">
-        <Field label="Bibliography files (one project path per line)">
-          <textarea
-            className="ui-input w-full"
-            rows={2}
-            value={bibliographies}
-            onChange={(event) => setBibliographies(event.target.value)}
-            placeholder="references.bib"
-          />
-        </Field>
-        <button
-          className="ui-button"
+        <TextField
+          multiline
+          label="Bibliography files (one project path per line)"
+          rows={2}
+          value={bibliographies}
+          onChange={(event) => setBibliographies(event.target.value)}
+          placeholder="references.bib"
+        />
+        <Button
           disabled={busy || !bibliographies.trim()}
           onClick={() =>
             void run(async () => {
@@ -181,8 +186,13 @@ export default function Citations({
           }
         >
           Index and check citations
-        </button>
-        <ErrorNotice error={error} />
+        </Button>
+        {error && (
+          <Notice ref={errorRef} tone="error" role="alert">
+            {error}
+            <ReportIssueLink />
+          </Notice>
+        )}
         {index && (
           <>
             <p className="text-xs">
@@ -199,9 +209,10 @@ export default function Citations({
             {index.warnings.map((warning) => (
               <p key={warning}>{warning}</p>
             ))}
-            <input
-              className="ui-input"
-              aria-label="Search citations"
+            <TextField
+              label="Search citations"
+              hideLabel
+              type="search"
               placeholder="Author, title, or key"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -215,8 +226,8 @@ export default function Citations({
                   <strong>{entry.key}</strong> · {entry.title} · {entry.author}{" "}
                   {entry.year}
                 </p>
-                <button
-                  className="ui-button"
+                <Button
+                  size="sm"
                   disabled={disabled || !/^[\w.:/+\-]+$/.test(entry.key)}
                   onClick={() =>
                     onInsert(
@@ -227,9 +238,9 @@ export default function Citations({
                   }
                 >
                   Insert citation
-                </button>{" "}
-                <button
-                  className="ui-button"
+                </Button>{" "}
+                <Button
+                  size="sm"
                   onClick={() =>
                     appEvents.emit("open-file", {
                       workspaceId,
@@ -238,10 +249,10 @@ export default function Citations({
                   }
                 >
                   Open bibliography
-                </button>{" "}
+                </Button>{" "}
                 {entry.doi && (
-                  <button
-                    className="ui-button"
+                  <Button
+                    size="sm"
                     onClick={() =>
                       void open(
                         `https://doi.org/${encodeURIComponent(entry.doi!)}`,
@@ -249,15 +260,12 @@ export default function Citations({
                     }
                   >
                     Open DOI
-                  </button>
+                  </Button>
                 )}
                 {entry.url?.startsWith("https://") && (
-                  <button
-                    className="ui-button"
-                    onClick={() => void open(entry.url!)}
-                  >
+                  <Button size="sm" onClick={() => void open(entry.url!)}>
                     Open source
-                  </button>
+                  </Button>
                 )}
                 {entry.warnings.map((warning) => (
                   <p className="text-xs" key={warning}>
@@ -266,8 +274,13 @@ export default function Citations({
                 ))}
               </article>
             ))}
+            {query && rows.length === 0 && (
+              <p className="text-xs text-ink-muted">No matches.</p>
+            )}
             {rows.length > 100 && (
-              <p>Showing 100 of {rows.length}; narrow the search.</p>
+              <p>
+                Showing 100 of {rows.length}. Narrow the search to see more.
+              </p>
             )}
           </>
         )}

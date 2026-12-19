@@ -70,6 +70,20 @@ it("keeps corrupt drafts visible to warnings without blocking a valid draft move
   expect(localStorage.getItem(fileDraftKey(scope, "old/good.tex"))).toBeNull();
 });
 
+it("reads a corrupt draft envelope as no draft instead of throwing", () => {
+  const scope = "corrupt-read-test";
+  localStorage.setItem(fileDraftKey(scope, "main.tex"), "{not json");
+  expect(readFileDraft(scope, "main.tex")).toBeNull();
+  // The entry still counts as a retained draft until the file is opened.
+  expect(listFileDraftPaths(scope)).toEqual(["main.tex"]);
+  writeFileDraft(scope, {
+    file: { path: "main.tex", hash: "h", text: "saved" },
+    draft: "saved",
+  });
+  expect(localStorage.getItem(fileDraftKey(scope, "main.tex"))).toBeNull();
+  expect(listFileDraftPaths(scope)).toEqual([]);
+});
+
 it("lists and moves a draft retained only in memory after a storage failure", () => {
   const scope = "memory-draft-test";
   const value = {

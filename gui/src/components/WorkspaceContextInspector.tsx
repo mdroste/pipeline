@@ -1,3 +1,4 @@
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
 import { useEffect, useState } from "react";
@@ -6,6 +7,7 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { EffectiveHarness } from "../lib/workbench/harnessTypes";
 import Spinner from "../ui/Spinner";
 import ReportIssueLink from "./ReportIssueLink";
+import Notice from "../ui/Notice";
 
 /** The honesty surface: exactly what the assistant will see for this
  * conversation — instructions, enabled tools, and the assembled context. */
@@ -57,17 +59,16 @@ export default function WorkspaceContextInspector({
           </IconButton>
         </div>
       )}
-      {hideHeader && <h2 className="font-semibold">What the assistant sees</h2>}
       <p>{workspaceName ?? "Unfiled conversation"}</p>
       {!sessionId ? (
         <p className="text-ui-meta text-ink-muted">
           Start a conversation to inspect its context.
         </p>
       ) : error ? (
-        <p role="alert" className="text-ui-label text-danger">
+        <Notice role="alert" tone="error">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       ) : !harness ? (
         <Spinner inline label="Assembling context…" />
       ) : (
@@ -78,7 +79,7 @@ export default function WorkspaceContextInspector({
           {enabled.length > 0 && (
             <div>
               <h3 className="font-semibold">Enabled tools</h3>
-              <ul className="mt-1 list-disc pl-4 text-gray-600 dark:text-gray-300">
+              <ul className="mt-1 list-disc pl-4 text-ink-muted">
                 {enabled.map((m) => (
                   <li key={m.id}>{m.id}</li>
                 ))}
@@ -88,7 +89,7 @@ export default function WorkspaceContextInspector({
           {unavailable.length > 0 && (
             <div>
               <h3 className="font-semibold">Not available</h3>
-              <ul className="mt-1 list-disc pl-4 text-gray-500 dark:text-gray-400">
+              <ul className="mt-1 list-disc pl-4 text-ink-muted">
                 {unavailable.map((m) => (
                   <li key={m.id}>
                     {m.id}
@@ -101,7 +102,7 @@ export default function WorkspaceContextInspector({
           <div className="border-t border-line pt-3">
             <h3 className="font-semibold">
               Assembled context
-              {harness.contextTruncated ? " (truncated to budget)" : ""}
+              {harness.contextTruncated ? " (shortened to fit)" : ""}
             </h3>
             {harness.contextPreview == null ? (
               <p>Context preview unavailable.</p>
@@ -110,14 +111,14 @@ export default function WorkspaceContextInspector({
                 {harness.contextPreview}
               </pre>
             ) : (
-              <p className="mt-1 text-gray-500">
-                No project material attached. Use Add to message to attach it.
+              <p className="mt-1 text-ink-muted">
+                No sources yet. Use + below the message box to add one.
               </p>
             )}
           </div>
-          <button type="button" onClick={onOpenSettings}>
+          <Button variant="link" onClick={onOpenSettings}>
             Instructions and tools
-          </button>
+          </Button>
         </div>
       )}
     </section>

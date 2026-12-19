@@ -26,11 +26,15 @@ import SegmentedControl from "../../../ui/SegmentedControl";
 import ExhibitUses from "./ExhibitUses";
 import ExhibitPlacement from "./ExhibitPlacement";
 import EarlierCompare from "./EarlierCompare";
-import ExhibitGlyph, { ExhibitStateBadge } from "./ExhibitGlyph";
+import { ExhibitStateBadge } from "./ExhibitStateBadge";
 import { CheckMark } from "./OverviewChecks";
 import ProjectFlow from "./ProjectFlow";
 import RerunPlanDialog from "./RerunPlanDialog";
 import "./ProjectMap.css";
+import Select from "../../../ui/Select";
+import Notice from "../../../ui/Notice";
+import Button from "../../../ui/Button";
+import Spinner from "../../../ui/Spinner";
 
 type Filter = "all" | "behind" | "older" | "not_in_code";
 type Order = "paper" | "script";
@@ -148,26 +152,25 @@ export default function ProjectExhibits({
   ].sort();
   const switcher =
     discovered.length > 1 || output ? (
-      <label className="flex items-center gap-2 text-ui-label">
-        Output
-        <select
-          className="ui-input max-w-72"
+      <div className="flex items-center gap-2 text-ui-label">
+        <span id="exhibits-output">Output</span>
+        <Select
+          labelledBy="exhibits-output"
+          size="sm"
+          className="max-w-72"
           value={output}
-          onChange={(e) => {
-            setOutput(e.target.value);
+          options={[
+            { value: "", label: "Project default" },
+            ...discovered.map((path) => ({ value: path, label: path })),
+          ]}
+          onChange={(next) => {
+            setOutput(next);
             setSelected(null);
             setPlacement(null);
             setFilter("all");
           }}
-        >
-          <option value="">Project default</option>
-          {discovered.map((path) => (
-            <option key={path} value={path}>
-              {path}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      </div>
     ) : null;
   if (!root)
     return (
@@ -184,13 +187,23 @@ export default function ProjectExhibits({
     return (
       <Empty>
         {switcher}
-        <p role="status">
-          {error ?? (loading ? "Reading the folder…" : "Nothing read yet.")}
-        </p>
-        {error && (
-          <button type="button" className="ui-button" onClick={reload}>
-            Read again
-          </button>
+        {error ? (
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn't read the project folder."
+            action={
+              <Button size="sm" onClick={reload}>
+                Retry
+              </Button>
+            }
+          >
+            {error}
+          </Notice>
+        ) : loading ? (
+          <Spinner label="Reading the folder…" />
+        ) : (
+          <p role="status">Nothing read yet.</p>
         )}
       </Empty>
     );
@@ -316,7 +329,6 @@ export default function ProjectExhibits({
               <table className="exhibits-table">
                 <thead>
                   <tr>
-                    <th aria-hidden="true" />
                     <th scope="col">Exhibit</th>
                     <th scope="col">In the paper</th>
                     <th scope="col">Written by</th>
@@ -327,7 +339,7 @@ export default function ProjectExhibits({
                   <tbody key={group.title ?? "all"}>
                     {group.title && (
                       <tr className="exhibits-group">
-                        <th colSpan={5} scope="colgroup">
+                        <th colSpan={4} scope="colgroup">
                           <span className="map-mono">{group.title}</span>
                         </th>
                       </tr>
@@ -439,11 +451,6 @@ function ExhibitRow({
   const file = exhibitFile(exhibit);
   return (
     <tr aria-selected={selected} onClick={onSelect}>
-      <td className="exhibits-cell-thumb">
-        <span className="map-thumb">
-          <ExhibitGlyph kind={exhibit.kind} />
-        </span>
-      </td>
       <th scope="row">
         <button
           type="button"
@@ -521,9 +528,6 @@ function ExhibitInspector({
           <Icon name="close" />
         </IconButton>
       </header>
-      <span className="map-thumb">
-        <ExhibitGlyph kind={exhibit.kind} />
-      </span>
       <p className="exhibit-state">
         <ExhibitStateBadge state={exhibit.state.state} />
         <span>{stateSentence(exhibit, now)}</span>
@@ -541,7 +545,6 @@ function ExhibitInspector({
                 <button
                   type="button"
                   className="map-mono"
-                  title={`Open ${step.path}`}
                   onClick={() =>
                     onOpenFile({ path: step.path, line: step.line })
                   }

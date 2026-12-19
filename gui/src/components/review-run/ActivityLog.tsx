@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "../../ui/Button";
 import SegmentedControl from "../../ui/SegmentedControl";
+import TextField from "../../ui/TextField";
 import LogLines from "../console/LogLines";
 import {
   filterLogs,
   logText,
+  mixesCalls,
   type LogLevelFilter,
 } from "../../lib/consolePresentation";
 import { copyToClipboard } from "../../lib/clipboard";
@@ -44,6 +46,8 @@ export default function ActivityLog({
     () => filterLogs(lines, "master", level, search),
     [lines, level, search],
   );
+  // Decided from every line, so a search narrowed to one call still names it.
+  const labelled = useMemo(() => mixesCalls(lines), [lines]);
   const start = useMemo(() => {
     const overflow = visible.length - MAX_LINES;
     if (overflow <= 0) return 0;
@@ -51,8 +55,13 @@ export default function ActivityLog({
     const index = visible.indexOf(anchor);
     return index < 0 ? 0 : Math.min(index, overflow);
   }, [visible, follow, anchor]);
-  const shown = visible.slice(start, start + MAX_LINES);
+  // Kept between renders, so following scrolls only when lines change.
+  const shown = useMemo(
+    () => visible.slice(start, start + MAX_LINES),
+    [visible, start],
+  );
 
+  // Clock times can rewrap lines, so turning them on follows again too.
   useEffect(() => {
     if (!follow) {
       if (!anchor && shown.length > 0) setAnchor(shown[0]);
@@ -61,7 +70,7 @@ export default function ActivityLog({
     if (anchor) setAnchor(null);
     const element = scroller.current;
     if (element) element.scrollTop = element.scrollHeight;
-  }, [shown, follow, anchor]);
+  }, [shown, follow, anchor, timestamps]);
 
   useEffect(() => {
     if (copied === "idle") return;
@@ -75,13 +84,15 @@ export default function ActivityLog({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-6 py-2">
-        <input
+        <TextField
           type="search"
-          aria-label="Search activity"
+          label="Search activity"
+          hideLabel
           placeholder="Search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="ui-input h-7 w-44 text-xs"
+          className="w-44"
+          inputClassName="h-7 text-xs"
         />
         <SegmentedControl
           label="Show lines"
@@ -108,7 +119,7 @@ export default function ActivityLog({
             disabled={visible.length === 0}
             onClick={async () =>
               setCopied(
-                (await copyText(logText(visible, timestamps)))
+                (await copyText(logText(visible, timestamps, labelled)))
                   ? "copied"
                   : "failed",
               )
@@ -148,9 +159,10 @@ export default function ActivityLog({
             <LogLines
               lines={shown}
               firstKey={start}
+              labelled={labelled}
               timestamps={timestamps}
               copyText={copyText}
-              allText={() => logText(visible, timestamps)}
+              allText={() => logText(visible, timestamps, labelled)}
             />
           </>
         )}

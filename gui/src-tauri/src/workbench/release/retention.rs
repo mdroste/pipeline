@@ -1,7 +1,8 @@
 //! Disk-use reporting and recoverable retention controls for the private
 //! Workspace store. Disposable build/cache material is separated from
 //! evidence-linked immutable blobs; pruning moves files into a private trash
-//! with a journal, and only an explicit second action deletes them.
+//! with a journal, and only an explicit second action deletes them. Moves to
+//! and from Trash retry briefly on Windows while a file inside is held open.
 mod paths;
 use super::now;
 use crate::workbench::store::{
@@ -731,7 +732,7 @@ pub fn prune_storage(store: &Store, mut request: PruneRequest) -> WorkbenchResul
         tx.execute("INSERT INTO storage_trash(id,category,original_path,trash_path,size_bytes,reason,moved_at,state) VALUES(?1,?2,?3,?4,?5,?6,?7,'trashed')", params![id, entry.category, entry.path, destination.to_string_lossy(), entry.bytes as i64, format!("pruned {}", entry.category), now()]).map_err(err)?;
         // Never move bytes until their recovery path is durably recorded.
         tx.commit().map_err(err)?;
-        fs::rename(&path, &destination).map_err(err)?;
+        crate::safety::rename_retrying(&path, &destination).map_err(err)?;
         ids.push(id);
     }
     Ok(PrunePlan {
@@ -766,7 +767,7 @@ pub fn restore_trash(store: &Store, trash_id: &str) -> WorkbenchResult<TrashEntr
     if let Some(parent) = original.parent() {
         fs::create_dir_all(parent).map_err(err)?;
     }
-    fs::rename(&trash_path, &original).map_err(err)?;
+    crate::safety::rename_retrying(&trash_path, &original).map_err(err)?;
     store
         .connection()?
         .execute(

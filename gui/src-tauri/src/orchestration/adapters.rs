@@ -16,6 +16,7 @@ mod snapshots;
 pub(super) use execute::await_turn;
 pub use execute::execute;
 pub(super) use execute::settle_turn;
+use execute::{bounded_output, MAX_ACTION_OUTPUT};
 pub(super) use prepare::flatten;
 pub use prepare::{available, prepare, repin_checks, task_binding};
 pub use preview::output_preview;

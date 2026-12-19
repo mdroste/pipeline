@@ -59,7 +59,7 @@ it("docks through keyboard controls without remounting the reader or document", 
   expect(screen.getByRole("textbox", { name: "Document" })).toBe(doc);
   expect(doc).toHaveValue("unsaved");
   expect(localStorage.getItem("pipeline.review.console.position")).toBe("left");
-  const size = screen.getByRole("separator", { name: "Resize console" });
+  const size = screen.getByRole("separator", { name: "Resize activity log" });
   expect(size).toHaveAttribute("aria-orientation", "vertical");
   const start = Number(size.getAttribute("aria-valuenow"));
   fireEvent.keyDown(size, { key: "ArrowRight" });
@@ -67,11 +67,13 @@ it("docks through keyboard controls without remounting the reader or document", 
 });
 it("previews and drops at the right edge and cancels on Escape", () => {
   setup();
-  const handle = screen.getByRole("button", { name: "Drag console to dock" });
+  const handle = screen.getByRole("button", {
+    name: "Drag the activity log to dock it",
+  });
   fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 700 });
   fireEvent.pointerMove(document, { clientX: 1100, clientY: 200 });
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Dock console on the right",
+    "Dock the activity log on the right",
   );
   fireEvent.pointerUp(document, { clientX: 1100, clientY: 200 });
   expect(screen.getByTestId("console-panel")).toHaveAttribute(
@@ -90,7 +92,9 @@ it("previews and drops at the right edge and cancels on Escape", () => {
 });
 it("ignores an outside drop and cleans up when unmounted mid-drag", () => {
   const { unmount } = setup();
-  const handle = screen.getByRole("button", { name: "Drag console to dock" });
+  const handle = screen.getByRole("button", {
+    name: "Drag the activity log to dock it",
+  });
   fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 700 });
   fireEvent.pointerMove(document, { clientX: 50, clientY: 200 });
   fireEvent.pointerUp(document, { clientX: -10, clientY: 200 });
@@ -120,12 +124,12 @@ it("uses the bottom on narrow windows while retaining side preference", () => {
 it("collapses to a bottom bar and restores the side on expansion", () => {
   localStorage.setItem("pipeline.review.console.position", "left");
   setup();
-  fireEvent.click(screen.getByRole("button", { name: /Active run console/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Activity log/ }));
   expect(screen.getByTestId("console-panel")).toHaveAttribute(
     "data-position",
     "bottom",
   );
-  fireEvent.click(screen.getByRole("button", { name: /Active run console/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Activity log/ }));
   expect(screen.getByTestId("console-panel")).toHaveAttribute(
     "data-position",
     "left",
@@ -134,8 +138,10 @@ it("collapses to a bottom bar and restores the side on expansion", () => {
 
 it("keeps a collapsed console consistently collapsed when its dock preference is dragged", () => {
   setup();
-  fireEvent.click(screen.getByRole("button", { name: /Active run console/ }));
-  const handle = screen.getByRole("button", { name: "Drag console to dock" });
+  fireEvent.click(screen.getByRole("button", { name: /Activity log/ }));
+  const handle = screen.getByRole("button", {
+    name: "Drag the activity log to dock it",
+  });
   fireEvent.pointerDown(handle, { button: 0, clientX: 100, clientY: 700 });
   fireEvent.pointerMove(document, { clientX: 1100, clientY: 200 });
   fireEvent.pointerUp(document, { clientX: 1100, clientY: 200 });

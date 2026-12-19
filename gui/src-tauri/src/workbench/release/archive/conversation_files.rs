@@ -1,6 +1,9 @@
 //! Version-two archive payload for app-owned conversation working files.
 //! Models write these folders, so what cannot travel is left out and counted.
-//! It never fails the backup, and links are never followed.
+//! It never fails the backup, and links are never followed. A name that cannot
+//! be restored everywhere (one Windows refuses, or one that differs from
+//! another only by letter case) is left out too, and the portability note
+//! names its conversation and file so the researcher can have it renamed.
 use super::format::{BlobManifest, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, safe_archive_name};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
@@ -34,6 +37,31 @@ fn valid_id(id: &str) -> bool {
 pub(super) struct Staged {
     pub(super) files: Vec<BlobManifest>,
     pub(super) omitted: usize,
+    /// Files left out for their names, as (conversation title, file within
+    /// the conversation's folder). Also counted in `omitted`.
+    pub(super) unportable: Vec<(String, String)>,
+}
+
+/// At most this many left-out names are listed; the rest are counted.
+const LISTED_NAMES: usize = 10;
+
+/// The portability note's sentence about files left out for their names.
+pub(super) fn unportable_note(unportable: &[(String, String)]) -> Option<String> {
+    if unportable.is_empty() {
+        return None;
+    }
+    let mut listed: Vec<String> = unportable
+        .iter()
+        .take(LISTED_NAMES)
+        .map(|(title, file)| format!("“{title}”: {file}"))
+        .collect();
+    if unportable.len() > LISTED_NAMES {
+        listed.push(format!("and {} more", unportable.len() - LISTED_NAMES));
+    }
+    Some(format!(
+        "These conversation working files were left out because their names can't be restored on Windows or differ from another file only by letter case: {}. To include them, ask the assistant in that conversation to rename the files, then export the backup again.",
+        listed.join("; ")
+    ))
 }
 /// Space left for these files after the rest of the archive.
 pub(super) struct Budget {
@@ -116,22 +144,25 @@ pub(super) fn stage(
         return Ok(Staged {
             files: Vec::new(),
             omitted: 0,
+            unportable: Vec::new(),
         });
     }
     let mut statement = db
-        .prepare("SELECT id FROM sessions ORDER BY id")
+        .prepare("SELECT id, title FROM sessions ORDER BY id")
         .map_err(|e| WorkbenchError::storage("List archived conversations", e))?;
     let ids = statement
-        .query_map([], |r| r.get::<_, String>(0))
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
         .map_err(|e| WorkbenchError::storage("Read archived conversations", e))?;
     let mut output = Vec::new();
     let mut entries = 0;
     let mut omitted = 0;
+    let mut unportable = Vec::new();
     let mut total = 0u64;
     let mut manifest_bytes = 0u64;
     let mut names = super::PortablePaths::default();
-    for id in ids {
-        let id = id.map_err(|e| WorkbenchError::storage("Decode archived conversation", e))?;
+    for row in ids {
+        let (id, title) =
+            row.map_err(|e| WorkbenchError::storage("Decode archived conversation", e))?;
         if !valid_id(&id) {
             return Err(WorkbenchError::invalid(
                 "Invalid archived conversation identity",
@@ -173,9 +204,14 @@ pub(super) fn stage(
                 omitted += 1;
                 continue;
             }
-            // Reject portability conflicts explicitly, before staging can
+            // Leave out names other systems can't hold, before staging can
             // collapse case-only names on the current volume.
-            names.insert(&archive_path)?;
+            if names.insert(&archive_path).is_err() {
+                omitted += 1;
+                let file = relative.split_once('/').map_or("", |(_, file)| file);
+                unportable.push((title.clone(), file.to_string()));
+                continue;
+            }
             let target = staging.join(&archive_path);
             let limit = MAX_ENTRY_BYTES.min(budget.bytes - total);
             let Some((count, sha256)) = copy_within(&source, &target, limit) else {
@@ -202,6 +238,7 @@ pub(super) fn stage(
     Ok(Staged {
         files: output,
         omitted,
+        unportable,
     })
 }
 pub(super) fn validate(
@@ -278,7 +315,7 @@ pub(super) fn install(
         fs::create_dir_all(target.parent().unwrap()).map_err(io)?;
         fs::copy(staging.join(&file.archive_path), target).map_err(io)?;
     }
-    fs::rename(temp.path(), &destination).map_err(io)?;
+    crate::safety::rename_retrying(temp.path(), &destination).map_err(io)?;
     Ok(Installed {
         path: Some(destination),
     })

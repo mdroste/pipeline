@@ -250,6 +250,7 @@ mod tests {
         PipelineReport {
             orientation: serde_json::Value::Null,
             step_outputs: Vec::new(),
+            stage_usage: Vec::new(),
             failed_steps: Vec::new(),
             products: Default::default(),
             quality: Default::default(),

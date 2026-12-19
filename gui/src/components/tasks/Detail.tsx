@@ -1,6 +1,11 @@
+/** A step automation's detail pane, in the order every type shares: status,
+ * name and reason; Results; Start, Pause, Resume, Stop and Open conversation;
+ * Activity; Steps and limits; Technical details. */
 import { RecordedUsage } from "./Budget";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { taskClient } from "../../lib/taskClient";
@@ -9,11 +14,13 @@ import {
   type TaskEvent,
   type TaskRun,
 } from "../../lib/taskTypes";
-import { Outline, Status } from "./shared";
+import { confirmStop, Outline, Status } from "./shared";
 import ReportIssueLink from "../ReportIssueLink";
 import Output from "./Output";
 import ScopePreview from "./ScopePreview";
 import Recovery from "./Recovery";
+import Results, { taskResults } from "./Results";
+import { TechnicalDetails } from "./TechnicalDetails";
 
 const UNRESOLVED = ["unknown", "failed"];
 /** The backend returns events after a sequence in pages of this size. */
@@ -75,20 +82,18 @@ function InputForm({
           .finally(() => setBusy(false));
       }}
     >
-      <label>
+      <label className="task-field">
         {receipt.label}
         <textarea
+          className="ui-input"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           rows={3}
         />
       </label>
-      <button
-        className="ui-button ui-button--primary"
-        disabled={busy || !value.trim()}
-      >
+      <Button type="submit" variant="primary" disabled={busy || !value.trim()}>
         Provide input
-      </button>
+      </Button>
       {receipt.wakeAt && (
         <p className="task-muted">Timeout: {taskTime(receipt.wakeAt)}</p>
       )}
@@ -130,7 +135,6 @@ export default function Detail({
       ["failed", "unknown"].includes(r.state) &&
       r.error?.startsWith("The revised artifact is unchanged."),
   );
-  const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const terminal = ["finished", "cancelled", "failed"].includes(run.state);
   useEffect(() => {
@@ -168,6 +172,7 @@ export default function Detail({
     if (!log.current.more) void readEvents();
   }, [run.id, run.revision, readEvents]);
   async function control(action: string) {
+    if (action === "stop" && !(await confirmStop(run.name))) return;
     setBusy(true);
     setError("");
     try {
@@ -209,6 +214,10 @@ export default function Detail({
         </IconButton>
       </div>
       <p>{run.reason || run.chain.description}</p>
+      <Results
+        items={taskResults(run, setError)}
+        projectId={run.scope.workspaceId}
+      />
       <RecordedUsage id={run.id} revision={run.revision} />
       {run.state === "draft" && (
         <ScopePreview
@@ -221,50 +230,54 @@ export default function Detail({
         {!run.missionId && (
           <>
             {run.state === "draft" && (
-              <button
-                className="ui-button ui-button--primary"
+              <Button
+                variant="primary"
                 disabled={busy}
                 onClick={() => void control("start")}
               >
-                Start automation
-              </button>
+                Start
+              </Button>
             )}
             {["running", "queued", "waiting"].includes(run.state) && (
-              <button disabled={busy} onClick={() => void control("pause")}>
+              <Button disabled={busy} onClick={() => void control("pause")}>
                 Pause
-              </button>
+              </Button>
             )}
             {run.state === "paused" && (
-              <button
-                className="ui-button ui-button--primary"
+              <Button
+                variant="primary"
                 disabled={busy}
                 onClick={() => void control("resume")}
               >
                 Resume
-              </button>
+              </Button>
             )}
             {!terminal && run.state !== "cancelling" && (
-              <button disabled={busy} onClick={() => void control("stop")}>
+              <Button
+                variant="quiet"
+                disabled={busy}
+                onClick={() => void control("stop")}
+              >
                 Stop
-              </button>
+              </Button>
             )}
           </>
         )}
         {run.scope.sessionId && onConversation && (
-          <button
+          <Button
             onClick={() => {
               void Promise.resolve(onConversation(run.scope.sessionId!)).catch(
                 (e) => setError(String(e)),
               );
             }}
           >
-            Open conversation ↗
-          </button>
+            Open conversation
+          </Button>
         )}
       </div>
       {run.missionId && (
         <p className="task-muted">
-          Managed by a research automation. Use its controls to pause, stop or
+          Managed by an investigation. Use its controls to pause, stop or
           recover this action.
         </p>
       )}
@@ -279,16 +292,15 @@ export default function Detail({
         />
       )}
       {error && (
-        <p className="task-error" role="alert">
-          {error}
-          <ReportIssueLink />
-        </p>
+        <Notice tone="error" role="alert">
+          {error} <ReportIssueLink />
+        </Notice>
       )}
       {run.progress.limitReached && (
-        <p className="task-attention">
+        <Notice tone="warning">
           The review limit was reached. The final file is the last version
           reviewed. Unresolved findings appear below.
-        </p>
+        </Notice>
       )}
       {receipts.length ? (
         <ol className="task-activity" aria-label="Step activity">
@@ -302,10 +314,9 @@ export default function Detail({
                 <Status state={r.state === "timer" ? "waiting" : r.state} />
               </div>
               {r.error && (
-                <p className="task-error">
-                  {r.error}
-                  <ReportIssueLink />
-                </p>
+                <Notice tone="error">
+                  {r.error} <ReportIssueLink />
+                </Notice>
               )}
               {r.state === "input" ? (
                 acceptsInput(run) ? (
@@ -333,11 +344,11 @@ export default function Detail({
       ) : (
         <Outline steps={run.chain.steps} />
       )}
-      <details>
+      <details className="task-disclosure">
         <summary>Steps and limits</summary>
         <Outline steps={run.chain.steps} />
         <dl className="grid grid-cols-2 gap-2 text-ui-label">
-          <dt>Action limit</dt>
+          <dt>Maximum assistant steps</dt>
           <dd>{run.chain.limits.maxActions}</dd>
           <dt>Deadline</dt>
           <dd>{run.chain.limits.deadlineHours} hours</dd>
@@ -348,24 +359,9 @@ export default function Detail({
               : `$${(run.chain.limits.maxApiCostCents / 100).toFixed(2)}`}
           </dd>
         </dl>
-        <details>
-          <summary>Definition (advanced)</summary>
-          <pre className="task-result">
-            {JSON.stringify(run.chain, null, 2)}
-          </pre>
-          <button
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(JSON.stringify(run.chain, null, 2))
-                .then(() => setCopied(true))
-                .catch((e) => setError(String(e)))
-            }
-          >
-            {copied ? "Definition copied" : "Copy definition"}
-          </button>
-        </details>
         <div className="task-actions">
-          <button
+          <Button
+            size="sm"
             onClick={() => {
               void taskClient
                 .saveChain(run.chain)
@@ -376,8 +372,9 @@ export default function Detail({
             {saved
               ? "Saved to your automation templates"
               : "Save as an automation template"}
-          </button>
-          <button
+          </Button>
+          <Button
+            size="sm"
             onClick={() => {
               void taskClient
                 .exportChain(run.chain)
@@ -385,10 +382,10 @@ export default function Detail({
             }}
           >
             Export definition…
-          </button>
+          </Button>
         </div>
       </details>
-      <details>
+      <details className="task-disclosure">
         <summary>Activity log</summary>
         <ol className="task-event-log">
           {events.map((e) => (
@@ -396,17 +393,14 @@ export default function Detail({
               <time>{taskTime(e.at)}</time>
               <span>{e.detail}</span>
               {e.attempts?.map((receipt) => (
-                <details key={receipt.operation}>
+                <details className="task-disclosure" key={receipt.operation}>
                   <summary>
-                    Prior attempt {receipt.sequence}: {receipt.label} ·{" "}
+                    Earlier attempt: {receipt.label} ·{" "}
                     {stateLabel(receipt.state)}
                   </summary>
                   {receipt.error && (
-                    <p className="task-error">{receipt.error}</p>
+                    <Notice tone="error">{receipt.error}</Notice>
                   )}
-                  <pre className="task-result">
-                    {JSON.stringify(receipt, null, 2)}
-                  </pre>
                   <Output receipt={receipt} runId={run.id} onError={setError} />
                 </details>
               ))}
@@ -414,7 +408,8 @@ export default function Detail({
           ))}
         </ol>
         {moreEvents && (
-          <button
+          <Button
+            size="sm"
             disabled={loadingEvents}
             onClick={() => {
               setLoadingEvents(true);
@@ -422,9 +417,18 @@ export default function Detail({
             }}
           >
             Load more events
-          </button>
+          </Button>
         )}
       </details>
+      <TechnicalDetails
+        rows={[
+          ["Automation ID", run.id],
+          ["Conversation ID", run.scope.sessionId],
+          ["Project ID", run.scope.workspaceId],
+          ["Folder", run.scope.runtimeRoot],
+        ]}
+        record={run}
+      />
     </section>
   );
 }

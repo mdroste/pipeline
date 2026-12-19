@@ -1,7 +1,7 @@
 import Figures, { figures } from "../project-surface/Figures";
 import ScriptSuggestions from "./ScriptSuggestions";
 import CommandReview, { rememberApproval } from "../CommandReview";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import ExecutionArguments from "./ExecutionArguments";
 import ExecutionEvidence from "./ExecutionEvidence";
 import { scriptSetup } from "../../lib/analysisSetup";
@@ -10,7 +10,9 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import { parseArgvText } from "../../lib/argvText";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { operation } from "./useResearchPanelController";
-import { compactHash, plainLabel } from "./format";
+import { plainLabel } from "./format";
+import { Button, Notice, Select, TextField } from "../../ui";
+import { relativeTime } from "../../lib/time";
 import RunOutput from "./RunOutput";
 import ToolchainPicker from "./ToolchainPicker";
 import {
@@ -103,6 +105,7 @@ export default function ResultsTab({
   onExecutionStarted,
 }: Props) {
   const [timeout, setTimeoutText] = useState(String(TIMEOUT_DEFAULT));
+  const presetLabel = useId();
   const [editing, setEditing] = useState<ExecutionProfile | null>(null);
   const shownProfiles = initialScript
     ? profiles.filter(
@@ -156,20 +159,19 @@ export default function ResultsTab({
   return (
     <div className="space-y-4">
       <section hidden={resultsView === "runs"} className="space-y-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+        <h3 className="ui-section-label">
           {editing ? `Edit ${editing.name}` : "New execution profile"}
         </h3>
-        <input
-          aria-label="Profile name"
+        <TextField
+          label="Profile name"
           value={profileName}
           onChange={(event) => setProfileName(event.target.value)}
-          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
-        <select
+        <Select
+          label="Run with"
+          className="w-full"
           value={adapter}
-          aria-label="Execution adapter"
-          onChange={(event) => {
-            const next = event.target.value as ExecutionProfile["adapter"];
+          onChange={(next) => {
             // Replace only unedited templates; typed arguments stay.
             const template = adapterTemplate(next, guessPlatform());
             if (isUntouchedTemplate(argv, adapter, "argv"))
@@ -181,25 +183,28 @@ export default function ResultsTab({
               setOutputs(template.outputs.join("\n"));
             setAdapter(next);
           }}
-          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-        >
-          {ADAPTER_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <p className="text-ui-meta text-gray-500">{ADAPTER_HELP[adapter]}</p>
+          options={ADAPTER_OPTIONS}
+        />
+        <p className="text-ui-meta text-ink-muted">{ADAPTER_HELP[adapter]}</p>
         {adapter === "quarto" && initialScript && !editing && (
-          <label className="block text-ui-label">
-            Render preset
-            <select
-              className="ui-input w-full"
-              aria-label="Render preset"
+          <div className="ui-field">
+            <span id={presetLabel} className="ui-field-label">
+              Render preset
+            </span>
+            <Select
+              labelledBy={presetLabel}
+              className="w-full"
               value=""
-              onChange={(e) => {
-                const format = e.target.value;
-                if (!format) return;
+              placeholder="Choose a preset…"
+              options={[
+                { value: "project", label: "Use document or project format" },
+                ...["html", "pdf", "docx", "pptx", "revealjs"].map((f) => ({
+                  value: f,
+                  label:
+                    f === "revealjs" ? "Reveal.js slides" : f.toUpperCase(),
+                })),
+              ]}
+              onChange={(format) => {
                 const path = initialScript.path;
                 const base = path.replace(/\.[^.]+$/, "");
                 setArgv(
@@ -216,16 +221,8 @@ export default function ResultsTab({
                     : base + "." + (format === "revealjs" ? "html" : format),
                 );
               }}
-            >
-              <option value="">Choose a preset…</option>
-              <option value="project">Use document or project format</option>
-              {["html", "pdf", "docx", "pptx", "revealjs"].map((f) => (
-                <option key={f} value={f}>
-                  {f === "revealjs" ? "Reveal.js slides" : f.toUpperCase()}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
         <ExecutionArguments value={argv} onChange={setArgv} />
         <ToolchainPicker
@@ -236,13 +233,14 @@ export default function ResultsTab({
           disabled={busy}
           onError={onError}
         />
-        <textarea
-          aria-label="Input paths"
+        <TextField
+          multiline
+          label="Input paths"
           value={inputs}
           onChange={(event) => setInputs(event.target.value)}
           rows={2}
+          spellCheck={false}
           placeholder="Input paths, one relative path per line"
-          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
         {initialScript && (
           <ScriptSuggestions
@@ -265,34 +263,33 @@ export default function ResultsTab({
             }
           />
         )}
-        <textarea
-          aria-label="Expected output paths"
+        <TextField
+          multiline
+          label="Expected output paths"
           value={outputs}
           onChange={(event) => setOutputs(event.target.value)}
           rows={2}
+          spellCheck={false}
           placeholder="Expected output paths, one per line"
-          className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
         />
-        <label className="block text-ui-label">
-          Time limit (seconds)
-          <input
-            type="number"
-            min={1}
-            max={TIMEOUT_MAX}
-            step={1}
-            value={timeout}
-            onChange={(event) => setTimeoutText(event.target.value)}
-            className="mt-1 block w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-          />
-        </label>
-        <p className="text-ui-meta text-gray-500">
-          Pipeline stops the command when this runs out. The default is{" "}
-          {TIMEOUT_DEFAULT} seconds; the longest allowed is{" "}
-          {TIMEOUT_MAX.toLocaleString()} seconds, or two hours.
-          {editing && " Saving a change clears the last test result."}
-        </p>
-        <button
-          type="button"
+        <TextField
+          label="Time limit (seconds)"
+          type="number"
+          min={1}
+          max={TIMEOUT_MAX}
+          step={1}
+          value={timeout}
+          onChange={(event) => setTimeoutText(event.target.value)}
+          help={
+            <>
+              Pipeline stops the command when this runs out. The default is{" "}
+              {TIMEOUT_DEFAULT} seconds; the longest allowed is{" "}
+              {TIMEOUT_MAX.toLocaleString()} seconds, or two hours.
+              {editing && " Saving a change clears the last test result."}
+            </>
+          }
+        />
+        <Button
           disabled={busy || !workspace?.root}
           onClick={() =>
             void act(async () => {
@@ -323,50 +320,43 @@ export default function ResultsTab({
               setEditing(null);
             })
           }
-          className="rounded border px-3 py-2 text-ui-label"
         >
           {editing ? "Save changes" : "Save profile"}
-        </button>
+        </Button>
         {editing && (
-          <button
-            type="button"
-            className="ml-2 rounded border px-3 py-2 text-ui-label"
-            onClick={() => setEditing(null)}
-          >
-            Stop editing
-          </button>
+          <Button className="ml-2" onClick={() => setEditing(null)}>
+            Cancel
+          </Button>
         )}
         {!workspace?.root && (
-          <p className="text-xs text-warning">
+          <Notice tone="warning">
             Attach a project folder before setting up commands.
-          </p>
+          </Notice>
         )}
       </section>
       <section hidden={resultsView === "runs"}>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Profiles
-        </h3>
+        <h3 className="ui-section-label">Profiles</h3>
         <div className="mt-2 space-y-2">
           {shownProfiles.map((profile) => (
             <div
               key={profile.id}
-              className="rounded border bg-white p-3 dark:bg-neutral-950"
+              className="rounded border border-line bg-surface p-3"
             >
               <div className="font-medium">{profile.name}</div>
-              <pre className="mt-1 overflow-auto whitespace-pre-wrap text-ui-meta text-gray-500">
+              <pre className="mt-1 overflow-auto whitespace-pre-wrap text-ui-meta text-ink-muted">
                 {JSON.stringify(profile.argv)}
               </pre>
-              <p className="mt-1 text-ui-meta text-gray-500">
+              <p className="mt-1 text-ui-meta text-ink-muted">
                 Time limit: {profile.timeoutSeconds} seconds
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <span
-                  className={`text-ui-meta ${profile.testStatus === "passed" ? "text-success" : "text-gray-500"}`}
+                  className={`text-ui-meta ${profile.testStatus === "passed" ? "text-success" : "text-ink-muted"}`}
                 >
                   {plainLabel(profile.testStatus ?? "untested")}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
@@ -378,12 +368,11 @@ export default function ResultsTab({
                       });
                     })
                   }
-                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Test
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="sm"
                   disabled={busy || profile.testStatus !== "passed"}
                   onClick={() =>
                     void act(async () => {
@@ -395,18 +384,16 @@ export default function ResultsTab({
                       });
                     })
                   }
-                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Run
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() => editProfile(profile)}
-                  className="rounded border px-2 py-1 text-ui-label"
                 >
                   Edit
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -422,8 +409,8 @@ export default function ResultsTab({
             preview={hostPreview.preview}
             timeout={reviewedProfile?.timeoutSeconds}
           />
-          <button
-            className="rounded border px-3 py-2 text-ui-label"
+          <Button
+            variant="primary"
             disabled={busy}
             onClick={() =>
               void act(async () => {
@@ -446,19 +433,14 @@ export default function ResultsTab({
             }
           >
             Authorize this command and {hostPreview.testOnly ? "test" : "run"}
-          </button>
-          <button
-            className="ml-2 rounded border px-3 py-2 text-ui-label"
-            onClick={() => setHostPreview(null)}
-          >
+          </Button>
+          <Button className="ml-2" onClick={() => setHostPreview(null)}>
             Cancel
-          </button>
+          </Button>
         </section>
       )}
       <section hidden={resultsView === "profiles"}>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Run history
-        </h3>
+        <h3 className="ui-section-label">Run history</h3>
         <div className="mt-2 space-y-2">
           {executions.map((run) => (
             <details
@@ -468,7 +450,7 @@ export default function ResultsTab({
                 else runRows.current.delete(run.id);
               }}
               open={executionTargetId === run.id || undefined}
-              className="rounded border bg-white p-3 dark:bg-neutral-950"
+              className="rounded border border-line bg-surface p-3"
               onToggle={(event) => toggleRun(run.id, event.currentTarget.open)}
             >
               <summary className="cursor-pointer text-ui-label">
@@ -479,14 +461,15 @@ export default function ResultsTab({
                       : run.outcome === "running"
                         ? "text-running"
                         : run.outcome === "queued"
-                          ? "text-gray-500"
+                          ? "text-ink-muted"
                           : "text-danger"
                   }
                 >
                   {plainLabel(run.outcome)}
                 </span>{" "}
-                · {adapterLabel(run.adapter)} ·{" "}
-                {compactHash(run.dependencyHash)}
+                · {adapterLabel(run.adapter)}
+                {relativeTime(run.endedAt ?? run.startedAt ?? run.createdAt) &&
+                  ` · ${relativeTime(run.endedAt ?? run.startedAt ?? run.createdAt)}`}
               </summary>
               <div className="mt-2 space-y-2 text-ui-meta">
                 <pre className="overflow-auto whitespace-pre-wrap">
@@ -496,20 +479,20 @@ export default function ResultsTab({
                   {run.inputManifest.snapshotConsistency ===
                   "captured_inputs_verified"
                     ? "Listed inputs checked · Uses your computer’s permissions"
-                    : `Snapshot: ${run.snapshotConsistency}`}{" "}
-                  · exit {run.exitStatus ?? "—"}
+                    : `Inputs captured: ${plainLabel(run.snapshotConsistency ?? "uncertain").toLowerCase()}`}
+                  {run.exitStatus != null && ` · Exit code ${run.exitStatus}`}
                 </p>
                 {["queued", "running"].includes(run.outcome) && (
-                  <button
-                    className="rounded border px-2 py-1 text-danger"
+                  <Button
+                    size="sm"
                     onClick={() =>
                       void executionClient
                         .cancelExecution(run.id)
                         .catch((error) => onError(workbenchErrorMessage(error)))
                     }
                   >
-                    Stop execution
-                  </button>
+                    Stop run
+                  </Button>
                 )}
                 {run.adapter === "stata" && stataUsesLauncher(run.command) && (
                   <p>
@@ -518,9 +501,9 @@ export default function ResultsTab({
                   </p>
                 )}
                 {run.validation.stataCleanupRequired === true && (
-                  <p role="alert" className="text-danger">
+                  <Notice tone="error" role="alert">
                     {STATA_CLEANUP_NOTICE}
-                  </p>
+                  </Notice>
                 )}
                 {openRuns.has(run.id) && (
                   <>
@@ -539,14 +522,17 @@ export default function ResultsTab({
                     <ExecutionEvidence workspaceId={workspaceId} run={run} />
                   </>
                 )}
-                <pre className="overflow-auto whitespace-pre-wrap">
-                  {JSON.stringify(run.validation, null, 2)}
-                </pre>
+                <details>
+                  <summary className="cursor-pointer">Run details</summary>
+                  <pre className="overflow-auto whitespace-pre-wrap">
+                    {JSON.stringify(run.validation, null, 2)}
+                  </pre>
+                </details>
               </div>
             </details>
           ))}
         </div>
-        <p className="mt-2 text-ui-meta text-gray-500">
+        <p className="mt-2 text-ui-meta text-ink-muted">
           These checks compare exported numbers. Assess identification, causal
           interpretation, and model validity separately.
         </p>

@@ -7,7 +7,7 @@ import { MenuGroups, MenuItem, MenuLabel } from "../ui";
 
 export interface FindingDecision {
   label: string;
-  /** Present for a one-of-many choice, such as Accept, Reject or Done. */
+  /** Present for a one-of-many choice, such as Open or Addressed. */
   checked?: boolean;
   run: () => void;
 }

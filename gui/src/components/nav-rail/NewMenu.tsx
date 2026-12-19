@@ -2,6 +2,7 @@ import { preloadReviewSetup } from "../reviewPreload";
 import { useRef, useState } from "react";
 import { Icon } from "../../ui/icons";
 import { Menu, MenuItem } from "../../ui/Menu";
+import { shortcutHint } from "../app/shortcuts";
 import { NavIcon } from "./NavRows";
 
 /** The one place to start work, in the sidebar's top corner. */
@@ -62,6 +63,7 @@ export default function NewMenu({
         <MenuItem
           icon={<Icon name="assistant" />}
           description={projectName ? `In ${projectName}` : undefined}
+          shortcut={shortcutHint("newConversation")}
           onSelect={onNewConversation}
         >
           New conversation

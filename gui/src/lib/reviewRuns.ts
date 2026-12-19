@@ -1,8 +1,15 @@
 // Presentation rules for reviews in the run queue: the sidebar list, the
 // queued-review panel, and the Home "continue" card all describe runs the
-// same way.
+// same way. Status words come from workStatus and stage names from
+// stageLabels, so the sidebar agrees with the run page.
 
 import type { QueuedRun } from "./reviewTypes";
+import { reviewStepLabel } from "./autoReview";
+import { STAGE_LABELS, stageLabel } from "./stageLabels";
+import { workStatus } from "./workStatus";
+
+/** The one name for a review whose PDF parsing the researcher paused. */
+export const PARSING_PAUSED_LABEL = "Parsing paused";
 
 export function isActiveRun(run: QueuedRun): boolean {
   return run.status === "queued" || run.status === "running";
@@ -29,16 +36,38 @@ export function queuePosition(runs: QueuedRun[], key: string): number | null {
   return index < 0 ? null : index + 1;
 }
 
-const STAGE_WORDS: Record<string, string> = {
-  extracting: "Reading input",
-  orienting: "Document bundle preparation",
-  dispatching: "Reviewing",
-  merging: "Merging",
-  synthesizing: "Writing report",
-};
+/** The current stage's name, as the step list shows it. With the run, a
+ *  single-step stage takes its step's name. */
+export function stageWord(
+  stage: string | null,
+  run?: Pick<QueuedRun, "stages" | "stageLabel">,
+): string {
+  if (!stage) return "Starting";
+  const current = [...(run?.stages ?? [])]
+    .reverse()
+    .find((entry) => entry.kind === stage);
+  return stageLabel(stage, {
+    executorLabel: run?.stageLabel,
+    stepLabels: current?.stepIds.map((id, index) =>
+      reviewStepLabel(id, current.stepLabels?.[index] || id),
+    ),
+  });
+}
 
-export function stageWord(stage: string | null): string {
-  return (stage && STAGE_WORDS[stage]) || "Starting";
+/** The review's state in the shared workStatus vocabulary. */
+export function reviewRunState(
+  run: Pick<QueuedRun, "status" | "paddlePaused" | "partial" | "startedAt">,
+): string {
+  switch (run.status) {
+    case "running":
+      return run.paddlePaused ? "paused" : "running";
+    case "done":
+      return run.partial ? "partial" : "done";
+    case "cancelled":
+      return run.startedAt === null ? "removed" : "cancelled";
+    default:
+      return run.status;
+  }
 }
 
 /** "4:07" or "1:02:09". */
@@ -66,26 +95,30 @@ function ordinal(position: number): string {
   return position === 1 ? "next" : `#${position} in line`;
 }
 
-/** One short line saying where a review stands. */
+/** One short line saying where a review stands: the shared status word and
+ *  a detail. A running review shows its stage and clock instead, beside a
+ *  spinner. */
 export function runStatusLine(
   run: QueuedRun,
   runs: QueuedRun[],
   now: number,
 ): string {
+  const label = workStatus(reviewRunState(run)).label;
   switch (run.status) {
     case "running":
-      return `${stageWord(run.stage)} · ${formatElapsed(now - (run.startedAt ?? now))}`;
+      // Only PaddleOCR reading a PDF pauses, so the stage is always reading.
+      if (run.paddlePaused) return `${label} · ${STAGE_LABELS.extracting}`;
+      return `${stageWord(run.stage, run)} · ${formatElapsed(now - (run.startedAt ?? now))}`;
     case "queued": {
-      if (run.waiting) return "Waiting for another job";
+      if (run.waiting) return `${label} · waiting for other work`;
       const position = queuePosition(runs, run.key) ?? 1;
-      return `Queued · ${ordinal(position)}`;
+      return `${label} · ${ordinal(position)}`;
     }
     case "done":
-      return `${run.partial ? "Finished with errors" : "Report ready"} · ${formatAgo(now - (run.finishedAt ?? now))}`;
+      return `${label} · ${formatAgo(now - (run.finishedAt ?? now))}`;
     case "failed":
-      return "Failed";
     case "cancelled":
-      return run.startedAt === null ? "Removed from queue" : "Cancelled";
+      return label;
   }
 }
 
@@ -96,7 +129,7 @@ export function queuedExplanation(
   limit: number,
 ): string {
   if (run.waiting)
-    return `${run.waiting.replace(/\.$/, "")}. This review starts once that job finishes.`;
+    return `${run.waiting.replace(/\.$/, "")}. This review starts once that finishes.`;
   const running = runs.filter(
     (candidate) => candidate.status === "running",
   ).length;

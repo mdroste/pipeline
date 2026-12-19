@@ -51,7 +51,7 @@ commands, stored fields, or tables to match the app.
 | Conversation | A session (`sessions` table), linked to a native or app-owned thread through `session_bindings` |
 | Review | A run of a workflow, also called a profile or pipeline (`pipeline_config/`) |
 | Automation | A task chain (`orchestration/`); a research automation is a mission, and research discovery is self-discovery |
-| Assistant instructions | The harness: presets, modules, and tools resolved for each turn (`presets` table); **Assistant settings** calls a preset an agent profile |
+| Assistant instructions | The harness: presets, modules, and tools resolved for each turn (`presets` table); **Assistant settings** calls a preset an assistant profile |
 | About you | The researcher (`researcher.rs`): plain files in `researcher/` inside the research data folder |
 
 Code and comments also call the conversation subsystem Workspace and the
@@ -143,6 +143,9 @@ Each module's header comment has the details.
 | `pipeline_config/` | Built-in workflows, validation, migrations |
 | `runs/`, `models/` | Review run storage, recovery, retention, and saved records |
 | `findings/`, `output/` | Published findings, report artifact contracts, and rendering |
+| `projects/revisions.rs`, `projects/ledger.rs` | Group finished reviews by document and retain revision decisions across drafts |
+| `gui/src/hooks/useRevisionList.ts` | Project revision list and explicit copies of findings into unsent conversation drafts |
+| `gui/src/ui/`, `gui/src/App.css` | Shared interface primitives and design tokens; `gui/src/ui/README.md` says which primitive to use, and `scripts/check-ui-contracts.mjs` ratchets code that bypasses them |
 | `app_menu.rs` | The macOS menu bar and its sidebar item |
 | `settings/`, `storage.rs` | Device settings and research folder choice |
 | `researcher.rs`, `researcher/` | About you: the researcher's background note, style notes, and past writing, kept as plain files beside the stores. The conversation harness reads them at the start of each turn, and `conversation_tools` reads examples for the Your writing tools; no store owns them |
@@ -174,10 +177,11 @@ Each module's header comment has the details.
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
 | `gui/src/lib/manuscriptReferences.ts`, `gui/src/components/file-workspace/useReferenceNavigation.tsx` | Files and Editor share a bounded source index and preview. Each supplies its own file reader, draft scope, and navigation history |
 | `gui/src/lib/project-overview/` | Project source selection, changes since the last visit, and related work |
-| `gui/src/components/project-surface/overview/` | The four Overview layouts share one set of folder, status and history readers. Switching layouts preserves the readers, navigation handlers and open drafts. |
+| `gui/src/components/project-surface/overview/` | The one Overview page subscribes to one set of folder, status and history readers. Its sections link to the project views that hold the full lists; only the brief, build status and theory open a panel, which keeps open drafts. |
 | `gui/src/hooks/workspace/` | Conversation runtime in the UI |
 | [Dashboard](../gui/src/components/dashboard/DashboardPage.tsx), [external sources](../gui/src-tauri/src/dashboard.rs) | The shell combines project, conversation, Review usage, and automation summaries on demand. Writes go through the original feature. View layouts and planning dates are local to the active research folder. Settings and Dashboard share [connections](../gui/src-tauri/src/dashboard/connections.rs) scoped to the active research folder. The [account flow](../gui/src-tauri/src/dashboard/auth.rs) keeps OAuth tokens in Rust. Remembered credentials, links and project assignments are encrypted on the device. Session links and feed results stay in memory. |
-| `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections. WorkspacePage supplies project navigation through a slot and owns the save and busy checks. TasksPage reports its open tab there so the Automations section can mark it |
+| `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections, and every row is a place; starting work belongs to the New menu. WorkspacePage supplies project navigation through a slot and owns the save and busy checks |
+| `gui/src/components/app/` | Shell services: lazy routes, the one banner place, the window's location and title, focus after navigation, and window-wide shortcuts, including Back and Forward |
 | `gui/src/components/pipeline-editor/` | **Review designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
 
@@ -238,6 +242,39 @@ cards through local prefetching and batched `SearchReviewers` and
 selection. The model chooses among supplied IDs; the host supplies executable
 steps, tools, and file access. See the
 [catalog README](../gui/src-tauri/prompts/auto_review/catalog/README.md).
+
+**Checking and ranking findings.** Workflows connect review steps through
+report selectors and the portable output contracts `review-comments`,
+`checked-findings`, and `ranked-findings`. The checking step partitions its
+selected reports locally using shared terms and citations. The optional
+`x-pipeline-group-size` sets the target number of comments per group.
+The optional `x-pipeline-review-mode` sets the evidence strategy. Comment
+steps can use `compact`, `challenge`, or `sources`. Checking steps can use
+`focused` or `selective`. Omission preserves the original contract.
+
+`pipeline/review_context.rs` indexes the selected text once per run.
+The compact projection retains page markers, table cells, and visual
+references to the original inventory. Checking groups use citations,
+structural targets, and keyword matches. Each group sees its own comments
+and shared evidence from selected reports. Reading further uses the step’s
+ordinary file permissions and read limits.
+
+`pipeline/executor/evidence.rs` checks quoted passages and simple decimal
+calculations. Only selective checks can forward an isolated, directly quoted
+wording repair to ranking without a model check. The host restores unchanged
+comments that a checker confirms by ID. The executor maps decisions back to
+original comment IDs and checks completeness before publishing the step.
+
+Reported input totals include cache hits. When the provider supplies
+individual request measurements, the saved call also records their maximum.
+Groups and retries combine those peaks by maximum. Missing measurements
+remain unknown.
+
+The ranking call returns selections, omissions, severities, and navigation
+labels. The host checks that each candidate has one decision and that each
+duplicate points to a selected finding. It assembles the published report
+from the original checked text and evidence. The reader joins these decisions
+to reviewer comments by ID, including for workflows with custom step names.
 
 **Preparation and planning.** `pipeline/orient/preparation.rs` projects
 observed structure into the compatibility overview. Stock inventories stay
@@ -414,7 +451,9 @@ so later-created secrets stay covered without creating host placeholders.
 Review PDF export in `commands/export/pdf.rs` uses a short-lived mode of the
 Pipeline executable with an isolated native webview. WKWebView on macOS,
 WebView2 on Windows, and WebKitGTK on Linux print the self-contained report to
-private staging. A shared PDF pass adds page counters before the atomic save.
+private staging. The shared PDF pass uses the printed positions of numbered
+findings to add page references, internal links and bookmarks. It adds page
+counters before the atomic save.
 The helper starts before ordinary app setup and exposes no app commands. Its
 parent owns the deadline and process cleanup independently of conversation tools.
 The stateless
@@ -477,14 +516,16 @@ scans also retain the project lock and revalidate captured revisions before
 publishing their results. Overlapping review-history reads share a native scan.
 Manifest publication, Trash, and restore invalidate scans started before the change.
 
-Review decisions carry the reader's original snapshot. Under a file lock,
+Report notes carry the reader's original snapshot. Under a file lock,
 the host merges edits to different findings and rejects conflicting
 changes to the same finding. Settings saves likewise apply only the changed
 fields to the latest settings under the device settings lock.
 
 **Journal and projection.** Turn and item events are projected into the store
 by `workbench/store/projection.rs`. Each gets a deterministic operation ID in
-`change_log`, so a replayed event changes nothing.
+`change_log`, so a replayed event changes nothing. App Server items don't name
+their model, so after a send the turn records the thread's model, and the
+projection adds it to that turn's answers, as Claude and API answers carry it.
 
 **Recovery.** The event stream isn't the source of truth. On lag or resume,
 the supervisor reconciles from the app server's history with
@@ -507,8 +548,9 @@ receipt before any side effect. Model-created notes and evidence stay
 proposals until the researcher accepts them.
 
 Plain chat must not load research stores or heavy editors. Streams reach the
-UI in batches of 50 to 300 ms, longer as an answer grows, and transcripts render
-50 messages at a time.
+UI in batches of 50 to 300 ms, longer as an answer grows. A transcript mounts
+50 messages, grows by 50 as the reader scrolls toward either end, and trims the
+far end past 150.
 
 ## Crash and recovery
 
@@ -765,6 +807,7 @@ checks. Shared web transport tests run with
 | `live_supervisor_starts_in_an_isolated_temporary_home_and_shuts_down_cleanly` | Codex CLI |
 | `claude_subscription_handshake_probe` | Claude Code sign-in |
 | `claude_subscription_model_probe` | Claude Code sign-in; uses quota |
+| `claude_review_read_confinement_probe` | Claude Code installed; no sign-in or network. Run after changing Review Claude Code permissions |
 | `live_studio_build_and_synctex` | TeX |
 | `live_oldstata_and_cooperative_cancellation` | The `oldstata` wrapper |
 | `qualified_scientific_figures_and_tex_table` | TeX, `PIPELINE_PROGRAM_PYTHON`, `PIPELINE_PROGRAM_QA_DIR` |

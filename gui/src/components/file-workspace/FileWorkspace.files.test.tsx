@@ -419,10 +419,12 @@ it("says plainly when a table cannot be previewed in this view", async () => {
     />,
   );
   expect(
-    await screen.findByText("This table cannot be previewed here"),
+    await screen.findByText("This table can't be previewed here."),
   ).toBeInTheDocument();
   expect(screen.getByText("Table file · 3.0 GB")).toBeInTheDocument();
-  expect(screen.queryByText("Pipeline cannot show this type")).toBeNull();
+  expect(
+    screen.queryByText("This type of file can't be shown here."),
+  ).toBeNull();
 });
 
 it("shows a data file's size and actions when it has no dictionary", async () => {
@@ -443,7 +445,7 @@ it("shows a data file's size and actions when it has no dictionary", async () =>
     />,
   );
   expect(
-    await screen.findByText("This data file cannot be shown here"),
+    await screen.findByText("This data file can't be shown here."),
   ).toBeInTheDocument();
   expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
@@ -497,7 +499,7 @@ it("opens a data file on its variables, and on its size when they are unreadable
     />,
   );
   expect(
-    await screen.findByText("Parquet file refused: its footer is encrypted"),
+    await screen.findByText(/Parquet file refused: its footer is encrypted/),
   ).toBeVisible();
   expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();

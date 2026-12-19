@@ -210,6 +210,18 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/042_sync_export_cursor.sql"),
         "Failed to add Dropbox upload progress",
     ),
+    (
+        include_str!("../migrations/043_imported_execution_provenance.sql"),
+        "Failed to label imported runs in research search",
+    ),
+    (
+        include_str!("../migrations/044_turn_item_updates.sql"),
+        "Failed to index conversation item updates",
+    ),
+    (
+        include_str!("../migrations/045_turn_model.sql"),
+        "Failed to record the model of conversation turns",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

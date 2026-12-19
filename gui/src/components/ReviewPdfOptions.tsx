@@ -2,6 +2,9 @@ import { useEffect, useId, useState } from "react";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import type { RunModelOverrides } from "../lib/reviewModelTypes";
 import Select from "../ui/Select";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
 
 const METHODS: { id: string; label: string; description: string }[] = [
   {
@@ -11,7 +14,7 @@ const METHODS: { id: string; label: string; description: string }[] = [
   },
   {
     id: "paddleocr-vl-full",
-    label: "PaddleOCR",
+    label: "Full Parser",
     description: "Runs locally; reads scans and page layout",
   },
   {
@@ -95,7 +98,7 @@ export default function ReviewPdfOptions({
         <Select
           labelledBy={labelId}
           value={value?.extraction_method ?? defaultMethod ?? ""}
-          placeholder="Workflow default"
+          placeholder="Design’s default"
           disabled={disabled}
           align="end"
           className="w-full"
@@ -108,17 +111,20 @@ export default function ReviewPdfOptions({
           onChange={choose}
         />
       </div>
-      {!options && !error && <p role="status">Checking PDF method…</p>}
+      {!options && !error && <Spinner inline label="Checking PDF method…" />}
       {error && (
-        <div role="alert">
+        <Notice
+          role="alert"
+          tone="error"
+          title="Couldn't check the PDF method."
+          action={
+            <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+              Retry
+            </Button>
+          }
+        >
           <p>{error}</p>
-          <button
-            className="mt-1 underline"
-            onClick={() => setAttempt((n) => n + 1)}
-          >
-            Retry PDF options
-          </button>
-        </div>
+        </Notice>
       )}
     </div>
   );

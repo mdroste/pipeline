@@ -74,7 +74,7 @@ export function pickUpEntries(
         run.status === "running"
           ? stageWord(run.stage)
           : run.waiting
-            ? "Waiting for another job"
+            ? "Waiting for another review or the Full Parser"
             : "Waiting to start",
       live: run.status === "running" ? "running" : "queued",
       at: null,
@@ -93,7 +93,7 @@ export function pickUpEntries(
         run.status === "failed"
           ? "Review failed"
           : run.partial
-            ? "Finished with errors"
+            ? "Partial result"
             : "Report ready",
       live: null,
       at:

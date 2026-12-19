@@ -10,7 +10,7 @@ export interface AnchoredPosition {
   /** Room available on the resolved side; the layer scrolls beyond it. */
   maxHeight: number;
   /** The side actually used after flipping for space. */
-  side: Side;
+  side: Side | "left";
 }
 
 interface Box {
@@ -33,28 +33,32 @@ export function computeAnchoredPosition(
   align: Align = "start",
   offset = 8,
 ): AnchoredPosition {
-  if (side === "right") {
+  const above = anchor.top - offset - VIEWPORT_MARGIN;
+  const below = viewport.height - anchor.bottom - offset - VIEWPORT_MARGIN;
+  // A right-click has no control to cover. Use the full window height when
+  // neither half of the window can hold the menu at the pointer.
+  const point = anchor.width === 0 && anchor.top === anchor.bottom;
+  if (side === "right" || (point && layer.height > Math.max(above, below))) {
     const maxHeight = Math.max(
       MINIMUM_HEIGHT,
       viewport.height - VIEWPORT_MARGIN * 2,
     );
     const height = Math.min(layer.height, maxHeight);
     const desired = align === "end" ? anchor.bottom - height : anchor.top;
+    const right = anchor.right + offset;
+    const left = anchor.left - offset - layer.width;
+    const limit = viewport.width - layer.width - VIEWPORT_MARGIN;
+    const flip = right > limit && left >= VIEWPORT_MARGIN;
     return {
-      left: Math.min(
-        anchor.right + offset,
-        viewport.width - layer.width - VIEWPORT_MARGIN,
-      ),
+      left: flip ? left : Math.min(right, limit),
       top: Math.max(
         VIEWPORT_MARGIN,
         Math.min(desired, viewport.height - height - VIEWPORT_MARGIN),
       ),
       maxHeight,
-      side,
+      side: flip ? "left" : "right",
     };
   }
-  const above = anchor.top - offset - VIEWPORT_MARGIN;
-  const below = viewport.height - anchor.bottom - offset - VIEWPORT_MARGIN;
   const preferred = side === "top" ? above : below;
   const opposite = side === "top" ? below : above;
   // Keep the requested side when the layer fits there, or when the other

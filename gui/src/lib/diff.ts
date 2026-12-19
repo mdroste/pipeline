@@ -14,8 +14,8 @@ function preview(text: string): string {
 }
 
 /** Line-level diff of two texts via a longest-common-subsequence walk.
- *  `del` lines come from `a`, `add` lines from `b`. O(n·m) — fine for the
- *  hundreds-of-lines step outputs it compares. */
+ *  `del` lines come from `a`, `add` lines from `b`. O(n·m) after the shared
+ *  leading lines — fine for the hundreds-of-lines step outputs it compares. */
 export function lineDiff(a: string, b: string): DiffOp[] {
   if (a === b) return [{ type: "same", text: preview(a) }];
 
@@ -38,28 +38,35 @@ export function lineDiff(a: string, b: string): DiffOp[] {
     ];
   }
 
-  // dp[i][j] = LCS length of aLines[i..] and bLines[j..].
-  const dp: number[][] = Array.from({ length: n + 1 }, () =>
-    new Array(m + 1).fill(0),
-  );
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] =
+  // The walk below takes equal lines greedily, so shared leading lines come
+  // out the same without a table.
+  const ops: DiffOp[] = [];
+  let start = 0;
+  while (start < n && start < m && aLines[start] === bLines[start])
+    ops.push({ type: "same", text: aLines[start++] });
+
+  // dp[(i - start) * width + (j - start)] = LCS length of aLines[i..] and
+  // bLines[j..], in one flat table.
+  const width = m - start + 1;
+  const dp = new Uint32Array((n - start + 1) * width);
+  const at = (i: number, j: number) => (i - start) * width + (j - start);
+  for (let i = n - 1; i >= start; i--) {
+    for (let j = m - 1; j >= start; j--) {
+      dp[at(i, j)] =
         aLines[i] === bLines[j]
-          ? dp[i + 1][j + 1] + 1
-          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          ? dp[at(i + 1, j + 1)] + 1
+          : Math.max(dp[at(i + 1, j)], dp[at(i, j + 1)]);
     }
   }
 
-  const ops: DiffOp[] = [];
-  let i = 0;
-  let j = 0;
+  let i = start;
+  let j = start;
   while (i < n && j < m) {
     if (aLines[i] === bLines[j]) {
       ops.push({ type: "same", text: aLines[i] });
       i++;
       j++;
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+    } else if (dp[at(i + 1, j)] >= dp[at(i, j + 1)]) {
       ops.push({ type: "del", text: aLines[i] });
       i++;
     } else {

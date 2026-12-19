@@ -8,11 +8,17 @@ import {
   type SetStateAction,
 } from "react";
 import { confirmDialog } from "../../components/DialogService";
+import { confirmDiscardSettings } from "../../components/settings/discardChanges";
 import type { AppPage } from "../../components/NavRail";
 import type { SettingsSection } from "../../components/SettingsPage";
 import { appEvents } from "../../lib/appEvents";
 import { startupRoute } from "../../lib/appPreferences";
-import { router, type AppRoute, type AutomationView } from "../../lib/router";
+import {
+  router,
+  type AppRoute,
+  type AutomationView,
+  type HelpSection,
+} from "../../lib/router";
 import type { ArtifactSelectionTarget } from "../../lib/artifactTypes";
 import { loadDeskLayout, saveDeskLayout } from "../../lib/deskLayout";
 import { forgetActiveWorkflowDraft } from "../../lib/workflowDraftRecovery";
@@ -21,11 +27,12 @@ import type { DepsReport } from "../../lib/settingsTypes";
 
 export function useAppNavigation() {
   // The router owns the current location. Initialize it once per app mount
-  // using the startup preference (Home by default).
+  // using the startup preference (Home by default), or the route a recovery
+  // from an interface failure chose.
   const routerInitialized = useRef(false);
   if (!routerInitialized.current) {
     routerInitialized.current = true;
-    router.init(startupRoute(localStorage));
+    router.init(router.restartRoute ?? startupRoute(localStorage));
   }
   const routerSnapshot = useSyncExternalStore(
     router.subscribe,
@@ -86,10 +93,16 @@ export function useAppNavigation() {
   const confirmLeaveCurrentPage = useCallback(async (nextPage: AppPage) => {
     const sequence = ++navigationSequence.current;
     const currentPage = pageRef.current;
+    // Automation drafts are saved on this device as they change, so this asks
+    // only when a draft could not be saved or is still being prepared.
     if (currentPage === "tasks" && tasksDirtyRef.current) {
       const allowed = await confirmDialog(
-        "You have unsaved automation changes. Leave and discard them?",
-        { confirmLabel: "Discard and leave", destructive: true },
+        "Your automation changes are not saved yet. Leave anyway?",
+        {
+          title: "Leave without saving?",
+          confirmLabel: "Leave without saving",
+          destructive: true,
+        },
       );
       return allowed && sequence === navigationSequence.current;
     }
@@ -107,6 +120,7 @@ export function useAppNavigation() {
       const allowed = await confirmDialog(
         "You have unsaved review changes. Leave and discard them?",
         {
+          title: "Discard unsaved changes?",
           confirmLabel: "Discard and leave",
           destructive: true,
         },
@@ -116,13 +130,7 @@ export function useAppNavigation() {
       return sequence === navigationSequence.current;
     }
     if (currentPage === "settings" && unsaved.settingsDirty) {
-      const allowed = await confirmDialog(
-        "You have unsaved settings changes. Leave and discard them?",
-        {
-          confirmLabel: "Discard and leave",
-          destructive: true,
-        },
-      );
+      const allowed = await confirmDiscardSettings();
       return allowed && sequence === navigationSequence.current;
     }
     return true;
@@ -184,7 +192,7 @@ export function useAppNavigation() {
     return router.navigate({ page: nextPage } as AppRoute);
   };
 
-  const openHelp = async (section?: "privacy") => {
+  const openHelp = async (section?: HelpSection) => {
     await router.navigate({ page: "help", section });
   };
 
@@ -194,7 +202,7 @@ export function useAppNavigation() {
 
   const openWorkspaceProject = async (
     projectId: string,
-    destination?: WorkspaceDestination,
+    destination: WorkspaceDestination = "overview",
   ) => {
     await router.navigate({
       page: "workspace",
@@ -416,6 +424,18 @@ export function useAppRouteCommits(
   // an effect on the snapshot) so storage preparation runs synchronously
   // before React renders the destination — pages read these keys on mount.
   const previousRouteRef = useRef<AppRoute>(route);
+  // Settings changes that affect readiness start their own check, so leaving
+  // Settings checks again only when the researcher left the window during the
+  // visit, for example to sign in to a command-line tool in Terminal.
+  const settingsAway = useRef(false);
+  useEffect(() => {
+    const away = () => {
+      if (previousRouteRef.current.page === "settings")
+        settingsAway.current = true;
+    };
+    window.addEventListener("blur", away);
+    return () => window.removeEventListener("blur", away);
+  }, []);
   useEffect(() => {
     return router.subscribe(({ route: next }) => {
       const previous = previousRouteRef.current;
@@ -424,8 +444,10 @@ export function useAppRouteCommits(
         setTasksAttention(false);
         setTaskEntryRequest((request) => request + 1);
       }
-      if (previous.page === "settings" && next.page !== "settings")
-        void checkDependencies();
+      if (previous.page === "settings" && next.page !== "settings") {
+        if (settingsAway.current) void checkDependencies();
+        settingsAway.current = false;
+      }
       if (next.page === "settings") setSettingsNavigationKey((key) => key + 1);
       // A cited source belongs to one visit to a saved run; opening a run
       // any other way (or leaving it) must not reuse it.

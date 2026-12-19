@@ -1,4 +1,6 @@
-import type { ButtonHTMLAttributes, Ref } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import Tooltip from "./Tooltip";
+import type { Side } from "./anchoredPosition";
 import {
   button,
   dangerButton,
@@ -8,16 +10,32 @@ import {
 } from "./classes";
 
 /** The one button. New and touched surfaces use this instead of inline
- * utility strings; the variant map matches ui/classes. */
+ * utility strings; the variant map matches ui/classes. For a row action in a
+ * list of choices (a quiet, full-width button whose label starts at the
+ * left), use variant="quiet" align="start" block, and wrap a label with a
+ * second line of description in one span. `tooltip` adds an explanation on
+ * hover and keyboard focus; use it instead of a native title. */
 export default function Button({
   variant = "default",
   size = "md",
+  align = "center",
+  block = false,
   className = "",
   type = "button",
+  tooltip,
+  tooltipSide = "top",
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "default" | "primary" | "danger" | "quiet" | "link";
   size?: "sm" | "md";
+  /** Where the label sits; "start" for row actions. */
+  align?: "center" | "start";
+  /** Fill the width of the container. */
+  block?: boolean;
+  /** Shown on hover and keyboard focus; never on a disabled button, which
+   *  reports no pointer events, so explain a disabled state in visible text. */
+  tooltip?: ReactNode;
+  tooltipSide?: Side;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const base =
@@ -30,11 +48,20 @@ export default function Button({
           : variant === "quiet"
             ? quietButton
             : button;
+  const modifiers = [
+    size === "sm" && "ui-button--sm",
+    align === "start" && "ui-button--start",
+    block && "ui-button--block",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <button
-      type={type}
-      className={`${base} ${size === "sm" ? "ui-button--sm" : ""} ${className}`}
-      {...rest}
-    />
+    <Tooltip label={tooltip} side={tooltipSide}>
+      <button
+        type={type}
+        className={`${base} ${modifiers} ${className}`}
+        {...rest}
+      />
+    </Tooltip>
   );
 }

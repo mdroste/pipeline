@@ -9,6 +9,7 @@ import {
   connectionAvailability,
 } from "../lib/connections";
 import DefaultModelSettings from "./settings/DefaultModelSettings";
+import Button from "../ui/Button";
 export interface ComparisonModel {
   provider: string;
   model: string;
@@ -104,9 +105,9 @@ export default function ComparisonModelControl({
   const reason = loading
     ? "Loading comparison models…"
     : error
-      ? "Could not load comparison models."
+      ? "Couldn't load comparison models."
       : connectionError
-        ? "Could not verify the comparison connection."
+        ? "Couldn't verify the comparison connection."
         : missing
           ? "Connect this model in Settings to compare."
           : !resolved ||
@@ -168,12 +169,14 @@ export default function ComparisonModelControl({
           {reason}
           {connectionError && <span className="ml-1">{connectionError}</span>}
           {(error || connectionError) && (
-            <button
-              className="ml-2 underline"
+            <Button
+              variant="link"
+              size="sm"
+              className="ml-2"
               onClick={() => setAttempt((v) => v + 1)}
             >
-              Retry connection
-            </button>
+              Retry
+            </Button>
           )}
         </p>
       )}

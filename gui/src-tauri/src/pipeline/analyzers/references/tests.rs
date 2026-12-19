@@ -47,6 +47,12 @@ fn plain_text_drops_markup_and_accents_but_keeps_symbols() {
         bibtex::family_names("Alan B. Krueger and others"),
         vec!["Krueger"]
     );
+    assert_eq!(
+        bibtex::family_names(
+            "John Van Reenen and {Lucas Jr.}, Robert E. and Robert E. Lucas Jr. and von Wachter, Till"
+        ),
+        vec!["Van Reenen", "Lucas", "Lucas", "von Wachter"]
+    );
 }
 
 #[test]
@@ -96,6 +102,38 @@ fn cited_keys_cover_natbib_and_biblatex_forms() {
         r"As \citet{card1994} and \citep[p.~3][]{neumark2000, card1994} note; \textcite{autor2013}; \nocite{*}",
     );
     assert_eq!(keys, vec!["card1994", "neumark2000", "autor2013"]);
+}
+
+#[test]
+fn a_doi_cut_after_its_prefix_or_ending_in_a_hyphen_is_read_whole() {
+    assert_eq!(
+        bibliography::doi("Rivera, A. 2014. Title. AER. https://doi.org/10.1257/ aer.20141234.")
+            .as_deref(),
+        Some("10.1257/aer.20141234")
+    );
+    assert_eq!(
+        bibliography::doi("Title. QJE. doi:10.1093/qje/qjx- 012").as_deref(),
+        Some("10.1093/qje/qjx")
+    );
+    let text = "Title. QJE. doi:10.1093/qje/qjx- 012.";
+    assert_eq!(
+        bibliography::wrapped_doi(text, "10.1093/qje/qjx").as_deref(),
+        Some("10.1093/qje/qjx-012")
+    );
+    // A DOI that ends its entry is not joined to anything.
+    assert_eq!(bibliography::wrapped_doi("doi:10.1/x.", "10.1/x"), None);
+    assert_eq!(
+        bibliography::wrapped_doi("doi:10.1/x (2001)", "10.1/x"),
+        None
+    );
+}
+
+#[test]
+fn multicite_commands_keep_every_key_group() {
+    let keys = bibtex::cited_keys(
+        r"\textcites{a}{b} and \parencites[e.g.][]{c}[p.~2]{d, e}; \cites(see)()[ch.~1]{f}{g} \citep{h}",
+    );
+    assert_eq!(keys, vec!["a", "b", "c", "d", "e", "f", "g", "h"]);
 }
 
 #[test]
@@ -158,7 +196,7 @@ fn author_year_bibliographies_split_at_new_author_lines() {
     );
     assert_eq!(
         bibliography::first_family(&entries[2].text).as_deref(),
-        Some("Berg")
+        Some("van der Berg")
     );
     assert_eq!(
         bibliography::first_family("Card D, Krueger AB (1994)").as_deref(),

@@ -1,3 +1,7 @@
+// A report too long to render at once, shown one part at a time. The parts
+// appear as groups in the reader's contents, and the reader's one find bar
+// names the other parts that contain its text; above the reader there is
+// only a thin row to move between parts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { splitReport } from "../../lib/reportChunks";
 import type {
@@ -6,6 +10,20 @@ import type {
 } from "../../lib/reportNavigation";
 import { prepareReport } from "../../lib/reportNavigation";
 import { applyHighlights, clearHighlights } from "../../hooks/useFindBar";
+import Select from "../../ui/Select";
+
+/** What the reader of one part needs to know about the others. */
+export interface ReportParts {
+  current: number;
+  titles: string[];
+  /** Every part's headings and findings, with the part each is in. */
+  contents: { entry: ReportNavigationEntry; page: number }[];
+  open: (page: number, entry?: ReportNavigationEntry) => void;
+  /** The parts whose text contains the query. */
+  matching: (query: string) => number[];
+  /** Opens a part with its find bar set to the query. */
+  find: (page: number, query: string) => void;
+}
 
 function PlainPart({ markdown, query }: { markdown: string; query?: string }) {
   const ref = useRef<HTMLPreElement>(null);
@@ -21,10 +39,10 @@ function PlainPart({ markdown, query }: { markdown: string; query?: string }) {
   }, [query, markdown]);
   return (
     <div className="h-full overflow-auto p-5">
-      <p className="mb-3 text-xs text-ink-muted">
+      <p className="mb-3 text-ui-meta text-ink-muted">
         This large block is shown as source text.
       </p>
-      <pre ref={ref} className="whitespace-pre-wrap break-words text-sm">
+      <pre ref={ref} className="whitespace-pre-wrap break-words text-ui-body">
         {markdown}
       </pre>
     </div>
@@ -46,11 +64,11 @@ export default function PagedReport({
     /** The shown part, already prepared for the contents. */
     prepared?: PreparedReport,
     allIssues?: PreparedReport["index"]["issues"],
+    parts?: ReportParts,
   ) => ReactNode;
 }) {
   const chunks = useMemo(() => splitReport(markdown), [markdown]);
   const [page, setPage] = useState(0);
-  const [query, setQuery] = useState("");
   const [target, setTarget] = useState<{ key: number; heading: string }>();
   const [findRequest, setFindRequest] = useState<{
     key: number;
@@ -58,7 +76,6 @@ export default function PagedReport({
   }>();
   const selected = Math.min(page, chunks.length - 1);
   const current = chunks[selected];
-  const search = useRef<HTMLInputElement>(null);
   // Every part is prepared once for the contents; the shown part reuses it.
   const documents = useMemo(
     () =>
@@ -82,18 +99,9 @@ export default function PagedReport({
     () => documents.flatMap((document) => document?.index.issues ?? []),
     [documents],
   );
-  const matches = useMemo(
-    () =>
-      query.trim()
-        ? chunks
-            .map((chunk, page) => ({ chunk, page }))
-            .filter(({ chunk }) =>
-              chunk.markdown
-                .toLocaleLowerCase()
-                .includes(query.trim().toLocaleLowerCase()),
-            )
-        : [],
-    [chunks, query],
+  const lowered = useMemo(
+    () => chunks.map((chunk) => chunk.markdown.toLocaleLowerCase()),
+    [chunks],
   );
   const open = (page: number, entry?: ReportNavigationEntry) => {
     setPage(page);
@@ -102,9 +110,24 @@ export default function PagedReport({
   };
   useEffect(() => {
     setPage(0);
-    setQuery("");
     setTarget(undefined);
   }, [markdown]);
+  const parts: ReportParts = {
+    current: selected,
+    titles: chunks.map((chunk) => chunk.title),
+    contents,
+    open,
+    matching: (query) => {
+      const needle = query.trim().toLocaleLowerCase();
+      return needle
+        ? lowered.flatMap((text, page) => (text.includes(needle) ? [page] : []))
+        : [];
+    },
+    find: (page, query) => {
+      open(page);
+      setFindRequest({ key: Date.now(), query });
+    },
+  };
   // Keyed on the request's values: a parent that rebuilds the same request
   // on every render must not pull the reader back to its part.
   const requestKey = scrollRequest?.key;
@@ -120,16 +143,6 @@ export default function PagedReport({
   return (
     <div
       className="flex h-full min-h-0 flex-col"
-      onKeyDownCapture={(event) => {
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          event.key.toLowerCase() === "f"
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          search.current?.focus();
-        }
-      }}
       onClickCapture={(event) => {
         const anchor =
           event.target instanceof Element
@@ -169,28 +182,28 @@ export default function PagedReport({
     >
       <nav
         aria-label="Report parts"
-        className="shrink-0 space-y-2 border-b border-line bg-surface px-4 py-3 text-xs"
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-surface px-4 py-2 text-ui-label text-ink-muted"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="min-w-0">
-            Part{" "}
-            <select
-              aria-label="Report part"
-              value={selected}
-              onChange={(event) => open(Number(event.target.value))}
-              className="max-w-64 rounded border border-line bg-surface p-1.5"
-            >
-              {chunks.map((chunk, index) => (
-                <option value={index} key={index}>
-                  {index + 1}. {chunk.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span>
-            {selected + 1} of {chunks.length}
-          </span>
+        <div className="flex min-w-0 items-center gap-2">
+          Part
+          <Select
+            label="Report part"
+            size="sm"
+            className="max-w-64"
+            value={String(selected)}
+            onChange={(value) => open(Number(value))}
+            options={chunks.map((chunk, index) => ({
+              value: String(index),
+              label: `${index + 1}. ${chunk.title}`,
+            }))}
+          />
+        </div>
+        <span className="tabular-nums">
+          {selected + 1} of {chunks.length}
+        </span>
+        <span className="ml-auto flex items-center gap-1">
           <button
+            type="button"
             className="ui-page-button"
             disabled={selected === 0}
             onClick={() => open(selected - 1)}
@@ -198,60 +211,14 @@ export default function PagedReport({
             Previous part
           </button>
           <button
+            type="button"
             className="ui-page-button"
             disabled={selected === chunks.length - 1}
             onClick={() => open(selected + 1)}
           >
             Next part
           </button>
-          <input
-            ref={search}
-            type="search"
-            aria-label="Find across report"
-            placeholder="Find across report…"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="rounded border border-line bg-surface p-2"
-          />
-        </div>
-        {query.trim() && (
-          <div
-            className="flex max-h-28 flex-wrap gap-2 overflow-auto"
-            role="status"
-          >
-            {matches.length
-              ? matches.map(({ chunk, page }) => (
-                  <button
-                    className="underline"
-                    key={page}
-                    onClick={() => {
-                      open(page);
-                      setFindRequest({ key: Date.now(), query: query.trim() });
-                    }}
-                  >
-                    Part {page + 1}: {chunk.title}
-                  </button>
-                ))
-              : "No matching parts."}
-          </div>
-        )}
-        <details>
-          <summary className="cursor-pointer">
-            Contents for the full report
-          </summary>
-          <ol className="mt-2 max-h-48 space-y-1 overflow-auto">
-            {contents.map(({ entry, page }, index) => (
-              <li key={index}>
-                <button
-                  className="text-left underline underline-offset-2"
-                  onClick={() => open(page, entry)}
-                >
-                  Part {page + 1} · {entry.text}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </details>
+        </span>
       </nav>
       <div className="min-h-0 flex-1" key={selected}>
         {current.plain ? (
@@ -263,6 +230,7 @@ export default function PagedReport({
             findRequest,
             documents[selected] ?? undefined,
             allIssues,
+            parts,
           )
         )}
       </div>

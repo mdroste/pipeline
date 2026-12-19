@@ -3,7 +3,7 @@ use super::execution::{
     get_execution_profile, hash_regular_file, input_manifest, launch_manifest, safe_relative_path,
     ExecutionProfile, HostExecutionPreview, SNAPSHOT_BUDGET,
 };
-use super::papers::copy_immutable_within;
+use super::papers::{copy_immutable_within, Staged};
 use super::*;
 use crate::workbench::desk::{self, DeskRecord};
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -341,13 +341,17 @@ fn path_key(path: &Path) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn stage(
+/// Copies a captured plan's inputs into a fresh run folder. The folder is
+/// removed when the returned guard drops, so the caller publishes it only once
+/// the run's receipt is committed.
+pub(super) fn stage(
     store: &Store,
     ws: &str,
     id: &str,
+    profile_id: &str,
     execution_id: &str,
     test_only: bool,
-) -> WorkbenchResult<(ExecutionProfile, HostExecutionPreview, Value)> {
+) -> WorkbenchResult<(ExecutionProfile, HostExecutionPreview, Value, Staged)> {
     let state = status(store, ws, id)?;
     if !state.authorized || (!test_only && state.test_status.as_deref() != Some("passed")) {
         return Err(WorkbenchError::invalid(
@@ -355,11 +359,15 @@ pub(crate) fn stage(
         ));
     }
     let (_, p) = plan(store, ws, id)?;
+    if p.profile.id != profile_id {
+        return Err(WorkbenchError::invalid("Plan belongs to another profile"));
+    }
     let cwd = store
         .root_path()
         .join("jobs")
         .join(format!("captured-{execution_id}"));
     fs::create_dir(&cwd).map_err(|e| WorkbenchError::storage("Fresh captured run directory", e))?;
+    let folder = Staged::new(cwd.clone());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -445,7 +453,7 @@ pub(crate) fn stage(
         authorized: true,
         boundary: p.containment,
     };
-    Ok((profile, authorization, manifest))
+    Ok((profile, authorization, manifest, folder))
 }
 
 #[cfg(test)]

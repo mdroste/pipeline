@@ -28,7 +28,7 @@ export default function NoteMenuItems({
         [
           edit && <MenuItem onSelect={edit}>Edit note</MenuItem>,
           accept && <MenuItem onSelect={accept}>Accept</MenuItem>,
-          reject && <MenuItem onSelect={reject}>Reject</MenuItem>,
+          reject && <MenuItem onSelect={reject}>Decline</MenuItem>,
         ],
         [
           text && (

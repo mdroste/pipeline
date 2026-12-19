@@ -1,7 +1,10 @@
 import { displayPath } from "../lib/displayPath";
 import WorkspaceStorageRetention from "./WorkspaceStorageRetention";
+import WorkspaceExchangeConflicts from "./WorkspaceExchangeConflicts";
 import { useCallback, useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { appEvents } from "../lib/appEvents";
+import { router } from "../lib/router";
 import { studioClient } from "../lib/studioClient";
 import { researchClient } from "../lib/workbench/researchClient";
 import { executionClient } from "../lib/workbench/executionClient";
@@ -9,6 +12,8 @@ import { recipeClient } from "../lib/workbench/recipeClient";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { projectClient, type ProjectHome } from "../lib/projectClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import { dateTimeLabel } from "../lib/time";
+import { Button, Checkbox, EmptyState, Notice, Select, TextField } from "../ui";
 import type {
   DraftWorkflow,
   ExchangeConflict,
@@ -20,10 +25,6 @@ import type {
   RecipeRun,
 } from "../lib/workbench/releaseTypes";
 
-const button =
-  "rounded border px-3 py-1.5 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800";
-const input =
-  "rounded border bg-transparent px-2 py-1 text-xs dark:border-neutral-700";
 const RECORD_KINDS: Array<[string, string]> = [
   ["task", "Tasks"],
   ["anchor", "Saved selections"],
@@ -41,6 +42,21 @@ const RECORD_KINDS: Array<[string, string]> = [
   ["checkpoint", "Captured edits"],
   ["application", "Accepted edits"],
 ];
+/** Counts in a preview or package, by kind, as researchers know them. */
+const KIND_COUNT_LABELS: Record<string, string> = {
+  ...Object.fromEntries(RECORD_KINDS),
+  note: "Research notes",
+  paper: "Papers",
+  source: "Sources",
+  execution: "Runs",
+  claim: "Claims",
+  evidence: "Evidence",
+};
+const kindCounts = (counts: Record<string, number>) =>
+  Object.entries(counts).map(
+    ([kind, n]) => `${KIND_COUNT_LABELS[kind] ?? "Other items"}: ${n}`,
+  );
+const exportedAt = (value: string) => dateTimeLabel(value) || value;
 const DEFAULT_KINDS = [
   "task",
   "anchor",
@@ -100,7 +116,24 @@ export default function WorkspaceExchangePanel({
   const [draftTasks, setDraftTasks] = useState<string[]>([]);
   const [draftRuns, setDraftRuns] = useState<string[]>([]);
   const [draft, setDraft] = useState<DraftWorkflow | null>(null);
-  const [notice, setNotice] = useState("");
+  // The link to a project created by an import belongs to the notice that
+  // announced it; any later notice replaces both.
+  const [statusLine, setStatusLine] = useState<{
+    notice: string;
+    importedProject: { id: string; name: string } | null;
+  }>({ notice: "", importedProject: null });
+  const { notice, importedProject } = statusLine;
+  const setNotice = (
+    text: string,
+    project: { id: string; name: string } | null = null,
+  ) => setStatusLine({ notice: text, importedProject: project });
+  // A preview describes one selection; any change to it clears the preview.
+  const choose =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setPreview(null);
+    };
 
   // Run choices and a draft built from them belong to one conversation.
   useEffect(() => {
@@ -187,78 +220,59 @@ export default function WorkspaceExchangePanel({
   return (
     <div className="space-y-5">
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+        <h3 className="ui-section-label">
           Project exchange (coauthor package)
         </h3>
-        <p className="mt-1 text-xs text-gray-500">
+        <p className="mt-1 text-xs text-ink-muted">
           Share selected research and the supporting files it needs in a{" "}
           <code>.pwex</code> package. It excludes conversations, sign-in
           details, command profiles, and raw input data.
         </p>
         <div className="mt-2 grid grid-cols-2 gap-1 text-xs md:grid-cols-3">
           {RECORD_KINDS.map(([key, label]) => (
-            <label key={key} className="flex gap-2">
-              <input
-                type="checkbox"
-                checked={kinds.includes(key)}
-                onChange={(e) => toggle(kinds, setKinds, key, e.target.checked)}
-              />
-              {label}
-            </label>
+            <Checkbox
+              key={key}
+              label={label}
+              checked={kinds.includes(key)}
+              onChange={(checked) =>
+                toggle(kinds, choose(setKinds), key, checked)
+              }
+            />
           ))}
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={includeNotes}
-              onChange={(e) => setIncludeNotes(e.target.checked)}
-            />
-            Research notes
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={includeSources}
-              onChange={(e) => setIncludeSources(e.target.checked)}
-            />
-            Sources
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={includeLedger}
-              onChange={(e) => setIncludeLedger(e.target.checked)}
-            />
-            Claims and evidence
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={allPapers}
-              onChange={(e) => setAllPapers(e.target.checked)}
-            />
-            All papers
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={allExecutions}
-              onChange={(e) => setAllExecutions(e.target.checked)}
-            />
-            All completed executions
-          </label>
-          <label className="flex gap-2">
-            <input
-              type="checkbox"
-              checked={includePdfs}
-              onChange={(e) => setIncludePdfs(e.target.checked)}
-            />
-            Paper files
-          </label>
+          <Checkbox
+            label="Research notes"
+            checked={includeNotes}
+            onChange={choose(setIncludeNotes)}
+          />
+          <Checkbox
+            label="Sources"
+            checked={includeSources}
+            onChange={choose(setIncludeSources)}
+          />
+          <Checkbox
+            label="Claims and evidence"
+            checked={includeLedger}
+            onChange={choose(setIncludeLedger)}
+          />
+          <Checkbox
+            label="All papers"
+            checked={allPapers}
+            onChange={choose(setAllPapers)}
+          />
+          <Checkbox
+            label="All completed runs"
+            checked={allExecutions}
+            onChange={choose(setAllExecutions)}
+          />
+          <Checkbox
+            label="Paper files"
+            checked={includePdfs}
+            onChange={choose(setIncludePdfs)}
+          />
         </div>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={button}
+          <Button
+            size="sm"
             disabled={busy}
             onClick={() =>
               onAction(async () =>
@@ -272,10 +286,9 @@ export default function WorkspaceExchangePanel({
             }
           >
             Preview package
-          </button>
-          <button
-            type="button"
-            className={button}
+          </Button>
+          <Button
+            size="sm"
             disabled={busy}
             onClick={() =>
               onAction(async () => {
@@ -292,50 +305,47 @@ export default function WorkspaceExchangePanel({
                   await selection(),
                 );
                 setNotice(
-                  `Exported ${report.objectCount} records and ${report.blobCount} files (${mib(report.bytes)}) to ${report.path}.`,
+                  `Exported ${report.objectCount} records and ${report.blobCount} files (${mib(report.bytes)}) to ${displayPath(report.path)}.`,
                 );
               })
             }
           >
             Export package…
-          </button>
+          </Button>
         </div>
         {preview && (
-          <div className="mt-2 rounded border p-2 text-xs dark:border-neutral-800">
+          <div className="mt-2 rounded border p-2 text-xs">
             <p>
               {preview.objects.length} records including linked material ·{" "}
               {preview.blobCount} files, {mib(preview.blobBytes)}
             </p>
-            <ul className="mt-1 list-inside list-disc text-gray-600 dark:text-gray-400">
-              {Object.entries(
+            <ul className="mt-1 list-inside list-disc text-ink-muted">
+              {kindCounts(
                 preview.objects.reduce<Record<string, number>>(
                   (acc, o) => ({ ...acc, [o.kind]: (acc[o.kind] ?? 0) + 1 }),
                   {},
                 ),
-              ).map(([k, n]) => (
-                <li key={k}>
-                  {k}: {n}
-                </li>
+              ).map((line) => (
+                <li key={line}>{line}</li>
               ))}
             </ul>
             {preview.externalReferences.length > 0 && (
-              <p className="mt-1 text-warning">
+              <Notice tone="warning" className="mt-2">
                 {preview.externalReferences.length} referenced items are not
                 included: raw data, missing files, or files above the size
                 limit.
-              </p>
+              </Notice>
             )}
             {preview.limitations.map((l) => (
-              <p key={l} className="mt-1 text-gray-600 dark:text-gray-400">
+              <p key={l} className="mt-1 text-ink-muted">
                 {l}
               </p>
             ))}
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={button}
+          <Button
+            size="sm"
             disabled={busy}
             onClick={() =>
               onAction(async () => {
@@ -348,12 +358,15 @@ export default function WorkspaceExchangePanel({
                 if (typeof path !== "string") return;
                 const i = await releaseClient.inspectProjectExchange(path);
                 setInspection(i);
+                setStatusLine((old) => ({ ...old, importedProject: null }));
                 setTargetName(`${i.workspaceName} (imported)`);
-                // A package from a sender this project imported before is a
-                // round trip: merging matches its records instead of copying
-                // them into a new project.
+                // A package from a sender this project imported before, also
+                // from another of the sender's computers, is a round trip:
+                // merging matches its records instead of copying them into a
+                // new project.
                 setTargetKind(
-                  i.importedInto.includes(workspaceId)
+                  i.importedInto.includes(workspaceId) ||
+                    (i.sameProjectInto ?? []).includes(workspaceId)
                     ? "existingWorkspace"
                     : "newWorkspace",
                 );
@@ -362,75 +375,84 @@ export default function WorkspaceExchangePanel({
             }
           >
             Inspect package…
-          </button>
+          </Button>
         </div>
         {inspection && (
-          <div className="mt-2 space-y-2 rounded border p-2 text-xs dark:border-neutral-800">
+          <div className="mt-2 space-y-2 rounded border p-2 text-xs">
             <p>
-              “{inspection.workspaceName}” exported {inspection.createdAt}
+              “{inspection.workspaceName}” exported{" "}
+              {exportedAt(inspection.createdAt)}
               {inspection.ownExport ? " from this computer" : ""} ·{" "}
-              {Object.entries(inspection.counts)
-                .map(([k, n]) => `${k} ${n}`)
-                .join(", ")}{" "}
-              · {inspection.blobCount} stored file(s),{" "}
-              {mib(inspection.blobBytes)}
+              {kindCounts(inspection.counts).join(", ")} ·{" "}
+              {inspection.blobCount} stored file(s), {mib(inspection.blobBytes)}
             </p>
             {inspection.workspaceRoot && (
-              <p className="text-gray-600 dark:text-gray-400">
+              <p className="text-ink-muted">
                 Original project folder: {displayPath(inspection.workspaceRoot)}
                 . Choose its location on this computer when creating a new
                 project.
               </p>
             )}
             {inspection.limitations.map((l) => (
-              <p key={l} className="text-gray-600 dark:text-gray-400">
+              <p key={l} className="text-ink-muted">
                 {l}
               </p>
             ))}
             {inspection.importedInto.includes(workspaceId) ? (
-              <p className="text-gray-600 dark:text-gray-400">
+              <p className="text-ink-muted">
                 This project imported from the same sender before, so the
                 package merges into it by default.
               </p>
+            ) : (inspection.sameProjectInto ?? []).includes(workspaceId) ? (
+              <p className="text-ink-muted">
+                This package comes from the same project on another of the
+                sender's computers, which this project imported before, so it
+                merges into it by default. Items changed on either side are
+                listed for review.
+              </p>
             ) : (
-              inspection.importedInto.length > 0 && (
-                <p className="text-gray-600 dark:text-gray-400">
+              (inspection.importedInto.length > 0 ||
+                (inspection.sameProjectInto ?? []).length > 0) && (
+                <p className="text-ink-muted">
                   Another project imported from the same sender before. To
                   update that copy, import from there.
                 </p>
               )
             )}
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Import target"
-                className={input}
+              <Select
+                size="sm"
+                label="Import target"
                 value={targetKind}
-                onChange={(e) => {
-                  setTargetKind(e.target.value as typeof targetKind);
+                onChange={(value) => {
+                  setTargetKind(value);
                   setImportPreview(null);
                 }}
-              >
-                <option value="newWorkspace">
-                  Into a new separate project
-                </option>
-                <option value="existingWorkspace">
-                  Merge into this project
-                </option>
-              </select>
+                options={[
+                  {
+                    value: "newWorkspace",
+                    label: "Into a new separate project",
+                  },
+                  {
+                    value: "existingWorkspace",
+                    label: "Merge into this project",
+                  },
+                ]}
+              />
               {targetKind === "newWorkspace" && (
                 <>
-                  <input
-                    aria-label="New project name"
-                    className={input}
+                  <TextField
+                    hideLabel
+                    label="New project name"
+                    className="min-w-0"
                     value={targetName}
                     onChange={(e) => {
                       setTargetName(e.target.value);
                       setImportPreview(null);
                     }}
                   />
-                  <button
-                    type="button"
-                    className={button}
+                  <Button
+                    size="sm"
                     disabled={busy}
                     onClick={() =>
                       onAction(async () => {
@@ -446,15 +468,16 @@ export default function WorkspaceExchangePanel({
                     }
                   >
                     Choose project folder…
-                  </button>
+                  </Button>
                   <span>
-                    {targetRoot ?? "A folder is required for the new project."}
+                    {targetRoot
+                      ? displayPath(targetRoot)
+                      : "A folder is required for the new project."}
                   </span>
                 </>
               )}
-              <button
-                type="button"
-                className={button}
+              <Button
+                size="sm"
                 disabled={
                   busy || (targetKind === "newWorkspace" && !targetRoot)
                 }
@@ -476,115 +499,67 @@ export default function WorkspaceExchangePanel({
                 }
               >
                 Preview import
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="sm"
                 disabled={busy || !importPreview || !previewMatchesTarget}
                 onClick={() =>
                   onAction(async () => {
                     if (!importPreview || !previewMatchesTarget) return;
+                    const target = importPreview.target;
                     const report = await releaseClient.importProjectExchange(
                       importPreview.path,
-                      importPreview.target,
+                      target,
                       `exchange-${crypto.randomUUID()}`,
                       importPreview.previewToken,
                     );
+                    const into =
+                      target.kind === "newWorkspace"
+                        ? ` into “${target.name}”`
+                        : "";
                     setNotice(
-                      `Imported ${report.new + report.remapped} new object(s); ${report.updated} updated; ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,
+                      `Imported ${report.new + report.remapped} new item(s)${into}; ${report.updated} updated; ${report.identical} identical; ${report.conflicts} conflict(s) recorded for review; ${report.blobs} file contents saved.`,
+                      target.kind === "newWorkspace"
+                        ? { id: report.workspaceId, name: target.name }
+                        : null,
                     );
                     setImportPreview(null);
-                    if (report.workspaceId === workspaceId)
+                    if (target.kind === "newWorkspace") {
+                      // The package now belongs to that project: start over
+                      // rather than offer to import the same package again.
+                      setInspection(null);
+                      setTargetRoot(null);
+                      setTargetKind("newWorkspace");
+                      appEvents.emit("projects-changed", {});
+                    }
+                    if (report.workspaceId === workspaceId) {
+                      appEvents.emit("project-notes-changed", { workspaceId });
                       await refreshConflicts();
+                    }
                   })
                 }
               >
                 Import
-              </button>
+              </Button>
             </div>
             {importPreview && previewMatchesTarget && (
               <p>
                 {importPreview.new} new · {importPreview.updated} updated
-                (changed only by the sender) · {importPreview.remapped} remapped
-                from another namespace · {importPreview.identical} identical
-                (skipped) · {importPreview.conflicts.length} conflict(s) will be
-                recorded and local versions kept.
+                (changed only by the sender) · {importPreview.remapped} kept
+                separate from another copy here · {importPreview.identical}{" "}
+                identical (skipped) · {importPreview.conflicts.length}{" "}
+                conflict(s) will be recorded and local versions kept.
               </p>
             )}
           </div>
         )}
-        {conflicts.length > 0 && (
-          <div className="mt-2 rounded border p-2 text-xs dark:border-neutral-800">
-            <p className="font-medium">Import conflicts awaiting review</p>
-            {conflicts.map((c) => (
-              <div
-                key={c.id}
-                className="mt-1 flex flex-wrap items-center gap-2 border-t pt-1 dark:border-neutral-800"
-              >
-                <span className="min-w-0 flex-1">
-                  {c.objectKind} {c.objectId} · {c.state}
-                </span>
-                {c.state === "open" && (
-                  <>
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={busy}
-                      onClick={() =>
-                        onAction(async () => {
-                          await releaseClient.resolveExchangeConflict(
-                            workspaceId,
-                            c.id,
-                            false,
-                          );
-                          await refreshConflicts();
-                        })
-                      }
-                    >
-                      Keep local
-                    </button>
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={busy}
-                      onClick={() =>
-                        onAction(async () => {
-                          await releaseClient.resolveExchangeConflict(
-                            workspaceId,
-                            c.id,
-                            true,
-                          );
-                          await refreshConflicts();
-                        })
-                      }
-                    >
-                      Take imported
-                    </button>
-                  </>
-                )}
-                <details className="w-full">
-                  <summary className="cursor-pointer">Compare</summary>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap">
-                    {JSON.stringify(
-                      {
-                        ...(c.base
-                          ? { commonAncestor: c.base }
-                          : {
-                              comparison:
-                                "No shared earlier version was found. Compare your version with the imported version.",
-                            }),
-                        local: c.local,
-                        incoming: c.imported,
-                      },
-                      null,
-                      2,
-                    )}
-                  </pre>
-                </details>
-              </div>
-            ))}
-          </div>
-        )}
+        <WorkspaceExchangeConflicts
+          workspaceId={workspaceId}
+          conflicts={conflicts}
+          busy={busy}
+          onAction={onAction}
+          onChanged={refreshConflicts}
+        />
       </section>
 
       {showStorage && (
@@ -592,10 +567,10 @@ export default function WorkspaceExchangePanel({
       )}
 
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+        <h3 className="ui-section-label">
           Create a review design from saved research steps
         </h3>
-        <p className="mt-1 text-xs text-gray-500">
+        <p className="mt-1 text-xs text-ink-muted">
           Create a review design from completed tasks and saved research
           procedures. Save it, then import it in Review designer to check it and
           preview a run. Complete any listed local analyses separately.
@@ -604,50 +579,46 @@ export default function WorkspaceExchangePanel({
           <div>
             <p className="font-medium">Completed tasks</p>
             {completedTasks.map((t) => (
-              <label key={t.id} className="flex gap-2">
-                <input
-                  type="checkbox"
-                  checked={draftTasks.includes(t.id)}
-                  onChange={(e) =>
-                    toggle(draftTasks, setDraftTasks, t.id, e.target.checked)
-                  }
-                />
-                <span className="truncate">{t.body.objective}</span>
-              </label>
+              <Checkbox
+                key={t.id}
+                label={t.body.objective}
+                checked={draftTasks.includes(t.id)}
+                onChange={(checked) =>
+                  toggle(draftTasks, setDraftTasks, t.id, checked)
+                }
+              />
             ))}
             {!completedTasks.length && (
-              <p className="text-gray-500">None yet.</p>
+              <EmptyState compact title="No completed tasks yet." />
             )}
           </div>
           <div>
             <p className="font-medium">Completed steps in this conversation</p>
             {completedRuns.map((r) => (
-              <label key={r.id} className="flex gap-2">
-                <input
-                  type="checkbox"
-                  checked={draftRuns.includes(r.id)}
-                  onChange={(e) =>
-                    toggle(draftRuns, setDraftRuns, r.id, e.target.checked)
-                  }
-                />
-                <span className="truncate">{r.recipe.name}</span>
-              </label>
+              <Checkbox
+                key={r.id}
+                label={r.recipe.name}
+                checked={draftRuns.includes(r.id)}
+                onChange={(checked) =>
+                  toggle(draftRuns, setDraftRuns, r.id, checked)
+                }
+              />
             ))}
             {!completedRuns.length && (
-              <p className="text-gray-500">None yet.</p>
+              <EmptyState compact title="No completed steps yet." />
             )}
           </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            aria-label="Draft review name"
-            className={input}
+          <TextField
+            hideLabel
+            label="Draft review name"
+            className="min-w-0"
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
           />
-          <button
-            type="button"
-            className={button}
+          <Button
+            size="sm"
             disabled={busy || (!chosenTasks.length && !chosenRuns.length)}
             onClick={() =>
               onAction(async () =>
@@ -664,59 +635,55 @@ export default function WorkspaceExchangePanel({
             }
           >
             Draft review
-          </button>
-          <button
-            type="button"
-            className={button}
+          </Button>
+          <Button
+            size="sm"
             disabled={busy || !draft}
             onClick={() =>
               onAction(async () => {
                 if (!draft) return;
-                const path = await save({
-                  defaultPath: `${draft.name.replace(/[^A-Za-z0-9]+/g, "-").toLowerCase() || "workflow"}.json`,
-                  filters: [{ name: "Pipeline review", extensions: ["json"] }],
-                });
-                if (!path) return;
-                await studioClient.exportFile({
-                  path,
+                const saved = await studioClient.exportFile({
+                  suggestedName: `${draft.name.replace(/[^A-Za-z0-9]+/g, "-").toLowerCase() || "workflow"}.json`,
                   content: draft.canonicalJson,
                 });
+                if (!saved) return;
                 setNotice(
-                  `Saved draft review ${draft.fingerprint.slice(0, 19)}… Import it from Reviews → Designer to validate and preview it.`,
+                  `Saved the draft review “${draft.name}”. Import it from Reviews → Designer to check and preview it.`,
                 );
               })
             }
           >
             Save draft…
-          </button>
+          </Button>
         </div>
         {draft && (
-          <div className="mt-2 rounded border p-2 text-xs dark:border-neutral-800">
+          <div className="mt-2 rounded border p-2 text-xs">
             <p>
-              {draft.name} · {draft.steps.length} drafted step(s) plus
-              consolidation · {draft.fingerprint.slice(0, 19)}…
+              {draft.name} · {draft.steps.length} drafted step
+              {draft.steps.length === 1 ? "" : "s"} plus consolidation
             </p>
             <ul className="list-inside list-disc">
               {draft.steps.map((s) => (
                 <li key={s.id}>
-                  {s.label} <span className="text-gray-500">({s.source})</span>
+                  {s.label} <span className="text-ink-muted">({s.source})</span>
                 </li>
               ))}
             </ul>
             {draft.unsupported.length > 0 && (
-              <div className="mt-1 text-warning">
-                <p className="font-medium">
-                  Steps to complete separately before running the review
-                </p>
+              <Notice
+                tone="warning"
+                className="mt-2"
+                title="Complete these steps separately before running the review."
+              >
                 <ul className="list-inside list-disc">
                   {draft.unsupported.map((u) => (
                     <li key={u}>{u}</li>
                   ))}
                 </ul>
-              </div>
+              </Notice>
             )}
             {draft.notes.map((n) => (
-              <p key={n} className="mt-1 text-gray-600 dark:text-gray-400">
+              <p key={n} className="mt-1 text-ink-muted">
                 {n}
               </p>
             ))}
@@ -725,6 +692,24 @@ export default function WorkspaceExchangePanel({
       </section>
       <p role="status" className="text-xs">
         {notice}
+        {importedProject && (
+          <>
+            {" "}
+            <Button
+              size="sm"
+              variant="link"
+              onClick={() =>
+                void router.navigate({
+                  page: "workspace",
+                  projectId: importedProject.id,
+                  surface: "project",
+                })
+              }
+            >
+              Open “{importedProject.name}”
+            </Button>
+          </>
+        )}
       </p>
     </div>
   );

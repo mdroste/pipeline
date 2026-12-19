@@ -215,7 +215,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       ticket: SubmissionTicket,
       cause: unknown,
       dispatched: boolean,
-      { editDraft }: Persistence,
+      { editDraft, persistDraft }: Persistence,
     ) {
       const { sessionId, text, submission, editRevisionAtSend, keepDraft } =
         ticket;
@@ -232,6 +232,37 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       const code = (cause as { code?: unknown } | null)?.code;
       const notSent = code === "turn_not_sent";
       const busy = code === "turn_busy";
+      if (code === "accepted_turn_bookkeeping_failed") {
+        // The assistant has the message and is answering it; only Pipeline's
+        // own record of the send failed. The text must not come back as a
+        // draft, where it would invite sending it twice.
+        if (sessionRef.current === sessionId) setPendingUser(null);
+        if (!keepDraft && draftEditRevision.current === editRevisionAtSend)
+          await persistDraft(sessionId, "", text).catch(() => undefined);
+        const detail = (cause as { message?: unknown }).message;
+        reportProblem(
+          conversation,
+          sessionId,
+          `${what} received, but Pipeline couldn’t finish recording it. The reply will still appear here, so don’t send it again.${typeof detail === "string" && detail.trim() ? ` ${detail.trim()}` : ""}`,
+        );
+        const turn = await refreshActiveTurn().then((turns) =>
+          turns ? turnIn(turns, sessionId) : undefined,
+        );
+        if (
+          sessionRef.current === sessionId &&
+          turn?.threadId &&
+          turn.turnId &&
+          !completedTurnsRef.current.has(
+            terminalKey(turn.epoch, turn.threadId, turn.turnId),
+          )
+        ) {
+          const running = { threadId: turn.threadId, turnId: turn.turnId };
+          activeRef.current = running;
+          setActive(running);
+        }
+        await hydrate(sessionId);
+        return;
+      }
       if (!dispatched || notSent || busy) {
         const restore =
           !keepDraft &&

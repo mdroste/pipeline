@@ -168,7 +168,7 @@ it("shows a failed history read with a retry, not an empty history", async () =>
   expect(await screen.findByText(/index\.lock is held/)).toBeVisible();
   expect(screen.queryByText("No commits yet.")).toBeNull();
   fail = false;
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Commit b")).toBeVisible();
   expect(screen.queryByText(/index\.lock is held/)).toBeNull();
 });
@@ -190,7 +190,7 @@ it("shows a failed commit read with a retry instead of a spinner", async () => {
   // The failure stays with the commit, not in the page's action error.
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   fail = false;
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(
     await screen.findByText(/changed nothing in the project folder/),
   ).toBeVisible();

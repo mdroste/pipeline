@@ -42,12 +42,8 @@ it("gives a running review the rail's actions on right-click", () => {
   const { onCancel, onOpen } = list([queuedRun("draft", "running")]);
   const row = screen.getByRole("button", { name: /^draft\.pdf/ });
   expect(fireEvent.contextMenu(row)).toBe(false);
-  expect(items()).toEqual([
-    "Open progress",
-    "Cancel review",
-    "Copy input path",
-  ]);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Cancel review" }));
+  expect(items()).toEqual(["Open progress", "Stop review", "Copy input path"]);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Stop review" }));
   expect(onCancel).toHaveBeenCalledWith(
     expect.objectContaining({ key: "draft" }),
   );
@@ -56,7 +52,22 @@ it("gives a running review the rail's actions on right-click", () => {
   expect(onOpen).toHaveBeenCalledWith("draft");
 });
 
-it("lets a finished review be dismissed and its run ID copied", async () => {
+it("keeps resume and stop available on a paused parse", () => {
+  list([queuedRun("draft", "running", { paddlePaused: true })]);
+  fireEvent.contextMenu(
+    screen.getByRole("button", {
+      name: /draft.pdf.*Paused · Reading the document/,
+    }),
+  );
+  expect(items()).toEqual([
+    "Open progress",
+    "Resume parsing",
+    "Stop review",
+    "Copy input path",
+  ]);
+});
+
+it("lets a finished review be dismissed and its review ID copied", async () => {
   const { onDismiss } = list([
     queuedRun("final", "done", { runId: "run_42", finishedAt: 2000 }),
     queuedRun("next", "queued"),
@@ -73,10 +84,10 @@ it("lets a finished review be dismissed and its run ID copied", async () => {
   expect(items()).toEqual([
     "Open report",
     "Copy input path",
-    "Copy run ID",
+    "Copy review ID",
     "Dismiss from list",
   ]);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Copy run ID" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy review ID" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("run_42"));
   fireEvent.contextMenu(screen.getByRole("button", { name: /^final\.pdf/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Dismiss from list" }));
@@ -102,10 +113,12 @@ it("restores or deletes a report in Trash from its right-click menu", () => {
     />,
   );
   fireEvent.contextMenu(screen.getByText("Old draft"));
-  expect(items()).toEqual(["Restore", "Copy run ID", "Delete forever…"]);
+  expect(items()).toEqual(["Restore", "Copy review ID", "Delete permanently…"]);
   fireEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
   expect(restore).toHaveBeenCalledWith(run);
   fireEvent.contextMenu(screen.getByText("Old draft"));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete forever…" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Delete permanently…" }),
+  );
   expect(remove).toHaveBeenCalledWith(run);
 });

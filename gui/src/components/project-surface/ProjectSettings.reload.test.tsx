@@ -127,12 +127,8 @@ it("shows a Windows project folder without its verbatim prefix", async () => {
 it("keeps a typed project link when the saved connection has not changed", async () => {
   mocks.status.mockResolvedValue(status("origin"));
   const view = render(settings(true));
-  fireEvent.change(
-    await screen.findByLabelText("Connect this folder through"),
-    {
-      target: { value: "github" },
-    },
-  );
+  fireEvent.click(await screen.findByLabelText("Connect this folder through"));
+  fireEvent.click(screen.getByRole("option", { name: "GitHub" }));
   fireEvent.change(screen.getByLabelText("Project link (optional)"), {
     target: { value: "https://github.com/me/paper" },
   });

@@ -19,19 +19,33 @@ import {
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { lineDiff } from "../../lib/diff";
 import { confirmDialog } from "../DialogService";
+import { dateTimeLabel } from "../../lib/time";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Notice,
+  Select,
+  Spinner,
+  TextField,
+} from "../../ui";
 import EditUpToDate, { externalChangePath } from "./EditUpToDate";
 import {
   Card,
-  button,
-  formatDate,
-  input,
+  editStateLabel as editState,
   isOpenTask,
-  linkButton,
   muted,
-  notice,
-  primaryButton,
   type SurfaceApi,
 } from "./shared";
+
+/** What happened to each file of an acceptance, in plain words. */
+const FILE_STATES: Record<string, string> = {
+  pending: "Not copied",
+  applied: "Copied to your folder",
+  restored: "Original restored",
+};
+const fileState = (state: string) =>
+  FILE_STATES[state] ?? state.replaceAll("_", " ");
 
 interface Props extends SurfaceApi {
   selectedCheckpointId?: string;
@@ -39,17 +53,6 @@ interface Props extends SurfaceApi {
   selectedCheckpointRequest?: number;
   onConversation: (text: string, checkpoint?: string) => Promise<void>;
 }
-
-const EDIT_STATES: Record<string, string> = {
-  isolated: "In progress",
-  review: "Ready to review",
-  applied: "Accepted",
-  accepted: "Accepted",
-  rejected: "Discarded",
-  imported: "From the sender's computer; nothing changed here",
-};
-const editState = (state: string) =>
-  EDIT_STATES[state] ?? state.replaceAll("_", " ");
 
 function ChangePreview({
   workspaceId,
@@ -111,9 +114,9 @@ function ChangePreview({
         : null,
     [sides],
   );
-  if (!sides) return <p className={`p-4 ${muted}`}>Loading changes…</p>;
+  if (!sides) return <Spinner label="Loading changes…" />;
   return (
-    <div className="max-h-[32rem] overflow-auto rounded-md border border-gray-200 p-3 dark:border-neutral-800">
+    <div className="max-h-[32rem] overflow-auto rounded-md border border-line p-3">
       <h4 className="mb-3 font-mono text-xs">{path}</h4>
       {diff ? (
         <SourceDiff
@@ -157,7 +160,7 @@ function ChangePreview({
               ) : (
                 <p className={muted}>
                   {side
-                    ? `Binary or large file · ${side.size} bytes · ${side.hash.slice(0, 12)}`
+                    ? `Binary or large file · ${side.size} bytes`
                     : "File absent"}
                 </p>
               )}
@@ -185,6 +188,7 @@ function AcceptanceHistory({
           ? "Accepted selected changes"
           : "Accepted",
       undone: "Undone",
+      rolled_back: "Original files restored",
       applying: "Interrupted while copying files",
       recovery_required: "Needs recovery",
       imported: "From the sender's computer; nothing changed here",
@@ -196,10 +200,7 @@ function AcceptanceHistory({
         {recovery ? "Recover interrupted changes" : "Accepted edits"}
       </h3>
       {applications.map((a) => (
-        <div
-          key={a.id}
-          className="rounded-md border border-gray-200 p-3 text-xs dark:border-neutral-800"
-        >
+        <div key={a.id} className="rounded-md border border-line p-3 text-xs">
           <p>
             {label(a.body)} · {a.body.files.length} file
             {a.body.files.length === 1 ? "" : "s"}
@@ -208,27 +209,27 @@ function AcceptanceHistory({
           <ul className={`my-2 list-inside list-disc ${muted}`}>
             {a.body.files.map((f) => (
               <li key={f.path}>
-                {f.path}: {f.state}
+                {f.path}: {fileState(f.state)}
               </li>
             ))}
           </ul>
           {a.body.state === "applied" && (
-            <button
-              className={button}
+            <Button
+              size="sm"
               onClick={() => void act({ action: "undo", applicationId: a.id })}
             >
               Undo
-            </button>
+            </Button>
           )}
           {["applying", "recovery_required"].includes(a.body.state) && (
-            <button
-              className={button}
+            <Button
+              size="sm"
               onClick={() =>
                 void act({ action: "recover", applicationId: a.id })
               }
             >
               Restore original files
-            </button>
+            </Button>
           )}
         </div>
       ))}
@@ -263,105 +264,112 @@ function StartEdit({ api }: { api: SurfaceApi }) {
         changes only when you accept the edits.
       </p>
       {!workspace?.root && (
-        <p className={notice}>
-          Attach a folder in Project settings first.{" "}
-          <button
-            className={linkButton}
-            onClick={() => setTab("project-settings")}
-          >
-            Go to Project settings
-          </button>
-        </p>
+        <Notice
+          tone="warning"
+          action={
+            <Button
+              size="sm"
+              variant="link"
+              onClick={() => setTab("project-settings")}
+            >
+              Go to Project settings
+            </Button>
+          }
+        >
+          Attach a folder in Project settings first.
+        </Notice>
       )}
       {workspace?.root && !data.fileAcceptance && (
-        <p className={notice}>
+        <Notice tone="warning">
           On this platform edits can be made in a working copy but cannot be
           copied back into your folder.
-        </p>
+        </Notice>
       )}
       {workspace?.root && (
         <>
-          <label className="block text-ui-label">
-            Action item this edit is for
-            <select
-              aria-label="Action item for this edit"
-              className={`${input} mt-1`}
-              value={taskId}
-              onChange={(e) => setTaskId(e.target.value)}
-            >
-              <option value="">
-                {openTasks.length
+          <div className="text-ui-label">
+            <span className="block">Action item this edit is for</span>
+            <Select
+              label="Action item for this edit"
+              className="mt-1 w-full"
+              placeholder={
+                openTasks.length
                   ? "Choose an action item"
-                  : "No open action items; add one on the Action items tab"}
-              </option>
-              {openTasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.body.objective}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <input
-              aria-label="Filter files"
+                  : "No open action items; add one on the Action items tab"
+              }
+              value={taskId}
+              onChange={(value) => setTaskId(value)}
+              options={openTasks.map((t) => ({
+                value: t.id,
+                label: t.body.objective,
+              }))}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <TextField
+              hideLabel
+              label="Filter files"
               placeholder="Filter files"
-              className={`${input} max-w-sm`}
+              className="w-full max-w-sm"
               value={fileQuery}
               onChange={(e) => setFileQuery(e.target.value)}
             />
-            <button
-              className={button}
+            <Button
+              size="sm"
               onClick={() => setPaths(shownFiles.map((f) => f.path))}
             >
               Select shown files
-            </button>
+            </Button>
             {files.length > shownFiles.length && (
-              <button
-                className={button}
+              <Button
+                size="sm"
                 onClick={() => setPaths(files.map((f) => f.path))}
               >
                 Select all {files.length} matches
-              </button>
+              </Button>
             )}
             <span className={muted} role="status">
               {paths.length} selected
             </span>
-            <button className={button} onClick={() => setPaths([])}>
+            <Button size="sm" variant="quiet" onClick={() => setPaths([])}>
               Clear
-            </button>
+            </Button>
           </div>
-          <div className="max-h-56 overflow-auto rounded-md border border-gray-200 dark:border-neutral-800">
+          <div className="max-h-56 overflow-auto rounded-md border border-line">
             {!files.length && (
-              <p className={`p-3 ${muted}`}>
-                {data.inventory
-                  ? "No files match."
-                  : "Refresh the file list in Project settings to see the folder’s files."}
-              </p>
+              <div className="p-3">
+                <EmptyState
+                  compact
+                  title={
+                    data.inventory
+                      ? "No matching files."
+                      : "Refresh the file list in Project settings to see the folder’s files."
+                  }
+                />
+              </div>
             )}
             {shownFiles.map((f) => (
-              <label
+              <div
                 key={f.path}
-                className="flex gap-2 px-3 py-1.5 text-ui-label"
+                className="flex items-center gap-2 px-3 py-1.5 text-ui-label"
               >
-                <input
-                  type="checkbox"
+                <Checkbox
+                  className="min-w-0 flex-1"
+                  label={<span className="break-all font-mono">{f.path}</span>}
                   checked={paths.includes(f.path)}
-                  onChange={(e) =>
+                  onChange={(checked) =>
                     setPaths((old) =>
-                      e.target.checked
+                      checked
                         ? [...old, f.path]
                         : old.filter((p) => p !== f.path),
                     )
                   }
                 />
-                <span className="min-w-0 flex-1 break-all font-mono">
-                  {f.path}
-                </span>
                 <span className={muted}>{Math.ceil(f.size / 1024)} KiB</span>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="link"
                   aria-label={`Preview ${f.path}`}
-                  className={linkButton}
                   onClick={(e) => {
                     e.preventDefault();
                     void run(async () =>
@@ -376,8 +384,8 @@ function StartEdit({ api }: { api: SurfaceApi }) {
                   }}
                 >
                   Preview
-                </button>
-              </label>
+                </Button>
+              </div>
             ))}
             {files.length > 200 && (
               <p className={`p-3 ${muted}`}>
@@ -387,15 +395,16 @@ function StartEdit({ api }: { api: SurfaceApi }) {
             )}
           </div>
           {filePreview && (
-            <div className="max-h-96 space-y-3 overflow-auto rounded-md border border-gray-200 p-4 dark:border-neutral-800">
+            <div className="max-h-96 space-y-3 overflow-auto rounded-md border border-line p-4">
               <div className="flex justify-between gap-3 text-xs">
                 <p className="font-mono">{filePreview.path}</p>
-                <button
-                  className={linkButton}
+                <Button
+                  size="sm"
+                  variant="link"
                   onClick={() => setFilePreview(null)}
                 >
                   Close
-                </button>
+                </Button>
               </div>
               {filePreview.value.imageUrl ? (
                 <img
@@ -424,20 +433,21 @@ function StartEdit({ api }: { api: SurfaceApi }) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <label className="text-ui-label">
-              Working copy
-              <select
-                aria-label="Working copy method"
-                className="ml-2 rounded-md border border-gray-300 bg-transparent p-1.5 text-ui-label dark:border-neutral-700"
+            <div className="flex items-center gap-2 text-ui-label">
+              <span>Working copy</span>
+              <Select
+                size="sm"
+                label="Working copy method"
                 value={backend}
-                onChange={(e) => setBackend(e.target.value)}
-              >
-                <option value="copy">Plain copy of the files</option>
-                <option value="git">Git branch in a separate worktree</option>
-              </select>
-            </label>
-            <button
-              className={primaryButton}
+                onChange={setBackend}
+                options={[
+                  { value: "copy", label: "Plain copy of the files" },
+                  { value: "git", label: "Git branch in a separate worktree" },
+                ]}
+              />
+            </div>
+            <Button
+              variant="primary"
               disabled={!ready}
               onClick={() =>
                 void run(async () => {
@@ -452,7 +462,7 @@ function StartEdit({ api }: { api: SurfaceApi }) {
               }
             >
               Copy {paths.length} file{paths.length === 1 ? "" : "s"} and start
-            </button>
+            </Button>
           </div>
           {backend === "git" && (
             <p className={muted}>
@@ -562,15 +572,13 @@ export default function ProjectEdits(props: Props) {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {selected && (
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-semibold">Review edits</h2>
-          <button
-            className={button}
+        <div className="flex items-center justify-end gap-3">
+          <Button
             aria-expanded={creating}
             onClick={() => setCreating(!creating)}
           >
             {creating ? "Close new edit" : "Start an edit"}
-          </button>
+          </Button>
         </div>
       )}
       <AcceptanceHistory
@@ -585,27 +593,27 @@ export default function ProjectEdits(props: Props) {
       </div>
       <Card title="Edits">
         {!selected && (
-          <p className={muted}>
-            No edits yet. Start one above; the assistant’s proposed changes will
-            appear here for review.
-          </p>
+          <EmptyState
+            title="No edits yet."
+            description="Start one above. The assistant’s proposed changes appear here for review."
+          />
         )}
         {selected && (
           <>
-            <select
-              aria-label="Edit"
-              className={input}
+            <Select
+              label="Edit"
+              className="w-full"
               value={selected.id}
-              onChange={(e) => setSelectedId(e.target.value)}
-            >
-              {data.changes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {taskFor(c).slice(0, 80)} · {editState(c.body.state)} ·{" "}
-                  {formatDate(c.body.capturedAt)}
-                </option>
-              ))}
-            </select>
-            <div className="rounded-lg border border-gray-200 p-4 dark:border-neutral-800">
+              onChange={setSelectedId}
+              options={data.changes.map((c) => ({
+                value: c.id,
+                label:
+                  c.body.instruction.split("\n")[0].slice(0, 80) ||
+                  taskFor(c).slice(0, 80),
+                description: `${taskFor(c).slice(0, 80)} · ${editState(c.body.state)} · ${dateTimeLabel(c.body.capturedAt)}`,
+              }))}
+            />
+            <div className="rounded-lg border border-line p-4">
               <p className="text-sm">
                 {selected.body.instruction.split("\n")[0]}
               </p>
@@ -626,8 +634,8 @@ export default function ProjectEdits(props: Props) {
                 </p>
               </details>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  className={primaryButton}
+                <Button
+                  variant="primary"
                   disabled={!active}
                   onClick={() =>
                     void onConversation("", selected.id).catch((e) =>
@@ -636,9 +644,8 @@ export default function ProjectEdits(props: Props) {
                   }
                 >
                   Open conversation
-                </button>
-                <button
-                  className={button}
+                </Button>
+                <Button
                   disabled={!active}
                   onClick={() =>
                     void act({
@@ -648,7 +655,7 @@ export default function ProjectEdits(props: Props) {
                   }
                 >
                   Check for changes
-                </button>
+                </Button>
                 <WorkspaceMenu label="Edit actions">
                   {!selected.body.copyDiscarded && (
                     <MenuItem
@@ -704,10 +711,10 @@ export default function ProjectEdits(props: Props) {
                         danger
                         onSelect={() =>
                           void confirmDialog(
-                            "Permanently remove this edit's separate copy, including files not captured in its history? Saved snapshots and Undo remain available. Your project folder is unchanged. This can unblock backups when the copy contains unsupported or oversized files.",
+                            "This deletes the edit's separate copy of the files, including files not captured in its history. Saved snapshots and Undo remain available, and your project folder is unchanged. Deleting it can unblock backups when the copy contains unsupported or oversized files. This can't be undone.",
                             {
-                              title: "Remove retained edit copy?",
-                              confirmLabel: "Remove copy",
+                              title: "Permanently delete this edit's copy?",
+                              confirmLabel: "Delete permanently",
                               destructive: true,
                             },
                           ).then((confirmed) => {
@@ -720,7 +727,7 @@ export default function ProjectEdits(props: Props) {
                           })
                         }
                       >
-                        Remove retained copy
+                        Delete retained copy
                       </MenuItem>
                     )}
                 </WorkspaceMenu>
@@ -748,36 +755,34 @@ export default function ProjectEdits(props: Props) {
                   )}
                 {merged?.id === selected.id &&
                   merged.revision === selected.revision && (
-                    <p role="status" className={notice}>
+                    <Notice role="status">
                       This edit now includes the changes in your folder. Review
                       the merged changes before accepting them.
-                    </p>
+                    </Notice>
                   )}
                 <div className="grid gap-4 xl:grid-cols-[18rem_1fr]">
                   <div className="space-y-2">
                     <p className={muted}>
                       Select the files to copy back into your folder.
                     </p>
-                    <button
-                      className={button}
+                    <Button
+                      size="sm"
                       disabled={!paths.length}
                       onClick={() => setAccepted(paths)}
                     >
                       Select all
-                    </button>
+                    </Button>
                     {paths.map((path) => (
                       <div
                         key={path}
-                        className="flex items-center gap-2 rounded-md border border-gray-200 p-2 text-xs dark:border-neutral-800"
+                        className="flex items-center gap-2 rounded-md border border-line p-2 text-xs"
                         onContextMenu={fileMenu.onContextMenu(path)}
                       >
-                        <input
-                          type="checkbox"
-                          aria-label={`Accept ${path}`}
+                        <Checkbox
+                          hideLabel
+                          label={`Accept ${path}`}
                           checked={accepted.includes(path)}
-                          onChange={(e) =>
-                            toggleAccepted(path, e.target.checked)
-                          }
+                          onChange={(checked) => toggleAccepted(path, checked)}
                         />
                         <button
                           className="min-w-0 flex-1 break-all text-left font-mono"
@@ -825,7 +830,7 @@ export default function ProjectEdits(props: Props) {
                   ) : (
                     <p
                       role={finished ? "status" : undefined}
-                      className={`rounded-md border border-gray-200 p-5 dark:border-neutral-800 ${muted}`}
+                      className={`rounded-md border border-line p-5 ${muted}`}
                     >
                       {finished
                         ? `No changes remain in ${finished}.`
@@ -833,9 +838,9 @@ export default function ProjectEdits(props: Props) {
                     </p>
                   )}
                 </div>
-                <div className="rounded-lg border border-gray-200 p-4 dark:border-neutral-800">
-                  <button
-                    className={primaryButton}
+                <div className="rounded-lg border border-line p-4">
+                  <Button
+                    variant="primary"
                     disabled={
                       !data.fileAcceptance ||
                       selected.body.state !== "review" ||
@@ -859,7 +864,7 @@ export default function ProjectEdits(props: Props) {
                   >
                     Accept {accepted.length} file
                     {accepted.length === 1 ? "" : "s"}
-                  </button>
+                  </Button>
                   <p className={`mt-3 ${muted}`}>
                     {selected.body.checkedExecutionIds.length
                       ? `${selected.body.checkedExecutionIds.length} completed run${selected.body.checkedExecutionIds.length === 1 ? "" : "s"} recorded for this edit.`

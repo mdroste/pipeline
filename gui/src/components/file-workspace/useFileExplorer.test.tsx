@@ -36,6 +36,10 @@ it("overlays the tree in a narrow pane without replacing the wide-pane preferenc
   render(<Explorer />);
   resize(900);
   expect(screen.getByRole("status")).toHaveTextContent("false:true:true");
+  // What a 1440 px window leaves beside the conversation.
+  resize(840);
+  expect(screen.getByRole("status")).toHaveTextContent("true:false:true");
+  resize(900);
   resize(600);
   expect(screen.getByRole("status")).toHaveTextContent("true:false:true");
   fireEvent.click(screen.getByText("Toggle"));

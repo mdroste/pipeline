@@ -4,7 +4,7 @@ import { reviewCollectionClient } from "../lib/reviewCollectionClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import type { Project, TrashedProject } from "../lib/reviewCollectionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
-import { listedRunStatus } from "../lib/reportPresentation";
+import { runStatusLabel } from "../lib/reportPresentation";
 import { router } from "../lib/router";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
 import { confirmDialog, notify } from "./DialogService";
@@ -12,6 +12,18 @@ import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
 import ReportIssueLink from "./ReportIssueLink";
 import RunMenuItems from "./RunMenuItems";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import {
+  Button,
+  EmptyState,
+  Notice,
+  Select,
+  Skeleton,
+  Spinner,
+  TextField,
+} from "../ui";
+import PageHeader from "../ui/PageHeader";
+import { dateLabel, relativeTime } from "../lib/time";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 interface Props {
   onDirtyChange?: (dirty: boolean) => void;
@@ -19,10 +31,14 @@ interface Props {
   onOpenRun: (runId: string, source?: ArtifactSelectionTarget) => void;
 }
 
-function formatDate(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+/** A failure shown above the collection: what failed, why, and a retry. */
+interface PageError {
+  lead: string;
+  detail?: string;
+  retry?: () => void;
 }
+
+const reports = (count: number) => `${count} report${count === 1 ? "" : "s"}`;
 
 function runLabel(run: RunSummary): string {
   return run.title || run.input_name || "Untitled report";
@@ -54,7 +70,9 @@ export default function ProjectsPage({
   });
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PageError | null>(null);
+  const fail = (lead: string, caught: unknown, retry?: () => void) =>
+    setError({ lead, detail: workbenchErrorMessage(caught), retry });
   const reportMenu = useContextMenu<{
     runId: string;
     run: RunSummary | null;
@@ -92,17 +110,20 @@ export default function ProjectsPage({
         reviewCollectionClient.list(),
         reviewHistoryClient.list(),
       ]);
-      setProjects(projectResponse.projects);
+      // A project's Revision list is kept with the project, not here.
+      const collections = projectResponse.projects.filter(
+        (project) => !project.revision_list,
+      );
+      setProjects(collections);
       setWarnings(projectResponse.warnings);
       setRuns(runResponse);
       setSelectedId((current) =>
-        current &&
-        projectResponse.projects.some((project) => project.id === current)
+        current && collections.some((project) => project.id === current)
           ? current
-          : (projectResponse.projects[0]?.id ?? null),
+          : (collections[0]?.id ?? null),
       );
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't load review collections.", caught, () => void refresh());
     } finally {
       setLoading(false);
     }
@@ -117,7 +138,7 @@ export default function ProjectsPage({
     try {
       setTrashedProjects(await reviewCollectionClient.trashed());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't load Trash.", caught, () => void refreshTrash());
     } finally {
       setTrashLoading(false);
     }
@@ -168,9 +189,10 @@ export default function ProjectsPage({
             return true;
           if (!draft.editName.trim()) {
             setDetailsStatus("failed");
-            setError(
-              "Enter a project name before leaving. Your changes have been kept.",
-            );
+            setError({
+              lead: "Couldn't save the collection.",
+              detail: "Enter a collection name. Your changes have been kept.",
+            });
             return false;
           }
           setDetailsStatus("saving");
@@ -210,9 +232,11 @@ export default function ProjectsPage({
         }
       } catch (caught) {
         setDetailsStatus("failed");
-        setError(
-          `${caught instanceof Error ? caught.message : String(caught)}. Your changes have been kept. Retry Save details to continue.`,
-        );
+        setError({
+          lead: "Couldn't save the collection.",
+          detail: `${workbenchErrorMessage(caught)} Your changes have been kept.`,
+          retry: () => void saveDetails(),
+        });
         return false;
       } finally {
         setSavingDetails(false);
@@ -242,16 +266,19 @@ export default function ProjectsPage({
   const saveProject = useCallback(async () => {
     if (!(await saveDetails())) return false;
     if (notesRef.current === "saving") {
-      setError(
-        "Wait for the collection changes to finish saving before leaving.",
-      );
+      setError({
+        lead: "Couldn't leave this collection yet.",
+        detail: "Wait for the finding notes to finish saving.",
+      });
       return false;
     }
     if (notesRef.current === "clean") return true;
     return confirmDialog(
-      "Leave this collection and discard unsaved finding notes?",
+      "Your notes on findings in this collection haven't been saved.",
       {
+        title: "Discard unsaved notes?",
         confirmLabel: "Discard and leave",
+        cancelLabel: "Keep editing",
         destructive: true,
       },
     );
@@ -315,7 +342,7 @@ export default function ProjectsPage({
       setCreateDescription("");
       setCreating(false);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't create the collection.", caught);
     } finally {
       setPending(false);
     }
@@ -351,7 +378,10 @@ export default function ProjectsPage({
       );
       setAddRunId("");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail(
+        included ? "Couldn't add the report." : "Couldn't remove the report.",
+        caught,
+      );
     } finally {
       setPending(false);
     }
@@ -377,7 +407,7 @@ export default function ProjectsPage({
         });
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't add every report for the same input.", caught);
     } finally {
       // Reports added before a failure are saved, so the page shows them.
       if (updated !== selected) replaceProject(updated);
@@ -389,9 +419,9 @@ export default function ProjectsPage({
     if (!selected || pending) return;
     if (
       !(await confirmDialog(
-        `Move the review collection “${selected.name}” to Trash? Its reports will be kept, and the collection can be restored.`,
+        "Its reports are kept, and you can restore the collection from Trash.",
         {
-          title: "Move collection to Trash",
+          title: `Move “${selected.name}” to Trash?`,
           confirmLabel: "Move to Trash",
           destructive: true,
         },
@@ -411,7 +441,7 @@ export default function ProjectsPage({
       notify("Review collection moved to Trash.", "success");
       if (trashOpen) void refreshTrash();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't move the collection to Trash.", caught);
     } finally {
       setPending(false);
     }
@@ -427,7 +457,7 @@ export default function ProjectsPage({
       await Promise.all([refresh(), refreshTrash()]);
       setSelectedId(entry.project.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't restore the collection.", caught);
     } finally {
       setPending(false);
     }
@@ -436,10 +466,10 @@ export default function ProjectsPage({
   const permanentlyDeleteProject = async (entry: TrashedProject) => {
     if (
       !(await confirmDialog(
-        `Permanently delete the review collection “${entry.project.name}” and its issue history? Reports will remain. This cannot be undone.`,
+        "The collection and its finding history are deleted. Its reports stay in your history. This can't be undone.",
         {
-          title: "Delete collection forever",
-          confirmLabel: "Delete forever",
+          title: `Permanently delete “${entry.project.name}”?`,
+          confirmLabel: "Delete permanently",
           destructive: true,
         },
       ))
@@ -455,392 +485,411 @@ export default function ProjectsPage({
       notify("Review collection permanently deleted.", "success");
       await refreshTrash();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't delete the collection.", caught);
     } finally {
       setPending(false);
     }
   };
 
+  const relatedAvailable = availableRuns.some((run) =>
+    projectRuns.some(({ run: member }) =>
+      member ? sameInputLineage(member, run) : false,
+    ),
+  );
+
   return (
-    <div className="ui-layout-workspace flex h-full min-h-0 bg-surface">
-      <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken">
-        <div className="ui-workspace-header flex flex-wrap items-center gap-3 !px-4">
-          <div className="min-w-0 flex-[1_1_10rem]">
-            <h1 className="ui-workspace-title">Review collections</h1>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              Track reports and findings over time.
-            </p>
-          </div>
-          <button
-            type="button"
+    <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface">
+      <PageHeader
+        variant="workspace"
+        title="Review collections"
+        description="Track reports and findings over time."
+        action={
+          <Button
+            variant="primary"
+            aria-expanded={creating}
+            aria-controls="new-collection"
             onClick={() => setCreating((value) => !value)}
-            className="ui-button ui-button--sm ui-button--primary"
           >
-            New
-          </button>
-        </div>
-        {creating && (
-          <div className="space-y-2 border-b border-gray-200 p-4 dark:border-gray-800">
-            <input
-              autoFocus
-              aria-label="New collection name"
-              value={createName}
-              onChange={(event) => setCreateName(event.target.value)}
-              placeholder="Collection name"
-              className="ui-input w-full"
-            />
-            <textarea
-              aria-label="New collection description"
-              value={createDescription}
-              onChange={(event) => setCreateDescription(event.target.value)}
-              placeholder="Optional note"
-              rows={2}
-              className="w-full resize-none rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label dark:border-gray-700 dark:bg-gray-900"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCreating(false)}
-                className="px-2 py-1 text-ui-label text-gray-500"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!createName.trim() || pending}
-                onClick={() => void createProject()}
-                className="ui-button ui-button--primary ui-button--sm"
-              >
-                Create
-              </button>
-            </div>
-          </div>
-        )}
-        <div className="min-h-24 flex-1 overflow-auto p-2">
-          {projects.map((project) => (
-            <button
-              type="button"
-              key={project.id}
-              disabled={pending}
-              aria-current={project.id === selectedId ? "page" : undefined}
-              onClick={() => void selectProject(project.id)}
-              className={`mb-1 w-full rounded-lg px-3 py-2.5 text-left ${
-                project.id === selectedId
-                  ? "bg-white shadow-sm ring-1 ring-gray-200 dark:bg-gray-800 dark:ring-gray-700"
-                  : "hover:bg-white/70 dark:hover:bg-gray-900"
-              }`}
+            New collection
+          </Button>
+        }
+      />
+      <div className="flex min-h-0 flex-1">
+        <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken">
+          {creating && (
+            <form
+              id="new-collection"
+              aria-label="New collection"
+              className="space-y-3 border-b border-line p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createProject();
+              }}
             >
-              <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">
-                {project.name}
-              </span>
-              <span className="mt-0.5 block text-ui-meta text-ink-muted">
-                {project.run_ids.length} run
-                {project.run_ids.length === 1 ? "" : "s"} ·{" "}
-                {formatDate(project.updated)}
-              </span>
-            </button>
-          ))}
-          {!loading && projects.length === 0 && (
-            <p className="px-3 py-8 text-center text-xs leading-5 text-ink-muted">
-              Create a review collection, then add reports from your saved
-              history.
-            </p>
-          )}
-        </div>
-        <div className="border-t border-gray-200 p-2 dark:border-gray-800">
-          <button
-            type="button"
-            aria-expanded={trashOpen}
-            aria-controls="project-trash"
-            onClick={() => setTrashOpen((value) => !value)}
-            className="w-full rounded-lg px-3 py-2 text-left text-ui-label text-gray-600 hover:bg-white dark:text-gray-400 dark:hover:bg-gray-900"
-          >
-            Trash{trashedProjects.length ? ` (${trashedProjects.length})` : ""}
-          </button>
-          {trashOpen && (
-            <div
-              id="project-trash"
-              className="mt-1 max-h-64 space-y-1 overflow-y-auto"
-              aria-label="Review collection Trash"
-            >
-              {trashLoading ? (
-                <p className="px-3 py-2 text-xs text-gray-500">
-                  Loading Trash…
-                </p>
-              ) : trashedProjects.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-gray-500">
-                  Trash is empty.
-                </p>
-              ) : (
-                trashedProjects.map((entry) => (
-                  <div
-                    key={entry.project.id}
-                    className="rounded-lg border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900"
-                  >
-                    <p className="truncate text-xs font-medium text-gray-900 dark:text-gray-100">
-                      {entry.project.name}
-                    </p>
-                    <p className="mt-0.5 text-ui-meta text-gray-500">
-                      Moved {formatDate(entry.deleted_at)}
-                    </p>
-                    <div className="mt-1 flex gap-2">
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => void restoreProject(entry)}
-                        className="text-ui-label text-gray-700 disabled:opacity-40 dark:text-gray-300"
-                      >
-                        Restore
-                      </button>
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => void permanentlyDeleteProject(entry)}
-                        className="text-ui-label text-danger disabled:opacity-40"
-                      >
-                        Delete forever
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-        </div>
-      </aside>
-
-      <main ref={details} className="min-w-0 flex-1 overflow-auto">
-        {error && (
-          <div role="alert" className="m-6 ui-notice ui-notice--error">
-            {error}
-            <ReportIssueLink />
-          </div>
-        )}
-        {warnings.length > 0 && (
-          <div
-            role="status"
-            className="mx-6 mt-6 rounded-lg border border-warning bg-warning-soft p-3 text-xs text-warning"
-          >
-            {warnings.length} collection file
-            {warnings.length === 1 ? " was" : "s were"} skipped because it could
-            not be read.
-          </div>
-        )}
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-gray-400">
-            Loading review collections…
-          </div>
-        ) : selected ? (
-          <div className="mx-auto max-w-5xl p-[clamp(1rem,4%,2rem)]">
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="min-w-0 flex-[1_1_19rem]">
-                <label
-                  className="text-ui-label font-medium text-ink-muted"
-                  htmlFor="project-name"
-                >
-                  Collection name
-                </label>
-                <input
-                  id="project-name"
-                  disabled={pending}
-                  value={editName}
-                  onChange={(event) => setEditName(event.target.value)}
-                  className="mt-1 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-2xl font-semibold text-gray-950 outline-none focus:border-gray-300 dark:text-gray-50 dark:focus:border-gray-700"
-                />
-                <textarea
-                  aria-label="Collection description"
-                  disabled={pending}
-                  value={editDescription}
-                  onChange={(event) => setEditDescription(event.target.value)}
-                  placeholder="Add a note about the work, source set, or review goal…"
-                  rows={2}
-                  className="mt-3 w-full resize-y rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
-                />
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="mt-1 text-ui-meta text-ink-muted"
-                >
-                  {detailsStatus === "saving"
-                    ? "Saving…"
-                    : detailsStatus === "failed"
-                      ? "Save failed · changes kept"
-                      : detailsDirty
-                        ? "Unsaved changes"
-                        : "Saved"}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={
-                    pending ||
-                    savingDetails ||
-                    !editName.trim() ||
-                    (editName === selected.name &&
-                      editDescription === selected.description)
-                  }
-                  onClick={() => void saveDetails()}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 disabled:opacity-40 dark:border-gray-700 dark:text-gray-300"
-                >
-                  Save details
-                </button>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => void deleteSelected()}
-                  className="rounded-lg px-3 py-1.5 text-ui-label text-danger disabled:opacity-40"
-                >
-                  Delete collection
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-10 border-t border-gray-200 pt-8 dark:border-gray-800">
-              <ProjectIssueLedgerPanel
-                onNotesChange={onNotesChange}
-                readOnly={pending}
-                project={selected}
-                runs={runs}
-                onOpenRun={(id, source) => {
-                  void openRun(id, source);
-                }}
+              <TextField
+                autoFocus
+                label="Name"
+                value={createName}
+                onChange={(event) => setCreateName(event.target.value)}
+                placeholder="Minimum wage paper"
               />
-            </div>
+              <TextField
+                multiline
+                label="Note (optional)"
+                value={createDescription}
+                onChange={(event) => setCreateDescription(event.target.value)}
+                rows={2}
+                inputClassName="resize-none"
+              />
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => setCreating(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  type="submit"
+                  disabled={!createName.trim() || pending}
+                >
+                  Create
+                </Button>
+              </div>
+            </form>
+          )}
+          <div className="min-h-24 flex-1 overflow-auto p-2">
+            {loading && projects.length === 0 && (
+              <Skeleton label="Loading review collections…" className="p-2" />
+            )}
+            {projects.map((project) => (
+              <button
+                type="button"
+                key={project.id}
+                disabled={pending}
+                aria-current={project.id === selectedId ? "page" : undefined}
+                onClick={() => void selectProject(project.id)}
+                className={`mb-1 w-full rounded-lg px-3 py-2.5 text-left ${
+                  project.id === selectedId
+                    ? "bg-raised shadow-ui-1 ring-1 ring-line"
+                    : "hover:bg-surface"
+                }`}
+              >
+                <span className="block truncate text-sm font-medium text-ink">
+                  {project.name}
+                </span>
+                <span className="mt-0.5 block text-ui-meta text-ink-muted">
+                  {reports(project.run_ids.length)} ·{" "}
+                  {relativeTime(project.updated)}
+                </span>
+              </button>
+            ))}
+            {!loading && projects.length === 0 && (
+              <div className="px-2">
+                <EmptyState compact title="No collections yet." />
+              </div>
+            )}
+          </div>
+          <div className="border-t border-line p-2">
+            <Button
+              variant="quiet"
+              align="start"
+              block
+              aria-expanded={trashOpen}
+              aria-controls="project-trash"
+              onClick={() => setTrashOpen((value) => !value)}
+            >
+              Trash
+              {trashedProjects.length ? ` (${trashedProjects.length})` : ""}
+            </Button>
+            {trashOpen && (
+              <div
+                id="project-trash"
+                className="mt-1 max-h-64 space-y-1 overflow-y-auto"
+                aria-label="Review collection Trash"
+              >
+                {trashLoading ? (
+                  <Skeleton label="Loading Trash…" lines={2} className="p-3" />
+                ) : trashedProjects.length === 0 ? (
+                  <div className="px-2">
+                    <EmptyState compact title="Trash is empty." />
+                  </div>
+                ) : (
+                  trashedProjects.map((entry) => (
+                    <div
+                      key={entry.project.id}
+                      className="rounded-lg border border-line bg-surface p-2"
+                    >
+                      <p
+                        id={`trash-${entry.project.id}`}
+                        className="truncate text-xs font-medium text-ink"
+                      >
+                        {entry.project.name}
+                      </p>
+                      <p className="mt-0.5 text-ui-meta text-ink-muted">
+                        Moved {relativeTime(entry.deleted_at)}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          disabled={pending}
+                          aria-describedby={`trash-${entry.project.id}`}
+                          onClick={() => void restoreProject(entry)}
+                        >
+                          Restore
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={pending}
+                          aria-describedby={`trash-${entry.project.id}`}
+                          onClick={() => void permanentlyDeleteProject(entry)}
+                        >
+                          Delete permanently
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
 
-            <section className="mt-10 border-t border-gray-200 pt-8 dark:border-gray-800">
-              <div className="flex flex-col gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    Reports
-                  </h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    Adding a report keeps the saved version. A report can belong
-                    to several collections.
+        <main ref={details} className="min-w-0 flex-1 overflow-auto">
+          {error && (
+            <Notice
+              tone="error"
+              role="alert"
+              className="m-6"
+              title={error.lead}
+              action={
+                error.retry && (
+                  <Button size="sm" onClick={error.retry}>
+                    Retry
+                  </Button>
+                )
+              }
+            >
+              {error.detail}
+              <ReportIssueLink />
+            </Notice>
+          )}
+          {warnings.length > 0 && (
+            <Notice tone="warning" role="status" className="mx-6 mt-6">
+              {warnings.length === 1
+                ? "1 collection file couldn't be read and was skipped."
+                : `${warnings.length} collection files couldn't be read and were skipped.`}
+            </Notice>
+          )}
+          {loading ? (
+            <Spinner label="Loading review collections…" />
+          ) : selected ? (
+            <div className="mx-auto max-w-5xl p-[clamp(1rem,4%,2rem)]">
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="min-w-0 flex-[1_1_19rem]">
+                  <label
+                    className="text-ui-label font-medium text-ink-muted"
+                    htmlFor="project-name"
+                  >
+                    Collection name
+                  </label>
+                  <input
+                    id="project-name"
+                    disabled={pending}
+                    value={editName}
+                    onChange={(event) => setEditName(event.target.value)}
+                    className="mt-1 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-2xl font-semibold text-ink outline-none focus:border-line-strong"
+                  />
+                  <TextField
+                    multiline
+                    hideLabel
+                    label="Collection description"
+                    className="mt-3"
+                    disabled={pending}
+                    value={editDescription}
+                    onChange={(event) => setEditDescription(event.target.value)}
+                    placeholder="Add a note about the work, source set, or review goal…"
+                    rows={2}
+                    inputClassName="resize-y"
+                  />
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="mt-1 text-ui-meta text-ink-muted"
+                  >
+                    {detailsStatus === "saving"
+                      ? "Saving…"
+                      : detailsStatus === "failed"
+                        ? "Couldn't save · changes kept"
+                        : detailsDirty
+                          ? "Unsaved changes"
+                          : "Saved"}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {projectRuns.some(({ run }) => run) && (
-                    <button
-                      type="button"
-                      disabled={
-                        pending ||
-                        !availableRuns.some((run) =>
-                          projectRuns.some(({ run: member }) =>
-                            member ? sameInputLineage(member, run) : false,
-                          ),
-                        )
-                      }
-                      onClick={() => void addRelatedRuns()}
-                      className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-ui-label text-gray-600 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400"
-                    >
-                      Add reports for same input
-                    </button>
-                  )}
-                  <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-                    <select
-                      aria-label="Report to add"
-                      value={addRunId}
-                      onChange={(event) => setAddRunId(event.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-ui-label dark:border-gray-700 dark:bg-gray-900"
-                    >
-                      <option value="">Add an existing report…</option>
-                      {availableRuns.map((run) => (
-                        <option key={run.run_id} value={run.run_id}>
-                          {runLabel(run)} · {formatDate(run.created)}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={!addRunId || pending}
-                      onClick={() => void setRunMembership(addRunId, true)}
-                      className="ui-button ui-button--primary ui-button--sm"
-                    >
-                      Add
-                    </button>
-                  </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    disabled={
+                      pending ||
+                      savingDetails ||
+                      !editName.trim() ||
+                      (editName === selected.name &&
+                        editDescription === selected.description)
+                    }
+                    onClick={() => void saveDetails()}
+                  >
+                    Save details
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={pending}
+                    onClick={() => void deleteSelected()}
+                  >
+                    Move to Trash
+                  </Button>
                 </div>
               </div>
 
-              <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
-                {projectRuns.map(({ runId, run }, index) => (
-                  <div
-                    key={runId}
-                    onContextMenu={reportMenu.onContextMenu({ runId, run })}
-                    className={`flex flex-wrap items-center gap-2 px-4 py-3 ${index ? "border-t border-gray-200 dark:border-gray-800" : ""}`}
-                  >
-                    <div className="min-w-0 flex-[1_1_10rem]">
-                      <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
-                        {run ? runLabel(run) : runId}
-                      </p>
-                      <p className="mt-0.5 truncate text-xs text-ink-muted">
-                        {run
-                          ? `${run.profile_name} · ${formatDate(run.created)} · ${listedRunStatus(run.status)}`
-                          : "Report no longer exists"}
-                      </p>
-                    </div>
-                    {run && (
-                      <button
-                        type="button"
-                        onClick={() => void openRun(run.run_id)}
-                        className="rounded-lg border border-gray-300 px-2.5 py-1 text-ui-label dark:border-gray-700"
-                      >
-                        Open
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => void setRunMembership(runId, false)}
-                      className="px-2 py-1 text-ui-label text-gray-500 disabled:opacity-40"
-                    >
-                      Remove
-                    </button>
+              <div className="mt-10 border-t border-line pt-8">
+                <ProjectIssueLedgerPanel
+                  onNotesChange={onNotesChange}
+                  readOnly={pending}
+                  project={selected}
+                  runs={runs}
+                  onOpenRun={(id, source) => {
+                    void openRun(id, source);
+                  }}
+                />
+              </div>
+
+              <section className="mt-10 border-t border-line pt-8">
+                <div className="flex flex-col gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink">Reports</h2>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      Adding a report keeps the saved version. A report can
+                      belong to several collections.
+                    </p>
                   </div>
-                ))}
-                {projectRuns.length === 0 && (
-                  <p className="px-4 py-10 text-center text-sm text-ink-muted">
-                    No reports have been added yet.
-                  </p>
-                )}
-                <ContextMenu
-                  menu={reportMenu}
-                  label={`Actions for ${
-                    reportMenu.target?.run
-                      ? runLabel(reportMenu.target.run)
-                      : "this report"
-                  }`}
-                >
-                  {reportMenu.target && (
-                    <RunMenuItems
-                      actions={{
-                        open: reportMenu.target.run
-                          ? () => void openRun(reportMenu.target!.runId)
-                          : undefined,
-                        removeFromCollection: pending
-                          ? undefined
-                          : () =>
-                              void setRunMembership(
-                                reportMenu.target!.runId,
-                                false,
-                              ),
-                        inputPath:
-                          reportMenu.target.run?.input_path || undefined,
-                        runId: reportMenu.target.runId,
-                      }}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {projectRuns.some(({ run }) => run) && (
+                      <Button
+                        size="sm"
+                        disabled={pending || !relatedAvailable}
+                        onClick={() => void addRelatedRuns()}
+                      >
+                        Add reports for same input
+                      </Button>
+                    )}
+                    <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+                      <Select
+                        size="sm"
+                        label="Report to add"
+                        className="min-w-0 flex-1"
+                        placeholder="Add an existing report…"
+                        value={addRunId}
+                        onChange={setAddRunId}
+                        options={availableRuns.map((run) => ({
+                          value: run.run_id,
+                          label: `${runLabel(run)} · ${dateLabel(run.created)}`,
+                        }))}
+                      />
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={!addRunId || pending}
+                        onClick={() => void setRunMembership(addRunId, true)}
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 overflow-hidden rounded-xl border border-line">
+                  {projectRuns.map(({ runId, run }, index) => (
+                    <div
+                      key={runId}
+                      onContextMenu={reportMenu.onContextMenu({ runId, run })}
+                      className={`flex flex-wrap items-center gap-2 px-4 py-3 ${index ? "border-t border-line" : ""}`}
+                    >
+                      <div className="min-w-0 flex-[1_1_10rem]">
+                        <p className="truncate text-sm font-medium text-ink">
+                          {run ? runLabel(run) : "Missing report"}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-ink-muted">
+                          {run
+                            ? `${run.profile_name} · ${dateLabel(run.created)} · ${runStatusLabel(run.status)}`
+                            : "This report is no longer in your history."}
+                        </p>
+                      </div>
+                      {run && (
+                        <Button
+                          size="sm"
+                          onClick={() => void openRun(run.run_id)}
+                        >
+                          Open
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        disabled={pending}
+                        onClick={() => void setRunMembership(runId, false)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
+                  ))}
+                  {projectRuns.length === 0 && (
+                    <EmptyState
+                      title="No reports yet."
+                      description="Add a report from your history above."
                     />
                   )}
-                </ContextMenu>
-              </div>
-            </section>
-          </div>
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-ink-muted">
-            Create a review collection to begin.
-          </div>
-        )}
-      </main>
+                  <ContextMenu
+                    menu={reportMenu}
+                    label={`Actions for ${
+                      reportMenu.target?.run
+                        ? runLabel(reportMenu.target.run)
+                        : "this report"
+                    }`}
+                  >
+                    {reportMenu.target && (
+                      <RunMenuItems
+                        actions={{
+                          open: reportMenu.target.run
+                            ? () => void openRun(reportMenu.target!.runId)
+                            : undefined,
+                          removeFromCollection: pending
+                            ? undefined
+                            : () =>
+                                void setRunMembership(
+                                  reportMenu.target!.runId,
+                                  false,
+                                ),
+                          inputPath:
+                            reportMenu.target.run?.input_path || undefined,
+                          runId: reportMenu.target.runId,
+                        }}
+                      />
+                    )}
+                  </ContextMenu>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <EmptyState
+              title="No review collections yet."
+              description="Choose New collection to group reports and follow their findings across reviews."
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

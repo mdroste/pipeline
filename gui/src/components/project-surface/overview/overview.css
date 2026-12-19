@@ -1,0 +1,621 @@
+/* The Overview page, in one stylesheet: the page frame and heading, the
+   status line, the research question, one next step, flat sections divided
+   by hairlines, Since your last visit, and the footer. Sections follow the
+   width of the project pane, which a desk split can change independently of
+   the window. Shared card primitives (.overview-card, .overview-meta,
+   .overview-actions) are in ProjectPage.css; context panels have
+   OverviewDialog.css; the map pages have map/ProjectMap.css. */
+
+/* Page frame and heading. */
+.command-center {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  width: 100%;
+  min-width: 0;
+  padding: var(--ui-workspace-top, 1rem) var(--ui-workspace-gutter, 1rem);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-snug);
+}
+.command-center button:focus-visible,
+.command-center select:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.overview-heading,
+.overview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+.overview-heading {
+  align-items: flex-start;
+}
+.overview-identity {
+  min-width: 0;
+}
+/* In a desk the top bar names the project, so the paper's status line and the
+   page's actions share one row. */
+.overview-heading[data-compact] {
+  align-items: center;
+  min-height: var(--ui-control-height-sm);
+}
+.overview-heading[data-compact] > .overview-actions {
+  margin-left: auto;
+}
+.overview-eyebrow {
+  display: flex;
+  gap: var(--ui-space-3);
+  margin-bottom: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.overview-eyebrow button:hover {
+  text-decoration: underline;
+}
+.overview-heading h1 {
+  font-size: var(--ui-text-page);
+  line-height: var(--ui-leading-tight);
+  font-weight: 600;
+  letter-spacing: var(--ui-tracking-page);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-identity > .overview-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: var(--ui-space-1);
+}
+.overview-heading > .overview-actions {
+  flex-shrink: 0;
+}
+
+/* Rows from OverviewRows inside the page. */
+.command-center .project-home-link {
+  font-size: var(--ui-text-label);
+  text-decoration: none;
+  color: var(--ui-running);
+}
+.command-center .project-home-link:hover {
+  text-decoration: underline;
+}
+.command-center .project-overview-row {
+  grid-template-columns: minmax(0, 1fr) minmax(5rem, auto);
+  gap: var(--ui-space-2);
+  align-items: center;
+  padding: var(--ui-space-2) 0;
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-snug);
+}
+.command-center .project-overview-row > div {
+  min-width: 0;
+}
+.command-center .project-overview-row > div > p {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.command-center .project-overview-row .project-home-meta {
+  margin-top: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.command-center .project-overview-row > .project-home-link {
+  max-width: 11rem;
+}
+.overview-rows {
+  min-width: 0;
+}
+.overview-rows .project-overview-row:last-child {
+  border-bottom: 0;
+}
+.overview-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  padding-top: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.overview-pagination .ui-button {
+  min-height: var(--ui-control-height-sm);
+  padding-block: var(--ui-space-1);
+}
+.overview-footer {
+  padding-top: var(--ui-space-2);
+  border-top: 1px solid var(--ui-border);
+}
+.overview-repository {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-repository > span {
+  color: var(--ui-muted);
+}
+.overview-footer > .overview-actions {
+  flex-shrink: 0;
+}
+.overview-brief-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+}
+.overview-attention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+}
+.overview-attention-item > .project-overview-row {
+  flex: 1;
+  min-width: 0;
+}
+@container overview-host (max-width: 54rem) {
+  .command-center {
+    padding-inline: var(--ui-space-3);
+  }
+}
+@container overview-host (max-width: 40rem) {
+  .overview-heading {
+    flex-wrap: wrap;
+  }
+  .overview-heading > .overview-actions {
+    flex-shrink: 1;
+  }
+  .overview-footer {
+    flex-wrap: wrap;
+  }
+  .overview-footer > .overview-actions {
+    flex-shrink: 1;
+  }
+}
+@media (pointer: coarse) {
+  .command-center button {
+    min-height: 2.75rem;
+  }
+}
+
+/* The paper's status line and its pills. */
+.map-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-width: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.map-status > p {
+  min-width: 0;
+  margin-right: var(--ui-space-1);
+}
+.map-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+  min-height: 1.375rem;
+  padding: 0 var(--ui-space-2);
+  border-radius: 999px;
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+  font-size: var(--ui-text-meta);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.map-pill[data-tone="error"] {
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+}
+.map-pill:hover {
+  text-decoration: underline;
+}
+
+/* Since your last visit: who did what, then each change. */
+.map-since-groups,
+.map-since-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.map-since-groups > li,
+.map-since-items > li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 var(--ui-space-2);
+  padding: var(--ui-space-2) 0;
+}
+.map-since-groups > li + li,
+.map-since-items > li + li {
+  border-top: 1px solid var(--ui-border);
+}
+.map-since-items > li {
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+}
+.map-since-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--ui-sunken);
+  color: var(--ui-text);
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.map-since-avatar svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.map-since-groups > li[data-kind="you"] .map-since-avatar,
+.map-since-groups > li[data-kind="folder"] .map-since-avatar {
+  background: var(--ui-sunken);
+  color: var(--ui-muted);
+}
+.map-since-groups > li[data-waiting] .map-since-avatar {
+  background: var(--ui-warning-soft);
+  color: var(--ui-warning);
+}
+.map-since-kind {
+  margin-top: 0.1875rem;
+  color: var(--ui-muted);
+}
+.map-since-items > li[data-attention] .map-since-kind {
+  color: var(--ui-warning);
+}
+.map-since-body {
+  min-width: 0;
+}
+.map-since-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--ui-space-2);
+  min-width: 0;
+}
+.map-since-who strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.map-since-who span,
+.map-since-text {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.map-since-text {
+  margin-top: var(--ui-space-0-5);
+}
+.map-since-groups > li > .ui-button,
+.map-since-items > li > .ui-button {
+  align-self: center;
+}
+.map-catchup {
+  display: grid;
+  gap: var(--ui-space-4);
+}
+.map-catchup h3 {
+  margin-bottom: var(--ui-space-1);
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+.map-catchup-incoming {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-warning-soft);
+}
+.map-catchup-incoming h3 {
+  color: var(--ui-text);
+}
+.map-catchup-incoming .map-since-items {
+  justify-self: stretch;
+}
+.map-catchup-actions {
+  justify-content: flex-start;
+}
+
+/* Sections, rows and the next step. */
+.research-dashboard {
+  gap: var(--ui-space-3);
+  --ov-rule: 1px solid var(--ui-border);
+}
+
+/* Status line and its document menu. */
+.ov-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  margin-top: var(--ui-space-1);
+}
+.overview-heading[data-compact] .ov-status {
+  margin-top: 0;
+}
+.ov-status > .map-status {
+  flex: 0 1 auto;
+}
+
+/* The research question: muted, up to two lines, then its Edit link. */
+.ov-brief {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 72ch;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-normal);
+}
+.ov-brief-text {
+  margin-right: var(--ui-space-2);
+}
+.ov-link,
+.ov-see-all {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  text-decoration: none;
+}
+.ov-link:hover,
+.ov-see-all:hover:not(:disabled) {
+  color: var(--ui-text);
+  text-decoration: underline;
+}
+.ov-see-all:disabled {
+  opacity: 0.5;
+}
+
+/* The one next step. */
+.ov-next {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: var(--ov-rule);
+  border-radius: var(--ui-radius-md);
+}
+.ov-next-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ui-space-0-5);
+  min-width: 0;
+}
+.ov-next-text strong {
+  font-size: var(--ui-text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ov-eyebrow {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: 500;
+}
+
+/* Sections: two columns when the pane is wide, each a short quiet list. */
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+  gap: var(--ui-space-1) var(--ui-space-6);
+  align-items: start;
+}
+.ov-section {
+  min-width: 0;
+  padding-top: var(--ui-space-2);
+  border-top: var(--ov-rule);
+}
+.ov-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  min-height: 1.75rem;
+}
+.ov-section-head h2 {
+  flex-shrink: 0;
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+}
+.ov-count {
+  margin-left: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.ov-section-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-section-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--ui-space-3);
+  margin-left: auto;
+}
+.ov-see-all {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-0-5);
+}
+.ov-see-all svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.ov-section-rows {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--ui-space-2);
+}
+
+/* A row: what it is, then a short fact at the right. */
+.ov-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  padding: var(--ui-space-1);
+  border-radius: var(--ui-radius-sm);
+  text-align: left;
+}
+button.ov-line:hover {
+  background: var(--ui-sunken);
+}
+.ov-line > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ui-muted);
+}
+.ov-line-text {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-line-text > span,
+.ov-line-text > strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-line-text strong {
+  font-weight: 500;
+}
+.ov-line-source {
+  color: var(--ui-muted);
+  font-family: var(--ui-font-mono);
+  font-size: 0.92em;
+}
+.ov-line-number {
+  flex: none;
+  min-width: 1.25rem;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ov-line-meta {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-line-meta[data-tone="attention"] {
+  color: var(--ui-warning);
+}
+.ov-empty-line {
+  padding: var(--ui-space-1);
+}
+
+/* Needs attention keeps the attention list's own rows and menus. */
+.ov-section .overview-attention-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  border-radius: var(--ui-radius-sm);
+}
+.ov-section .overview-attention-item:hover {
+  background: var(--ui-sunken);
+}
+.ov-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  min-height: 2rem;
+  padding: var(--ui-space-1);
+  text-align: left;
+}
+.ov-row > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ui-muted);
+}
+.ov-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.overview-attention-item:is([data-category="blocker"], [data-stale])
+  .ov-row
+  > svg {
+  color: var(--ui-warning);
+}
+.ov-action {
+  flex: none;
+  min-height: var(--ui-control-height-sm);
+  padding-inline: var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.ov-action:hover {
+  color: var(--ui-text);
+  text-decoration: underline;
+}
+
+/* Footer: version control in plain words, then a few quiet links. */
+.ov-version {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+.research-dashboard .overview-footer .project-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: var(--ui-control-height-sm);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  text-decoration: none;
+}
+.research-dashboard .overview-footer .project-home-link:hover:not(:disabled) {
+  color: var(--ui-text);
+  text-decoration: underline;
+}
+.research-dashboard .overview-footer .project-home-link svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.overview-reading {
+  padding-block: var(--ui-space-6);
+}
+
+@container overview-host (max-width: 38rem) {
+  .ov-next {
+    flex-wrap: wrap;
+  }
+  .overview-footer {
+    flex-wrap: wrap;
+  }
+  .ov-line-meta {
+    max-width: 40%;
+  }
+}

@@ -58,7 +58,7 @@ it("ticks elapsed and last activity time between snapshots and reports partial a
   expect(screen.getByText("1m 40s")).toBeInTheDocument();
   expect(
     within(screen.getByRole("list", { name: "Agent status" })).getByText(
-      "Waiting to start",
+      "Queued",
     ),
   ).toBeInTheDocument();
   mocks.activity.mockResolvedValue({
@@ -78,7 +78,7 @@ it("ticks elapsed and last activity time between snapshots and reports partial a
     await vi.advanceTimersByTimeAsync(1000);
   });
   expect(
-    screen.getByText("Idea agents · 1 of 2 completed"),
+    screen.getByText("Idea assistants · 1 of 2 completed"),
   ).toBeInTheDocument();
   view.unmount();
   await act(async () => {
@@ -144,4 +144,63 @@ it("shows update failures and recovers on the next poll", async () => {
   });
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.getByText("Activity feed")).toBeInTheDocument();
+});
+
+it("stops polling while the window is hidden and reads again when it shows", async () => {
+  let visibility: DocumentVisibilityState = "visible";
+  const state = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockImplementation(() => visibility);
+  try {
+    render(<Activity run={run} onUpdated={vi.fn()} />);
+    await settle();
+    expect(mocks.activity).toHaveBeenCalledTimes(1);
+    visibility = "hidden";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    // The read already scheduled runs; none follows while hidden.
+    expect(mocks.activity).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10000);
+    });
+    expect(mocks.activity).toHaveBeenCalledTimes(2);
+    visibility = "visible";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await Promise.resolve();
+    });
+    expect(mocks.activity).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(mocks.activity).toHaveBeenCalledTimes(4);
+  } finally {
+    state.mockRestore();
+  }
+});
+
+it("advances a finished run's last activity only while the window is shown", async () => {
+  render(
+    <Activity
+      run={{ ...run, state: "attention", activeChild: null }}
+      onUpdated={vi.fn()}
+    />,
+  );
+  await settle();
+  expect(screen.getByText("5s ago")).toBeInTheDocument();
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("hidden");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.getByText("5s ago")).toBeInTheDocument();
+  visibility.mockReturnValue("visible");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(screen.getByText("11s ago")).toBeInTheDocument();
+  visibility.mockRestore();
 });

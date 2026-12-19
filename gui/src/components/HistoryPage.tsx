@@ -1,44 +1,55 @@
-import EmptyState from "../ui/EmptyState";
+// Review history: every saved review, on the Automations page pattern. A
+// page header with New review and a ⋯ menu, a toolbar of status filters,
+// search and sort, then a quiet table. A row opens its report here; Compare
+// diffs two reports. The report and comparison views replace the list.
 import {
   readOptionalPreference,
   writeOptionalPreference,
 } from "../lib/optionalPreference";
-import { workStatus } from "../lib/workStatus";
-import { selectHistoryRuns } from "./history-page/selectors";
+import {
+  historyStatusCounts,
+  NO_HISTORY_FILTERS,
+  runDesign,
+  selectHistoryRuns,
+  type HistoryFilters,
+} from "./history-page/selectors";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import { MenuItem } from "../ui/Menu";
 import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import "../ui/page.css";
+import "./history-page/history.css";
 import {
   isRunning,
-  RUNNING_TITLE,
   fmtBytes,
-  hasReportedUsage,
-  fmtDuration,
-  fmtDate,
+  hasUsage,
+  runName,
 } from "./history-page/presentation";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
-import IconButton from "../ui/IconButton";
+import { Button, EmptyState, IconButton, Notice, Skeleton } from "../ui";
+import PageHeader from "../ui/PageHeader";
 import { Icon } from "../ui/icons";
-import WorkStatus from "../ui/WorkStatus";
 import { lazy, Suspense, useState, useEffect, useMemo } from "react";
-import { listedRunStatus } from "../lib/reportPresentation";
 import { router } from "../lib/router";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
 import { confirmDialog, notify } from "./DialogService";
 import ErrorBoundary from "./ErrorBoundary";
 import ReportWorkspace from "./ReportWorkspace";
 import useListScrollMemory from "./history-page/useListScrollMemory";
-import UsageDetails from "./history-page/UsageDetails";
 import ReviewHistoryTrash from "./history-page/ReviewHistoryTrash";
-import { useHistoryData } from "./history-page/useHistoryData";
+import { historyError, useHistoryData } from "./history-page/useHistoryData";
 import useRefreshWhenRunsFinish from "./history-page/useRefreshWhenRunsFinish";
+import HistoryToolbar from "./history-page/HistoryToolbar";
+import HistoryTable, { type RowResume } from "./history-page/HistoryTable";
+import CompareBar from "./history-page/CompareBar";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
 import ReportIssueLink from "./ReportIssueLink";
 
 const ComparePage = lazy(() => import("./ComparePage"));
+const USAGE_PREFERENCE = "pipeline.history.usage";
+const PAGE_SIZE = 25;
+const BLOCKED = "A report is already being generated";
 
 interface Props {
   onClose: () => void;
@@ -60,33 +71,30 @@ export default function HistoryPage({
   onRerun,
   runInProgress = false,
 }: Props) {
-  const [usageVisible, setUsageVisible] = useState(
-    () => readOptionalPreference("pipeline.history.usage") === "true",
+  // The Usage column is a saved view choice; a row's token breakdown opens
+  // from its ⋯ menu.
+  const [showUsage, setShowUsage] = useState(
+    () => readOptionalPreference(USAGE_PREFERENCE) === "true",
   );
-  const [usageOverrides, setUsageOverrides] = useState(
-    () => new Map<string, boolean>(),
-  );
-  const usageOpen = (id: string) => usageOverrides.get(id) ?? usageVisible;
-  const toggleUsage = (id: string) => {
-    setUsageOverrides((previous) => {
-      const next = new Map(previous);
+  const [usageRows, setUsageRows] = useState<ReadonlySet<string>>(new Set());
+  const toggleUsageRow = (id: string) =>
+    setUsageRows((previous) => {
+      const next = new Set(previous);
       if (next.has(id)) next.delete(id);
-      else next.set(id, !usageVisible);
+      else next.add(id);
       return next;
     });
-  };
-  const showAllUsage = (visible: boolean) => {
-    setUsageVisible(visible);
-    setUsageOverrides(new Map());
-    writeOptionalPreference("pipeline.history.usage", String(visible));
+  const toggleUsageColumn = () => {
+    setShowUsage(!showUsage);
+    writeOptionalPreference(USAGE_PREFERENCE, String(!showUsage));
   };
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [providerFilter, setProviderFilter] = useState("all");
-  const [profileFilter, setProfileFilter] = useState("all");
-  const [projectFilter, setProjectFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState("all");
+  const [filters, setFilters] = useState<HistoryFilters>(NO_HISTORY_FILTERS);
+  const setFilter = <K extends keyof HistoryFilters>(
+    key: K,
+    value: HistoryFilters[K],
+  ) => setFilters((current) => ({ ...current, [key]: value }));
+  const clearFilters = () => setFilters(NO_HISTORY_FILTERS);
   const [sortOrder, setSortOrder] = useState("newest");
   const [pageNumber, setPageNumber] = useState(1);
   const [openRunId, setOpenRunId] = useState<string | null>(
@@ -94,10 +102,8 @@ export default function HistoryPage({
   );
   const [openSourceSelection, setOpenSourceSelection] =
     useState<ArtifactSelectionTarget | null>(initialSourceSelection ?? null);
-  // Which run's metadata is being edited inline (title + tags).
+  // Which run's title and tags are being edited in its row.
   const [editing, setEditing] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editTags, setEditTags] = useState("");
   // Compare mode: pick two runs to diff.
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -147,16 +153,7 @@ export default function HistoryPage({
   // Rows stay on screen during a reload; only the first load replaces them.
   const showLoading = loading && runs.length === 0;
   const scroll = useListScrollMemory(
-    [
-      pageNumber,
-      filter,
-      statusFilter,
-      providerFilter,
-      profileFilter,
-      projectFilter,
-      dateFilter,
-      sortOrder,
-    ].join("\0"),
+    [pageNumber, JSON.stringify(filters), sortOrder].join("\0"),
     !comparing && !openRunId && !showLoading,
   );
 
@@ -186,22 +183,15 @@ export default function HistoryPage({
   const compareSelected = () => {
     if (compareIds.length !== 2) return;
     const [first, second] = compareIds;
-    const firstCreated = Date.parse(
-      runs.find((run) => run.run_id === first)?.created ?? "",
-    );
-    const secondCreated = Date.parse(
-      runs.find((run) => run.run_id === second)?.created ?? "",
-    );
+    const created = (id: string) =>
+      Date.parse(runs.find((run) => run.run_id === id)?.created ?? "");
     scroll.remember();
-    if (
-      Number.isFinite(firstCreated) &&
-      Number.isFinite(secondCreated) &&
-      firstCreated > secondCreated
-    ) {
-      setComparing([second, first]);
-    } else {
-      setComparing([first, second]);
-    }
+    const [a, b] = [created(first), created(second)];
+    setComparing(
+      Number.isFinite(a) && Number.isFinite(b) && a > b
+        ? [second, first]
+        : [first, second],
+    );
   };
 
   useEffect(() => {
@@ -214,7 +204,6 @@ export default function HistoryPage({
 
   useRefreshWhenRunsFinish(refresh);
 
-  const needle = filter.trim().toLowerCase();
   const providers = useMemo(
     () =>
       Array.from(
@@ -222,74 +211,57 @@ export default function HistoryPage({
       ).sort(),
     [runs],
   );
-  const profiles = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          runs.map((run) => run.profile_name || run.profile_id).filter(Boolean),
-        ),
-      ).sort(),
+  const designs = useMemo(
+    () => Array.from(new Set(runs.map(runDesign).filter(Boolean))).sort(),
     [runs],
   );
-  const visible = useMemo(
+  // Status counts follow every other filter, so each says what it would show.
+  const counts = useMemo(
     () =>
-      selectHistoryRuns({
-        runs,
-        needle,
-        dateFilter,
-        profileFilter,
-        projectFilter,
-        projects,
-        providerFilter,
-        sortOrder,
-        statusFilter,
-      }),
-    [
-      runs,
-      needle,
-      dateFilter,
-      profileFilter,
-      projectFilter,
-      projects,
-      providerFilter,
-      sortOrder,
-      statusFilter,
-    ],
+      historyStatusCounts(
+        selectHistoryRuns({
+          runs,
+          filters: { ...filters, status: "all" },
+          projects,
+          sortOrder,
+        }),
+      ),
+    [runs, filters, projects, sortOrder],
   );
-  const pageSize = 25;
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const visible = useMemo(
+    () => selectHistoryRuns({ runs, filters, projects, sortOrder }),
+    [runs, filters, projects, sortOrder],
+  );
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const pagedRuns = visible.slice(
-    (pageNumber - 1) * pageSize,
-    pageNumber * pageSize,
+    (pageNumber - 1) * PAGE_SIZE,
+    pageNumber * PAGE_SIZE,
   );
 
   useEffect(() => {
     setPageNumber(1);
-  }, [
-    dateFilter,
-    filter,
-    profileFilter,
-    projectFilter,
-    providerFilter,
-    sortOrder,
-    statusFilter,
-  ]);
+  }, [filters, sortOrder]);
 
   useEffect(() => {
     setPageNumber((page) => Math.min(page, pageCount));
   }, [pageCount]);
 
   const runMenu = useContextMenu<RunSummary>();
+  const resumeFor = (r: RunSummary): RowResume | undefined =>
+    onRerun && r.resumable
+      ? {
+          run: () => onRerun(r.run_id, true),
+          blocked: runInProgress ? BLOCKED : undefined,
+          description: `Continue from the last completed step with ${r.profile_name || "this review’s design"}.`,
+        }
+      : undefined;
   /** A report's actions, the same in its ⋯ menu and on right-click. A
    *  running review can't be opened, compared, resumed, regenerated, renamed
    *  or moved to Trash until it finishes. */
   const runActions = (r: RunSummary): RunMenuActions => {
     if (isRunning(r))
       return { inputPath: r.input_path || undefined, runId: r.run_id };
-    const design = r.profile_name || "this run's review design";
-    const blocked = runInProgress
-      ? "A report is already being generated"
-      : undefined;
+    const design = r.profile_name || "this review’s design";
     return {
       open: () => openRun(r.run_id),
       compare: () => {
@@ -300,54 +272,44 @@ export default function HistoryPage({
             : [...prev.slice(prev.length < 2 ? 0 : 1), r.run_id],
         );
       },
-      resume:
-        onRerun && r.resumable
-          ? {
-              run: () => onRerun(r.run_id, true),
-              blocked,
-              description: `Continue from the last completed step with ${design}`,
-            }
-          : undefined,
+      usage: hasUsage(r)
+        ? {
+            shown: usageRows.has(r.run_id),
+            toggle: () => toggleUsageRow(r.run_id),
+          }
+        : undefined,
+      resume: resumeFor(r),
       regenerate: onRerun
         ? {
             run: () => onRerun(r.run_id, false),
-            blocked,
+            blocked: runInProgress ? BLOCKED : undefined,
             description: `Run ${design} again using the saved document and its prepared text.`,
           }
         : undefined,
       inputPath: r.input_path || undefined,
       runId: r.run_id,
-      rename: () => startEdit(r),
+      rename: () => setEditing(r.run_id),
       trash: () => void deleteRun(r),
     };
   };
-  const startEdit = (r: RunSummary) => {
-    setEditing(r.run_id);
-    setEditTitle(r.title);
-    setEditTags(r.tags.join(", "));
-  };
 
-  const saveEdit = async (runId: string) => {
-    const tags = editTags
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
+  const saveEdit = async (runId: string, title: string, tags: string[]) => {
     try {
-      await reviewHistoryClient.updateMeta({ runId, title: editTitle, tags });
+      await reviewHistoryClient.updateMeta({ runId, title, tags });
       setEditing(null);
       void refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(historyError("save the title and tags", e));
     }
   };
 
   const deleteRun = async (r: RunSummary) => {
-    const label = r.title || r.input_name;
+    const label = runName(r);
     if (
       !(await confirmDialog(
-        `Move report “${label}” and all its artifacts to Trash? You can restore it for 30 days.`,
+        `“${label}” and all its files move to Trash. You can restore it for 30 days.`,
         {
-          title: "Move report to Trash",
+          title: `Move “${label}” to Trash?`,
           confirmLabel: "Move to Trash",
           destructive: true,
         },
@@ -362,7 +324,7 @@ export default function HistoryPage({
       if (trashOpen) void refreshTrash();
       void refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(historyError("move the report to Trash", e));
     }
   };
 
@@ -405,265 +367,68 @@ export default function HistoryPage({
     );
   }
 
-  const clearFilters = () => {
-    setFilter("");
-    setStatusFilter("all");
-    setProviderFilter("all");
-    setProfileFilter("all");
-    setProjectFilter("all");
-    setDateFilter("all");
-  };
-  const focusSearch = () =>
-    document
-      .querySelector<HTMLInputElement>('[aria-label="Filter report history"]')
-      ?.focus();
-  const filterSummary = [
-    filter && { label: `Search: ${filter}`, clear: () => setFilter("") },
-    statusFilter !== "all" && {
-      label: `Status: ${workStatus(statusFilter).label}`,
-      clear: () => setStatusFilter("all"),
-    },
-    providerFilter !== "all" && {
-      label: `Provider: ${providerFilter}`,
-      clear: () => setProviderFilter("all"),
-    },
-    profileFilter !== "all" && {
-      label: `Review design: ${profileFilter}`,
-      clear: () => setProfileFilter("all"),
-    },
-    projectFilter !== "all" && {
-      label: `Collection: ${projects.find((p) => p.id === projectFilter)?.name ?? projectFilter}`,
-      clear: () => setProjectFilter("all"),
-    },
-    dateFilter !== "all" && {
-      label: dateFilter === "365" ? "Last year" : `Last ${dateFilter} days`,
-      clear: () => setDateFilter("all"),
-    },
-  ].filter((item): item is { label: string; clear: () => void } =>
-    Boolean(item),
-  );
   // ── List view ──
   return (
     <div
       ref={scroll.listRef}
-      className="ui-layout-workspace h-full overflow-auto"
+      className="ui-page ui-page--index review-history-page h-full overflow-auto"
     >
-      <header className="ui-workspace-header space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="ui-workspace-title mr-auto">Review history</h1>
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="History actions"
-          >
-            <WorkspaceMenu label="History view options" text="View options">
+      <PageHeader
+        title="Review history"
+        description={
+          usage
+            ? `${usage.count} ${usage.count === 1 ? "review" : "reviews"} · ${fmtBytes(usage.bytes)} on disk`
+            : undefined
+        }
+        action={
+          <>
+            <Button
+              variant="primary"
+              onClick={() => void router.navigate({ page: "main" })}
+            >
+              New review
+            </Button>
+            <WorkspaceMenu label="More history actions">
+              <MenuItem onSelect={toggleUsageColumn}>
+                {showUsage ? "Hide usage" : "Show usage"}
+              </MenuItem>
               <MenuItem
-                checked={usageVisible}
-                onSelect={() => showAllUsage(!usageVisible)}
+                onSelect={() => void router.navigate({ page: "projects" })}
               >
-                Show usage details
+                Review collections
               </MenuItem>
-              <MenuItem onSelect={() => showAllUsage(false)}>
-                Reset view
+              <MenuItem onSelect={() => setTrashOpen((open) => !open)}>
+                {trashOpen ? "Hide Trash" : "Show Trash"}
               </MenuItem>
+              <MenuItem onSelect={() => void refresh()}>Refresh</MenuItem>
             </WorkspaceMenu>
-            <button
-              className="ui-button ui-button--sm"
-              onClick={() => void router.navigate({ page: "projects" })}
-            >
-              Collections
-            </button>
-            <button
-              className="ui-button ui-button--sm"
-              aria-expanded={trashOpen}
-              aria-controls="report-trash"
-              onClick={() => setTrashOpen((value) => !value)}
-            >
-              Trash{trashedRuns.length > 0 ? ` (${trashedRuns.length})` : ""}
-            </button>
-            <button
-              className="ui-button ui-button--sm"
-              onClick={() => void refresh()}
-            >
-              Refresh
-            </button>
             {showClose && (
               <IconButton label="Close report history" onClick={onClose}>
                 <Icon name="close" />
               </IconButton>
             )}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="search"
-            aria-label="Filter report history"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter by name, review design, tag…"
-            className="ui-input min-w-0 flex-[1_1_12rem]"
-          />
-          <button
-            type="button"
-            className="ui-button"
-            aria-expanded={filtersOpen}
-            aria-controls="review-history-filters"
-            onClick={() => setFiltersOpen((open) => !open)}
-          >
-            Filters
-            {filterSummary.length > 0 ? ` (${filterSummary.length})` : ""}
-          </button>
-          <button
-            onClick={() => {
-              setCompareMode((v) => !v);
-              setCompareIds([]);
-            }}
-            aria-pressed={compareMode}
-            className="ui-button aria-pressed:bg-sunken"
-            title="Select two reports to compare"
-          >
-            Compare
-          </button>
-          <select
-            aria-label="Sort reports"
-            value={sortOrder}
-            onChange={(event) => setSortOrder(event.target.value)}
-            className="max-w-full"
-          >
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="name">Name</option>
-          </select>
-          <span className="text-ui-meta text-ink-muted">
-            {visible.length} matching
-          </span>
-        </div>
-        {filterSummary.length > 0 && (
-          <ul
-            aria-label="Active filters"
-            className="flex flex-wrap gap-2 text-ui-meta text-ink-muted"
-          >
-            {filterSummary.map(({ label, clear }) => (
-              <li
-                key={label}
-                className="min-w-0 break-words rounded-ui-sm bg-sunken px-2 py-1"
-              >
-                <button
-                  aria-label={`Remove filter: ${label}`}
-                  onClick={() => {
-                    clear();
-                    focusSearch();
-                  }}
-                >
-                  {label} ×
-                </button>
-              </li>
-            ))}
-            <li>
-              <button
-                className="ui-button ui-button--quiet ui-button--sm"
-                onClick={() => {
-                  clearFilters();
-                  focusSearch();
-                }}
-              >
-                Clear filters
-              </button>
-            </li>
-          </ul>
-        )}
-        {usage && (
-          <p className="text-ui-meta text-ink-muted">
-            {usage.count} report{usage.count === 1 ? "" : "s"} ·{" "}
-            {fmtBytes(usage.bytes)} on disk
-          </p>
-        )}
-        <div
-          id="review-history-filters"
-          role="group"
-          aria-label="Review filters"
-          hidden={!filtersOpen}
-          className={
-            filtersOpen
-              ? "flex flex-wrap gap-2 rounded-ui-md bg-sunken p-3"
-              : undefined
-          }
-        >
-          <label>
-            <span className="sr-only">Status</span>
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-              className="max-w-full"
-            >
-              <option value="all">All statuses</option>
-              {[
-                "running",
-                "done",
-                "partial",
-                "failed",
-                "interrupted",
-                "cancelled",
-              ].map((status) => (
-                <option key={status} value={status}>
-                  {workStatus(status).label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <select
-            aria-label="Filter by provider"
-            value={providerFilter}
-            onChange={(event) => setProviderFilter(event.target.value)}
-            className="max-w-full"
-          >
-            <option value="all">All providers</option>
-            {providers.map((provider) => (
-              <option key={provider} value={provider}>
-                {provider}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by review design"
-            value={profileFilter}
-            onChange={(event) => setProfileFilter(event.target.value)}
-            className="max-w-full sm:max-w-56"
-          >
-            <option value="all">All review designs</option>
-            {profiles.map((profile) => (
-              <option key={profile} value={profile}>
-                {profile}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by review collection"
-            value={projectFilter}
-            onChange={(event) => setProjectFilter(event.target.value)}
-            className="max-w-full sm:max-w-56"
-          >
-            <option value="all">All review collections</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by date"
-            value={dateFilter}
-            onChange={(event) => setDateFilter(event.target.value)}
-            className="max-w-full"
-          >
-            <option value="all">Any date</option>
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="365">Last year</option>
-          </select>
-        </div>
-      </header>
+          </>
+        }
+      />
+      <HistoryToolbar
+        filters={filters}
+        setFilter={setFilter}
+        clearFilters={clearFilters}
+        counts={counts}
+        matching={visible.length}
+        filtersOpen={filtersOpen}
+        setFiltersOpen={setFiltersOpen}
+        compareMode={compareMode}
+        onToggleCompare={() => {
+          setCompareMode((value) => !value);
+          setCompareIds([]);
+        }}
+        sortOrder={sortOrder}
+        setSortOrder={setSortOrder}
+        providers={providers}
+        designs={designs}
+        projects={projects}
+      />
 
       {trashOpen && (
         <ReviewHistoryTrash
@@ -676,259 +441,78 @@ export default function HistoryPage({
       )}
 
       {compareMode && (
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-2 text-ui-label">
-          <span className="text-gray-500 dark:text-gray-400">
-            {compareIds.length === 0
-              ? "Select two reports to compare."
-              : `${compareIds.length} of 2 selected`}
-          </span>
-          {compareIds.map((id) => {
-            const selected = runs.find((r) => r.run_id === id);
-            return (
-              <span
-                key={id}
-                className="flex min-w-0 items-center gap-2 rounded border border-line px-2 py-1"
-              >
-                <span className="truncate">
-                  {selected?.title || selected?.input_name || id} ·{" "}
-                  {selected ? fmtDate(selected.created) : ""}
-                </span>
-                <IconButton
-                  label={`Remove ${selected?.title || selected?.input_name || id} from comparison`}
-                  onClick={() => toggleCompareId(id)}
-                >
-                  <Icon name="close" />
-                </IconButton>
-              </span>
-            );
-          })}
-          {compareIds.length === 2 && (
-            <span id="comparison-full" className="text-ui-meta text-ink-muted">
-              Remove a report to choose another.
-            </span>
-          )}
-          <button
-            className="ui-button ui-button--sm"
-            onClick={() => {
-              setCompareMode(false);
-              setCompareIds([]);
-            }}
-          >
-            Cancel comparison
-          </button>
-          <button
-            onClick={compareSelected}
-            disabled={compareIds.length !== 2}
-            className="ui-button ui-button--sm ui-button--primary ml-auto"
-          >
-            Compare selected
-          </button>
-        </div>
+        <CompareBar
+          runs={runs}
+          compareIds={compareIds}
+          onRemove={toggleCompareId}
+          onCancel={() => {
+            setCompareMode(false);
+            setCompareIds([]);
+          }}
+          onCompare={compareSelected}
+        />
       )}
 
       {error && (
-        <div
+        <Notice
+          tone="error"
           role="alert"
-          className="ui-notice ui-notice--error mx-4 mt-4 shrink-0"
+          className="mb-4"
+          onDismiss={() => setError(null)}
+          action={
+            error.retry && (
+              <Button size="sm" onClick={error.retry}>
+                Retry
+              </Button>
+            )
+          }
         >
-          {error}
+          <p>{error.text}</p>
           <ReportIssueLink />
-        </div>
+        </Notice>
       )}
-      <div className="p-4">
-        {showLoading ? (
-          <p className="text-gray-500 dark:text-gray-400 text-sm px-2">
-            Loading…
-          </p>
-        ) : visible.length === 0 ? (
-          <EmptyState
-            title={runs.length === 0 ? "No reports yet" : "No matching reports"}
-            description={
-              runs.length === 0
-                ? "Start a review to save its report here."
-                : "Change or clear the active filters."
-            }
-            action={
-              <button
-                className="ui-button"
-                onClick={() =>
-                  runs.length === 0
-                    ? void router.navigate({ page: "main" })
-                    : clearFilters()
-                }
-              >
-                {runs.length === 0 ? "New review" : "Clear filters"}
-              </button>
-            }
-          />
-        ) : (
-          <div className="space-y-2">
-            {pagedRuns.map((r) => (
-              <div
-                key={r.run_id}
-                className="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900 p-3 hover:border-gray-300 dark:hover:border-gray-700 transition-colors"
-                onContextMenu={
-                  editing === r.run_id ? undefined : runMenu.onContextMenu(r)
-                }
-              >
-                {editing === r.run_id ? (
-                  <div className="space-y-2">
-                    <input
-                      aria-label={`Title for ${r.input_name}`}
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder={r.input_name}
-                      className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                      autoFocus
-                    />
-                    <input
-                      aria-label={`Tags for ${r.title || r.input_name}`}
-                      value={editTags}
-                      onChange={(e) => setEditTags(e.target.value)}
-                      placeholder="tags, comma separated"
-                      className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") saveEdit(r.run_id);
-                        if (e.key === "Escape") setEditing(null);
-                      }}
-                    />
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => saveEdit(r.run_id)}
-                        className="ui-button ui-button--primary ui-button--sm"
-                      >
-                        Save
-                      </button>
-                      <button
-                        onClick={() => setEditing(null)}
-                        className="px-2 py-1 text-ui-label rounded border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-                    {compareMode && (
-                      <input
-                        type="checkbox"
-                        checked={compareIds.includes(r.run_id)}
-                        disabled={
-                          isRunning(r) ||
-                          (compareIds.length === 2 &&
-                            !compareIds.includes(r.run_id))
-                        }
-                        aria-describedby={
-                          compareIds.length === 2
-                            ? "comparison-full"
-                            : undefined
-                        }
-                        onChange={() => toggleCompareId(r.run_id)}
-                        className="mt-1 shrink-0"
-                        aria-label={`Select ${r.title || r.input_name} for comparison`}
-                        title={isRunning(r) ? RUNNING_TITLE : undefined}
-                      />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {isRunning(r) ? (
-                          <span className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                            {r.title || r.input_name}
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => openRun(r.run_id)}
-                            className="text-sm font-medium text-gray-900 dark:text-gray-100 hover:underline truncate"
-                            title="Open this report"
-                          >
-                            {r.title || r.input_name}
-                          </button>
-                        )}
-                        <WorkStatus state={listedRunStatus(r.status)} />
-                        {r.tags.slice(0, 2).map((t) => (
-                          <span
-                            key={t}
-                            className="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400"
-                          >
-                            {t}
-                          </span>
-                        ))}
-                        {r.tags.length > 2 && (
-                          <details className="text-ui-meta">
-                            <summary className="cursor-pointer">
-                              +{r.tags.length - 2} tags
-                            </summary>
-                            <p className="max-w-sm break-words">
-                              {r.tags.slice(2).join(", ")}
-                            </p>
-                          </details>
-                        )}
-                      </div>
-                      <div className="mt-1 text-xs text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span>{fmtDate(r.created)}</span>
-                        <span>{r.profile_name || r.profile_id}</span>
-                        <span>{fmtDuration(r.duration_secs)}</span>
-                        {r.failed_steps.length > 0 && (
-                          <span className="text-warning">
-                            {r.failed_steps.length} failed
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {(hasReportedUsage(r) ||
-                        (r.model_round_trips ?? 0) > 0) && (
-                        <button
-                          type="button"
-                          className="ui-button ui-button--sm ui-button--quiet gap-1"
-                          aria-label={`Usage for ${r.title || r.input_name}`}
-                          aria-expanded={usageOpen(r.run_id)}
-                          onClick={() => toggleUsage(r.run_id)}
-                        >
-                          Usage
-                          <Icon
-                            name="chevron-down"
-                            className={`h-3.5 w-3.5 ${usageOpen(r.run_id) ? "rotate-180" : ""}`}
-                          />
-                        </button>
-                      )}
-                      {/* A running review cannot be resumed, regenerated,
-                          renamed or moved to Trash until it finishes. */}
-                      {!isRunning(r) && onRerun && r.resumable && (
-                        <button
-                          onClick={() => onRerun(r.run_id, true)}
-                          disabled={runInProgress}
-                          className="ui-button ui-button--sm ui-button--quiet text-warning"
-                          title={
-                            runInProgress
-                              ? "A report is already being generated"
-                              : `Continue from the last completed step with ${r.profile_name || "this run's review design"}`
-                          }
-                        >
-                          Resume
-                        </button>
-                      )}
-                      {!isRunning(r) && (
-                        <WorkspaceMenu
-                          label={`More actions for ${r.title || r.input_name}`}
-                        >
-                          <RunMenuItems actions={runActions(r)} />
-                        </WorkspaceMenu>
-                      )}
-                    </div>
-                    {usageOpen(r.run_id) && <UsageDetails run={r} />}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      {showLoading ? (
+        <Skeleton label="Loading review history…" lines={6} />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title={runs.length === 0 ? "No reviews yet." : "No matches."}
+          description={
+            runs.length === 0
+              ? "Start a review to save its report here."
+              : undefined
+          }
+          action={
+            runs.length === 0 ? (
+              <Button onClick={() => void router.navigate({ page: "main" })}>
+                New review
+              </Button>
+            ) : (
+              <Button onClick={clearFilters}>Clear filters</Button>
+            )
+          }
+        />
+      ) : (
+        <HistoryTable
+          runs={pagedRuns}
+          compareMode={compareMode}
+          compareIds={compareIds}
+          onToggleCompare={toggleCompareId}
+          showUsage={showUsage}
+          usageOpen={(id) => usageRows.has(id)}
+          onOpen={openRun}
+          actions={runActions}
+          resume={resumeFor}
+          onContextMenu={runMenu.onContextMenu}
+          editing={editing}
+          onSaveEdit={(runId, title, tags) => void saveEdit(runId, title, tags)}
+          onCancelEdit={() => setEditing(null)}
+        />
+      )}
       <ContextMenu
         menu={runMenu}
         label={
           runMenu.target
-            ? `Actions for ${runMenu.target.title || runMenu.target.input_name}`
+            ? `Actions for ${runName(runMenu.target)}`
             : "Report actions"
         }
       >
@@ -936,28 +520,25 @@ export default function HistoryPage({
           <RunMenuItems actions={runActions(runMenu.target)} />
         )}
       </ContextMenu>
-      {!loading && visible.length > pageSize && (
-        <nav
-          aria-label="Review history pages"
-          className="flex shrink-0 items-center justify-center gap-3 border-t border-gray-200 px-4 py-2 text-xs dark:border-gray-800"
-        >
-          <button
+      {!loading && visible.length > PAGE_SIZE && (
+        <nav aria-label="Review history pages" className="review-history-pages">
+          <Button
+            size="sm"
             disabled={pageNumber === 1}
             onClick={() => setPageNumber((page) => page - 1)}
-            className="rounded border border-gray-300 px-2 py-1 disabled:opacity-40 dark:border-gray-700"
           >
             Previous
-          </button>
+          </Button>
           <span>
             Page {pageNumber} of {pageCount}
           </span>
-          <button
+          <Button
+            size="sm"
             disabled={pageNumber === pageCount}
             onClick={() => setPageNumber((page) => page + 1)}
-            className="rounded border border-gray-300 px-2 py-1 disabled:opacity-40 dark:border-gray-700"
           >
             Next
-          </button>
+          </Button>
         </nav>
       )}
     </div>

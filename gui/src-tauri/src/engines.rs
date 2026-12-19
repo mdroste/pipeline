@@ -293,14 +293,14 @@ fn standalone_python(root: &Path) -> PathBuf {
 
 fn full_parser_support_for(os: &str, arch: &str) -> Result<(), String> {
     if os == "macos" && arch == "x86_64" {
-        return Err("PaddleOCR-VL Full Parser doesn't run on Intel Macs.".to_string());
+        return Err("The Full Parser doesn't run on Intel Macs.".to_string());
     }
     match (os, arch) {
         ("macos", "aarch64")
         | ("windows", "x86_64")
         | ("linux", "x86_64")
         | ("linux", "aarch64") => Ok(()),
-        _ => Err("PaddleOCR-VL Full Parser isn't available for this computer.".to_string()),
+        _ => Err("The Full Parser isn't available for this computer.".to_string()),
     }
 }
 
@@ -330,8 +330,10 @@ const PADDLE_RECOGNITION_COMPONENT: EngineSpec = EngineSpec {
 pub const ENGINES: &[EngineSpec] = &[
     EngineSpec {
         id: "paddleocr-vl-parser",
-        label: "PaddleOCR-VL Full Parser",
-        description: "Reads PDFs on this computer. On supported Windows computers, graphics card recognition is set up automatically unless you turn it off (up to 2 GB extra).",
+        // Researchers know it by this name everywhere in the app; the
+        // description names the PaddleOCR-VL model it runs.
+        label: "Full Parser",
+        description: "Uses PaddleOCR-VL 1.8 to read PDFs on this computer, keeping equations, tables, and reading order. On supported Windows computers, graphics card recognition is set up automatically unless you turn it off (up to 2 GB extra).",
         est_download_mb: 2900,
         est_disk_mb: 3800,
     },

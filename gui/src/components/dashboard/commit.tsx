@@ -16,7 +16,6 @@ export function Commit({
     <div className="dash-commit">
       <Row
         title={commit.subject || commit.sha.slice(0, 8)}
-        icon="history"
         meta={[
           projects.map((p) => p.name).join(", "),
           commit.author,

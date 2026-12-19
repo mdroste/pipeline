@@ -60,10 +60,6 @@ export default function ConversationTabs({
       : undefined,
     (id) => tabs.find((tab) => tab.id === id)?.title ?? id,
   );
-  const hint = desk
-    ? "Drag to reorder, or off the tabs to move the conversation"
-    : "Drag to reorder";
-
   const menu = useContextMenu<string>();
   const close = useRef(onClose);
   close.current = onClose;
@@ -161,7 +157,8 @@ export default function ConversationTabs({
               aria-controls={undefined}
               disabled={disabled && !selected}
               className="file-tab-name"
-              title={`${tab.title} · ${hint} · Delete to close`}
+              // The full title, for a name the tab cuts short.
+              title={tab.title}
               aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown Delete"
               onPointerDown={(event) => reorder.onPointerDown(tab.id, event)}
               onContextMenu={menu.onContextMenu(tab.id)}
@@ -185,6 +182,9 @@ export default function ConversationTabs({
                 <span className="workspace-tab-working" aria-hidden="true" />
               )}
               <span className="file-tab-label">{tab.title}</span>
+              {(selected ? working : running?.has(tab.id)) && (
+                <span className="sr-only">, responding</span>
+              )}
             </button>
             <button
               type="button"
@@ -194,7 +194,7 @@ export default function ConversationTabs({
               disabled={disabled}
               onClick={() => onClose(tab.id)}
             >
-              <Icon name="close" className="h-3 w-3" />
+              <Icon name="close" className="h-3.5 w-3.5" />
             </button>
           </div>
         );

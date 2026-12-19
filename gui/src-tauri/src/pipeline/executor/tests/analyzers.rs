@@ -200,6 +200,7 @@ async fn run_check(
             steps: &[],
         },
         &[],
+        &OutputBudget::fresh(),
     )
     .await
 }
@@ -335,4 +336,43 @@ async fn a_sequential_step_whose_artifacts_cannot_be_staged_fails_alone() {
         result.failed_steps[0].error
     );
     pass_position(&events, "synthesis", "error");
+}
+
+#[tokio::test]
+async fn an_analyzer_over_the_run_output_limit_fails_only_that_check() {
+    let package = tempfile::tempdir().unwrap();
+    std::fs::write(package.path().join("main.do"), "use \"data.dta\"\n").unwrap();
+    let step = analyzer("package", Phase::Parallel, "replication_static");
+    let recorder = Arc::new(RecordingEvents::default());
+    let bus: crate::emit::EventBus = recorder.clone();
+    let inputs = super::super::analyzer_step::AnalyzerInputs {
+        document_bundle_path: "",
+        paper_text_path: "",
+        source_path: package.path().to_str().unwrap(),
+        crossref_api: "",
+        extra_input_sources: &Default::default(),
+        steps: &[],
+    };
+    let full = OutputBudget::used(crate::safety::MAX_RUN_OUTPUT_BYTES);
+    let failure = super::super::analyzer_step::analyzer_result(&bus, &step, &inputs, &[], &full)
+        .await
+        .expect("an output over the limit does not end the Review")
+        .unwrap_err();
+    assert!(failure.error.contains("safety limit"), "{}", failure.error);
+    assert_eq!(failure.phase, "parallel");
+    assert!(recorder.0.lock().unwrap().iter().any(|(event, payload)| {
+        event == "pipeline:pass" && payload["name"] == "package" && payload["status"] == "error"
+    }));
+
+    let output = super::super::analyzer_step::analyzer_result(
+        &bus,
+        &step,
+        &inputs,
+        &[],
+        &OutputBudget::fresh(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(output.provider, "pipeline");
 }

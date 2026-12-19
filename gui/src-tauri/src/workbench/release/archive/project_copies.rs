@@ -370,7 +370,7 @@ pub(super) fn install(
             }
         }
     }
-    fs::rename(temp.path(), &destination).map_err(err)?;
+    crate::safety::rename_retrying(temp.path(), &destination).map_err(err)?;
     let installed = Installed(Some(destination));
     for copy in copies {
         let root = store.root_path().join(copy.relative_root());

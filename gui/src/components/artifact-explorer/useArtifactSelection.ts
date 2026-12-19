@@ -18,9 +18,10 @@ export default function useArtifactSelection({
   deferInitialArtifact = false,
   preload = null,
   selectionRequest = null,
+  compact = false,
 }: Pick<
   ArtifactExplorerProps,
-  "runId" | "deferInitialArtifact" | "preload" | "selectionRequest"
+  "runId" | "deferInitialArtifact" | "preload" | "selectionRequest" | "compact"
 >) {
   const [fileTab, setFileTab] = useState<FileLocation | null>(null);
   const [manifest, setManifest] = useState<RunManifest | null>(null);
@@ -36,6 +37,12 @@ export default function useArtifactSelection({
   // Why the last selection request opened nothing, such as a cited page with
   // no saved image.
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  // The quotation the last request cited, for the file it opened.
+  const [requestedQuote, setRequestedQuote] = useState<{
+    key: number;
+    selection: string;
+    quote: string;
+  } | null>(null);
   // A selection request is consumed once per key and manifest. Without this
   // every later navigation re-applied it, bouncing the user back to the
   // requested artifact.
@@ -54,6 +61,7 @@ export default function useArtifactSelection({
     setContent(null);
     setLoadError(null);
     setSelectionNotice(null);
+    setRequestedQuote(null);
     const request =
       preload?.runId === runId
         ? preload.manifest.catch(() => artifactClient.manifest(runId))
@@ -179,6 +187,7 @@ export default function useArtifactSelection({
       }
     }
     if (!next) {
+      setRequestedQuote(null);
       setSelectionNotice(
         selectionRequest.page
           ? `Page ${selectionRequest.page} has no saved image.`
@@ -186,10 +195,19 @@ export default function useArtifactSelection({
       );
       return;
     }
+    const quote = selectionRequest.quote?.trim() ?? "";
+    setRequestedQuote(
+      quote ? { key: selectionRequest.key, selection: next, quote } : null,
+    );
+    // A quoted Markdown file opens in the preview, which can mark the quote;
+    // its source view cannot. A compact pane has no file tabs.
+    const marksQuote = !!quote && /\.(?:md|markdown)$/i.test(next);
     // Open file tabs cover the preview, so a target they do not show closes
     // them.
     setFileTab(
-      selectionRequest.relPath &&
+      !compact &&
+        !marksQuote &&
+        selectionRequest.relPath &&
         (selectionRequest.line ||
           selectionRequest.fragment ||
           next.endsWith(".pdf"))
@@ -203,7 +221,7 @@ export default function useArtifactSelection({
     );
     setNavigationOpen(true);
     selectArtifact(next);
-  }, [manifest, selectArtifact, selectionRequest]);
+  }, [compact, manifest, selectArtifact, selectionRequest]);
   const goBack = useCallback(() => {
     const previous = selectionHistory[selectionHistory.length - 1];
     if (!previous) return;
@@ -247,5 +265,6 @@ export default function useArtifactSelection({
     selectArtifact,
     goBack,
     entry,
+    quote: requestedQuote?.selection === selected ? requestedQuote : null,
   };
 }

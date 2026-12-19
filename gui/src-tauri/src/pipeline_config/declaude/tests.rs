@@ -191,6 +191,7 @@ fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidat
         step_label: "Report".into(),
         phase: "sequential".into(),
         error: "Verification failed".into(),
+        ..Default::default()
     });
     assert!(report.final_output().is_none());
     let rendered = crate::output::render_markdown(

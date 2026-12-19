@@ -1,4 +1,3 @@
-import { Icon } from "../ui/icons";
 import { useId } from "react";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import type { DepsReport } from "../lib/settingsTypes";
@@ -9,7 +8,9 @@ import {
   systemDependenciesReady,
 } from "../lib/dependencyReadiness";
 import useModalDialog from "../hooks/useModalDialog";
-import { Button, Skeleton, Spinner } from "../ui";
+import { Button, Notice, Skeleton, Spinner } from "../ui";
+import { dependencyConnectionState } from "../lib/connectionStatus";
+import ConnectionPill, { StatusPill } from "./settings/ConnectionPill";
 import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
@@ -25,8 +26,6 @@ interface Props {
 }
 
 type Dependency = DepsReport["deps"][number];
-type DependencyGroup = "models" | "pdf";
-type StatusTone = "success" | "warning" | "danger" | "neutral";
 
 const BUNDLED_PDF_DEPENDENCIES = new Set(["pdftoppm", "pdftotext"]);
 
@@ -36,35 +35,13 @@ const HIDDEN_DEPENDENCIES = new Set([
   ...BUNDLED_PDF_DEPENDENCIES,
 ]);
 
-const TONE_STYLES: Record<
-  StatusTone,
-  { row: string; icon: string; badge: string; text: string }
-> = {
-  success: {
-    row: "bg-gray-50/70 dark:bg-neutral-800/30",
-    icon: "bg-success-soft text-success",
-    badge: "bg-success-soft text-success",
-    text: "text-success",
-  },
-  warning: {
-    row: "bg-warning-soft",
-    icon: "bg-warning-soft text-warning",
-    badge: "bg-warning-soft text-warning",
-    text: "text-warning",
-  },
-  danger: {
-    row: "bg-danger-soft",
-    icon: "bg-danger-soft text-danger",
-    badge: "bg-danger-soft text-danger",
-    text: "text-danger",
-  },
-  neutral: {
-    row: "bg-gray-50/80 dark:bg-gray-800/45",
-    icon: "bg-gray-200/70 text-gray-500 dark:bg-gray-800 dark:text-gray-400",
-    badge: "bg-gray-200/70 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
-    text: "text-gray-500 dark:text-gray-400",
-  },
+/** Names researchers see; the report's names stay identifiers. */
+const DEPENDENCY_LABELS: Record<string, string> = {
+  "PaddleOCR-VL Full Parser": "Full Parser",
 };
+const FULL_PARSER = "PaddleOCR-VL Full Parser";
+const dependencyLabel = (dep: Dependency) =>
+  DEPENDENCY_LABELS[dep.name] ?? dep.name;
 
 // API-mode providers report "direct API" in place of a CLI version.
 const usesApiKey = (dep: Dependency) => dep.version === "direct API";
@@ -79,58 +56,31 @@ const openSetupGuide = (
   });
 };
 
-const missingDependencyLabel = (dep: Dependency) => {
-  if (dep.required && /paddleocr-vl/i.test(dep.name)) {
-    return "highly recommended";
-  }
-  return dep.required ? "required" : "optional";
-};
+/** A PDF tool's state, in the same pill as a model connection. The Full
+ * Parser is required only when a review was set to use it. */
+const pdfToolStatus = (dep: Dependency) =>
+  dependencyAvailable(dep)
+    ? ({ tone: "ok", label: "Installed" } as const)
+    : dep.required
+      ? ({ tone: "error", label: "Required" } as const)
+      : dep.name === FULL_PARSER
+        ? ({ tone: "idle", label: "Recommended" } as const)
+        : ({ tone: "idle", label: "Optional" } as const);
 
-/** Version and path stay available as a tooltip for troubleshooting. */
+/** How a provider connects, its version and path stay available as a
+ * tooltip for troubleshooting. */
 const diagnostics = (dep: Dependency) =>
-  [dep.version !== "direct API" && dep.version, dep.path]
+  [
+    isProviderDependency(dep) &&
+      dep.name !== "Local LLM server" &&
+      (usesApiKey(dep) ? "API key" : "Subscription"),
+    !usesApiKey(dep) && dep.version,
+    dep.path,
+  ]
     .filter(Boolean)
     .join(" · ") || undefined;
 
-function dependencyTone(dep: Dependency, group: DependencyGroup): StatusTone {
-  if (dependencyAvailable(dep)) return "success";
-  if (group === "models") return dep.required ? "danger" : "neutral";
-  return dep.required ? "danger" : "warning";
-}
-
-function StatusIcon({ tone }: { tone: StatusTone }) {
-  const styles = TONE_STYLES[tone];
-  return (
-    <span
-      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${styles.icon}`}
-    >
-      {tone === "success" ? (
-        <Icon name="check" className="h-3 w-3" />
-      ) : tone === "danger" ? (
-        <Icon name="close" className="h-3 w-3" />
-      ) : tone === "warning" ? (
-        <Icon name="warning" className="h-3 w-3" />
-      ) : (
-        <Icon name="minus" className="h-3 w-3" />
-      )}
-    </span>
-  );
-}
-
-function providerStatus(dep: Dependency) {
-  const local = dep.name === "Local LLM server";
-  if (dependencyAvailable(dep)) {
-    return local ? "Running" : usesApiKey(dep) ? "API key" : "Subscription";
-  }
-  if (usesApiKey(dep)) return "No API key";
-  if (dep.cli_auth_status === "signed_out") return "Not signed in";
-  if (dep.cli_auth_status === "unknown") return "Sign-in not verified";
-  if (local) return "Not running";
-  return dep.found ? "Not connected" : "Not set up";
-}
-
-const linkClass =
-  "font-medium underline underline-offset-2 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:hover:text-gray-100";
+const linkClass = "font-medium underline underline-offset-2 hover:text-ink";
 
 function DependencyHint({
   dep,
@@ -141,13 +91,15 @@ function DependencyHint({
 }) {
   const pdfSettingsLabel = "Settings → Reviews → PDF extraction";
   // Older dependency reports use the previous Settings navigation labels.
-  const hint = dep.hint.replace(
-    /Settings → (?:(?:Reviews|Workflows) → )?PDF extraction/gi,
-    pdfSettingsLabel,
-  );
+  const hint = dep.hint
+    .replace(
+      /Settings → (?:(?:Reviews|Workflows) → )?PDF extraction/gi,
+      pdfSettingsLabel,
+    )
+    .replace(/PaddleOCR-VL Full Parser/g, "the Full Parser");
   const pdfSettingsIndex = hint.indexOf(pdfSettingsLabel);
   const linksToPdfSettings =
-    /paddleocr-vl/i.test(dep.name) &&
+    dep.name === FULL_PARSER &&
     pdfSettingsIndex >= 0 &&
     Boolean(onOpenPdfSettings);
 
@@ -189,21 +141,15 @@ function DependencyHint({
 }
 
 function ProviderTile({ dep }: { dep: Dependency }) {
-  const tone = dependencyTone(dep, "models");
   return (
     <li
       title={diagnostics(dep)}
-      className={`flex items-center gap-2.5 rounded-lg px-3 py-2 ${TONE_STYLES[tone].row}`}
+      className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-ui-md border border-line px-3 py-2"
     >
-      <StatusIcon tone={tone} />
-      <div className="min-w-0">
-        <p className="text-sm font-medium leading-5 text-gray-900 dark:text-gray-100">
-          {PROVIDER_LABELS[dep.name]}
-        </p>
-        <p className={`truncate text-xs leading-4 ${TONE_STYLES[tone].text}`}>
-          {providerStatus(dep)}
-        </p>
-      </div>
+      <span className="text-ui-label font-medium text-ink">
+        {PROVIDER_LABELS[dep.name]}
+      </span>
+      <ConnectionPill state={dependencyConnectionState(dep)} />
     </li>
   );
 }
@@ -216,32 +162,19 @@ function DependencyRow({
   onOpenPdfSettings?: () => void;
 }) {
   const available = dependencyAvailable(dep);
-  const tone = dependencyTone(dep, "pdf");
-  const styles = TONE_STYLES[tone];
+  const status = pdfToolStatus(dep);
 
   return (
-    <div
-      title={diagnostics(dep)}
-      className={`flex items-start gap-3 px-3 py-2.5 text-sm ${styles.row}`}
-    >
-      <StatusIcon tone={tone} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-medium text-gray-900 dark:text-gray-100">
-            {dep.name}
-          </span>
-          <span
-            className={`rounded-full px-2 py-0.5 text-ui-meta font-medium leading-4 ${styles.badge}`}
-          >
-            {available ? "installed" : missingDependencyLabel(dep)}
-          </span>
-        </div>
-        {dep.hint && !available && (
-          <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-300">
-            <DependencyHint dep={dep} onOpenPdfSettings={onOpenPdfSettings} />
-          </p>
-        )}
+    <div title={diagnostics(dep)} className="px-3 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium text-ink">{dependencyLabel(dep)}</span>
+        <StatusPill tone={status.tone} label={status.label} />
       </div>
+      {dep.hint && !available && (
+        <p className="mt-1 text-xs leading-5 text-ink-muted">
+          <DependencyHint dep={dep} onOpenPdfSettings={onOpenPdfSettings} />
+        </p>
+      )}
     </div>
   );
 }
@@ -253,13 +186,12 @@ function SectionStatus({
   ready: boolean;
   checking: boolean;
 }) {
-  const tone = checking ? "neutral" : ready ? "success" : "danger";
-  return (
-    <span
-      className={`shrink-0 rounded-full px-2.5 py-1 text-ui-meta font-semibold ${TONE_STYLES[tone].badge}`}
-    >
-      {checking ? "Checking" : ready ? "Ready" : "Needs attention"}
-    </span>
+  return checking ? (
+    <StatusPill tone="idle" label="Checking" className="shrink-0" />
+  ) : ready ? (
+    <StatusPill tone="ok" label="Ready" className="shrink-0" />
+  ) : (
+    <StatusPill tone="error" label="Needs attention" className="shrink-0" />
   );
 }
 
@@ -336,10 +268,31 @@ export default function DepsCheck({
             ? "Required PDF parsing tools are missing."
             : "Pipeline is not ready to run a review.";
 
+  const parserMissing = pdfDeps.some(
+    (dep) =>
+      dep.name === FULL_PARSER && dep.required && !dependencyAvailable(dep),
+  );
+  const fix =
+    !hasBlockers || checking
+      ? null
+      : !modelAccessReady && onOpenModels
+        ? {
+            label: "Open model settings",
+            run: () =>
+              onOpenModels(
+                missingProvider
+                  ? providerTargets[missingProvider.name]
+                  : undefined,
+              ),
+          }
+        : parserMissing && onOpenPdfSettings
+          ? { label: "Install Full Parser", run: onOpenPdfSettings }
+          : null;
+
   return (
     <div
       data-testid="dependencies-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
+      className="fixed inset-0 z-ui-dialog flex items-center justify-center bg-scrim p-4"
     >
       <div
         ref={dialogRef}
@@ -350,20 +303,14 @@ export default function DepsCheck({
         tabIndex={-1}
         className="ui-overlay-frame max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-y-auto p-5"
       >
-        <h2
-          id={titleId}
-          className="text-xl font-semibold tracking-tight text-ink"
-        >
-          Dependencies
+        <h2 id={titleId} className="text-ui-title font-semibold text-ink">
+          {system ? "Setup check" : "Ready to review?"}
         </h2>
-        <p
-          id={descriptionId}
-          className="mt-1 text-sm text-gray-600 dark:text-gray-300"
-        >
+        <p id={descriptionId} className="mt-1 text-sm text-ink-muted">
           {checking ? (
-            <Spinner inline label="Checking dependencies…" />
+            <Spinner inline label="Checking setup…" />
           ) : failed ? (
-            "Could not finish checking setup."
+            "Couldn’t finish checking setup."
           ) : hasBlockers ? (
             system ? (
               "Complete the highlighted setup to get started."
@@ -376,13 +323,21 @@ export default function DepsCheck({
         </p>
 
         {failed ? (
-          <p
+          <Notice
+            tone="error"
             role="alert"
-            className="mt-5 rounded-xl bg-danger-soft px-3.5 py-3 text-sm [overflow-wrap:anywhere] text-danger"
+            className="mt-5 [overflow-wrap:anywhere]"
+            action={
+              onRetry && (
+                <Button size="sm" onClick={onRetry}>
+                  Retry
+                </Button>
+              )
+            }
           >
             {error}
             <ReportIssueLink />
-          </p>
+          </Notice>
         ) : (
           <div className="mt-5 space-y-4">
             <section
@@ -390,15 +345,15 @@ export default function DepsCheck({
               aria-busy={checking}
               className="overflow-hidden rounded-ui-md border border-line"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-gray-200 bg-gray-50/80 px-3.5 py-3 dark:border-gray-700 dark:bg-gray-800/60">
+              <div className="flex items-start justify-between gap-4 border-b border-line bg-sunken px-3.5 py-3">
                 <div>
                   <h3
                     id={modelsTitleId}
-                    className="text-sm font-semibold text-gray-900 dark:text-gray-100"
+                    className="text-sm font-semibold text-ink"
                   >
                     Model access
                   </h3>
-                  <p className="mt-0.5 text-xs leading-5 text-gray-600 dark:text-gray-300">
+                  <p className="mt-0.5 text-xs leading-5 text-ink-muted">
                     {system
                       ? "One connected provider is enough to get started."
                       : "Each provider this review uses needs a subscription or API key."}
@@ -421,11 +376,11 @@ export default function DepsCheck({
                   return (
                     <p
                       key={dep.name}
-                      className="mt-2 text-xs leading-5 text-gray-600 dark:text-gray-300"
+                      className="mt-2 text-xs leading-5 text-ink-muted"
                     >
                       {!dep.hint.includes(label) && (
                         <>
-                          <span className="font-medium text-gray-900 dark:text-gray-100">
+                          <span className="font-medium text-ink">
                             {label}:
                           </span>{" "}
                         </>
@@ -434,20 +389,6 @@ export default function DepsCheck({
                     </p>
                   );
                 })}
-                {onOpenModels && !modelAccessReady && !checking && (
-                  <Button
-                    className="mt-3"
-                    onClick={() =>
-                      onOpenModels(
-                        missingProvider
-                          ? providerTargets[missingProvider.name]
-                          : undefined,
-                      )
-                    }
-                  >
-                    Open Models
-                  </Button>
-                )}
               </div>
             </section>
 
@@ -456,22 +397,22 @@ export default function DepsCheck({
               aria-busy={checking}
               className="overflow-hidden rounded-ui-md border border-line"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-gray-200 bg-gray-50/80 px-3.5 py-3 dark:border-gray-700 dark:bg-gray-800/60">
+              <div className="flex items-start justify-between gap-4 border-b border-line bg-sunken px-3.5 py-3">
                 <div>
                   <h3
                     id={pdfTitleId}
-                    className="text-sm font-semibold text-gray-900 dark:text-gray-100"
+                    className="text-sm font-semibold text-ink"
                   >
                     PDF parsing
                   </h3>
-                  <p className="mt-0.5 text-xs leading-5 text-gray-600 dark:text-gray-300">
+                  <p className="mt-0.5 text-xs leading-5 text-ink-muted">
                     Tools for reading PDF inputs.
                   </p>
                 </div>
                 <SectionStatus ready={pdfReady} checking={checking} />
               </div>
               {report ? (
-                <div className="divide-y divide-gray-200/80 dark:divide-gray-700/80">
+                <div className="divide-y divide-line">
                   {pdfDeps.filter(visible).map((dep) => (
                     <DependencyRow
                       key={dep.name}
@@ -491,20 +432,25 @@ export default function DepsCheck({
           </div>
         )}
 
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-800">
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
           {hasBlockers && !checking && (
             <p className="mr-auto text-sm text-danger">{blockerMessage}</p>
           )}
-          {failed && onRetry && <Button onClick={onRetry}>Try again</Button>}
-          <button
-            type="button"
+          {/* When something blocks the review, the way to fix it is the main
+              button and walking away is the quiet one. */}
+          <Button
             onClick={onDismiss}
             data-testid="dependencies-dismiss"
-            data-autofocus
-            className="ui-button ui-button--primary"
+            data-autofocus={fix ? undefined : true}
+            variant={fix ? "default" : "primary"}
           >
-            {hasBlockers ? "Dismiss" : "Close"}
-          </button>
+            {fix ? "Not now" : "Close"}
+          </Button>
+          {fix && (
+            <Button variant="primary" data-autofocus onClick={fix.run}>
+              {fix.label}
+            </Button>
+          )}
         </div>
       </div>
     </div>

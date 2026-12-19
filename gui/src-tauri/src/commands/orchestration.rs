@@ -1,4 +1,6 @@
 //! Workflow-owned adapter for durable cross-mode tasks. No Workspace runtime state.
+//! A prepared Review keeps no keys: dispatch binds this device's keys with the
+//! same rule as a queued re-run, so a local key never reaches another address.
 use super::*;
 mod pins;
 #[cfg(test)]
@@ -158,12 +160,28 @@ fn recovered_value(
         "extracted_text": extracted_text,
     }))
 }
+/// The local server's address changed after the Review was prepared, so its
+/// current key cannot be sent to the address the Review would use.
+fn local_server_changed(refreshable: bool) -> String {
+    let remedy = if refreshable {
+        "Choose Use current conversation settings on the Scheduled tab, then stop this run so the next one can start."
+    } else {
+        "Set up this automation again to use the current server."
+    };
+    format!("The local model server address changed after this automation was prepared, so its key was not sent. {remedy}")
+}
+
+/// Runs a Review an automation prepared. `refreshable` says whether the run
+/// belongs to a schedule with a conversation, where **Use current conversation
+/// settings** prepares its Reviews again.
+#[allow(clippy::too_many_arguments)]
 pub async fn execute(
     operation: String,
     pinned: PinnedReview,
     input: String,
     interpretation: String,
     variables: std::collections::BTreeMap<String, String>,
+    refreshable: bool,
     bus: crate::emit::EventBus,
     stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Value, String> {
@@ -198,10 +216,13 @@ pub async fn execute(
     }
     let current = crate::settings::load_persisted_required()?;
     let mut settings = pinned.settings;
-    settings.anthropic_api_key = current.anthropic_api_key;
-    settings.openai_api_key = current.openai_api_key;
-    settings.google_api_key = current.google_api_key;
-    settings.local_api_key = current.local_api_key;
+    let extra = std::collections::HashMap::new();
+    // Before the dependency check below, which already sends the local key.
+    // It probes the local server only when this Review can call it.
+    let uses_local =
+        super::rerun::uses_local_server(&settings, &document.config, Some(&input), Some(&extra));
+    super::rerun::bind_device_credentials(&mut settings, &current, uses_local)
+        .map_err(|super::rerun::LocalServerChanged| local_server_changed(refreshable))?;
     let fingerprint = stable_snapshot_fingerprint(&settings_for_snapshot_fingerprint(&settings))
         .map_err(|e| e.to_string())?;
     let snapshot = RunSnapshot {
@@ -220,7 +241,6 @@ pub async fn execute(
         agent_overrides: None,
     };
     let vars = variables.into_iter().collect();
-    let extra = std::collections::HashMap::new();
     validate_runtime_bindings(&snapshot.config, &vars, &extra, true)?;
     validate_primary_input_selection(&snapshot.config, Some(&input), Some(&interpretation))?;
     let dependencies = check_snapshot_dependencies(&snapshot, false, Some(&input), &extra).await?;

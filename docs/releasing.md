@@ -211,8 +211,8 @@ Before you publish, test the candidate by hand:
   previous release with existing data, WebView2 setup on Windows, the
   AppImage on a Linux machine with FUSE 2, and that macOS accepts the
   signature and notarization.
-- Update from the previous release on each platform. Choose **Install update**,
-  then **Restart now**, and check that the new version opens with its data. On
+- Update from the previous release on each platform. Choose **Install version**
+  with the new number, then **Restart now**, and check that the new version opens with its data. On
   macOS, repeat this from an account that isn't an administrator. On Windows,
   check that the installer shows only its progress and reopens Pipeline.
 - On macOS, open the disk image in light and dark mode. It should open without
@@ -369,7 +369,7 @@ Each build signs a package for Pipeline's updater: an app archive on macOS, and
 the installer itself on Windows and Linux. The final job adds a `latest.json` file
 that lists them, and checks every signature against the public key in
 `gui/src-tauri/tauri.conf.json`. A release without those files still shows
-researchers the update, with **Download** in place of **Install update**.
+researchers the update, with **Download version** in place of **Install version**.
 
 Copies of Pipeline trust only that public key, and they can't update themselves
 past a change to it. Keep the private key and its password in a password manager.

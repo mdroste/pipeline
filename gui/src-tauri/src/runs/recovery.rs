@@ -31,6 +31,17 @@ fn captured_workflow_config(dir: &Path) -> Option<crate::pipeline_config::Pipeli
         .map(|workflow| workflow.config)
 }
 
+/// The workflow the run executed. The snapshot is saved before an adaptive
+/// Paper Review adds the reviewers its plan chose, so add them again from the
+/// saved plan; otherwise their comments cannot be matched to the checked
+/// report. A snapshot the plan cannot complete is used as saved.
+fn execution_config(
+    config: crate::pipeline_config::PipelineConfig,
+    orientation: &serde_json::Value,
+) -> crate::pipeline_config::PipelineConfig {
+    crate::auto_review::materialize_config(&config, orientation).unwrap_or(config)
+}
+
 /// Resolve the exact document text used to restart a run. Current manifests
 /// require the canonical `document.md`; version-0 manifests require the old
 /// raw extraction because their `document.md` may contain a bundle preamble.
@@ -208,6 +219,7 @@ pub(super) fn recover_resumable_run_dir(
             step_id: id,
             phase: "recovery".into(),
             error: "Interrupted before logical-step completion was durably recorded".into(),
+            ..Default::default()
         });
     }
 
@@ -232,6 +244,7 @@ pub(super) fn recover_resumable_run_dir(
     let mut report = crate::models::PipelineReport {
         orientation,
         step_outputs: outputs,
+        stage_usage: Vec::new(),
         failed_steps,
         products: Default::default(),
         quality: crate::models::ReportQuality {
@@ -256,6 +269,7 @@ pub(super) fn recover_resumable_run_dir(
             .to_string(),
     };
     if let Some(config) = captured_workflow_config(dir) {
+        let config = execution_config(config, &report.orientation);
         report.products = crate::findings::build_run_products(&config, &report.step_outputs);
     } else {
         crate::findings::ensure_legacy_products(&mut report);

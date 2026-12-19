@@ -44,10 +44,10 @@ const finish = async () => {
   return label;
 };
 const waitForOutcome = (before, timeout = 120000) => app.waitUntil(async () => {
-  const shown = await app.execute(() => [...document.querySelectorAll(".manuscript-bar button")].map(b => b.textContent).find(t => t.startsWith("Last build")) ?? "");
+  const shown = await app.execute(() => [...document.querySelectorAll(".manuscript > .ui-pane-toolbar button")].map(b => b.textContent).find(t => t.startsWith("Last build")) ?? "");
   return shown && shown !== before ? shown : false;
 }, { timeout, interval: 1000, timeoutMsg: "The build's result never appeared" });
-const lastBuild = () => app.execute(() => [...document.querySelectorAll(".manuscript-bar button")].map(b => b.textContent).find(t => t.startsWith("Last build")) ?? "");
+const lastBuild = () => app.execute(() => [...document.querySelectorAll(".manuscript > .ui-pane-toolbar button")].map(b => b.textContent).find(t => t.startsWith("Last build")) ?? "");
 
 try {
   await app.$('[data-testid="app-shell"]').waitForDisplayed({ timeout: 60000 });

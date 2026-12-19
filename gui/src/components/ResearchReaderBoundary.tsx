@@ -1,5 +1,7 @@
 import { Component, type ReactNode } from "react";
 import ReportIssueLink from "./ReportIssueLink";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
 export default class ResearchReaderBoundary extends Component<
   { children: ReactNode },
   { failed: boolean }
@@ -10,17 +12,20 @@ export default class ResearchReaderBoundary extends Component<
   }
   render() {
     return this.state.failed ? (
-      <div role="alert" className="m-4 rounded border p-4 text-sm">
-        This reader could not display the object. The conversation and other
-        research tools remain available.{" "}
-        <button
-          className="underline"
-          onClick={() => this.setState({ failed: false })}
-        >
-          Retry reader
-        </button>
+      <Notice
+        tone="error"
+        role="alert"
+        className="m-4"
+        title="Couldn't show this document."
+        action={
+          <Button size="sm" onClick={() => this.setState({ failed: false })}>
+            Retry
+          </Button>
+        }
+      >
+        The conversation and other project tools are still available.{" "}
         <ReportIssueLink />
-      </div>
+      </Notice>
     ) : (
       this.props.children
     );

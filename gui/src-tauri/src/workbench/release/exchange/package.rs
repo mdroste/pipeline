@@ -5,6 +5,7 @@ use super::types::{
 };
 use super::{err, hash_file, instance_id, safe_archive_name, validate_path};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
+use rusqlite::params;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -274,6 +275,21 @@ pub fn inspect_exchange(store: &Store, path: &str) -> WorkbenchResult<ExchangeIn
         .map_err(err)?
         .collect::<Result<Vec<String>, _>>()
         .map_err(err)?;
+    // A namespace is `<computer>:<project>`. The project part is the same on
+    // each of a researcher's synced computers and after a restore.
+    let same_project_into = match x.manifest.source_namespace.split_once(':') {
+        Some((_, project)) if !project.is_empty() => conn
+            .prepare("SELECT DISTINCT i.workspace_id FROM exchange_imports i JOIN workspaces w ON w.id=i.workspace_id WHERE i.source_namespace<>?1 AND substr(i.source_namespace,instr(i.source_namespace,':')+1)=?2 AND w.archived_at IS NULL ORDER BY i.workspace_id")
+            .map_err(err)?
+            .query_map(params![x.manifest.source_namespace, project], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<Vec<String>, _>>()
+            .map_err(err)?
+            .into_iter()
+            .filter(|ws| !imported_into.contains(ws))
+            .collect(),
+        _ => Vec::new(),
+    };
     Ok(ExchangeInspection {
         path: path.into(),
         package_hash: x.package_hash,
@@ -289,5 +305,6 @@ pub fn inspect_exchange(store: &Store, path: &str) -> WorkbenchResult<ExchangeIn
         limitations: x.manifest.limitations,
         own_export: own,
         imported_into,
+        same_project_into,
     })
 }

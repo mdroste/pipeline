@@ -1,7 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { open } from "@tauri-apps/plugin-shell";
 import { expect, it, vi } from "vitest";
+import { confirmDialog } from "../DialogService";
 import CredentialField from "./CredentialField";
+
+vi.mock("@tauri-apps/plugin-shell", () => ({
+  open: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("../DialogService", () => ({ confirmDialog: vi.fn() }));
 
 it("keeps the key and its save action on one line", async () => {
   const user = userEvent.setup();
@@ -61,7 +68,35 @@ it("removes a saved key only when asked", async () => {
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(onSave).not.toHaveBeenCalled();
 
+  // Removing asks first, with a specific title and confirm label.
+  vi.mocked(confirmDialog).mockResolvedValueOnce(false);
   await user.click(screen.getByRole("button", { name: "Edit Test Key" }));
   await user.click(screen.getByRole("button", { name: "Remove Test Key" }));
-  expect(onSave).toHaveBeenCalledWith("");
+  expect(confirmDialog).toHaveBeenLastCalledWith(
+    expect.stringContaining("can’t be undone"),
+    expect.objectContaining({
+      title: "Remove the saved Test Key?",
+      confirmLabel: "Remove key",
+      destructive: true,
+    }),
+  );
+  expect(onSave).not.toHaveBeenCalled();
+
+  vi.mocked(confirmDialog).mockResolvedValueOnce(true);
+  await user.click(screen.getByRole("button", { name: "Remove Test Key" }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(""));
+});
+
+it("links to the provider's page for a new key", async () => {
+  const user = userEvent.setup();
+  render(
+    <CredentialField
+      label="Test Key"
+      value=""
+      keyUrl="https://example.com/keys"
+      onSave={vi.fn()}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /Get an API key/ }));
+  expect(open).toHaveBeenCalledWith("https://example.com/keys");
 });

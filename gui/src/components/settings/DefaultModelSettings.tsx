@@ -1,4 +1,5 @@
 import ModelPicker from "../ModelPicker";
+import Select from "../../ui/Select";
 import { providerFamilies } from "../../lib/connections";
 import {
   effortOptions,
@@ -21,8 +22,7 @@ import {
   SETTINGS_PROVIDERS,
 } from "./ModelConnectionSettings";
 
-const labelClass =
-  "flex min-w-0 flex-col gap-1 text-xs text-gray-600 dark:text-neutral-400";
+const labelClass = "flex min-w-0 flex-col gap-1 text-xs text-ink-muted";
 
 /**
  * One provider, model, and thinking level for Reviews and new conversations.
@@ -75,27 +75,19 @@ export default function DefaultModelSettings({
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
         <label className={labelClass}>
           Provider
-          <select
-            aria-label="Default provider"
+          <Select
+            label="Default provider"
             className={selectClass}
+            placeholder="Choose a provider"
             value={chosen ? provider : ""}
-            onChange={(event) =>
-              setSettings(
-                withDefaultProvider(settings, event.target.value as Provider),
-              )
+            onChange={(next) =>
+              setSettings(withDefaultProvider(settings, next as Provider))
             }
-          >
-            {!chosen && (
-              <option value="" disabled>
-                Choose a provider
-              </option>
-            )}
-            {providerFamilies.map(({ id }) => (
-              <option key={id} value={id}>
-                {SETTINGS_PROVIDERS[id].label}
-              </option>
-            ))}
-          </select>
+            options={providerFamilies.map(({ id }) => ({
+              value: id,
+              label: SETTINGS_PROVIDERS[id].label,
+            }))}
+          />
         </label>
         {chosen && (
           <ModelConnectionField
@@ -126,38 +118,36 @@ export default function DefaultModelSettings({
         </label>
         <label className={labelClass}>
           Thinking
-          <select
-            aria-label="Default thinking"
-            title={
-              settings.default_effort ||
-              unsetEffortLabel(
-                providerDefaults,
-                provider,
-                catalog,
-                model ? { mode: "pinned", model } : undefined,
-              )
-            }
+          <Select
+            label="Default thinking"
             className={selectClass}
             value={settings.default_effort ?? ""}
             disabled={!chosen || !supported.length}
-            onChange={(event) =>
-              setSettings({ ...settings, default_effort: event.target.value })
+            onChange={(effort) =>
+              setSettings({ ...settings, default_effort: effort })
             }
-          >
-            <option value="">
-              {unsetEffortOption(
-                providerDefaults,
-                provider,
-                catalog,
-                model ? { mode: "pinned", model } : undefined,
-              )}
-            </option>
-            {supported.map((effort) => (
-              <option key={effort} value={effort}>
-                {effort.charAt(0).toUpperCase() + effort.slice(1)}
-              </option>
-            ))}
-          </select>
+            options={[
+              {
+                value: "",
+                label: unsetEffortOption(
+                  providerDefaults,
+                  provider,
+                  catalog,
+                  model ? { mode: "pinned", model } : undefined,
+                ),
+                description: unsetEffortLabel(
+                  providerDefaults,
+                  provider,
+                  catalog,
+                  model ? { mode: "pinned", model } : undefined,
+                ),
+              },
+              ...supported.map((effort) => ({
+                value: effort,
+                label: effort.charAt(0).toUpperCase() + effort.slice(1),
+              })),
+            ]}
+          />
         </label>
       </div>
       {!chosen ? (

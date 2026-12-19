@@ -16,6 +16,7 @@ pub(crate) fn begin_run_state() -> RunStateGuard {
     }
     scope.reset_pass_cancels();
     scope.reset_usage();
+    scope.reset_stage_calls();
     scope.set_log_sink(None);
     scope.reset_write_budget();
     RunStateGuard { scope }
@@ -128,6 +129,22 @@ pub async fn cancel_pass(pass_key: String, run_key: Option<String>) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::is_pipeline_cancellation_error;
+
+    /// A batch runs every job in one scope. Calls a failed job left behind
+    /// must not appear in the next job's report.
+    #[test]
+    fn each_job_starts_without_the_previous_jobs_stage_calls() {
+        let run = crate::run_scope::ActiveScope::begin("batch-stage-calls");
+        let scope = run.scope().clone();
+        scope.record_stage_call(crate::models::StepCallRecord {
+            model: "previous paper".into(),
+            ..Default::default()
+        });
+        crate::run_scope::enter_blocking(scope.clone(), || {
+            let _job = super::begin_run_state();
+        });
+        assert!(scope.take_stage_calls().is_empty());
+    }
 
     #[tokio::test]
     async fn a_ready_review_operation_wins_over_cancellation() {

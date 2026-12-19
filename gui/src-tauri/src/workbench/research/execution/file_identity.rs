@@ -36,9 +36,19 @@ impl FileProblem {
     }
 }
 
+// Counts full reads of each file on this thread, so a test can bound how often
+// a large input is hashed for one run.
+#[cfg(test)]
+thread_local! {
+    pub(in crate::workbench::research) static HASH_PASSES: std::cell::RefCell<std::collections::HashMap<PathBuf, usize>> =
+        std::cell::RefCell::default();
+}
+
 pub(in crate::workbench::research) fn hash_regular_file(
     path: &Path,
 ) -> Result<(String, u64), FileProblem> {
+    #[cfg(test)]
+    HASH_PASSES.with(|passes| *passes.borrow_mut().entry(path.to_path_buf()).or_default() += 1);
     let metadata = fs::symlink_metadata(path).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => FileProblem::Absent,
         _ => FileProblem::Unreadable(error.to_string()),

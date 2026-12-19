@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { EventMatch, EventOutcome, Trigger } from "../../lib/taskTypes";
 import { NumberField } from "./NumberField";
+import Select from "../../ui/Select";
 
 type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
@@ -65,17 +66,16 @@ export function EventTiming({
   }, [wantsProfiles, workspaceId]);
   const set = (next: EventMatch) => onChange({ ...value, on: next });
   const outcome = (current: EventOutcome) => (
-    <select
-      aria-label="Outcome"
+    <Select<EventOutcome>
+      label="Outcome"
       value={current}
-      onChange={(e) =>
-        set({ ...on, outcome: e.target.value as EventOutcome } as EventMatch)
-      }
-    >
-      <option value="any">Succeeded or failed</option>
-      <option value="succeeded">Succeeded</option>
-      <option value="failed">Failed</option>
-    </select>
+      onChange={(next) => set({ ...on, outcome: next } as EventMatch)}
+      options={[
+        { value: "any", label: "Succeeded or failed" },
+        { value: "succeeded", label: "Succeeded" },
+        { value: "failed", label: "Failed" },
+      ]}
+    />
   );
   const savedProfileMissing =
     on.event === "run" &&
@@ -84,22 +84,23 @@ export function EventTiming({
     !profiles.some((profile) => profile.id === on.profileId);
   return (
     <>
-      <select
-        aria-label="Event"
+      <Select<EventMatch["event"]>
+        label="Event"
         value={on.event}
-        onChange={(e) => set(match(e.target.value, on))}
-      >
-        <option value="build">After a build</option>
-        <option value="run">After a run</option>
-        <option value="files">When files change</option>
-        <option value="commits">When new commits arrive</option>
-      </select>
+        onChange={(event) => set(match(event, on))}
+        options={[
+          { value: "build", label: "After a build" },
+          { value: "run", label: "After a run" },
+          { value: "files", label: "When files change" },
+          { value: "commits", label: "When new commits arrive" },
+        ]}
+      />
       {on.event === "run" && (
-        <select
-          aria-label="Run profile"
+        <Select
+          label="Run profile"
           value={on.profileId ?? ""}
-          onChange={(e) => {
-            const chosen = profiles?.find((p) => p.id === e.target.value);
+          onChange={(id) => {
+            const chosen = profiles?.find((p) => p.id === id);
             set(
               chosen
                 ? {
@@ -111,23 +112,26 @@ export function EventTiming({
                 : { event: "run", outcome: on.outcome },
             );
           }}
-        >
-          <option value="">Any run profile</option>
-          {savedProfileMissing && (
-            <option value={on.profileId}>
-              {on.profileName ?? "A profile"} (not found)
-            </option>
-          )}
-          {profiles?.map((profile) => (
-            <option key={profile.id} value={profile.id}>
-              {profile.name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "Any run profile" },
+            ...(savedProfileMissing && on.profileId
+              ? [
+                  {
+                    value: on.profileId,
+                    label: `${on.profileName ?? "A profile"} (not found)`,
+                  },
+                ]
+              : []),
+            ...(profiles ?? []).map((profile) => ({
+              value: profile.id,
+              label: profile.name,
+            })),
+          ]}
+        />
       )}
       {(on.event === "build" || on.event === "run") && outcome(on.outcome)}
       {on.event === "files" && (
-        <label>
+        <label className="task-field">
           Files matching{" "}
           <input
             className="ui-input"
@@ -138,7 +142,7 @@ export function EventTiming({
           />
         </label>
       )}
-      <label>
+      <label className="task-field">
         Start{" "}
         <NumberField
           aria-label="Seconds to wait"

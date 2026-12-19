@@ -2,11 +2,29 @@ import ComparisonModelControl, {
   type ComparisonModel,
 } from "./ComparisonModelControl";
 import "../ui/page.css";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
+import IconButton from "../ui/IconButton";
+import { Menu, MenuItem } from "../ui/Menu";
+import Notice from "../ui/Notice";
+import PageHeader from "../ui/PageHeader";
+import Popover from "../ui/Popover";
+import Spinner from "../ui/Spinner";
+import { dateTimeLabel } from "../lib/time";
+import { PROVIDER_LABELS, type Provider } from "../lib/providers";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { reportExportClient } from "../lib/reportExportClient";
 import { artifactClient } from "../lib/artifactClient";
 import { Icon } from "../ui/icons";
-import { useState, useEffect, useMemo, useId } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useId,
+  useRef,
+  type MouseEvent,
+} from "react";
 import { lineDiff, type DiffOp } from "../lib/diff";
 import type { PipelineReport, StepOutput } from "../lib/reviewTypes";
 import type { RunManifest } from "./ArtifactExplorer";
@@ -20,6 +38,64 @@ interface Props {
   onBack: () => void;
   /** Leave the comparison for one of its reports. */
   onOpenRun?: (runId: string) => void;
+}
+
+function documentName(path: string | undefined): string {
+  const parts = (path ?? "").replaceAll("\\", "/").split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? "";
+}
+
+/** One report's identity at a glance: its title, document, design and date. */
+function ReportCard({
+  label,
+  id,
+  manifest,
+  onContextMenu,
+}: {
+  label: string;
+  id: string;
+  manifest: RunManifest | null;
+  onContextMenu: (event: MouseEvent<HTMLElement>) => void;
+}) {
+  const document = documentName(manifest?.input_path);
+  const title = manifest?.title || document || "Untitled report";
+  const facts = [
+    document && document !== title ? document : "",
+    manifest?.profile_name ?? "",
+    manifest?.created ? dateTimeLabel(manifest.created) : "",
+  ].filter(Boolean);
+  return (
+    <section
+      onContextMenu={onContextMenu}
+      className="rounded-lg border border-line bg-surface p-3"
+    >
+      <h3 className="text-ui-meta font-medium text-ink-muted">{label}</h3>
+      <p className="mt-1 text-sm font-medium text-ink">{title}</p>
+      {facts.length > 0 && (
+        <p className="mt-0.5 text-ui-meta text-ink-muted">
+          {facts.join(" · ")}
+        </p>
+      )}
+      <details className="mt-2 text-ui-meta">
+        <summary className="cursor-pointer text-ink-muted">
+          Report details
+        </summary>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          <dt className="text-ink-muted">Model service</dt>
+          <dd>
+            {(manifest?.provider &&
+              (PROVIDER_LABELS[manifest.provider as Provider] ??
+                manifest.provider)) ||
+              "Unknown"}
+          </dd>
+          <dt className="text-ink-muted">Saved files</dt>
+          <dd>{manifest?.artifacts.length ?? 0}</dd>
+          <dt className="text-ink-muted">Review ID</dt>
+          <dd className="break-all font-mono">{id}</dd>
+        </dl>
+      </details>
+    </section>
+  );
 }
 
 function baseId(id: string): string {
@@ -59,7 +135,7 @@ function DiffBlock({ ops }: { ops: DiffOp[] }) {
               ? "bg-success-soft text-success"
               : op.type === "del"
                 ? "bg-danger-soft text-danger"
-                : "text-gray-600 dark:text-gray-400"
+                : "text-ink-muted"
           }`}
         >
           <span className="select-none opacity-50 mr-2">
@@ -86,7 +162,15 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
   const [reportB, setReportB] = useState<PipelineReport | null>(null);
   const [manifestA, setManifestA] = useState<RunManifest | null>(null);
   const [manifestB, setManifestB] = useState<RunManifest | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; detail: string } | null>(
+    null,
+  );
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreAnchor = useRef<HTMLButtonElement>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const aiAnchor = useRef<HTMLButtonElement>(null);
+  const fail = (title: string) => (cause: unknown) =>
+    setError({ title, detail: workbenchErrorMessage(cause) });
   const [loading, setLoading] = useState(true);
   const [reconcile, setReconcile] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
@@ -111,7 +195,7 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
         setManifestB(bManifest);
         setError(null);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch(fail("Couldn't open both reports."))
       .finally(() => setLoading(false));
   }, [runA, runB]);
 
@@ -213,7 +297,7 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
         suggestedName: `pipeline-diff-${runA.slice(0, 8)}-${runB.slice(0, 8)}.md`,
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      fail("Couldn't export the comparison.")(caught);
     }
   };
 
@@ -229,7 +313,7 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
       });
       setReconcile(md);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      fail("Couldn't compare the findings.")(e);
     } finally {
       setReconciling(false);
     }
@@ -244,94 +328,114 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
 
   return (
     <div className="ui-layout-workspace flex flex-col h-full text-ink">
-      <div className="ui-workspace-header flex flex-wrap items-center gap-3">
-        <button
-          onClick={onBack}
-          className="ui-button ui-button--link ui-button--sm"
-        >
-          ← Back
-        </button>
-        <h1 className="ui-workspace-title">Compare reports</h1>
-        <button
-          onClick={() => void exportDiff()}
-          disabled={loading || !canExport}
-          className="ui-button ui-button--sm ml-auto"
-        >
-          Export diff…
-        </button>
-        <button
-          onClick={runReconcile}
-          disabled={
-            reconciling || loading || !reportsLoaded || !comparisonModel
-          }
-          className="ui-button ui-button--sm ui-button--primary"
-          title="Ask AI which concerns were addressed, which remain, and which are new. Uses one model call."
-        >
-          {reconciling ? "Comparing findings…" : "Compare findings with AI"}
-        </button>
-      </div>
+      <PageHeader
+        variant="workspace"
+        title="Compare reports"
+        description="What changed between two reviews: the findings, then each reviewer's response."
+        context={
+          <Button variant="link" size="sm" onClick={onBack}>
+            Back to Review history
+          </Button>
+        }
+        action={
+          <>
+            <Button
+              ref={aiAnchor}
+              variant="primary"
+              aria-haspopup="dialog"
+              aria-expanded={aiOpen}
+              onClick={() => setAiOpen((open) => !open)}
+              disabled={reconciling || loading || !reportsLoaded}
+            >
+              {reconciling
+                ? "Comparing findings…"
+                : "Compare findings with AI…"}
+            </Button>
+            <Popover
+              open={aiOpen}
+              onClose={() => setAiOpen(false)}
+              anchorRef={aiAnchor}
+              label="Compare findings with AI"
+              align="end"
+              width={380}
+              className="space-y-3 p-3"
+            >
+              <p className="text-ui-label text-ink">
+                Ask AI which concerns were addressed, which remain, and which
+                are new.
+              </p>
+              <ComparisonModelControl
+                onChange={setComparisonModel}
+                disabled={reconciling}
+              />
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={reconciling || !comparisonModel}
+                  onClick={() => {
+                    setAiOpen(false);
+                    void runReconcile();
+                  }}
+                >
+                  Compare findings
+                </Button>
+              </div>
+            </Popover>
+            <IconButton
+              ref={moreAnchor}
+              label="More actions"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <Icon name="more" />
+            </IconButton>
+            <Menu
+              open={moreOpen}
+              onClose={() => setMoreOpen(false)}
+              anchorRef={moreAnchor}
+              label="More actions"
+            >
+              <MenuItem
+                disabled={loading || !canExport}
+                onSelect={() => void exportDiff()}
+              >
+                Export diff…
+              </MenuItem>
+            </Menu>
+          </>
+        }
+      />
 
       <div className="flex-1 overflow-auto p-4 space-y-3">
-        <ComparisonModelControl
-          onChange={setComparisonModel}
-          disabled={reconciling}
-        />
         {error && (
-          <div className="p-3 bg-danger-soft border border-danger rounded text-sm text-danger">
-            {error}
-          </div>
+          <Notice tone="error" role="alert" title={error.title}>
+            <p>{error.detail}</p>
+          </Notice>
         )}
         {loading ? (
-          <p className="text-sm text-ink-muted px-2">Loading both reports…</p>
+          <Spinner label="Loading both reports…" />
         ) : !reportsLoaded ? (
           <p className="text-sm text-ink-muted px-2">
-            These reports cannot be compared because one of them could not be
+            These reports can't be compared because one of them couldn't be
             opened.
           </p>
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
-              {(
-                [
-                  ["Older report", runA, manifestA, "border-line"],
-                  ["Newer report", runB, manifestB, "border-line"],
-                ] as const
-              ).map(([label, id, manifest, tone]) => (
-                <section
-                  key={id}
-                  onContextMenu={cardMenu.onContextMenu(id)}
-                  className={`rounded-lg border bg-white p-3 dark:bg-gray-900 ${tone}`}
-                >
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    {label}
-                  </h3>
-                  <p className="mt-1 text-sm text-gray-800 dark:text-gray-200">
-                    {manifest?.title ||
-                      manifest?.profile_name ||
-                      "Untitled report"}
-                  </p>
-                  <details className="mt-2 text-ui-meta">
-                    <summary className="cursor-pointer">Report details</summary>
-                    <p className="mt-1 break-all font-mono text-ui-meta text-ink-muted">
-                      {id}
-                    </p>
-                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                      <dt className="text-gray-500">Created</dt>
-                      <dd>
-                        {manifest?.created
-                          ? new Date(manifest.created).toLocaleString()
-                          : "Unknown"}
-                      </dd>
-                      <dt className="text-gray-500">Provider</dt>
-                      <dd>{manifest?.provider || "Unknown"}</dd>
-                      <dt className="text-gray-500">Review</dt>
-                      <dd>{manifest?.profile_name || "Unknown"}</dd>
-                      <dt className="text-gray-500">Saved files</dt>
-                      <dd>{manifest?.artifacts.length ?? 0}</dd>
-                    </dl>
-                  </details>
-                </section>
-              ))}
+              <ReportCard
+                label="Older report"
+                id={runA}
+                manifest={manifestA}
+                onContextMenu={cardMenu.onContextMenu(runA)}
+              />
+              <ReportCard
+                label="Newer report"
+                id={runB}
+                manifest={manifestB}
+                onContextMenu={cardMenu.onContextMenu(runB)}
+              />
               <ContextMenu menu={cardMenu} label="Report actions">
                 {cardMenu.target && (
                   <RunMenuItems
@@ -345,13 +449,27 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
                 )}
               </ContextMenu>
             </div>
+            {reconcile && (
+              <section
+                aria-label="Findings compared with AI"
+                className="border border-line rounded-lg p-4 bg-surface"
+              >
+                <div className="report-content !max-w-none !p-0">
+                  <CompactMarkdown markdown={reconcile} />
+                </div>
+              </section>
+            )}
+
+            <h2 className="pt-2 text-ui-title font-semibold text-ink">
+              Reviewer responses, line by line
+            </h2>
             {stepKeys.length === 0 && (
               <p className="px-2 text-sm text-ink-muted">
-                Neither report has any step output, so there is no difference to
-                show or export.
+                Neither report saved any reviewer responses, so there is no
+                difference to show or export.
               </p>
             )}
-            <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-300">
+            <div className="rounded-lg border border-line bg-sunken px-3 py-2 text-xs text-ink-muted">
               <span className="font-medium">Summary:</span>{" "}
               {comparisonSummary.changed} changed · {comparisonSummary.added}{" "}
               added · {comparisonSummary.removed} removed ·{" "}
@@ -362,54 +480,40 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
               </span>
             </div>
 
-            {reconcile && (
-              <div className="border border-gray-200 dark:border-gray-800 rounded-lg p-4 bg-white dark:bg-gray-900">
-                <div className="report-content !max-w-none !p-0">
-                  <CompactMarkdown markdown={reconcile} />
-                </div>
-              </div>
-            )}
-
             <div
               className="flex flex-wrap items-center gap-2"
               role="group"
               aria-label="Comparison navigation"
             >
-              <button
-                className="ui-button ui-button--sm"
+              <Button
+                size="sm"
                 disabled={!changedKeys.length}
                 onClick={() => moveChange(-1)}
               >
                 Previous change
-              </button>
-              <button
-                className="ui-button ui-button--sm"
+              </Button>
+              <Button
+                size="sm"
                 disabled={!changedKeys.length}
                 onClick={() => moveChange(1)}
               >
                 Next change
-              </button>
-              <button
-                className="ui-button ui-button--sm"
+              </Button>
+              <Button
+                size="sm"
                 disabled={!changedKeys.length}
                 onClick={() => setExpanded(new Set(changedKeys))}
               >
                 Expand changed
-              </button>
-              <button
-                className="ui-button ui-button--sm"
-                onClick={() => setExpanded(new Set())}
-              >
+              </Button>
+              <Button size="sm" onClick={() => setExpanded(new Set())}>
                 Collapse all
-              </button>
-              <label className="flex items-center gap-2 text-ui-label">
-                <input
-                  type="checkbox"
-                  checked={showUnchanged}
-                  onChange={(e) => setShowUnchanged(e.target.checked)}
-                />
-                Show unchanged
-              </label>
+              </Button>
+              <Checkbox
+                label="Show unchanged"
+                checked={showUnchanged}
+                onChange={setShowUnchanged}
+              />
             </div>
             {!!stepKeys.length && !changedKeys.length && (
               <p role="status" className="text-ui-label text-ink-muted">
@@ -427,7 +531,7 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
               return (
                 <div
                   key={k}
-                  className="border border-gray-200 dark:border-gray-800 rounded-lg bg-white dark:bg-gray-900"
+                  className="border border-line rounded-lg bg-surface"
                 >
                   <button
                     id={`${disclosureId}-trigger-${encodeURIComponent(k)}`}
@@ -437,21 +541,21 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
                     aria-controls={`${disclosureId}-${encodeURIComponent(k)}`}
                     className="w-full flex items-center gap-2 px-3 py-2 text-left"
                   >
-                    <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                    <span className="text-sm font-medium text-ink">
                       {label}
                     </span>
                     {!a && (
-                      <span className="text-ui-meta text-success">
+                      <span className="text-ui-meta text-ink-muted">
                         only in newer
                       </span>
                     )}
                     {!b && (
-                      <span className="text-ui-meta text-danger">
+                      <span className="text-ui-meta text-ink-muted">
                         only in older
                       </span>
                     )}
                     <span
-                      className={`ml-auto text-xs ${changed ? "text-warning" : "text-ink-muted"}`}
+                      className={`ml-auto text-xs ${changed ? "text-ink" : "text-ink-muted"}`}
                     >
                       {changed ? "changed" : "unchanged"}
                     </span>
@@ -463,7 +567,7 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
                   <div
                     hidden={!isOpen}
                     id={`${disclosureId}-${encodeURIComponent(k)}`}
-                    className="px-3 pb-3 border-t border-gray-100 dark:border-gray-800 pt-2"
+                    className="px-3 pb-3 border-t border-line pt-2"
                   >
                     {isOpen && <LazyDiffBlock before={before} after={after} />}
                   </div>

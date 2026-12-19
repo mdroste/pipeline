@@ -43,7 +43,7 @@ export default function HighlightedCode({
             type="button"
             onClick={() =>
               void copyToClipboard(text).then((copied) =>
-                setStatus(copied ? "Copied" : "Copy unavailable"),
+                setStatus(copied ? "Copied" : "Couldn't copy"),
               )
             }
           >

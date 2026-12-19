@@ -46,7 +46,7 @@ fn directory(store: &Store, folder: &str) -> WorkbenchResult<PathBuf> {
 }
 pub fn role_policy(store: &Store, session: &str) -> WorkbenchResult<Option<(bool, i64)>> {
     let value: Option<(bool, bool, i64)> = store
-        .connection()?
+        .pooled_connection()?
         .query_row(
             "SELECT writable,enabled,deadline_at FROM discovery_roles WHERE session_id=?1",
             [session],
@@ -61,7 +61,7 @@ pub fn role_policy(store: &Store, session: &str) -> WorkbenchResult<Option<(bool
 }
 pub fn runtime_root(store: &Store, session: &str) -> WorkbenchResult<Option<PathBuf>> {
     let row: Option<String> = store
-        .connection()?
+        .pooled_connection()?
         .query_row(
             "SELECT root_key FROM discovery_roles WHERE session_id=?1",
             [session],
@@ -77,7 +77,7 @@ pub fn runtime_root(store: &Store, session: &str) -> WorkbenchResult<Option<Path
 }
 pub fn is_role(store: &Store, session: &str) -> WorkbenchResult<bool> {
     store
-        .connection()?
+        .pooled_connection()?
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM discovery_roles WHERE session_id=?1)",
             [session],

@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { PROVIDER_LABELS, PROVIDERS } from "../../lib/providers";
+import Button from "../../ui/Button";
 
 function AgentChips({
   agents,
@@ -15,9 +16,9 @@ function AgentChips({
 }) {
   return (
     <div>
-      <label className="block text-ui-label font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+      <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
         LLM Agents
-        <span className="font-normal text-gray-600 dark:text-gray-400 ml-1">
+        <span className="font-normal text-ink-muted ml-1">
           (empty = {inherited ?? "Settings"}
           {multi ? "; select multiple to run in parallel" : ""})
         </span>
@@ -30,9 +31,9 @@ function AgentChips({
         {PROVIDERS.map((provider) => {
           const active = agents.includes(provider);
           return (
-            <button
+            <Button
               key={provider}
-              type="button"
+              size="sm"
               aria-pressed={active}
               onClick={() => {
                 if (multi) {
@@ -45,14 +46,14 @@ function AgentChips({
                   onChange(active ? [] : [provider]);
                 }
               }}
-              className={`px-3 py-1 text-ui-label rounded-full border transition-colors ${
+              className={`rounded-full transition-colors ${
                 active
-                  ? "ui-selected"
-                  : "bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500"
+                  ? "border-selection-indicator bg-selection-soft text-ink"
+                  : "bg-raised text-ink-muted hover:border-ink-muted"
               }`}
             >
               {PROVIDER_LABELS[provider]}
-            </button>
+            </Button>
           );
         })}
       </div>

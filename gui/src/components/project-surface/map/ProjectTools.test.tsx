@@ -85,7 +85,8 @@ beforeEach(() => {
           tooLarge: false,
           readings: [],
         };
-      if (command === "workbench_file_read") throw new Error("not found");
+      if (command === "workbench_file_read")
+        throw { code: "file_missing", message: "Missing file: AGENTS.md" };
       if (command === "workbench_studio_mutate") return { hash: "h" };
       if (command === "workbench_create_note") return { id: "n1" };
       return [];
@@ -263,6 +264,46 @@ it("holds slides against the paper, watches checks, and writes AGENTS.md on requ
   expect(written).toContain("## Project map");
 });
 
+it("leaves an AGENTS.md it cannot read alone and says why", async () => {
+  const answer = invoke.getMockImplementation()!;
+  invoke.mockImplementation(
+    async (command: string, args: Record<string, unknown>) => {
+      if (command === "workbench_file_read")
+        throw {
+          code: "storage_error",
+          message: "Too many levels of symbolic links",
+        };
+      return answer(command, args);
+    },
+  );
+  render(
+    <ProjectChecksPage
+      workspaceId="w1"
+      root="C:/paper"
+      stamp={1}
+      active
+      onOpenFile={vi.fn()}
+      onOpenExhibit={vi.fn()}
+      onAttachFolder={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Write a map for coding assistants…",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Write a map for coding assistants",
+  });
+  await within(dialog).findByText(
+    "Couldn't read AGENTS.md, so Pipeline won't change it. Use Copy instead to add the block yourself. Too many levels of symbolic links",
+  );
+  expect(
+    within(dialog).getByRole("button", { name: "Write to AGENTS.md" }),
+  ).toBeDisabled();
+  expect(within(dialog).queryByText(/Creates AGENTS.md/)).toBeNull();
+});
+
 it("asks from the palette with @ mentions, as a draft with the files attached", async () => {
   const onConversation = vi.fn(async () => undefined);
   const onOpen = vi.fn();
@@ -343,9 +384,10 @@ it("lists theory results and asks to reread a proof whose statement changed", ()
   );
   const card = screen.getByRole("region", { name: "Theory" });
   expect(card).toHaveTextContent("1 assumption, 1 lemma, 1 proposition");
-  fireEvent.change(within(card).getByLabelText("Trace dependencies"), {
-    target: { value: sample.map.statements![0].id },
-  });
+  fireEvent.click(
+    within(card).getByRole("combobox", { name: "Trace dependencies" }),
+  );
+  fireEvent.click(screen.getAllByRole("option")[0]);
   expect(
     within(card).getByRole("button", { name: "Assumption 1 → Lemma 1" }),
   ).toBeVisible();
@@ -353,7 +395,7 @@ it("lists theory results and asks to reread a proof whose statement changed", ()
   expect(card).toHaveTextContent("Reread its proof: Assumption 1 changed.");
   fireEvent.click(
     within(card).getAllByRole("button", {
-      name: "Ask which steps depend on it →",
+      name: "Ask which steps depend on it",
     })[0],
   );
   expect(onAction).toHaveBeenLastCalledWith(
@@ -396,10 +438,15 @@ it("shows which referee comments have no reply", () => {
   );
   const card = screen.getByRole("region", { name: "Response coverage" });
   expect(card).toHaveTextContent("1 of 2 addressed · 1 with no reply");
-  const items = within(card).getAllByRole("listitem");
-  expect(items[0]).toHaveTextContent("R1.2No reply yet");
-  expect(items[1]).toHaveTextContent("Changed 4 Main results");
-  fireEvent.click(within(card).getByRole("button", { name: "R1.2" }));
+  const rows = within(card)
+    .getAllByRole("button")
+    .filter((row) => row.textContent !== "See all");
+  expect(rows[0]).toHaveTextContent("R1.2 Add a placebo.No reply yet");
+  expect(rows[1]).toHaveAttribute(
+    "title",
+    "Cluster at the bank level. · Changed 4 Main results",
+  );
+  fireEvent.click(rows[0]);
   expect(onAction).toHaveBeenCalledWith(
     expect.objectContaining({ tab: "responses", targetId: "r2" }),
   );

@@ -4,6 +4,11 @@ import userEvent from "@testing-library/user-event";
 import PipelinePage from "./PipelinePage";
 import type { AutoReviewCatalog } from "../lib/reviewCatalogTypes";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
+import {
+  chooseOption,
+  selectOptionLabels,
+  selectValue,
+} from "../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 const confirmDialog = vi.hoisted(() => vi.fn());
@@ -184,9 +189,9 @@ describe("PipelinePage", () => {
     await user.click(screen.getByRole("button", { name: "Schemas" }));
     expect(screen.getByText("Catalog-backed")).toBeInTheDocument();
     expect(await screen.findByText("Live specialist catalog")).toBeVisible();
-    expect(screen.getByText("1 subject roles")).toBeVisible();
-    expect(screen.getByText("1 method roles")).toBeVisible();
-    expect(screen.getByText("10 document genres")).toBeVisible();
+    expect(
+      screen.getByText(/1 subject roles · 1 method roles · 10 document genres/),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Browse catalog" }),
     ).toBeVisible();
@@ -349,13 +354,14 @@ describe("PipelinePage", () => {
     expect(
       screen.getByText(/alongside Contribution & Literature/),
     ).toBeInTheDocument();
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByRole("combobox", { name: "Number of agents" }),
       "4",
     );
     expect(
-      screen.getByRole("combobox", { name: "Number of agents" }),
-    ).toHaveValue("4");
+      selectValue(screen.getByRole("combobox", { name: "Number of agents" })),
+    ).toBe("4");
     await user.click(
       screen.getByRole("button", { name: "Browse method catalog" }),
     );
@@ -432,10 +438,12 @@ describe("PipelinePage", () => {
     const count = screen.getByRole("combobox", {
       name: "Number of agents",
     });
-    expect(
-      screen.getByRole("option", { name: "Automatic (2–4)" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "5" })).not.toBeInTheDocument();
+    expect(await selectOptionLabels(user, count)).toEqual([
+      "Automatic (2–4)",
+      "2",
+      "3",
+      "4",
+    ]);
     expect(screen.getAllByText("1–2 per paper")).toHaveLength(2);
     expect(
       screen.getByText(
@@ -446,9 +454,9 @@ describe("PipelinePage", () => {
       screen.queryByText(/Contribution & Literature/),
     ).not.toBeInTheDocument();
 
-    await user.selectOptions(count, "4");
+    await chooseOption(user, count, "4");
     expect(
-      screen.getByRole("combobox", { name: "Number of agents" }),
-    ).toHaveValue("4");
+      selectValue(screen.getByRole("combobox", { name: "Number of agents" })),
+    ).toBe("4");
   });
 });

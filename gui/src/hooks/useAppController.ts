@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notify } from "../components/DialogService";
 import { NAV_RAIL_WIDTH } from "../components/NavRail";
 import { appClient } from "../lib/appClient";
+import { latestBatch } from "../lib/reviewBatch";
 import { EMPTY_USAGE } from "../lib/runViews";
 import { router } from "../lib/router";
 import type { PipelineState } from "../lib/reviewRuntimeTypes";
@@ -76,7 +77,17 @@ export function useAppController() {
     });
   }, []);
 
-  const batchActive = useBatchActivity();
+  const legacyBatchActive = useBatchActivity();
+  // A batch from New review is a set of queued reviews; Reviews lists Batch
+  // reviews while any of them is still in the activity list.
+  const batchActive = useMemo(() => {
+    if (legacyBatchActive) return true;
+    const batch = latestBatch();
+    return (
+      batch !== null &&
+      runQueue.runs.some((run) => batch.keys.includes(run.key))
+    );
+  }, [legacyBatchActive, runQueue.runs]);
   const closeProtection = useNativeCloseProtection(navigation.unsavedRef);
   const theme = useAppTheme();
   useAppRouteCommits(
@@ -91,7 +102,7 @@ export function useAppController() {
   const runningReviews = activeRuns.filter(
     (run) => run.status === "running",
   ).length;
-  const isRunning = activeRuns.length > 0 || batchActive;
+  const isRunning = activeRuns.length > 0 || legacyBatchActive;
   const hasCurrentRun = selectedRunKey !== null;
   const reviewLaunch = useReviewLaunch(
     setup,
@@ -150,7 +161,6 @@ export function useAppController() {
       setNavRailWidth,
       navRailCollapsed: navRail.collapsed,
       toggleNavRail: navRail.toggle,
-      navRailToggleRef: navRail.toggleRef,
     },
     projects,
     closePipeline,
@@ -170,9 +180,7 @@ export function useAppController() {
       dismissRuns,
       cancelRun,
       providerLimitNotices: selectedView?.providerLimitNotices ?? [],
-      activeRunPlan: selectedRunKey
-        ? (reviewLaunch.runPlans[selectedRunKey] ?? null)
-        : null,
+      activeRunPlan: selectedRun?.plan ?? null,
       stageHistory: selectedView?.stageHistory ?? [],
       runStartedAt: selectedView?.runStartedAt ?? null,
       passTimes: selectedView?.passTimes ?? {},

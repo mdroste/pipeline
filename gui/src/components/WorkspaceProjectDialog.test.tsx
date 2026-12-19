@@ -6,9 +6,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectDialog from "./WorkspaceProjectDialog";
+import { documentTypes } from "../lib/documentTypes";
 const mocks = vi.hoisted(() => ({
   discoverOutputs: vi.fn(),
   addDiscoveredOutput: vi.fn(),
@@ -220,10 +222,13 @@ it("does not create a second project when a later step fails and is retried", as
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   await screen.findByRole("alert");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "The project was created, but a later step failed.",
+    "Couldn't finish setting up “Trade”.",
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The project was created and saved. No readable text",
   );
   expect(onCreated).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   expect(mocks.createWorkspace).toHaveBeenCalledTimes(1);
   expect(mocks.saveWorkspaceConfig).toHaveBeenCalledTimes(1);
@@ -254,8 +259,11 @@ it("reports a failure to open a partly set-up project and allows another try", a
   expect(anyway).toBeDisabled();
   await waitFor(() =>
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "The project was created, but it could not be opened. Draft could not be saved",
+      "Couldn't open “Trade”.",
     ),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The project was created. Draft could not be saved",
   );
   expect(anyway).toBeEnabled();
   fireEvent.click(anyway);
@@ -294,7 +302,8 @@ it("contains keyboard focus, inerts background content and restores the opener",
   await user.click(opener);
   const name = screen.getByLabelText("Project name");
   await waitFor(() => expect(name).toHaveFocus());
-  expect(opener).toHaveAttribute("inert");
+  // The dialog sits on the body, so the opener's branch is the inert part.
+  expect(opener.closest("[inert]")).not.toBeNull();
   await user.tab({ shift: true });
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   await user.tab();
@@ -308,7 +317,7 @@ it("contains keyboard focus, inerts background content and restores the opener",
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(opener).toHaveFocus();
-  expect(opener).not.toHaveAttribute("inert");
+  expect(opener.closest("[inert]")).toBeNull();
 });
 
 it("keeps the busy dialog open and focusable when all controls are disabled", async () => {
@@ -338,8 +347,11 @@ it("keeps the busy dialog open and focusable when all controls are disabled", as
   expect(onClose).not.toHaveBeenCalled();
   finish({ record });
   await waitFor(() =>
-    expect(screen.getByRole("dialog")).toHaveAttribute("aria-busy", "false"),
+    expect(
+      screen.queryByRole("button", { name: "Creating…" }),
+    ).not.toBeInTheDocument(),
   );
+  expect(onClose).not.toHaveBeenCalled();
 });
 it("shows the folder and supported document hints without truncation", () => {
   render(<WorkspaceProjectDialog onClose={vi.fn()} onCreated={vi.fn()} />);
@@ -370,9 +382,17 @@ it.each(["pdf", "pptx"])(
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
     await screen.findByText(`seminar.${extension}`);
-    const type = screen.getByLabelText("Document type");
-    if (extension === "pptx") expect(type).toHaveValue("slides");
-    else fireEvent.change(type, { target: { value: "slides" } });
+    const type = screen.getByRole("combobox", { name: "Document type" });
+    if (extension === "pptx")
+      expect(type).toHaveAttribute("data-value", "slides");
+    else {
+      fireEvent.click(type);
+      fireEvent.click(
+        within(screen.getByRole("listbox")).getByRole("option", {
+          name: documentTypes.find((item) => item.id === "slides")!.label,
+        }),
+      );
+    }
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(mocks.importPaper).toHaveBeenCalledWith(
@@ -432,7 +452,7 @@ it("retries only failed rows and preserves the other documents added in this rev
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   fireEvent.click(await screen.findByRole("button", { name: "Add 2 outputs" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Some outputs still need attention",
+    "Couldn't add some outputs",
   );
   expect(onCreated).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Add 1 output" }));

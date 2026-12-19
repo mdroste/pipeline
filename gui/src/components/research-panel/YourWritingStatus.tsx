@@ -5,6 +5,8 @@ import {
   type ResearcherProfile,
 } from "../../lib/researcherClient";
 import { router } from "../../lib/router";
+import { IconButton } from "../../ui";
+import { Icon } from "../../ui/icons";
 
 const OWN_WRITING = "own_writing";
 /** Remembered per device once the researcher hides the suggestion. */
@@ -77,7 +79,7 @@ export default function YourWritingStatus({
       About you
     </button>
   );
-  const line = "text-xs text-gray-600 dark:text-neutral-300";
+  const line = "text-xs text-ink-muted";
   if (turnedOff)
     return (
       <p data-testid="your-writing-status" className={line}>
@@ -102,10 +104,9 @@ export default function YourWritingStatus({
       <span className="flex-1">
         Add style notes or past papers in {link} so drafts sound like you.
       </span>
-      <button
-        type="button"
-        aria-label="Hide this suggestion"
-        className="text-gray-500"
+      <IconButton
+        size="sm"
+        label="Hide this suggestion"
         onClick={() => {
           try {
             localStorage.setItem(DISMISSED_KEY, "1");
@@ -115,8 +116,8 @@ export default function YourWritingStatus({
           setHidden(true);
         }}
       >
-        ×
-      </button>
+        <Icon name="close" className="h-3.5 w-3.5" />
+      </IconButton>
     </p>
   );
 }

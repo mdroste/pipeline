@@ -17,8 +17,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("../lib/reviewHistoryClient", () => ({
   reviewHistoryClient: { list: mocks.runs },
 }));
-vi.mock("../lib/taskClient", () => ({
-  taskClient: { list: vi.fn(async () => []) },
+vi.mock("../lib/automationClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/automationClient")>()),
+  automationClient: { list: vi.fn(async () => []) },
 }));
 
 beforeEach(() => {
@@ -53,8 +54,6 @@ it("reads the review list once for a burst of queue events", async () => {
     .mockResolvedValue([]);
   render(
     <ResearchActivity
-      asPage
-      onClose={vi.fn()}
       onSession={vi.fn()}
       onProject={vi.fn()}
       onTasks={vi.fn()}

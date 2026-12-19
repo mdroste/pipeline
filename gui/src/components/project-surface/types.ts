@@ -10,8 +10,6 @@ import type { ProjectTab } from "./shared";
 
 export type SelectionActionKind = "ask" | "note" | "task" | "revision";
 export interface WorkspaceProjectSurfaceProps {
-  /** Called once when a project with nothing but conversations is opened on its overview. */
-  onConversationFirst?: () => void;
   /** The brief of a conversation-only project, for display beside its conversation. */
   onProjectBrief?: (brief: string | null) => void;
   onReviewHandoff?: (handoff: ReviewHandoff) => void;

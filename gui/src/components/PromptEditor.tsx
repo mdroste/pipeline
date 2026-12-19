@@ -2,6 +2,9 @@
 // and live lint warnings for unknown placeholders.
 
 import { useMemo, useRef } from "react";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import Tooltip from "../ui/Tooltip";
 import {
   findUnknownPlaceholders,
   placeholdersFor,
@@ -60,20 +63,17 @@ export default function PromptEditor({
     >
       {placeholders.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap mb-2 text-ui-meta">
-          <span className="text-gray-500 dark:text-gray-400 mr-1">Insert:</span>
+          <span className="text-ink-muted mr-1">Insert:</span>
           {placeholders.map((p) => (
-            <button
-              key={p.token}
-              type="button"
-              onClick={() => insertAtCursor(p.token)}
-              title={p.description}
-              className="font-mono px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700
-                         bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300
-                         hover:bg-gray-100 dark:hover:bg-gray-700 hover:border-gray-300 dark:hover:border-gray-600
-                         transition-colors"
-            >
-              {p.token}
-            </button>
+            <Tooltip key={p.token} label={p.description}>
+              <Button
+                size="sm"
+                onClick={() => insertAtCursor(p.token)}
+                className="font-mono text-ui-meta"
+              >
+                {p.token}
+              </Button>
+            </Tooltip>
           ))}
         </div>
       )}
@@ -84,16 +84,10 @@ export default function PromptEditor({
         onChange={(e) => onChange(e.target.value)}
         spellCheck={false}
         rows={rows}
-        className={`${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none font-mono text-ui-label leading-relaxed
-                    p-4 border border-gray-300 dark:border-gray-600 rounded-lg
-                    bg-gray-50 dark:bg-gray-800 dark:text-gray-200
-                    focus:outline-none focus:ring-2 focus:ring-gray-400 focus:border-transparent`}
+        className={`ui-input ${fillHeight ? "flex-1 min-h-0" : ""} w-full resize-none p-4 font-mono leading-relaxed`}
       />
       {lintHits.length > 0 && (
-        <div
-          className="mt-2 px-2 py-1.5 rounded border border-warning
-                        bg-warning-soft  text-ui-meta text-warning "
-        >
+        <Notice tone="warning" className="mt-2 text-ui-meta">
           <span className="font-medium">
             {lintHits.length === 1
               ? "1 unknown placeholder"
@@ -107,10 +101,10 @@ export default function PromptEditor({
               .join(", ")}
             {lintHits.length > 5 ? ", …" : ""}
           </span>
-          <span className="ml-1 text-warning">
+          <span className="ml-1">
             — these placeholders will reach the model unchanged.
           </span>
-        </div>
+        </Notice>
       )}
     </div>
   );

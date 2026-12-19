@@ -120,21 +120,25 @@ pub(crate) fn release_adopted(
     }
 }
 
+/// A Review's complete result holds its report data, up to the run's report
+/// limit, and its report and captured document (64 MiB each), escaped as JSON.
+const MAX_REVIEW_RESULT: usize = 2 * crate::runs::MAX_REPORT_BYTES;
+
 pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
     let root = store.root.join("actions").join(operation);
     let input = root.join("review-input.json");
     if !input.is_file() {
         return Ok(None);
     }
-    let read = |path: &Path| -> Result<Value> {
-        serde_json::from_slice(&std::fs::read(path).map_err(err)?).map_err(err)
+    let read = |path: &Path, limit: usize| -> Result<Value> {
+        super::contract::read(path, limit)?.ok_or_else(|| "Review receipt disappeared".into())
     };
-    let artifact = read(&input)?;
+    let artifact = read(&input, super::MAX_ACTION_OUTPUT)?;
     let raw = root.join("review-raw.json");
     let result = if raw.is_file() {
-        Some(read(&raw)?)
+        Some(read(&raw, MAX_REVIEW_RESULT)?)
     } else if root.join("review-run.json").is_file() {
-        let metadata = read(&root.join("review-run.json"))?;
+        let metadata = read(&root.join("review-run.json"), 4096)?;
         crate::commands::orchestration::recovered_result(
             metadata["runId"]
                 .as_str()
@@ -146,7 +150,7 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
     };
     if let Some(value) = result {
         atomic_json(&raw, &value)?;
-        let result = normalize_review(value, artifact)?;
+        let result = super::bounded_output(normalize_review(value, artifact)?);
         atomic_json(&root.join("result.json"), &result)?;
         Ok(Some(result))
     } else {

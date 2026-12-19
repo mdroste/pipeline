@@ -13,8 +13,15 @@ export const artifactClient = {
     invoke<void>("reveal_run_artifact", { runId, relPath }),
   manifest: (runId: string) =>
     invoke<RunManifest>("get_run_manifest", { runId }),
-  read: (runId: string, relPath: string) =>
-    invoke<ArtifactContent>("read_artifact", { runId, relPath }),
+  /** With `inline: false`, an image's bytes stay out of the reply; its
+   * viewer streams them instead. */
+  read: (runId: string, relPath: string, options?: { inline?: boolean }) =>
+    invoke<ArtifactContent>(
+      "read_artifact",
+      options?.inline === false
+        ? { runId, relPath, inline: false }
+        : { runId, relPath },
+    ),
   page: (runId: string, page: number) =>
     invoke<ArtifactContent>("read_page_artifact", { runId, page }),
   pdfPage: (runId: string, relPath: string, page: number) =>

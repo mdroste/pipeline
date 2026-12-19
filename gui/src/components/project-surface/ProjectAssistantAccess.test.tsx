@@ -189,7 +189,7 @@ it("keeps the field and conventions within 4 KiB of text", async () => {
 });
 
 const aboutYou = () =>
-  screen.getByRole("checkbox", { name: /^Use About you in this project/ });
+  screen.getByRole("switch", { name: /^Use About you in this project/ });
 
 it("uses About you unless the project turns it off", async () => {
   const { harnessClient } = mount({ mode: "edit" }, {});

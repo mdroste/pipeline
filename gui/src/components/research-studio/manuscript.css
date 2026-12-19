@@ -11,16 +11,6 @@
   color: var(--ui-text);
   font-size: var(--ui-text-label);
 }
-.manuscript-bar {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-1) var(--ui-space-2);
-  min-height: var(--ui-control-height);
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
-}
 .manuscript-file {
   min-width: 0;
   max-width: min(100%, 15rem);
@@ -29,11 +19,11 @@
   border-radius: var(--ui-radius-sm);
   background: transparent;
   color: var(--ui-text);
-  font-weight: 550;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-select.manuscript-file:hover {
+button.manuscript-file:hover:not(:disabled) {
   background: var(--ui-sunken);
 }
 .manuscript-status {
@@ -85,18 +75,25 @@ select.manuscript-file:hover {
 .manuscript-changes {
   flex: 1;
   min-height: 0;
-  padding: 12px 14px;
+  padding: var(--ui-space-3) var(--ui-space-3);
   overflow: auto;
 }
 .manuscript-changes > * + * {
-  margin-top: 10px;
+  margin-top: var(--ui-space-2-5);
 }
-.manuscript-side-tabs {
+/* The PDF or Builds tab's content fills the side panel under its tabs. */
+.manuscript-side-panel {
   display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  padding: var(--ui-space-1) var(--ui-space-3);
-  border-bottom: 1px solid var(--ui-border);
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.manuscript-notice {
+  margin: var(--ui-space-2) var(--ui-space-3) 0;
+}
+.manuscript-ask {
+  align-self: flex-start;
+  margin: var(--ui-space-2) var(--ui-space-3) 0;
 }
 .manuscript-pdf {
   display: flex;
@@ -111,7 +108,7 @@ select.manuscript-file:hover {
   overflow: auto;
 }
 .manuscript-builds > * + * {
-  margin-top: 12px;
+  margin-top: var(--ui-space-3);
 }
 .manuscript-build-list {
   margin: 0;
@@ -122,7 +119,7 @@ select.manuscript-file:hover {
   display: flex;
   justify-content: space-between;
   width: 100%;
-  padding: 5px 8px;
+  padding: var(--ui-space-1) var(--ui-space-2);
   border-radius: var(--ui-radius-sm);
   font-size: var(--ui-text-meta);
 }
@@ -131,11 +128,10 @@ select.manuscript-file:hover {
 }
 .manuscript-build-list button[aria-current] {
   background: var(--ui-sunken);
-  font-weight: 550;
+  font-weight: 500;
 }
 .manuscript-build-list span:last-child {
   color: var(--ui-muted);
-  font-family: ui-monospace, monospace;
   font-weight: 400;
 }
 .manuscript-messages {
@@ -145,19 +141,19 @@ select.manuscript-file:hover {
   font-size: var(--ui-text-meta);
 }
 .manuscript-messages li {
-  padding: 6px 0;
+  padding: var(--ui-space-1-5) 0;
   border-top: 1px solid var(--ui-border);
 }
 .manuscript-messages strong {
-  margin-right: 6px;
+  margin-right: var(--ui-space-1-5);
   color: var(--ui-muted);
-  font-weight: 550;
+  font-weight: 500;
 }
 .manuscript-messages li[data-severity="error"] strong {
   color: var(--ui-danger);
 }
 .manuscript-messages button {
-  color: var(--ui-page-accent);
+  color: var(--ui-action);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -168,7 +164,7 @@ select.manuscript-file:hover {
   overflow: auto;
 }
 .manuscript-sheet > * + * {
-  margin-top: 12px;
+  margin-top: var(--ui-space-3);
 }
 
 .manuscript-build-review > * + * {
@@ -188,7 +184,7 @@ select.manuscript-file:hover {
   max-height: 12rem;
   margin-top: var(--ui-space-2);
   overflow: auto;
-  font-family: ui-monospace, monospace;
+  font-family: var(--ui-font-mono);
   overflow-wrap: anywhere;
 }
 .manuscript-inputs li {

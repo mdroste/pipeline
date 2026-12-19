@@ -26,9 +26,14 @@ import ResearchReaderBoundary from "../ResearchReaderBoundary";
 import ObjectPane from "../research-desk/ObjectPane";
 import ProjectOverview from "./ProjectOverview";
 import ProjectSettings from "./ProjectSettings";
-import OverviewOptions from "./OverviewOptions";
 import ProjectActionItems from "./ProjectActionItems";
-import ProjectReviews from "./ProjectReviews";
+import ProjectReviews, { reviewStarter } from "./ProjectReviews";
+import { NotesPage } from "./NotesList";
+import Button from "../../ui/Button";
+import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
+import EmptyState from "../../ui/EmptyState";
+import { renameProject } from "../projectActions";
 import ProjectChanges from "./ProjectChanges";
 import ProjectFileWorkspace from "./ProjectFileWorkspace";
 import ProjectDocuments from "./ProjectDocuments";
@@ -42,12 +47,12 @@ import type { SurfaceApi, ProjectTab } from "./shared";
 import type { ProjectReadingState } from "./useProjectReadingState";
 import type { ProjectSelectionActions } from "./useProjectSelectionActions";
 import type { WorkspaceProjectSurfaceProps } from "./types";
+import "./ProjectPage.css";
 const ResearchStudio = lazy(() => import("../WorkspaceResearchStudio"));
 const ResearchPanel = lazy(() => import("../WorkspaceResearchPanel"));
 
 /** The research panel tab each panel-backed view shows. */
 const panelTab = {
-  memory: "memory",
   execution: "results",
   review: "release",
   exchange: "release",
@@ -303,9 +308,17 @@ export default function ProjectDestination({
     : null;
   const studio = (view: "writing" | "responses") =>
     view === "writing" && revisionId && !selectedDocument ? (
-      <p className="p-4 text-sm text-ink-muted">Loading document…</p>
+      <div className="p-4">
+        <Spinner label="Loading document…" />
+      </div>
     ) : (
-      <Suspense fallback={<p>Loading research tools…</p>}>
+      <Suspense
+        fallback={
+          <div className="p-4">
+            <Spinner label="Loading research tools…" />
+          </div>
+        }
+      >
         <ResearchStudio
           key={
             view === "writing"
@@ -419,24 +432,6 @@ export default function ProjectDestination({
             {...api}
             error={error}
             onDismissError={clearError}
-            options={(onClose, open, layout) => (
-              <OverviewOptions
-                {...api}
-                layout={layout}
-                active={open}
-                watch={watch}
-                setWatch={setWatch}
-                onChanged={onChanged}
-                onImportPaper={(folder) => {
-                  onClose();
-                  void importPaper(folder);
-                }}
-                onAttachFolder={() => {
-                  onClose();
-                  void attachFolder();
-                }}
-              />
-            )}
             sessions={sessions}
             active={!object && tab === "overview"}
             transcript={
@@ -526,7 +521,7 @@ export default function ProjectDestination({
             openTarget({
               kind: "tab",
               tab: "edits",
-              label: "Review edits",
+              label: "Assistant edits",
               targetId: id,
             });
           }}
@@ -544,6 +539,18 @@ export default function ProjectDestination({
           reportError={reportError}
         />
       </RetainedWorkspaceView>
+      <RetainedWorkspaceView active={!object && tab === "memory"}>
+        <ProjectPage view="memory">
+          <NotesPage
+            {...api}
+            paperId={
+              snapshot?.session.workspaceId === workspaceId
+                ? snapshot.session.paperId
+                : null
+            }
+          />
+        </ProjectPage>
+      </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "tasks"}>
         <ProjectPage view="tasks">
           <ProjectActionItems {...api} />
@@ -554,28 +561,58 @@ export default function ProjectDestination({
           {/* The workspace page supplies the list with its session actions. */}
           <ProjectChatsOutlet
             fallback={
-              <p role="status" className="text-ui-label text-ink-muted">
-                No conversations yet.
-              </p>
+              <EmptyState
+                title="No conversations yet."
+                action={
+                  <Button
+                    onClick={() =>
+                      void run(() =>
+                        onStartConversation
+                          ? onStartConversation()
+                          : onConversation(""),
+                      )
+                    }
+                  >
+                    New conversation
+                  </Button>
+                }
+              />
             }
           />
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "reviews"}>
-        <ProjectPage view="reviews">
+        <ProjectPage
+          view="reviews"
+          action={
+            <Button
+              variant="primary"
+              onClick={reviewStarter(data.papers, () => setTab("review"))}
+            >
+              Start a review
+            </Button>
+          }
+        >
           {tab === "reviews" && (
             <ProjectReviews
               workspaceId={workspaceId}
+              workspaceName={workspace?.name}
               documents={data.papers}
               workspaceRoot={workspace?.root ?? null}
-              workspaceName={workspace?.name ?? "This project"}
               onChanged={onChanged}
             />
           )}
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "project-settings"}>
-        <ProjectPage view="project-settings">
+        <ProjectPage
+          view="project-settings"
+          action={
+            <Button onClick={() => void renameProject(workspaceId)}>
+              Rename project…
+            </Button>
+          }
+        >
           <ProjectSettings
             {...api}
             active={!object && tab === "project-settings"}
@@ -594,7 +631,7 @@ export default function ProjectDestination({
             openTarget({
               kind: "tab",
               tab: "edits",
-              label: "Review changes",
+              label: "Assistant edits",
               targetId: id,
             });
           }}
@@ -678,13 +715,27 @@ export default function ProjectDestination({
               <div className="project-writing-main">
                 <div className="flex flex-wrap items-center gap-2">
                   {data.papers.some((p) => p.revision && !p.paper.archived) && (
-                    <select
-                      aria-label="Working output"
-                      className="ui-input max-w-64"
+                    <Select
+                      label="Document"
+                      size="sm"
+                      className="max-w-64"
                       value={selectedDocument?.paper.id ?? ""}
-                      onChange={(event) => {
+                      options={[
+                        { value: "", label: "Any file" },
+                        ...data.papers
+                          .filter(
+                            (p) =>
+                              p.revision &&
+                              (!p.paper.archived || p === selectedDocument),
+                          )
+                          .map((p) => ({
+                            value: p.paper.id,
+                            label: p.paper.title,
+                          })),
+                      ]}
+                      onChange={(id) => {
                         const document = data.papers.find(
-                          (p) => p.paper.id === event.target.value,
+                          (p) => p.paper.id === id,
                         );
                         try {
                           flushDrafts();
@@ -694,20 +745,7 @@ export default function ProjectDestination({
                           reportError(cause);
                         }
                       }}
-                    >
-                      <option value="">Project files</option>
-                      {data.papers
-                        .filter(
-                          (p) =>
-                            p.revision &&
-                            (!p.paper.archived || p === selectedDocument),
-                        )
-                        .map((p) => (
-                          <option key={p.paper.id} value={p.paper.id}>
-                            {p.paper.title}
-                          </option>
-                        ))}
-                    </select>
+                    />
                   )}
                   <button
                     type="button"
@@ -727,12 +765,20 @@ export default function ProjectDestination({
                   className="project-writing-reviews"
                   aria-label="Review findings beside source"
                 >
+                  <button
+                    type="button"
+                    className="ui-button ui-button--sm mb-3"
+                    onClick={reviewStarter(data.papers, () => setTab("review"))}
+                  >
+                    Start a review
+                  </button>
                   <ProjectReviews
                     workspaceId={workspaceId}
+                    workspaceName={workspace?.name}
                     documents={data.papers}
                     workspaceRoot={workspace?.root ?? null}
-                    workspaceName={workspace?.name}
                     onChanged={onChanged}
+                    active={!object && tab === view}
                   />
                 </aside>
               )}
@@ -742,13 +788,15 @@ export default function ProjectDestination({
           )}
         </RetainedWorkspaceView>
       ))}
-      {(["memory", "execution", "review", "exchange"] as const).map((view) => (
+      {(["execution", "review", "exchange"] as const).map((view) => (
         <RetainedWorkspaceView key={view} active={!object && tab === view}>
           <div className="project-panel">
             <Suspense
               fallback={
                 <section className="workspace-panel-loading">
-                  Opening {workspaceDestinations[view].label}…
+                  <Spinner
+                    label={`Opening ${workspaceDestinations[view].label}…`}
+                  />
                 </section>
               }
             >

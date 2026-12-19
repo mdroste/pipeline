@@ -167,6 +167,7 @@ fn make_report(
     PipelineReport {
         orientation: serde_json::to_value(empty_orientation()).unwrap(),
         step_outputs,
+        stage_usage: Vec::new(),
         failed_steps: vec![],
         products: Default::default(),
         quality: Default::default(),
@@ -304,6 +305,7 @@ fn final_output_does_not_promote_parallel_output_after_sequential_failure() {
         step_label: "Synthesis".into(),
         phase: "sequential".into(),
         error: "invalid report".into(),
+        ..Default::default()
     });
 
     assert_eq!(report.final_output(), None);
@@ -345,4 +347,139 @@ fn paper_type_display() {
     assert_eq!(PaperType::Theory.to_string(), "theory");
     assert_eq!(PaperType::Empirical.to_string(), "empirical");
     assert_eq!(PaperType::Mixed.to_string(), "mixed");
+}
+
+// ── Stage usage ───────────────────────────────────────────────────
+
+#[test]
+fn stage_usage_is_optional_in_saved_reports_and_rows_come_before_steps() {
+    let saved = serde_json::json!({ "report_date": "2026-12-14" });
+    let loaded: PipelineReport = serde_json::from_value(saved).unwrap();
+    assert!(loaded.stage_usage.is_empty());
+    let written = serde_json::to_value(&loaded).unwrap();
+    assert!(written.get("stage_usage").is_none());
+
+    let call = |input: u64, tools: u64| StepCallRecord {
+        provider: "codex".into(),
+        model: "gpt-6.3-astra".into(),
+        effort: "xhigh".into(),
+        input_tokens: input,
+        cached_input_tokens: input / 2,
+        output_tokens: 10,
+        model_round_trips: 1,
+        tool_calls: ToolCallCounts {
+            text_file: tools,
+            ..Default::default()
+        },
+        attempt_count: 1,
+        ..Default::default()
+    };
+    let mut report = make_report(
+        vec![StepOutput {
+            step_id: "review".into(),
+            step_label: "Review".into(),
+            ..Default::default()
+        }],
+        vec![],
+        None,
+    );
+    report.stage_usage = vec![
+        // Local extraction keeps its time but adds no usage row.
+        StageUsage {
+            stage: "extracting".into(),
+            label: "Reading document".into(),
+            duration_secs: 112,
+            calls: vec![],
+        },
+        StageUsage {
+            stage: "orienting".into(),
+            label: "Choosing reviewers".into(),
+            duration_secs: 73,
+            calls: vec![call(400, 2), call(100, 1)],
+        },
+    ];
+    let round_trip: PipelineReport =
+        serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
+    assert_eq!(round_trip.stage_usage[1].calls.len(), 2);
+
+    let rows = report.usage_rows();
+    let labels: Vec<&str> = rows.iter().map(|row| row.step_label.as_str()).collect();
+    assert_eq!(labels, ["Choosing reviewers", "Review"]);
+    let planning = &rows[0];
+    assert_eq!(planning.duration_secs, 73);
+    assert_eq!(planning.input_tokens, 500);
+    assert_eq!(planning.cached_input_tokens, 250);
+    assert_eq!(planning.output_tokens, 20);
+    assert_eq!(planning.model_round_trips, 2);
+    assert_eq!(planning.tool_calls.total(), 3);
+    assert_eq!(planning.attempt_count, 2);
+    assert_eq!(planning.model, "gpt-6.3-astra");
+    assert_eq!(planning.calls.len(), 2);
+    // Report content and step counts never include the stage row.
+    assert_eq!(report.all_outputs().len(), 1);
+}
+
+#[test]
+fn usage_rows_leave_out_skipped_steps_and_keep_what_failed_steps_spent() {
+    let call = |input: u64, seconds: u64| StepCallRecord {
+        provider: "codex".into(),
+        model: "gpt-6.3-astra".into(),
+        input_tokens: input,
+        output_tokens: 10,
+        duration_secs: seconds,
+        ..Default::default()
+    };
+    let mut report = make_report(
+        vec![
+            StepOutput {
+                step_id: "review".into(),
+                step_label: "Review".into(),
+                calls: vec![call(100, 5)],
+                ..Default::default()
+            },
+            StepOutput {
+                step_id: "code".into(),
+                step_label: "Code review".into(),
+                skipped: true,
+                ..Default::default()
+            },
+        ],
+        vec![],
+        None,
+    );
+    report.failed_steps = vec![
+        StepFailure {
+            step_id: "check".into(),
+            step_label: "Check comments".into(),
+            phase: "sequential".into(),
+            error: "The checker's answer was incomplete.".into(),
+            calls: vec![call(300, 20), call(200, 10)],
+        },
+        // A failure that made no call adds no row.
+        StepFailure {
+            step_id: "rank".into(),
+            step_label: "Rank".into(),
+            phase: "sequential".into(),
+            error: "Not started".into(),
+            ..Default::default()
+        },
+    ];
+    let saved: PipelineReport =
+        serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
+    assert_eq!(saved.failed_steps[0].calls.len(), 2);
+    assert!(serde_json::to_value(&saved.failed_steps[1])
+        .unwrap()
+        .get("calls")
+        .is_none());
+
+    let rows = report.usage_rows();
+    let labels: Vec<&str> = rows.iter().map(|row| row.step_label.as_str()).collect();
+    assert_eq!(labels, ["Review", "Check comments (failed)"]);
+    let failed = &rows[1];
+    assert_eq!(failed.step_id, "check");
+    assert_eq!(failed.phase, "sequential");
+    assert_eq!(failed.input_tokens, 500);
+    assert_eq!(failed.duration_secs, 30);
+    // Report content still sees only the steps that ran or were skipped.
+    assert_eq!(report.all_outputs().len(), 2);
 }

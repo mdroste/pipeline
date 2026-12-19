@@ -120,16 +120,29 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
     let (binding_id, session_id, workspace_id) = identity;
     // A second model's turn is read-only whatever the conversation allows, so
     // its calls are checked against its own harness, as the project tools are.
-    let second = connection
+    // Which harness applies is read from the turn's saved settings, so a call
+    // is refused unless its turn is recorded, unfinished and readable.
+    let snapshot = connection
         .query_row(
-            "SELECT c.body_json FROM turns t JOIN config_snapshots c ON c.id = t.config_snapshot_id WHERE t.binding_id = ?1 AND t.provider_turn_id = ?2",
+            "SELECT c.body_json FROM turns t JOIN config_snapshots c ON c.id = t.config_snapshot_id WHERE t.binding_id = ?1 AND t.provider_turn_id = ?2 AND t.terminal_at IS NULL",
             params![binding_id, turn_id],
             |row| row.get::<_, String>(0),
         )
         .optional()
         .map_err(|error| WorkbenchError::storage("Failed to read the turn's settings", error))?
-        .and_then(|body| serde_json::from_str::<EffectiveHarness>(&body).ok())
-        .is_some_and(|saved| crate::workbench::second::marked(&saved));
+        .ok_or_else(|| {
+            WorkbenchError::invalid(if crate::workbench::runtime::thread_in_setup(thread_id) {
+                "Conversation setup has not finished; this tool did not run"
+            } else {
+                "Tool call does not belong to an active conversation turn"
+            })
+        })?;
+    let saved: EffectiveHarness = serde_json::from_str(&snapshot).map_err(|_| {
+        WorkbenchError::invalid(
+            "This turn's saved settings can't be read; this tool did not run. Send a new message.",
+        )
+    })?;
+    let second = crate::workbench::second::marked(&saved);
     let effective = if second {
         crate::workbench::second::turn_harness(store, &session_id)?
     } else {

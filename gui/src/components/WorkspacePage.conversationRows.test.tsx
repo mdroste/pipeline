@@ -9,10 +9,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import WorkspacePage from "./WorkspacePage";
+import { selectOptionLabels, selectValue } from "../test/selectHelpers";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import type {
   ConversationSnapshot,
@@ -192,9 +194,7 @@ const openMenu = () => {
       name: "Conversation actions for Policy discussion",
     })
   )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Browse conversations" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Find conversation" }));
   fireEvent.click(
     screen.getByRole("button", {
       name: "Conversation actions for Policy discussion",
@@ -267,10 +267,12 @@ it("reads recent responses in plain words, not stored values", async () => {
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Activity & follow-ups" }),
+    await screen.findByRole("menuitem", {
+      name: "Activity and queued messages",
+    }),
   );
   const activity = await screen.findByRole("region", {
-    name: "Assistant activity",
+    name: "Activity and queued messages",
   });
   await waitFor(() => expect(activity.textContent).toContain("Working"));
   expect(activity.textContent).not.toContain("inProgress");
@@ -296,12 +298,13 @@ it("moves an unfiled conversation into a project and follows it there", async ()
   const dialog = screen.getByRole("dialog", {
     name: "Move “Policy discussion”",
   });
-  expect(within(dialog).getByLabelText("Destination project")).toHaveValue(
-    "project",
-  );
+  const destination = within(dialog).getByRole("combobox", {
+    name: "Destination project",
+  });
+  expect(selectValue(destination)).toBe("project");
   expect(
-    within(dialog).queryByRole("option", { name: "Unfiled" }),
-  ).not.toBeInTheDocument();
+    await selectOptionLabels(userEvent.setup(), destination),
+  ).not.toContain("Unfiled");
   fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
   await waitFor(() =>
     expect(mocks.moveSession).toHaveBeenCalledWith(

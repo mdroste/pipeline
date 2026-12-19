@@ -62,47 +62,101 @@
   --ui-warning: #92400e;
   --ui-warning-soft: #fffbeb;
   --ui-scrim: rgb(0 0 0 / 0.16);
+  /* A cited passage marked in a source; distinct from find and status. */
+  --ui-highlight: rgb(250 204 21 / 0.35);
+  /* Find-in-page matches and the current match. */
+  --ui-find: rgb(254 240 138);
+  --ui-find-current: rgb(251 146 60);
+  /* Text on --ui-accent-soft. --ui-accent itself is too light for small text
+     on its own soft fill; most tags should be neutral (ui/Tag) anyway. */
+  --ui-accent-text: rgb(var(--color-accent-700));
 
-  /* Compatibility names for page chrome. Home decoration and research
-     content keep their own colors; ordinary primary actions use inverse. */
-  --ui-page-text: var(--ui-text);
-  --ui-page-line: var(--ui-border);
-  --ui-page-muted: var(--ui-muted);
-  --ui-page-soft: var(--ui-sunken);
-  --ui-page-accent: var(--ui-inverse);
-  --ui-page-on-accent: var(--ui-on-inverse);
+  /* Role names. --ui-action fills the one primary button (black in light
+     mode, white in dark). --ui-accent is the running and data-viz hue only,
+     never a selection or a button. --ui-ground tints a page behind its
+     panes; --ui-hover and --ui-active are the row and control hover and
+     pressed fills. --ui-control-border outlines text fields and selects at
+     3:1 or more; --ui-border-strong stays for dividers and quiet outlines. */
   --ui-action: var(--ui-inverse);
   --ui-on-action: var(--ui-on-inverse);
   --ui-selection: var(--ui-text);
   --ui-selection-soft: var(--ui-sunken);
   --ui-selection-indicator: var(--ui-focus);
+  --ui-ground: color-mix(in srgb, var(--ui-sunken) 50%, var(--ui-surface));
+  --ui-hover: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  --ui-active: var(--ui-border);
+  --ui-control-border: #8a8a8a;
 
-  /* Three radii: controls, floating containers, large containers. */
-  --ui-radius-sm: 6px;
-  --ui-radius-md: 10px;
-  --ui-radius-lg: 16px;
+  /* Old names, kept so existing rules keep working. New rules use the role
+     names above: --ui-text, --ui-border, --ui-muted, --ui-sunken,
+     --ui-action and --ui-on-action. */
+  --ui-page-text: var(--ui-text);
+  --ui-page-line: var(--ui-border);
+  --ui-page-muted: var(--ui-muted);
+  --ui-page-soft: var(--ui-sunken);
+  --ui-page-accent: var(--ui-action);
+  --ui-page-on-accent: var(--ui-on-action);
 
-  /* One elevation scale: resting, raised, floating. */
+  /* Four radii plus pill. Tailwind's rounded, rounded-sm, -md, -lg, -xl and
+     -2xl read these (tailwind.config.js), so old class names land on them. */
+  --ui-radius-xs: 4px; /* chips, inline code, row hovers, tags */
+  --ui-radius-sm: 6px; /* buttons, inputs, selects, tabs */
+  --ui-radius-md: 10px; /* popovers, menus, dialogs, panels, cards */
+  --ui-radius-lg: 16px; /* large hero or onboarding cards only */
+  --ui-radius-full: 999px;
+
+  /* One elevation scale: resting cards and chosen segments (1); menus,
+     popovers and toasts (2); dialogs and sheets (3). */
   --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 0.05);
   --ui-shadow-2: 0 4px 24px rgb(0 0 0 / 0.06), 0 1px 3px rgb(0 0 0 / 0.04);
   --ui-shadow-3: 0 12px 40px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.06);
 
-  /* Type ramp. Interactive labels never go below --ui-text-label; only
-     metadata uses --ui-text-meta. */
-  --ui-text-meta: 0.75rem;
-  --ui-text-label: 0.8125rem;
-  --ui-text-body: 0.875rem;
-  --ui-text-title: 1rem;
-  --ui-text-display: 1.25rem;
-  --ui-text-page: 1.5rem;
+  /* One stacking scale. Every modal shares the dialog layer; menus, selects
+     and tooltips float above it so they work inside a dialog. */
+  --ui-z-raised: 1; /* a mark over its own row or track */
+  --ui-z-sticky: 10; /* sticky headers and toolbars inside a pane */
+  --ui-z-pane-overlay: 40; /* ui/Sheet and side panels over a pane */
+  --ui-z-dialog: 50; /* every modal and its scrim */
+  --ui-z-popover: 90; /* menus, selects and popovers */
+  --ui-z-toast: 100; /* notifications */
+  --ui-z-tooltip: 120;
+  --ui-z-window: 130; /* window controls stay clickable over everything */
 
-  /* Interface spacing only; never use these for document or virtual row units. */
+  /* Type ramp. Interactive labels never go below --ui-text-label; only
+     metadata uses --ui-text-meta. Tailwind's text-xs, text-sm, text-base,
+     text-xl and text-2xl read the matching steps. Report and document text
+     keep their own sizes. */
+  --ui-text-meta: 0.75rem; /* 12px: metadata, table meta, section labels */
+  --ui-text-label: 0.8125rem; /* 13px: controls, list rows, dense UI */
+  --ui-text-body: 0.875rem; /* 14px: prose, descriptions, dialogs */
+  --ui-text-title: 1rem; /* 16px: pane and card titles */
+  --ui-text-display: 1.25rem; /* 20px: compact page and dialog titles */
+  --ui-text-page: 1.5rem; /* 24px: the page title, everywhere */
+  /* Four line heights, three weights. */
+  --ui-leading-tight: 1.25; /* titles */
+  --ui-leading-snug: 1.4; /* controls and rows */
+  --ui-leading-normal: 1.5; /* metadata and tables */
+  --ui-leading-relaxed: 1.65; /* prose, help and descriptions */
+  --ui-weight-regular: 400;
+  --ui-weight-medium: 500; /* labels, buttons, chosen tabs and segments */
+  --ui-weight-semibold: 600; /* headings and emphasis */
+  --ui-tracking-page: -0.035em;
+  --ui-tracking-title: -0.02em;
+  --ui-tracking-label: 0.06em; /* uppercase section labels only */
+
+  /* Interface spacing only; never use these for document or virtual row units.
+     The names follow Tailwind's spacing steps. */
+  --ui-space-0-5: 0.125rem;
   --ui-space-1: 0.25rem;
+  --ui-space-1-5: 0.375rem;
   --ui-space-2: 0.5rem;
+  --ui-space-2-5: 0.625rem;
   --ui-space-3: 0.75rem;
   --ui-space-4: 1rem;
+  --ui-space-5: 1.25rem;
   --ui-space-6: 1.5rem;
   --ui-space-8: 2rem;
+  --ui-space-12: 3rem;
   --ui-page-gutter: var(--ui-space-6);
   --ui-section-gap: var(--ui-space-6);
   --ui-row-padding: var(--ui-space-3);
@@ -130,6 +184,11 @@
   --ui-warning: #fcd34d;
   --ui-warning-soft: rgb(120 53 15 / 0.25);
   --ui-scrim: rgb(0 0 0 / 0.5);
+  --ui-highlight: rgb(250 204 21 / 0.25);
+  --ui-find: rgb(161 98 7);
+  --ui-find-current: rgb(249 115 22);
+  --ui-accent-text: rgb(var(--color-accent-200));
+  --ui-control-border: #767676;
   --ui-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --ui-shadow-2: 0 4px 24px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.3);
   --ui-shadow-3: 0 12px 40px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
@@ -212,52 +271,37 @@ html.theme-switching *::after {
 .toc-nav {
   width: 15rem;
   overflow-x: hidden;
-  border-right: 1px solid theme("colors.gray.200");
-  padding: 1.5rem 1rem 1.5rem 1.25rem;
+  border-right: 1px solid var(--ui-border);
+  padding: var(--ui-space-6) var(--ui-space-4) var(--ui-space-6)
+    var(--ui-space-5);
   overflow-y: auto;
   flex-shrink: 0;
   display: block;
+  /* Contents rows: semantic tokens, so every palette and theme follows. */
+  --toc-text: var(--ui-text);
+  --toc-secondary: var(--ui-muted);
+  --toc-strong: var(--ui-text);
+  --toc-active-surface: var(--ui-sunken);
 }
 .toc-nav.toc-compact {
   max-height: 40%;
   border-right: 0;
-  border-bottom: 1px solid theme("colors.gray.200");
-  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--ui-border);
+  padding: var(--ui-space-3) var(--ui-space-4);
 }
 .reader-contents-toggle {
   display: flex;
   justify-content: space-between;
   flex-shrink: 0;
-  padding: 0.5rem 0.875rem;
-  border-bottom: 1px solid theme("colors.gray.200");
-  font-size: 0.75rem;
-}
-.dark .toc-nav.toc-compact,
-.dark .reader-contents-toggle {
-  border-bottom-color: theme("colors.gray.800");
-}
-
-/* Semantic navigation colors: normal text remains readable in both themes. */
-.toc-nav {
-  --toc-text: theme("colors.gray.700");
-  --toc-secondary: theme("colors.gray.600");
-  --toc-strong: theme("colors.gray.950");
-  --toc-active-surface: theme("colors.gray.100");
-  --toc-focus: theme("colors.gray.600");
-}
-.dark .toc-nav {
-  border-right-color: theme("colors.gray.800");
-  --toc-text: theme("colors.gray.300");
-  --toc-secondary: theme("colors.gray.400");
-  --toc-strong: theme("colors.gray.100");
-  --toc-active-surface: theme("colors.gray.800");
-  --toc-focus: theme("colors.gray.300");
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: var(--ui-text-meta);
 }
 .toc-link {
   display: block;
-  font-size: 0.8125rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
+  font-size: var(--ui-text-label);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border-radius: var(--ui-radius-xs);
   color: var(--toc-text);
   hyphens: auto;
   text-align: left;
@@ -265,47 +309,43 @@ html.theme-switching *::after {
   transition:
     color 0.15s,
     background-color 0.15s;
-  line-height: 1.4;
+  line-height: var(--ui-leading-snug);
 }
 .toc-h1 {
   font-weight: 600;
 }
 .toc-h2 {
-  padding-left: 1.25rem;
+  padding-left: var(--ui-space-5);
   color: var(--toc-secondary);
 }
 .toc-issue {
   display: grid;
   grid-template-columns: 2rem minmax(0, 1fr);
-  gap: 0.35rem;
+  gap: var(--ui-space-1-5);
   align-items: start;
-  margin-left: 0.75rem;
-  padding: 0.4rem 0.5rem;
+  margin-left: var(--ui-space-3);
+  padding: var(--ui-space-1-5) var(--ui-space-2);
 }
 .toc-issue-number {
   color: var(--toc-secondary);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.025em;
-  line-height: 1.65;
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+  line-height: var(--ui-leading-relaxed);
 }
 .toc-link:is(:hover, :focus-visible, [aria-current="location"]) {
   color: var(--toc-strong);
   background-color: var(--toc-active-surface);
 }
-.toc-link:focus-visible {
-  outline: 2px solid var(--toc-focus);
-  outline-offset: 2px;
-}
 
 /* ── Report content typography ──────────────────────────────────── */
 
 .report-content {
-  max-width: calc(var(--report-unit, 1px) * 832);
+  /* About 68 characters a line, plus the side padding. */
+  max-width: calc(68ch + var(--report-unit, 1px) * 96);
   margin: 0 auto;
   padding: calc(var(--report-unit, 1px) * 40) calc(var(--report-unit, 1px) * 48)
     calc(var(--report-unit, 1px) * 64);
-  color: theme("colors.gray.800");
+  color: var(--ui-text);
   hyphens: auto;
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -324,26 +364,28 @@ html.theme-switching *::after {
   }
 }
 
-.dark .report-content {
-  color: theme("colors.gray.200");
+/* Links in report text keep the text color with a quiet underline, so DOIs,
+   references and cross-references read as clickable in both themes. */
+.report-content a {
+  color: var(--ui-text);
+  text-decoration-line: underline;
+  text-decoration-color: var(--ui-border-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.report-content a:hover {
+  text-decoration-color: currentColor;
 }
 
-/* In-report search highlights */
+/* Find-in-page matches (hooks/useFindBar), the current one stronger. */
 mark.search-hit {
-  background: theme("colors.yellow.200");
+  background: var(--ui-find);
   color: inherit;
   border-radius: 0.125rem;
 }
-.dark mark.search-hit {
-  background: theme("colors.yellow.700");
-}
 mark.search-hit.current {
-  background: theme("colors.orange.400");
-  box-shadow: 0 0 0 2px theme("colors.orange.400");
-}
-.dark mark.search-hit.current {
-  background: theme("colors.orange.500");
-  box-shadow: 0 0 0 2px theme("colors.orange.500");
+  background: var(--ui-find-current);
+  box-shadow: 0 0 0 2px var(--ui-find-current);
 }
 
 /* KaTeX */
@@ -352,17 +394,12 @@ mark.search-hit.current {
 }
 
 .report-content .math-fallback {
-  border-bottom: 1px dotted theme("colors.amber.500");
-  color: theme("colors.gray.700");
+  border-bottom: 1px dotted var(--ui-warning);
+  color: var(--ui-text);
   cursor: help;
-  font-family: theme("fontFamily.mono");
+  font-family: var(--ui-font-mono);
   font-size: calc(var(--report-unit, 1px) * 13);
   overflow-wrap: anywhere;
-}
-
-.dark .report-content .math-fallback {
-  border-bottom-color: theme("colors.amber.400");
-  color: theme("colors.gray.300");
 }
 
 .report-content .math-fallback-block {
@@ -388,32 +425,20 @@ mark.search-hit.current {
   letter-spacing: -0.025em;
   line-height: 1.25;
   margin: 0 0 calc(var(--report-unit, 1px) * 12);
-  color: theme("colors.gray.900");
-}
-
-.dark .report-content h1 {
-  color: theme("colors.gray.50");
+  color: var(--ui-text);
 }
 
 /* Metadata paragraph (immediately after title) */
 .report-content h1 + p {
   font-size: calc(var(--report-unit, 1px) * 13);
-  color: theme("colors.gray.500");
+  color: var(--ui-muted);
   line-height: 1.7;
   margin-bottom: calc(var(--report-unit, 1px) * 4);
 }
 
 .report-content h1 + p strong {
   font-weight: 600;
-  color: theme("colors.gray.600");
-}
-
-.dark .report-content h1 + p {
-  color: theme("colors.gray.400");
-}
-
-.dark .report-content h1 + p strong {
-  color: theme("colors.gray.300");
+  color: var(--ui-text);
 }
 
 /* ── Section headings ───────────────────────────────────────────── */
@@ -425,13 +450,8 @@ mark.search-hit.current {
   margin: calc(var(--report-unit, 1px) * 48) 0
     calc(var(--report-unit, 1px) * 16);
   padding-bottom: calc(var(--report-unit, 1px) * 8);
-  border-bottom: 2px solid theme("colors.gray.200");
-  color: theme("colors.gray.900");
-}
-
-.dark .report-content h2 {
-  border-bottom-color: theme("colors.gray.700");
-  color: theme("colors.gray.100");
+  border-bottom: 2px solid var(--ui-border);
+  color: var(--ui-text);
 }
 
 .report-content h3 {
@@ -439,55 +459,11 @@ mark.search-hit.current {
   font-weight: 600;
   margin: calc(var(--report-unit, 1px) * 32) 0
     calc(var(--report-unit, 1px) * 12);
-  color: theme("colors.gray.800");
+  color: var(--ui-text);
 }
 
-.dark .report-content h3 {
-  color: theme("colors.gray.200");
-}
-
-/* ── Comment headers (#N. Title) ────────────────────────────────── */
-
-.comment-header {
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--report-unit, 1px) * 12);
-  margin: calc(var(--report-unit, 1px) * 32) 0
-    calc(var(--report-unit, 1px) * 10);
-  padding: calc(var(--report-unit, 1px) * 10) calc(var(--report-unit, 1px) * 16);
-  background: theme("colors.gray.50");
-  border-left: 3px solid theme("colors.blue.500");
-  border-radius: 0 calc(var(--report-unit, 1px) * 6)
-    calc(var(--report-unit, 1px) * 6) 0;
-}
-
-.dark .comment-header {
-  background: rgba(59, 130, 246, 0.06);
-  border-left-color: theme("colors.blue.400");
-}
-
-.comment-num {
-  font-size: calc(var(--report-unit, 1px) * 13);
-  font-weight: 700;
-  color: theme("colors.blue.600");
-  flex-shrink: 0;
-  min-width: calc(var(--report-unit, 1px) * 20);
-}
-
-.dark .comment-num {
-  color: theme("colors.blue.400");
-}
-
-.comment-title {
-  font-size: calc(var(--report-unit, 1px) * 16);
-  font-weight: 600;
-  color: theme("colors.gray.900");
-  line-height: 1.4;
-}
-
-.dark .comment-title {
-  color: theme("colors.gray.100");
-}
+/* Finding headers (#N. Title) share the reader's neutral header; see
+   components/report-viewer/findingHeader.css. */
 
 /* ── Body elements ──────────────────────────────────────────────── */
 
@@ -521,51 +497,33 @@ mark.search-hit.current {
 
 .report-content hr {
   border: none;
-  border-top: 1px solid theme("colors.gray.200");
+  border-top: 1px solid var(--ui-border);
   margin: calc(var(--report-unit, 1px) * 32) 0;
 }
 
-.dark .report-content hr {
-  border-top-color: theme("colors.gray.700");
-}
-
 .report-content blockquote {
-  border-left: 3px solid theme("colors.gray.300");
+  border-left: 3px solid var(--ui-border-strong);
   padding-left: calc(var(--report-unit, 1px) * 16);
   margin: calc(var(--report-unit, 1px) * 16) 0;
-  color: theme("colors.gray.600");
+  color: var(--ui-muted);
   font-style: italic;
 }
 
-.dark .report-content blockquote {
-  border-left-color: theme("colors.gray.600");
-  color: theme("colors.gray.400");
-}
-
 .report-content code {
-  font-family: theme("fontFamily.mono");
+  font-family: var(--ui-font-mono);
   font-size: calc(var(--report-unit, 1px) * 13);
-  background: theme("colors.gray.100");
+  background: var(--ui-sunken);
   padding: calc(var(--report-unit, 1px) * 2) calc(var(--report-unit, 1px) * 6);
   border-radius: calc(var(--report-unit, 1px) * 4);
-  color: theme("colors.gray.700");
-}
-
-.dark .report-content code {
-  background: theme("colors.gray.800");
-  color: theme("colors.gray.300");
+  color: var(--ui-text);
 }
 
 .report-content pre {
-  background: theme("colors.gray.100");
+  background: var(--ui-sunken);
   padding: calc(var(--report-unit, 1px) * 16);
   border-radius: calc(var(--report-unit, 1px) * 8);
   overflow-x: auto;
   margin: calc(var(--report-unit, 1px) * 16) 0;
-}
-
-.dark .report-content pre {
-  background: theme("colors.gray.800");
 }
 
 .report-content pre code {
@@ -581,10 +539,6 @@ mark.search-hit.current {
   overflow-wrap: normal;
   hyphens: none;
 }
-.report-table:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
 .report-content .report-table :is(th, td) {
   min-width: 7em;
   word-break: normal;
@@ -599,32 +553,27 @@ mark.search-hit.current {
   border-collapse: collapse;
   margin: calc(var(--report-unit, 1px) * 24) 0;
   font-size: calc(var(--report-unit, 1px) * 14);
+  font-variant-numeric: tabular-nums;
 }
 
 .report-content th,
 .report-content td {
-  border: 1px solid theme("colors.gray.200");
+  border: 1px solid var(--ui-border);
   padding: calc(var(--report-unit, 1px) * 8) calc(var(--report-unit, 1px) * 12);
   text-align: left;
 }
 
-.dark .report-content th,
-.dark .report-content td {
-  border-color: theme("colors.gray.700");
-}
-
+/* Headers keep the author's case: variable names and math must not change. */
 .report-content th {
-  background: theme("colors.gray.50");
+  background: var(--ui-sunken);
   font-weight: 600;
   font-size: calc(var(--report-unit, 1px) * 13);
-  text-transform: uppercase;
-  letter-spacing: 0.025em;
-  color: theme("colors.gray.600");
+  color: var(--ui-muted);
 }
 
-.dark .report-content th {
-  background: theme("colors.gray.800");
-  color: theme("colors.gray.400");
+/* Columns of numbers align on the right (marked by report-viewer/numericColumns). */
+.report-content :is(th, td).report-number {
+  text-align: right;
 }
 
 .report-content strong {
@@ -633,22 +582,6 @@ mark.search-hit.current {
 
 .report-content em {
   font-style: italic;
-}
-
-/* Footer */
-.report-content > :last-child {
-  color: theme("colors.gray.400");
-  font-size: calc(var(--report-unit, 1px) * 13);
-}
-
-.dark .report-content > :last-child {
-  color: theme("colors.gray.500");
-}
-
-/* A finding's body uses report typography but has no footer. */
-.report-content.issue-body > :last-child {
-  color: inherit;
-  font-size: inherit;
 }
 
 /* ── Print styles ───────────────────────────────────────────────── */
@@ -690,22 +623,6 @@ mark.search-hit.current {
     page-break-after: avoid;
   }
 
-  .comment-header {
-    page-break-after: avoid;
-    background: none;
-    border-left: 2pt solid #333;
-    padding: 0.25rem 0.625rem;
-    margin-top: 1.25rem;
-  }
-
-  .comment-num {
-    color: #333;
-  }
-
-  .comment-title {
-    color: #000;
-  }
-
   .report-content li,
   .report-content p {
     page-break-inside: avoid;
@@ -728,9 +645,9 @@ mark.search-hit.current {
 
 /* Local density affects repeated navigation and research rows, not document content. */
 [data-density="compact"] .workspace-transcript-content {
-  gap: 1.25rem;
+  gap: var(--ui-space-5);
 }
 [data-density="compact"] .workspace-transcript {
-  padding-top: 1.5rem;
-  padding-bottom: 1.5rem;
+  padding-top: var(--ui-space-6);
+  padding-bottom: var(--ui-space-6);
 }

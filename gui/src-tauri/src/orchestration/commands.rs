@@ -221,6 +221,8 @@ async fn control_request(
                 if matches!(trigger, Trigger::Now) {
                     run.due_at = Some(now());
                     run.deadline_at = now() + run.chain.limits.deadline_hours as i64 * 3600;
+                } else {
+                    run.start_planned_deadline(now());
                 }
             }
         }
@@ -573,6 +575,9 @@ pub async fn task_background(app: tauri::AppHandle, enabled: Option<bool>) -> Re
         m.db(move |s| s.set_preference("background", &json!(value)))
             .await?;
         m.background.store(value, Ordering::Release);
+        if let (false, Some(app)) = (value, &m.app) {
+            super::background::remove(app);
+        }
     }
     Ok(m.background.load(Ordering::Acquire))
 }

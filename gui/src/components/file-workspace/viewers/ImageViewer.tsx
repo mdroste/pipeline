@@ -12,6 +12,8 @@ import ReportIssueLink from "../../ReportIssueLink";
 import { notify } from "../../DialogService";
 import { ContextMenu, useContextMenu } from "../../../ui/ContextMenu";
 import { MenuGroups, MenuItem } from "../../../ui/Menu";
+import Notice from "../../../ui/Notice";
+import Spinner from "../../../ui/Spinner";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 16;
@@ -65,10 +67,10 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
   const rotate = () => setRotation((old) => (old + 90) % 360);
   if (failed)
     return (
-      <p role="alert" className="file-error">
-        This image could not be displayed. Reload it, or open it externally.
+      <Notice tone="error" role="alert" className="file-pane-notice">
+        Couldn't show this image. Reload it, or open it externally.
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
   const width = natural ? natural.w * scale : undefined;
   const height = natural ? natural.h * scale : undefined;
@@ -203,7 +205,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
                       notify(
                         copied
                           ? "Copied image."
-                          : "This image could not be copied. Open it externally instead.",
+                          : "Couldn't copy this image. Open it externally instead.",
                         copied ? "success" : "error",
                       ),
                     );
@@ -235,25 +237,29 @@ export function ConvertedImage({
     setPreview(null);
     setError("");
     if (!adapter.imagePreview) {
-      setError("This image type cannot be shown here. Open it externally.");
+      setError("This image type can't be shown here. Open it externally.");
       return;
     }
     adapter
       .imagePreview(file.path)
       .then((value) => live && setPreview(value))
-      .catch((e) => live && setError(workbenchErrorMessage(e)));
+      .catch(
+        (e) =>
+          live &&
+          setError(`Couldn't show this image. ${workbenchErrorMessage(e)}`),
+      );
     return () => {
       live = false;
     };
   }, [adapter, file.path, file.hash]);
   if (error)
     return (
-      <p role="alert" className="file-error">
+      <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
-  if (!preview) return <p className="file-status">Converting image…</p>;
+  if (!preview) return <Spinner label="Converting image…" />;
   const reduced =
     preview.width < preview.sourceWidth
       ? `Reduced from ${preview.sourceWidth} × ${preview.sourceHeight}`

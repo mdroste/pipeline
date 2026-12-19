@@ -168,3 +168,81 @@ fn legacy_products_get_one_record_and_existing_records_remain_authoritative() {
     assert_eq!(preserved.len(), 1);
     assert_eq!(preserved[0].role, "failed_merge");
 }
+
+#[test]
+fn stage_calls_keep_model_thinking_level_and_a_usage_limit_fallback() {
+    let resolved = |model: &str, transport: &str| ResolvedModel {
+        connection: None,
+        selection: ModelSelection::Automatic,
+        command_model: Some(model.into()),
+        resolved_model: model.into(),
+        transport: transport.into(),
+        source: "account".into(),
+        catalog_updated_at: String::new(),
+        supported_efforts: vec![],
+    };
+    let usage = |input: u64| CallUsage {
+        input_tokens: input,
+        cached_input_tokens: input / 2,
+        peak_input_tokens: Some(input),
+        model_round_trips: 2,
+        ..Default::default()
+    };
+    let planning = resolved("gpt-6.3-astra", "cli");
+    let plain = crate::pipeline::call::Result {
+        output: Ok("{}".into()),
+        usage: usage(100),
+        duration_secs: 7,
+        reported_model: None,
+        usage_limit_fallback: None,
+    };
+    let records = stage_call_records("orientation", "codex", &planning, "xhigh", &plain);
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.role, "orientation");
+    assert_eq!(record.provider, "codex");
+    assert_eq!(record.model, "gpt-6.3-astra");
+    assert_eq!(record.effort, "xhigh");
+    assert_eq!(record.duration_secs, 7);
+    assert_eq!(record.input_tokens, 100);
+    assert_eq!(record.cached_input_tokens, 50);
+    assert_eq!(record.peak_input_tokens, Some(100));
+    assert_eq!(record.model_round_trips, 2);
+
+    let moved = crate::pipeline::call::Result {
+        output: Ok("{}".into()),
+        usage: usage(130),
+        duration_secs: 9,
+        reported_model: None,
+        usage_limit_fallback: Some(crate::pipeline::call::UsageLimitFallback {
+            provider: "claude".into(),
+            resolution: resolved("claude-model", "api"),
+            effort: "high".into(),
+            reported_model: None,
+            primary_usage: usage(100),
+            primary_duration_secs: 4,
+            fallback_usage: usage(30),
+            fallback_duration_secs: 5,
+        }),
+    };
+    let records = stage_call_records("orientation", "codex", &planning, "xhigh", &moved);
+    let summary: Vec<_> = records
+        .iter()
+        .map(|record| {
+            (
+                record.role.as_str(),
+                record.provider.as_str(),
+                record.model.as_str(),
+                record.input_tokens,
+                record.duration_secs,
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("usage_limit_primary", "codex", "gpt-6.3-astra", 100, 4),
+            ("usage_limit_fallback", "claude", "claude-model", 30, 5),
+        ]
+    );
+}

@@ -1,8 +1,14 @@
-import { Icon } from "../ui/icons";
-import IconButton from "../ui/IconButton";
 import { useEffect, useMemo, useState } from "react";
 import { workflowSchemaClient } from "../lib/workflowSchemaClient";
-import useModalDialog from "../hooks/useModalDialog";
+import Dialog from "../ui/Dialog";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
+import Tag from "../ui/Tag";
+import TextField from "../ui/TextField";
+import useTabList from "../hooks/useTabList";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 import type {
   AutoReviewCatalog,
   AutoReviewCatalogGroup,
@@ -40,18 +46,14 @@ function RoleCard({
 }) {
   const isFallback = role.level === "discipline" || role.level === "family";
   return (
-    <article className="rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
+    <article className="border-b border-line py-2.5">
       <div className="flex items-start justify-between gap-3">
-        <h3 className="text-sm font-medium text-gray-950 dark:text-gray-100">
+        <h3 className="text-ui-label font-medium text-ink">
           {shortRoleLabel(role, group)}
         </h3>
-        {isFallback && (
-          <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-            General reviewer
-          </span>
-        )}
+        {isFallback && <Tag className="shrink-0">General reviewer</Tag>}
       </div>
-      <p className="mt-1 text-xs leading-5 text-gray-600 dark:text-gray-300">
+      <p className="mt-1 text-ui-meta leading-5 text-ink-muted">
         {role.description}
       </p>
     </article>
@@ -78,7 +80,7 @@ function GroupedTab({
     <div className="grid gap-4 md:grid-cols-[13rem_minmax(0,1fr)]">
       <nav
         aria-label={navLabel}
-        className="max-h-[58vh] overflow-auto rounded-xl border border-gray-200 bg-white p-1.5 dark:border-gray-800 dark:bg-gray-900"
+        className="max-h-[58vh] overflow-auto border-r border-line pr-2"
       >
         {groups.map((group) => (
           <button
@@ -86,10 +88,10 @@ function GroupedTab({
             type="button"
             onClick={() => onSelectGroup(group.id)}
             aria-current={group.id === active.id ? "true" : undefined}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-ui-label ${group.id === active.id ? "ui-selected" : "text-ink-muted hover:bg-sunken"}`}
+            className={`flex w-full items-center justify-between rounded-ui-sm px-2.5 py-2 text-left text-ui-label ${group.id === active.id ? "ui-selected" : "text-ink-muted hover:bg-sunken"}`}
           >
             <span>{group.label}</span>
-            <span className="ml-2 text-ui-meta text-gray-400">
+            <span className="ml-2 text-ui-meta text-ink-muted">
               {group.roles.length}
             </span>
           </button>
@@ -97,16 +99,12 @@ function GroupedTab({
       </nav>
       <section aria-label={active.label}>
         <div className="mb-3">
-          <h3 className="text-base font-semibold text-gray-950 dark:text-gray-100">
+          <h3 className="text-ui-title font-semibold text-ink">
             {active.label}
           </h3>
-          {hint && (
-            <p className="mt-0.5 text-ui-meta text-gray-500 dark:text-gray-400">
-              {hint}
-            </p>
-          )}
+          {hint && <p className="mt-0.5 text-ui-meta text-ink-muted">{hint}</p>}
         </div>
-        <div className="grid gap-2 xl:grid-cols-2">
+        <div className="grid gap-x-6 xl:grid-cols-2">
           {active.roles.map((role) => (
             <RoleCard key={role.id} role={role} group={active.label} />
           ))}
@@ -120,7 +118,6 @@ export default function AutoReviewCatalogDialog({
   onClose,
   initialTab = "subjects",
 }: Props) {
-  const dialogRef = useModalDialog<HTMLDivElement>(onClose);
   const [catalog, setCatalog] = useState<AutoReviewCatalog | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<CatalogTab>(initialTab);
@@ -139,8 +136,7 @@ export default function AutoReviewCatalogDialog({
         setSelectedFamily(value.methodFamilies[0]?.id ?? "");
       })
       .catch((caught) => {
-        if (!stale)
-          setError(caught instanceof Error ? caught.message : String(caught));
+        if (!stale) setError(workbenchErrorMessage(caught));
       });
     return () => {
       stale = true;
@@ -167,119 +163,77 @@ export default function AutoReviewCatalogDialog({
     [catalog, normalizedQuery],
   );
 
+  const tabs = useTabList<CatalogTab>(["subjects", "methods"], tab, setTab);
   const tabButton = (id: CatalogTab, text: string) => (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={tab === id}
-      onClick={() => setTab(id)}
-      className={`rounded-md px-3 py-1.5 text-ui-label font-medium ${tab === id ? "bg-white text-gray-950 shadow-sm dark:bg-gray-700 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}
-    >
+    <button key={id} {...tabs.tabProps(id)}>
       {text}
     </button>
   );
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 sm:p-6"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auto-review-catalog-title"
-        tabIndex={-1}
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-gray-50 shadow-2xl dark:bg-gray-950"
-      >
-        <header className="border-b border-gray-200 bg-white px-5 py-4 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
-          <div className="flex items-start gap-4">
-            <div className="min-w-0 flex-1">
-              <p className="text-ui-meta font-semibold uppercase tracking-[0.14em] text-blue-700 dark:text-blue-300">
-                Paper Review and Slide Review
-              </p>
-              <h2
-                id="auto-review-catalog-title"
-                className="mt-1 text-xl font-semibold text-gray-950 dark:text-gray-50"
-              >
-                Specialist catalog
-              </h2>
-              <p className="mt-1 max-w-3xl text-xs leading-5 text-gray-500 dark:text-gray-400">
-                Each review chooses 1–2 subject specialists and 1–4 methods
-                specialists from this list.
-              </p>
-            </div>
-            <IconButton
-              type="button"
-              onClick={onClose}
-              label="Close specialist catalog"
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </IconButton>
-          </div>
+    <Dialog
+      open
+      onClose={onClose}
+      size="xl"
+      closeOnBackdrop
+      closeButton
+      closeLabel="Close specialist catalog"
+      title="Specialist catalog"
+      description={
+        <>
+          <p>
+            Each review chooses 1–2 subject specialists and 1–4 methods
+            specialists from this list.
+          </p>
           {catalog && (
-            <div className="mt-3 flex flex-wrap gap-2 text-ui-meta text-gray-600 dark:text-gray-300">
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 dark:bg-blue-950/40">
-                {catalog.disciplines.length} discipline
-                {catalog.disciplines.length === 1 ? "" : "s"}
-              </span>
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 dark:bg-blue-950/40">
-                {catalog.subjectCount} subject roles
-              </span>
-              <span className="rounded-full bg-blue-50 px-2.5 py-1 dark:bg-blue-950/40">
-                {catalog.methodCount} method roles in{" "}
-                {catalog.methodFamilies.length} families
-              </span>
-            </div>
+            <p className="mt-1 text-ui-meta text-ink-muted">
+              {catalog.disciplines.length} discipline
+              {catalog.disciplines.length === 1 ? "" : "s"} ·{" "}
+              {catalog.subjectCount} subject roles · {catalog.methodCount}{" "}
+              method roles in {catalog.methodFamilies.length} families
+            </p>
           )}
-        </header>
-
-        <div className="border-b border-gray-200 bg-white px-5 py-3 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              className="inline-flex w-fit rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-              role="tablist"
-              aria-label="Specialist type"
-            >
-              {tabButton(
-                "subjects",
-                `Subjects${catalog ? ` (${catalog.subjectCount})` : ""}`,
-              )}
-              {tabButton(
-                "methods",
-                `Methods${catalog ? ` (${catalog.methodCount})` : ""}`,
-              )}
-            </div>
-            <label className="relative block w-full sm:max-w-xs">
-              <span className="sr-only">Search specialists</span>
-              <input
-                data-autofocus
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search roles and review focus…"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-ui-label text-gray-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 dark:focus:ring-blue-950"
-              />
-            </label>
+        </>
+      }
+      toolbar={
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="ui-tabs" role="tablist" aria-label="Specialist type">
+            {tabButton(
+              "subjects",
+              `Subjects${catalog ? ` (${catalog.subjectCount})` : ""}`,
+            )}
+            {tabButton(
+              "methods",
+              `Methods${catalog ? ` (${catalog.methodCount})` : ""}`,
+            )}
           </div>
+          <TextField
+            label="Search specialists"
+            hideLabel
+            data-autofocus
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search roles and review focus…"
+            className="w-full sm:max-w-xs"
+          />
         </div>
-
-        <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-5">
-          {!catalog && !error && (
-            <p role="status" className="text-sm text-gray-500">
-              Loading specialist catalog…
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-danger">
-              Could not load the specialist catalog: {error}
-              <ReportIssueLink />
-            </p>
-          )}
-
+      }
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      {!catalog && !error && <Spinner label="Loading specialist catalog…" />}
+      {error && (
+        <Notice tone="error" role="alert">
+          Couldn't load the specialist catalog. {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
+      {catalog && (
+        <div {...tabs.panelProps(tab)} className="outline-none">
           {catalog && tab === "subjects" && !normalizedQuery && (
             <GroupedTab
               groups={catalog.disciplines}
@@ -289,7 +243,10 @@ export default function AutoReviewCatalogDialog({
             />
           )}
           {catalog && tab === "subjects" && normalizedQuery && (
-            <SearchGroupResults groups={matchingDisciplines} />
+            <SearchGroupResults
+              groups={matchingDisciplines}
+              onClear={() => setQuery("")}
+            />
           )}
 
           {catalog && tab === "methods" && !normalizedQuery && (
@@ -302,34 +259,40 @@ export default function AutoReviewCatalogDialog({
             />
           )}
           {catalog && tab === "methods" && normalizedQuery && (
-            <SearchGroupResults groups={matchingFamilies} />
+            <SearchGroupResults
+              groups={matchingFamilies}
+              onClear={() => setQuery("")}
+            />
           )}
         </div>
-
-        <footer className="flex items-center justify-end border-t border-gray-200 bg-white px-5 py-3 dark:border-gray-800 dark:bg-gray-900 sm:px-6">
-          <button
-            type="button"
-            onClick={onClose}
-            className="ui-button ui-button--primary ui-button--sm"
-          >
-            Done
-          </button>
-        </footer>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
 
-function SearchGroupResults({ groups }: { groups: AutoReviewCatalogGroup[] }) {
-  if (groups.length === 0) return <NoMatches />;
+function SearchGroupResults({
+  groups,
+  onClear,
+}: {
+  groups: AutoReviewCatalogGroup[];
+  onClear: () => void;
+}) {
+  if (groups.length === 0)
+    return (
+      <EmptyState
+        title="No matches."
+        description="No specialists match this search."
+        action={<Button onClick={onClear}>Clear search</Button>}
+      />
+    );
   return (
     <div className="space-y-5">
       {groups.map((group) => (
         <section key={group.id}>
-          <h3 className="mb-2 text-sm font-semibold text-gray-950 dark:text-gray-100">
+          <h3 className="mb-1 text-ui-label font-semibold text-ink">
             {group.label}
           </h3>
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-x-6 md:grid-cols-2 xl:grid-cols-3">
             {group.roles.map((role) => (
               <RoleCard key={role.id} role={role} group={group.label} />
             ))}
@@ -337,13 +300,5 @@ function SearchGroupResults({ groups }: { groups: AutoReviewCatalogGroup[] }) {
         </section>
       ))}
     </div>
-  );
-}
-
-function NoMatches() {
-  return (
-    <p className="rounded-xl border border-dashed border-gray-300 p-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
-      No specialists match this search.
-    </p>
   );
 }

@@ -1,13 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { RunModelOverrides } from "../lib/reviewModelTypes";
 import { withoutDefaultModel } from "../lib/modelChoice";
 import { formatUsd } from "../lib/usageEstimate";
-import {
-  connectionDescription,
-  reviewConnectionId,
-  providerAvailability,
-} from "../lib/connections";
+import { providerAvailability } from "../lib/connections";
 import { providerTransport } from "../lib/providers";
 import {
   changeReviewTeam,
@@ -20,8 +16,12 @@ import {
 } from "../lib/reviewTeam";
 import { Icon } from "../ui/icons";
 import ReviewModelRows from "./review-setup/ReviewModelRows";
-import ReviewInspectorTabs from "./review-setup/ReviewInspectorTabs";
 import ReviewRoster from "./review-setup/ReviewRoster";
+import Tabs from "../ui/Tabs";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
 import { useReviewModelSetup } from "./review-setup/useReviewModelSetup";
 
 interface Props {
@@ -30,7 +30,6 @@ interface Props {
   dependencies?: DepsReport | null;
   localLlmActive?: boolean;
   refreshKey?: number;
-  workflowSteps?: ReactNode;
   onConnectModel?: () => void;
   onLimits?: () => void;
   onChange: (value: RunModelOverrides | null) => void;
@@ -60,14 +59,13 @@ export default function RunModelChoice({
   dependencies,
   localLlmActive = false,
   refreshKey = 0,
-  workflowSteps,
   onConnectModel,
   onLimits,
   onChange,
   seed = null,
   onSeed,
 }: Props) {
-  const [tab, setTab] = useState("models");
+  const [tab, setTab] = useState<"models" | "per-step">("models");
   const {
     settings,
     config,
@@ -103,12 +101,19 @@ export default function RunModelChoice({
       >
         <h2>Review settings</h2>
         {loadError ? (
-          <div role="alert">
-            <p>Couldn't load model choices. {loadError}</p>
-            <button onClick={retry}>Retry model choices</button>
-          </div>
+          <Notice
+            tone="error"
+            role="alert"
+            action={
+              <Button size="sm" onClick={retry}>
+                Retry
+              </Button>
+            }
+          >
+            Couldn't load model choices. {loadError}
+          </Notice>
         ) : (
-          <p role="status">Loading model choices…</p>
+          <Spinner label="Loading model choices…" />
         )}
       </section>
     );
@@ -181,11 +186,12 @@ export default function RunModelChoice({
       : null,
   ].filter(Boolean);
   const tabs = [
-    { id: "models", label: "Models" },
-    ...(!noModelsConnected ? [{ id: "advanced", label: "Advanced" }] : []),
-    ...(workflowSteps ? [{ id: "steps", label: "Steps" }] : []),
+    { value: "models" as const, label: "Models" },
+    ...(!noModelsConnected
+      ? [{ value: "per-step" as const, label: "Per-step models" }]
+      : []),
   ];
-  const activeTab = tabs.some((item) => item.id === tab) ? tab : "models";
+  const activeTab = tabs.some((item) => item.value === tab) ? tab : "models";
 
   return (
     <section
@@ -195,45 +201,59 @@ export default function RunModelChoice({
       <div className="review-section-heading">
         <h2>Review settings</h2>
         {changed && !noModelsConnected && (
-          <button
-            type="button"
+          <Button
+            size="sm"
+            variant="quiet"
             disabled={disabled}
             onClick={() => onChange(primaryReview(settings, selection))}
-            className="ui-button ui-button--quiet ui-button--sm"
           >
             Reset
-          </button>
+          </Button>
         )}
       </div>
-      <ReviewInspectorTabs tabs={tabs} value={activeTab} onChange={setTab}>
+      <Tabs
+        label="Review options"
+        tabs={tabs}
+        value={activeTab}
+        onChange={setTab}
+        className="review-inspector-tabs"
+        panelClassName="review-inspector-body"
+      >
         {!noModelsConnected && catalogErrors.length > 0 && (
-          <div role="alert" className="review-inline-error">
-            <p>
-              Couldn't load model lists for {catalogErrors.join(", ")}. Saved
-              choices are retained.
-            </p>
-            <button onClick={retry}>Retry model lists</button>
-          </div>
+          <Notice
+            tone="error"
+            role="alert"
+            action={
+              <Button size="sm" onClick={retry}>
+                Retry
+              </Button>
+            }
+          >
+            Couldn't load model lists for {catalogErrors.join(", ")}. Saved
+            choices are kept.
+          </Notice>
         )}
         {!noModelsConnected && rosterError && (
-          <div role="alert" className="review-inline-error">
-            <p>Couldn't check models for each step. {rosterError}</p>
-            <button onClick={retry}>Retry model check</button>
-          </div>
+          <Notice
+            tone="error"
+            role="alert"
+            action={
+              <Button size="sm" onClick={retry}>
+                Retry
+              </Button>
+            }
+          >
+            Couldn't check models for each step. {rosterError}
+          </Notice>
         )}
         {activeTab === "models" && noModelsConnected && (
           <div role="alert" className="review-model-empty">
-            <p>No models connected</p>
+            <p>No models connected.</p>
             {onConnectModel ? (
-              <button
-                type="button"
-                className="ui-button"
-                disabled={disabled}
-                onClick={onConnectModel}
-              >
+              <Button disabled={disabled} onClick={onConnectModel}>
                 Connect a model
                 <Icon name="arrow" className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             ) : (
               <span>Connect a model in Settings to start a review.</span>
             )}
@@ -241,22 +261,6 @@ export default function RunModelChoice({
         )}
         {activeTab === "models" && !noModelsConnected && (
           <>
-            <p className="review-team-help">
-              {team
-                .map(
-                  (p) =>
-                    connectionDescription(reviewConnectionId(settings, p))
-                      .label,
-                )
-                .join(" · ")}
-            </p>
-            {(hasExceptions || team.length > 1) && (
-              <p className="review-team-help">
-                {hasExceptions
-                  ? "Some steps use custom models."
-                  : "Primary leads the review and combines feedback."}
-              </p>
-            )}
             <ReviewModelRows
               {...common}
               label="Review models"
@@ -286,55 +290,50 @@ export default function RunModelChoice({
                 );
               }}
             />
-            {team.length > 1 && (
-              <p className="review-meta">
-                Each added model repeats the parallel review steps. The primary
-                model combines the feedback. Specialist count is set separately.
+            {canAddReviewers && !separateParallel && (
+              <p className="review-team-help">
+                Each added model reviews the paper independently; the first
+                model combines their comments.
               </p>
             )}
             {hasExceptions && (
               <button
                 type="button"
                 className="review-inspect-exceptions"
-                onClick={() => setTab("advanced")}
+                onClick={() => setTab("per-step")}
               >
-                Custom model assignments · Advanced
+                Some steps use their own models · Per-step models
               </button>
             )}
           </>
         )}
-        {activeTab === "advanced" && (
+        {activeTab === "per-step" && (
           <>
             <div className="review-inheritance">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!selection.clear_settings_exceptions}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    change({ clear_settings_exceptions: !event.target.checked })
-                  }
-                />
-                Use saved Settings model choices
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={!selection.override_workflow_pins}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    change({ override_workflow_pins: !event.target.checked })
-                  }
-                />
-                Use design-pinned models
-              </label>
+              <Checkbox
+                label="Keep model choices from Settings"
+                checked={!selection.clear_settings_exceptions}
+                disabled={disabled}
+                onChange={(checked) =>
+                  change({ clear_settings_exceptions: !checked })
+                }
+              />
+              <Checkbox
+                label="Keep models chosen by this design"
+                checked={!selection.override_workflow_pins}
+                disabled={disabled}
+                onChange={(checked) =>
+                  change({ override_workflow_pins: !checked })
+                }
+              />
             </div>
             {separateParallel && (
               <div className="review-custom-parallel">
                 <div className="review-section-heading">
-                  <h3>Custom parallel assignments</h3>
-                  <button
-                    type="button"
+                  <h3>Models for independent reviewers</h3>
+                  <Button
+                    size="sm"
+                    variant="quiet"
                     disabled={disabled}
                     onClick={() =>
                       change({
@@ -344,13 +343,13 @@ export default function RunModelChoice({
                       })
                     }
                   >
-                    Use primary model
-                  </button>
+                    Use the first model
+                  </Button>
                 </div>
                 <ReviewModelRows
                   {...common}
                   settings={runSettings}
-                  label="Custom review models"
+                  label="Independent reviewer models"
                   multi
                   agents={selection.agents}
                   modelOverrides={selection.model_overrides}
@@ -366,9 +365,7 @@ export default function RunModelChoice({
               </div>
             )}
             {rosterLoading ? (
-              <p role="status" className="review-meta">
-                Checking models for each step…
-              </p>
+              <Spinner inline label="Checking models for each step…" />
             ) : (
               roster && (
                 <ReviewRoster
@@ -381,20 +378,19 @@ export default function RunModelChoice({
             )}
           </>
         )}
-        {activeTab === "steps" && workflowSteps}
-      </ReviewInspectorTabs>
+      </Tabs>
       {onLimits && (
         <div className="review-limits">
           <h3>Review limits</h3>
           <p>{limits.join(" · ") || "No default limits set"}</p>
-          <button
-            className="ui-button ui-button--link ui-button--sm"
+          <Button
+            size="sm"
+            variant="link"
             disabled={disabled}
-            type="button"
             onClick={onLimits}
           >
             Edit defaults for all reviews
-          </button>
+          </Button>
         </div>
       )}
     </section>

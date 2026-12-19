@@ -17,6 +17,7 @@ mod document;
 mod folder;
 mod folder_snapshot;
 mod latex;
+mod main_tex;
 mod pdf;
 mod rendering;
 pub(crate) mod slides;
@@ -32,7 +33,7 @@ use rendering::rendered_page_limit;
 use structured::*;
 
 pub use core::MAX_RENDERED_PDF_PAGES;
-pub(crate) use core::{compute_hash, find_main_tex, ScopedSourceContext};
+pub(crate) use core::{compute_hash, ScopedSourceContext};
 pub use dispatch::extract;
 pub use folder::{effective_input_mode, ingest_folder, ingest_folder_async, ingest_none};
 #[cfg(test)]
@@ -45,10 +46,11 @@ pub(crate) use latex::{
     bibliography_targets, latex_without_comments, stage_selected_source, tex_file_name,
     TEX_GRAPHICS_PATTERN,
 };
+pub(crate) use main_tex::{find_main_tex, select_main_tex, MainTexSearch};
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{
-    render_pdf_page_preview, render_pdf_pages, render_retained_pdf_page, render_retained_pdf_pages,
-    RenderedPdfPagePreview, RenderedPdfPages,
+    pdf_page_count, render_pdf_page_span, render_pdf_pages, render_retained_pdf_page,
+    render_retained_pdf_pages, PreviewSpan, RenderedPdfPagePreview, RenderedPdfPages,
 };
 pub(crate) use staged::{
     open as open_captured, reference as captured_reference, Captured, Resource as CapturedResource,

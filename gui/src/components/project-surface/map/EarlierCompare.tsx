@@ -12,6 +12,7 @@ import {
 } from "../../../lib/project-map/earlier";
 import type { EarlierCopy } from "../../../lib/project-map/types";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
+import Spinner from "../../../ui/Spinner";
 import OverviewDialog from "../OverviewDialog";
 
 export default function EarlierCompare({
@@ -38,7 +39,11 @@ export default function EarlierCompare({
       .earlier(workspaceId, path)
       .then((found) => live && setCopy(found))
       .catch(
-        (cause: unknown) => live && setError(workbenchErrorMessage(cause)),
+        (cause: unknown) =>
+          live &&
+          setError(
+            "Couldn't read the earlier copy. " + workbenchErrorMessage(cause),
+          ),
       );
     return () => {
       live = false;
@@ -54,11 +59,7 @@ export default function EarlierCompare({
       onDismissError={() => setError(null)}
     >
       {!copy ? (
-        !error && (
-          <p role="status" className="text-xs">
-            Reading Git…
-          </p>
-        )
+        !error && <Spinner label="Reading the earlier copy…" />
       ) : (
         <div className="earlier-compare">
           <p className="map-mono">{copy.path}</p>
@@ -76,7 +77,7 @@ function Readings({ copy }: { copy: EarlierCopy }) {
   const changes = cellChanges(copy.readings[1], copy.readings[0]);
   return (
     <section>
-      <h3>Cells that changed when the map last read the table</h3>
+      <h3>Cells that changed when Pipeline last read the table</h3>
       {changes.length ? (
         <table className="earlier-cells">
           <thead>
@@ -220,7 +221,7 @@ function PdfFirstPage({ data, label }: { data: string; label: string }) {
     };
   }, [data]);
   return failed ? (
-    <p>The PDF could not be drawn.</p>
+    <p>Couldn't draw this PDF.</p>
   ) : (
     <canvas ref={canvas} role="img" aria-label={label} />
   );

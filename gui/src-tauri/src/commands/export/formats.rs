@@ -144,10 +144,24 @@ fn protected_inputs(manifest: &RunManifest, bundle: &BundleHead) -> Vec<PathBuf>
     protected
 }
 
-/// `protected_inputs` for a run that is not otherwise loaded.
-pub(super) fn run_protected_inputs(run_id: &str) -> Result<Vec<PathBuf>, String> {
+/// The document a run reviewed: the extracted source, else its input.
+fn reviewed_source(manifest: &RunManifest, bundle: &BundleHead) -> String {
+    if bundle.extraction.source_path.is_empty() {
+        manifest.input_path.clone()
+    } else {
+        bundle.extraction.source_path.clone()
+    }
+}
+
+/// For a run that is not otherwise loaded: the files no export may replace,
+/// and the name stem its saved files share.
+pub(super) fn run_export_inputs(run_id: &str) -> Result<(Vec<PathBuf>, String), String> {
     let (dir, manifest) = resolve_run(run_id)?;
-    Ok(protected_inputs(&manifest, &read_bundle_head(&dir)))
+    let bundle = read_bundle_head(&dir);
+    Ok((
+        protected_inputs(&manifest, &bundle),
+        document_stem(&file_name(&reviewed_source(&manifest, &bundle))),
+    ))
 }
 
 fn load_run(dir: &Path, manifest: RunManifest) -> Result<LoadedRun, String> {
@@ -165,11 +179,7 @@ fn load_run(dir: &Path, manifest: RunManifest) -> Result<LoadedRun, String> {
         _ => report_text(dir)?,
     };
     let bundle = read_bundle_head(dir);
-    let source = if bundle.extraction.source_path.is_empty() {
-        manifest.input_path.clone()
-    } else {
-        bundle.extraction.source_path.clone()
-    };
+    let source = reviewed_source(&manifest, &bundle);
     let paper_title = crate::models::paper_view(&report.orientation)
         .map(|view| view.metadata.title.trim().to_string())
         .unwrap_or_default();
@@ -297,8 +307,12 @@ fn docx_text(bytes: &[u8]) -> Result<String, String> {
     crate::document_bundle::extract_docx_text(&path)
 }
 
-fn stem(run: &LoadedRun) -> String {
-    let name = Path::new(&run.export.meta.input_name)
+/// The stem every saved file of one review shares, as in "draft review.pdf"
+/// and "draft with review comments.docx": the reviewed file's name without its
+/// extension, or "Pipeline" when it is unknown. The app suggests Markdown names
+/// the same way (lib/reportFileNames.ts).
+pub(super) fn document_stem(input_name: &str) -> String {
+    let name = Path::new(input_name)
         .file_stem()
         .map(|stem| stem.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -316,7 +330,7 @@ fn stem(run: &LoadedRun) -> String {
 
 fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> {
     let date = &run.export.meta.date;
-    let stem = stem(run);
+    let stem = document_stem(&run.export.meta.input_name);
     let protected = protected_inputs(&run.manifest, &run.bundle);
     let file = |bytes, suggested_name, filter, extension| Generated {
         bytes,

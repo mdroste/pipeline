@@ -7,7 +7,18 @@ pub(super) struct OrientedDocument {
     pub(super) orientation: serde_json::Value,
     pub(super) orientation_path: String,
     pub(super) orientation_sampling: orient::OrientationSample,
+    /// The planning stage's duration and model calls.
+    pub(super) usage: Option<crate::models::StageUsage>,
     pub(super) _orient_tmp: tempfile::NamedTempFile,
+}
+
+/// The planning stage's name in progress and usage summaries.
+pub(super) fn stage_label(config: &crate::pipeline_config::PipelineConfig) -> &'static str {
+    if crate::auto_review::uses_auto_review_contract(config) {
+        "Choosing reviewers"
+    } else {
+        "Identifying content"
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -25,11 +36,7 @@ pub(super) async fn prepare_orientation(
     supporting_inputs: &[orient::SupportingInput],
 ) -> Result<OrientedDocument, String> {
     // Every workflow builds a document overview before its steps run.
-    let orientation_label = if crate::auto_review::uses_auto_review_contract(config) {
-        "Choosing reviewers"
-    } else {
-        "Identifying content"
-    };
+    let orientation_label = stage_label(config);
     app.emit_event(
         "pipeline:stage",
         serde_json::json!({
@@ -72,6 +79,8 @@ pub(super) async fn prepare_orientation(
         supporting_inputs,
     )
     .await?;
+    let usage =
+        super::report::take_stage_usage("orienting", orientation_label, orient_start.elapsed());
     let orient_secs = orient_start.elapsed().as_secs();
     app.emit_event(
         "pipeline:log",
@@ -136,6 +145,7 @@ pub(super) async fn prepare_orientation(
         orientation,
         orientation_path,
         orientation_sampling,
+        usage,
         _orient_tmp,
     })
 }

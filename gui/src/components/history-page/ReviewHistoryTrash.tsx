@@ -1,7 +1,14 @@
 import type { TrashedRun } from "../../lib/reviewTypes";
 import { copyText } from "../../lib/clipboard";
-import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../../ui";
-import { fmtDate } from "./presentation";
+import { dateTimeLabel } from "../../lib/time";
+import {
+  Button,
+  ContextMenu,
+  MenuGroups,
+  MenuItem,
+  Skeleton,
+  useContextMenu,
+} from "../../ui";
 
 interface Props {
   runs: TrashedRun[];
@@ -10,6 +17,9 @@ interface Props {
   restore: (run: TrashedRun) => Promise<void>;
   remove: (run: TrashedRun) => Promise<void>;
 }
+
+const trashedName = (run: TrashedRun) =>
+  run.title || run.input_name || run.run_id;
 
 export default function ReviewHistoryTrash({
   runs,
@@ -23,67 +33,67 @@ export default function ReviewHistoryTrash({
   return (
     <section
       id="report-trash"
-      aria-label="Report Trash"
-      className="px-[var(--ui-page-gutter)] py-3 border-b border-line bg-sunken shrink-0"
+      aria-labelledby="report-trash-title"
+      className="mb-[var(--ui-section-gap)] rounded-ui-md border border-line bg-sunken px-4 py-3"
     >
-      <div className="flex flex-wrap items-center gap-3 mb-2">
-        <h3 className="text-sm font-medium text-gray-900 dark:text-gray-100">
-          Report Trash
-        </h3>
-        <span className="text-xs text-gray-500 dark:text-gray-400">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h2 id="report-trash-title" className="text-sm font-medium text-ink">
+          Trash
+        </h2>
+        <span className="text-xs text-ink-muted">
           Restore reports or delete them permanently. Pipeline deletes them
           permanently after 30 days in Trash.
         </span>
-        <button
-          onClick={refresh}
-          className="ml-auto text-ui-label text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
+        <Button
+          size="sm"
+          variant="quiet"
+          className="ml-auto"
+          onClick={() => void refresh()}
         >
-          Refresh Trash
-        </button>
+          Refresh
+        </Button>
       </div>
       {loading ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Loading Trash…
-        </p>
+        <Skeleton label="Loading Trash…" lines={2} />
       ) : runs.length === 0 ? (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Trash is empty.
-        </p>
+        <p className="text-xs text-ink-muted">Trash is empty.</p>
       ) : (
-        <ul className="space-y-1 max-h-40 overflow-auto">
+        <ul className="max-h-40 space-y-1 overflow-auto">
           {runs.map((run) => (
             <li
               key={run.run_id}
               onContextMenu={menu.onContextMenu(run)}
-              className="flex items-center gap-3 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2"
+              className="flex items-center gap-3 rounded-ui-sm border border-line bg-surface px-3 py-2"
             >
               <div className="min-w-0 flex-1">
-                <p className="text-sm text-gray-900 dark:text-gray-100 truncate">
-                  {run.title || run.input_name || run.run_id}
+                <p
+                  className="truncate text-sm text-ink"
+                  title={trashedName(run)}
+                >
+                  {trashedName(run)}
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Moved {fmtDate(run.deleted_at)}
+                <p className="text-xs text-ink-muted">
+                  Moved {dateTimeLabel(run.deleted_at) || run.deleted_at}
                 </p>
               </div>
-              <button
-                onClick={() => restore(run)}
-                className="px-2 py-1 text-ui-label rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-              >
+              <Button size="sm" onClick={() => void restore(run)}>
                 Restore
-              </button>
-              <button
-                onClick={() => remove(run)}
-                className="px-2 py-1 text-ui-label rounded text-danger hover:text-danger"
+              </Button>
+              <Button
+                size="sm"
+                variant="quiet"
+                className="text-danger"
+                onClick={() => void remove(run)}
               >
-                Delete forever
-              </button>
+                Delete permanently…
+              </Button>
             </li>
           ))}
         </ul>
       )}
       <ContextMenu
         menu={menu}
-        label={`Actions for ${target?.title || target?.input_name || "report"}`}
+        label={`Actions for ${target ? trashedName(target) : "report"}`}
       >
         {target && (
           <MenuGroups
@@ -95,14 +105,14 @@ export default function ReviewHistoryTrash({
               ],
               [
                 <MenuItem
-                  onSelect={() => void copyText(target.run_id, "run ID")}
+                  onSelect={() => void copyText(target.run_id, "review ID")}
                 >
-                  Copy run ID
+                  Copy review ID
                 </MenuItem>,
               ],
               [
                 <MenuItem danger onSelect={() => void remove(target)}>
-                  Delete forever…
+                  Delete permanently…
                 </MenuItem>,
               ],
             ]}

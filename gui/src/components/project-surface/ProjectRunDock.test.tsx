@@ -6,6 +6,7 @@ import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 
 const mocks = vi.hoisted(() => ({
   listExecutions: vi.fn(),
+  executionSummary: vi.fn(),
   cancelExecution: vi.fn(),
   executionOutput: vi.fn(async () => ({
     stderr: 'File "/study/analysis.py", line 12, in plot\nValueError: no rows',
@@ -47,6 +48,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.listExecutions.mockResolvedValue([run()]);
+  // A single-run read returns what the list mock would show for that run.
+  mocks.executionSummary.mockImplementation(async (ws: string, id: string) => {
+    const all: ResearchExecution[] =
+      (await mocks.listExecutions.getMockImplementation()?.(ws)) ?? [];
+    return all.find((item) => item.id === id) ?? null;
+  });
   mocks.cancelExecution.mockResolvedValue(undefined);
   mocks.log.mockImplementation(async (_ws, id, stream, offset) =>
     offset
@@ -109,7 +116,24 @@ it("streams output beside code, pauses when hidden, and stops polling completed 
   await advance(2000);
   expect(mocks.listExecutions).toHaveBeenCalledTimes(endedLoads);
   expect(mocks.log).toHaveBeenCalledTimes(endedLogs);
-  expect(screen.getByRole("status")).toHaveTextContent("completed");
+  expect(screen.getByRole("status")).toHaveTextContent("Completed");
+});
+
+it("follows an active run with single-run reads and reloads the list once it ends", async () => {
+  render(<ProjectRunDock {...props} />);
+  await advance();
+  expect(mocks.listExecutions).toHaveBeenCalledTimes(1);
+  await advance(3000);
+  expect(mocks.listExecutions).toHaveBeenCalledTimes(1);
+  expect(mocks.executionSummary).toHaveBeenCalledWith("ws", "run");
+  mocks.listExecutions.mockResolvedValue([run("completed")]);
+  await advance(1000);
+  await advance();
+  expect(mocks.listExecutions).toHaveBeenCalledTimes(2);
+  const summaries = mocks.executionSummary.mock.calls.length;
+  await advance(3000);
+  expect(mocks.executionSummary).toHaveBeenCalledTimes(summaries);
+  expect(screen.getByRole("status")).toHaveTextContent("Completed");
 });
 
 it("shows load failures with retry and keeps closing separate from cancellation", async () => {
@@ -140,7 +164,7 @@ it("replaces the selected run without mixing its logs with another run", async (
   expect(screen.getByLabelText("Job log")).not.toHaveTextContent(
     "run stdout line",
   );
-  expect(screen.getByRole("status")).toHaveTextContent("completed");
+  expect(screen.getByRole("status")).toHaveTextContent("Completed");
 });
 it("links only a matching source line in a failed traceback", async () => {
   const emit = vi.spyOn(appEvents, "emit");
@@ -172,4 +196,28 @@ it("loads a failed receipt's omitted stderr before linking its source", async ()
     screen.getByRole("button", { name: "Open analysis.py at line 12" }),
   ).toBeVisible();
   expect(screen.getByText("ValueError: no rows")).toBeVisible();
+});
+
+it("names the checks a normally ended run failed instead of an empty error stream", async () => {
+  mocks.listExecutions.mockResolvedValue([
+    {
+      ...run("failed"),
+      exitStatus: 0,
+      validation: {
+        failureReasons: ["The command did not write results/t1.tex."],
+      },
+    },
+  ]);
+  render(<ProjectRunDock {...props} />);
+  await advance();
+  expect(
+    screen.getByText("The command did not write results/t1.tex."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Open Errors and warnings/)).toBeNull();
+  mocks.listExecutions.mockResolvedValue([{ ...run("failed"), exitStatus: 1 }]);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh run output" }));
+  await advance();
+  expect(
+    screen.getByText("Run failed. Open Errors and warnings for details."),
+  ).toBeInTheDocument();
 });

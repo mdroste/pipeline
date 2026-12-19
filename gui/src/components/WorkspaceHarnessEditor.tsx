@@ -37,6 +37,13 @@ import {
   describePreset,
 } from "./harness-editor/harnessHelpers";
 import ReportIssueLink from "./ReportIssueLink";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import Spinner from "../ui/Spinner";
+import Tag from "../ui/Tag";
+import TextField from "../ui/TextField";
 
 type Selection =
   { kind: "preset"; id: string } | { kind: "access" } | { kind: "preview" };
@@ -67,7 +74,9 @@ function sameDraft(a: PresetDraft, b: PresetDraft) {
 }
 
 const sectionHeader =
-  "sticky top-0 z-[1] bg-gray-50 px-4 py-1.5 text-ui-meta font-semibold uppercase tracking-wider text-gray-500 dark:bg-gray-800/50 dark:text-gray-400";
+  "ui-section-label sticky top-0 z-ui-sticky bg-sunken px-4 py-1.5";
+const rowClass = (selected: boolean) =>
+  `w-full border-b border-line px-4 py-2.5 text-left transition-colors ${selected ? "ui-selected" : "hover:bg-sunken"}`;
 
 export default function WorkspaceHarnessEditor({
   snapshot,
@@ -173,9 +182,9 @@ export default function WorkspaceHarnessEditor({
 
   const guardDirty = async () =>
     !dirty ||
-    confirmDialog("Discard unsaved changes to this profile?", {
-      title: "Unsaved changes",
-      confirmLabel: "Discard",
+    confirmDialog("Your edits to this profile haven't been saved.", {
+      title: `Discard changes to "${selectedPreset?.name ?? "this profile"}"?`,
+      confirmLabel: "Discard changes",
       destructive: true,
     });
 
@@ -280,10 +289,10 @@ export default function WorkspaceHarnessEditor({
       if (!source)
         throw new Error("The source profile is no longer available.");
       const confirmed = await confirmDialog(
-        `Replace this profile's description, instructions, and modules with the current values of "${source.name}"? The name is kept and your edits are lost.`,
+        `This replaces the profile's description, instructions, and modules with the current values of "${source.name}". The name is kept and your edits are lost.`,
         {
-          title: "Restore from source",
-          confirmLabel: "Restore",
+          title: `Restore "${selectedPreset.name}" from "${source.name}"?`,
+          confirmLabel: "Restore profile",
           destructive: true,
         },
       );
@@ -334,7 +343,7 @@ export default function WorkspaceHarnessEditor({
   const newProfile = () =>
     void requestNaming({
       sourceId: "plain",
-      defaultName: "New agent profile",
+      defaultName: "New assistant profile",
       fresh: true,
     });
   const requestClose = () => {
@@ -367,28 +376,24 @@ export default function WorkspaceHarnessEditor({
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={() => void navigate({ kind: "preset", id: preset.id })}
-        className={`w-full border-b border-gray-100 px-4 py-2.5 text-left transition-colors dark:border-gray-800 ${selected ? "bg-white shadow-sm dark:bg-gray-800" : "hover:bg-gray-100/70 dark:hover:bg-gray-800/50"}`}
+        className={rowClass(selected)}
       >
         <span className="flex items-center justify-between gap-2">
           <span className="min-w-0">
-            <span className="block truncate text-sm font-medium text-gray-800 dark:text-gray-200">
+            <span className="block truncate text-sm font-medium text-ink">
               {preset.name}
             </span>
-            <span className="block truncate text-ui-meta text-gray-500 dark:text-gray-400">
+            <span className="block truncate text-ui-meta text-ink-muted">
               {presetDescription(preset) ||
                 describePreset(preset, catalog?.modules ?? [])}
             </span>
             {preset.baseInstructions != null && (
-              <span className="block text-ui-meta font-medium text-gray-600 dark:text-gray-300">
+              <span className="block text-ui-meta font-medium text-ink-muted">
                 Replaces base prompt
               </span>
             )}
           </span>
-          {inUse && (
-            <span className="shrink-0 rounded-full bg-gray-200 px-2 py-0.5 text-ui-meta font-medium text-gray-800 dark:bg-neutral-700 dark:text-neutral-100">
-              In use
-            </span>
-          )}
+          {inUse && <Tag>In use</Tag>}
         </span>
       </button>
     );
@@ -405,12 +410,10 @@ export default function WorkspaceHarnessEditor({
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={() => void navigate({ kind })}
-        className={`w-full border-b border-gray-100 px-4 py-2.5 text-left transition-colors dark:border-gray-800 ${selected ? "bg-white shadow-sm dark:bg-gray-800" : "hover:bg-gray-100/70 dark:hover:bg-gray-800/50"}`}
+        className={rowClass(selected)}
       >
-        <span className="block text-sm font-medium text-gray-800 dark:text-gray-200">
-          {label}
-        </span>
-        <span className="block truncate text-ui-meta text-gray-500 dark:text-gray-400">
+        <span className="block text-sm font-medium text-ink">{label}</span>
+        <span className="block truncate text-ui-meta text-ink-muted">
           {detail}
         </span>
       </button>
@@ -424,100 +427,110 @@ export default function WorkspaceHarnessEditor({
       data-testid="workspace-harness-editor"
     >
       {compact && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 p-2 text-xs text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="rounded border border-gray-300 px-2 py-1.5 dark:border-gray-600"
-          >
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line bg-sunken p-2 text-xs text-ink">
+          <Button size="sm" onClick={requestClose}>
             Close editor
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            size="sm"
             disabled={busy || disabled || !catalog}
             onClick={newProfile}
-            className="rounded border border-gray-300 px-2 py-1.5 disabled:opacity-50 dark:border-gray-600"
           >
             New profile
-          </button>
-          <select
-            aria-label="Agent profile editor section"
-            className="min-w-0 max-w-full flex-1 rounded border border-gray-300 bg-white p-1.5 dark:border-gray-600 dark:bg-gray-800"
+          </Button>
+          <Select
+            size="sm"
+            label="Assistant profile editor section"
+            className="min-w-0 max-w-full flex-1"
+            placeholder="Loading profiles…"
             value={
               selection?.kind === "preset"
                 ? selection.id
                 : (selection?.kind ?? "")
             }
-            onChange={(event) =>
+            options={[
+              ...(catalog?.presets ?? []).map((preset) => ({
+                value: preset.id,
+                label: preset.name,
+                group: "Profiles",
+              })),
+              {
+                value: "access",
+                label: "Access & inheritance",
+                group: "This conversation",
+              },
+              {
+                value: "preview",
+                label: "Effective preview",
+                group: "This conversation",
+              },
+            ]}
+            onChange={(value) =>
               void navigate(
-                event.target.value === "access" ||
-                  event.target.value === "preview"
-                  ? { kind: event.target.value }
-                  : { kind: "preset", id: event.target.value },
+                value === "access" || value === "preview"
+                  ? { kind: value }
+                  : { kind: "preset", id: value },
               )
             }
-          >
-            {!selection && <option value="">Loading…</option>}
-            {catalog?.presets.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.name}
-              </option>
-            ))}
-            <option value="access">Access & inheritance</option>
-            <option value="preview">Effective preview</option>
-          </select>
+          />
         </div>
       )}
       {!compact && (
         <SidebarPanel
-          aria-label="Agent profile navigation"
+          aria-label="Assistant profile navigation"
           width={panelWidth}
           defaultWidth={300}
           min={220}
           max={480}
           onResize={setPanelWidth}
-          resizeLabel="Resize agent profile panel"
+          resizeLabel="Resize assistant profile panel"
         >
-          <SidebarHeader title="Agent profiles">
-            <p className="mt-2 truncate text-xs text-gray-500 dark:text-gray-400">
+          <SidebarHeader title="Assistant profiles">
+            <p className="mt-2 truncate text-xs text-ink-muted">
               {snapshot.session.title}
             </p>
-            <button
-              type="button"
+            <Button
+              variant="quiet"
+              size="sm"
               onClick={requestClose}
-              className="mt-3 rounded text-ui-label text-gray-500 hover:text-gray-800 dark:hover:text-gray-200"
+              className="mt-2 -ml-2.5"
             >
               Close editor
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              block
               disabled={busy || disabled || !catalog}
               onClick={newProfile}
-              className="ui-button ui-button--primary ui-button--sm mt-3 block w-full"
+              className="mt-2"
             >
               New profile
-            </button>
-            <input
-              aria-label="Search agent profiles"
+            </Button>
+            <TextField
+              label="Search assistant profiles"
+              hideLabel
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search profiles…"
-              className="mt-3 w-full rounded border border-gray-300 bg-white px-2 py-1.5 text-ui-label dark:border-gray-600 dark:bg-gray-800"
+              className="mt-3"
             />
           </SidebarHeader>
           {successor && (
-            <p className="m-2 rounded border border-blue-200 bg-blue-50 p-2 text-ui-meta text-blue-800 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+            <Notice className="m-2 text-ui-meta">
               Your next message starts a new assistant session using the saved
               project context. Earlier messages remain visible.
-            </p>
+            </Notice>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className={sectionHeader}>Profiles</div>
-            <div className="px-4 pt-2 text-ui-meta text-gray-400">Built-in</div>
+            <div className="px-4 pt-2 text-ui-meta text-ink-muted">
+              Built-in
+            </div>
             {builtIns.map(presetRow)}
             {customs.length > 0 && (
-              <div className="px-4 pt-2 text-ui-meta text-gray-400">
+              <div className="px-4 pt-2 text-ui-meta text-ink-muted">
                 Your profiles
               </div>
             )}
@@ -525,42 +538,81 @@ export default function WorkspaceHarnessEditor({
             {catalog &&
               !catalog.presets.some((preset) => !preset.builtIn) &&
               !query && (
-                <p className="px-4 py-2 text-ui-meta text-gray-500 dark:text-gray-400">
-                  Create a profile or duplicate a built-in to get started.
-                </p>
+                <div className="px-3 py-1">
+                  <EmptyState
+                    compact
+                    title="No profiles of your own yet."
+                    description="Create one, or duplicate a built-in profile."
+                  />
+                </div>
               )}
             {query && filtered.length === 0 && (
-              <p className="px-4 py-3 text-xs text-gray-500">
-                No profiles match your search.
-              </p>
+              <div className="px-3 py-2">
+                <EmptyState
+                  compact
+                  title="No matches."
+                  action={
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => setQuery("")}
+                    >
+                      Clear search
+                    </Button>
+                  }
+                />
+              </div>
             )}
             <div className={sectionHeader}>This conversation</div>
             {entryRow(
               "access",
               "Access & inheritance",
-              effective ? compactAccessSummary(effective) : "Loading…",
+              effective ? compactAccessSummary(effective) : "Loading access…",
             )}
             {entryRow(
               "preview",
               "Effective preview",
-              effective ? compactModuleSummary(effective) : "Loading…",
+              effective ? compactModuleSummary(effective) : "Loading preview…",
             )}
           </div>
         </SidebarPanel>
       )}
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-white dark:bg-gray-900">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
         {error && (
-          <div
+          <Notice
+            tone="error"
             role="alert"
-            className="m-3 rounded-lg border border-danger bg-danger-soft p-3 text-sm text-danger"
+            className="m-3"
+            title={
+              !catalog || !effective
+                ? "Couldn't load assistant profiles."
+                : "Couldn't update the assistant profile."
+            }
+            action={
+              !catalog || !effective ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setError(null);
+                    void load().catch((cause) =>
+                      setError(workbenchErrorMessage(cause)),
+                    );
+                  }}
+                >
+                  Retry
+                </Button>
+              ) : undefined
+            }
           >
             {error}
             <ReportIssueLink />
-          </div>
+          </Notice>
         )}
         {!catalog || !effective ? (
-          <p className="p-6 text-sm text-gray-500">Loading agent profiles…</p>
+          error ? null : (
+            <Spinner label="Loading assistant profiles…" />
+          )
         ) : selection?.kind === "preset" && selectedPreset && draft ? (
           <HarnessPresetPanel
             key={selectedPreset.id}
@@ -594,7 +646,7 @@ export default function WorkspaceHarnessEditor({
           />
         ) : selection?.kind === "access" ? (
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+            <h2 className="text-base font-semibold text-ink">
               Access &amp; inheritance
             </h2>
             <div className="mt-3">
@@ -614,7 +666,7 @@ export default function WorkspaceHarnessEditor({
           </div>
         ) : selection?.kind === "preview" ? (
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+            <h2 className="text-base font-semibold text-ink">
               Effective preview
             </h2>
             <div className="mt-3">
@@ -626,16 +678,16 @@ export default function WorkspaceHarnessEditor({
             </div>
           </div>
         ) : (
-          <p className="p-6 text-sm text-gray-500">
-            Select an agent profile to edit.
-          </p>
+          <EmptyState title="Select an assistant profile to edit." />
         )}
       </div>
 
       {naming && (
         <AgentProfileDialog
           title={
-            naming.fresh ? "Create agent profile" : "Duplicate agent profile"
+            naming.fresh
+              ? "Create assistant profile"
+              : "Duplicate assistant profile"
           }
           defaultName={naming.defaultName}
           workspaceId={workspaceId}

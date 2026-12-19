@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { SettingsNavigation } from "./settings/SettingsNavigation";
 import {
@@ -48,6 +49,7 @@ import ConversationTitleSettings from "./settings/ConversationTitleSettings";
 import AboutYouSettings from "./settings/AboutYouSettings";
 import NotificationSettings from "./settings/NotificationSettings";
 import AdvancedSettings from "./settings/AdvancedSettings";
+import AppVersionSettings from "./settings/AppVersionSettings";
 import ConnectionStatus from "./settings/ConnectionStatus";
 import DefaultModelSettings from "./settings/DefaultModelSettings";
 import {
@@ -62,7 +64,7 @@ import {
   type SettingsSearchEntry,
 } from "./settings/search";
 import { useParserControls } from "./settings/useParserControls";
-import { confirmDialog } from "./DialogService";
+import { confirmDiscardSettings } from "./settings/discardChanges";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { ThemePreference } from "../lib/theme";
 import { useAppPreferences } from "../lib/appPreferences";
@@ -72,6 +74,7 @@ import DropboxSyncSettings from "./sync/DropboxSyncSettings";
 import WorkspaceResearchDataSettings from "./WorkspaceResearchDataSettings";
 import "./SettingsPage.css";
 import ReportIssueLink from "./ReportIssueLink";
+import { Button, EmptyState, Notice, Skeleton } from "../ui";
 
 const ConnectionSettings = lazy(() =>
   import("./dashboard/Sources").then((m) => ({
@@ -224,11 +227,7 @@ export default function SettingsPage({
   const sectionUnfinished =
     storageSaving || researchDataSaving || operationPending || operationDirty;
   const canLeaveSection = async () =>
-    !sectionUnfinished ||
-    (await confirmDialog(
-      "This section has unfinished changes. Leave this section anyway?",
-      { confirmLabel: "Leave section" },
-    ));
+    !sectionUnfinished || (await confirmDiscardSettings());
   sectionRef.current = section;
   sectionUnfinishedRef.current = sectionUnfinished;
   leaveSectionRef.current = canLeaveSection;
@@ -240,51 +239,85 @@ export default function SettingsPage({
     setFocusKey((key) => key + 1);
     if (contentRef.current) contentRef.current.scrollTop = 0;
   };
-  const handleClose = async () => {
-    if (
-      savePending &&
-      !(await confirmDialog(
-        "Settings changes have not finished saving. Leave anyway?",
-      ))
-    )
-      return;
-    onClose();
-  };
-  if (loading)
-    return (
-      <div className="p-8" role="status">
-        Loading settings…
-      </div>
-    );
-  if (loadError || !settings)
-    return (
-      <main className="ui-page ui-page--index">
-        <header className="settings-page-header">
-          <h1>Settings</h1>
-        </header>
-        <section
-          className="settings-card"
-          aria-labelledby="settings-load-error"
-        >
-          <h2 id="settings-load-error">Settings could not be loaded</h2>
-          <p role="alert">{loadError || "Settings are unavailable."}</p>
-          <div className="flex flex-wrap gap-3 mt-4">
-            <button className="ui-page-button" onClick={() => void retryLoad()}>
-              Retry settings
-            </button>
-            {onOpenDiagnostics && (
-              <button className="ui-page-button" onClick={onOpenDiagnostics}>
-                Open diagnostics
-              </button>
-            )}
-            <button className="ui-page-button" onClick={handleClose}>
-              Go back
-            </button>
-          </div>
-        </section>
-      </main>
-    );
+  // Leaving runs the app's navigation guard, which asks once about changes
+  // that have not finished saving (onDirtyChange reports them).
+  const handleClose = () => onClose();
+  const navigation = (status: ReactNode = null) => (
+    <SettingsNavigation
+      section={section}
+      query={query}
+      onQueryChange={setQuery}
+      selectSection={(next) => void selectSection(next)}
+      showBack={showBack}
+      handleClose={handleClose}
+      status={status}
+    />
+  );
   const pageInfo = SECTION_INFO[section];
+  const heading = (
+    <div className="settings-page-heading">
+      <PageHeader
+        variant="standard"
+        title={pageInfo.title}
+        description={pageInfo.description}
+      />
+    </div>
+  );
+  const saveState = {
+    dirty,
+    pending: saving,
+    pendingCredentials: draft.pendingCredentials,
+    error: saveError ? `Couldn’t save settings: ${saveError}` : null,
+    saved,
+    retry: retrySave,
+    scope: saveScope,
+  };
+  // While settings load, or when they can't, the page keeps the same frame
+  // as the loaded page, so nothing jumps when the content arrives.
+  if (loading || loadError || !settings)
+    return (
+      <SettingsOperations.Provider value={reportOperation}>
+        <ReviewSaveState.Provider value={saveState}>
+          <div data-testid="settings-page" className="settings-shell">
+            {navigation()}
+            <div ref={contentRef} className="settings-content">
+              {null}
+              <div>
+                {heading}
+                <div className="settings-page-body">
+                  {loading ? (
+                    <div className="settings-card">
+                      <Skeleton label="Loading settings…" lines={5} />
+                    </div>
+                  ) : (
+                    <Notice
+                      tone="error"
+                      role="alert"
+                      title="Couldn’t load settings."
+                      action={
+                        <>
+                          <Button size="sm" onClick={() => void retryLoad()}>
+                            Retry
+                          </Button>
+                          {onOpenDiagnostics && (
+                            <Button size="sm" onClick={onOpenDiagnostics}>
+                              Open diagnostics
+                            </Button>
+                          )}
+                        </>
+                      }
+                    >
+                      <p>{loadError || "Settings are unavailable."}</p>
+                      <ReportIssueLink />
+                    </Notice>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </ReviewSaveState.Provider>
+      </SettingsOperations.Provider>
+    );
   // An empty query matches nothing, so skip building every entry.
   const results = query.trim()
     ? searchSettings(
@@ -296,38 +329,22 @@ export default function SettingsPage({
     void selectSection(entry.section, entry.target);
   return (
     <SettingsOperations.Provider value={reportOperation}>
-      <ReviewSaveState.Provider
-        value={{
-          dirty,
-          pending: saving,
-          pendingCredentials: draft.pendingCredentials,
-          error: saveError ? `Could not save settings: ${saveError}` : null,
-          saved,
-          retry: retrySave,
-          scope: saveScope,
-        }}
-      >
+      <ReviewSaveState.Provider value={saveState}>
         <div data-testid="settings-page" className="settings-shell">
-          <SettingsNavigation
-            section={section}
-            query={query}
-            onQueryChange={setQuery}
-            selectSection={(next) => void selectSection(next)}
-            showBack={showBack}
-            handleClose={handleClose}
-            status={
-              saveError ? (
-                <span className="settings-error">
-                  Some Review settings could not be saved.{" "}
-                  <button onClick={retrySave}>Retry</button>
-                </span>
-              ) : activeSave ? (
-                "Saving…"
-              ) : savePending ? (
-                "Unsaved changes"
-              ) : null
-            }
-          />
+          {navigation(
+            saveError ? (
+              <span className="settings-error">
+                Couldn’t save some settings.{" "}
+                <Button size="sm" onClick={retrySave}>
+                  Retry
+                </Button>
+              </span>
+            ) : activeSave ? (
+              "Saving…"
+            ) : savePending ? (
+              "Unsaved changes"
+            ) : null,
+          )}
           <div
             ref={contentRef}
             className="settings-content"
@@ -336,54 +353,57 @@ export default function SettingsPage({
               if (card?.id) lastFocusedCard.current = card.id;
             }}
           >
+            {/* One slot, so the section page below keeps its place in the
+                tree from the loading frame onward. */}
             {query.trim() ? (
-              <div className="settings-page-body settings-search-results">
-                <h1>Search results</h1>
-                <p role="status" className="settings-row-description">
-                  {results.length}{" "}
-                  {results.length === 1 ? "setting" : "settings"} found
-                </p>
-                {results.map((entry) => (
-                  <button
-                    type="button"
-                    key={`${entry.section}:${entry.target}`}
-                    onClick={() => openResult(entry)}
-                    className="settings-search-result"
-                  >
-                    <span>
-                      <strong>{entry.label}</strong>
-                      <span className="block settings-row-description">
-                        {SECTION_INFO[entry.section].title} ·{" "}
-                        {entry.description}
-                      </span>
-                    </span>
-                    <span className="settings-search-value">{entry.value}</span>
-                  </button>
-                ))}
-                {!results.length && (
-                  <p>
-                    No matching settings. Try “API key”, “font”, “backup”, or
-                    “OCR”.
+              <>
+                <div className="settings-page-heading">
+                  <PageHeader variant="standard" title="Search results" />
+                </div>
+                <div className="settings-page-body settings-search-results">
+                  <p role="status" className="settings-row-description">
+                    {results.length}{" "}
+                    {results.length === 1 ? "setting" : "settings"} found.
                   </p>
-                )}
-              </div>
+                  {results.map((entry) => (
+                    <button
+                      type="button"
+                      key={`${entry.section}:${entry.target}`}
+                      onClick={() => openResult(entry)}
+                      className="settings-search-result"
+                    >
+                      <span>
+                        <strong>{entry.label}</strong>
+                        <span className="block settings-row-description">
+                          {SECTION_INFO[entry.section].title} ·{" "}
+                          {entry.description}
+                        </span>
+                      </span>
+                      <span className="settings-search-value">
+                        {entry.value}
+                      </span>
+                    </button>
+                  ))}
+                  {!results.length && (
+                    <EmptyState
+                      title="No matches."
+                      description="Try “API key”, “font”, “backup”, or “PDF”."
+                      action={
+                        <Button onClick={() => setQuery("")}>
+                          Clear search
+                        </Button>
+                      }
+                    />
+                  )}
+                </div>
+              </>
             ) : null}
             <div hidden={Boolean(query.trim())}>
-              <div className="settings-page-heading">
-                <PageHeader
-                  variant="standard"
-                  title={pageInfo.title}
-                  description={pageInfo.description}
-                />
-              </div>
+              {heading}
               {(section === "providers" || section === "workflow") && (
                 <nav
                   className="settings-jump-nav"
-                  aria-label={
-                    section === "workflow"
-                      ? "Review design sections"
-                      : "Provider sections"
-                  }
+                  aria-label={`${pageInfo.title} sections`}
                 >
                   {(section === "workflow"
                     ? WORKFLOW_LINKS
@@ -392,11 +412,7 @@ export default function SettingsPage({
                     <button
                       type="button"
                       key={link.id}
-                      onClick={() => {
-                        if (link.id === "workflow-history")
-                          void selectSection("storage", link.id);
-                        else focusSettingsTarget(link.id);
-                      }}
+                      onClick={() => focusSettingsTarget(link.id)}
                     >
                       {link.label}
                     </button>
@@ -406,9 +422,20 @@ export default function SettingsPage({
               {/* A key that no longer decrypts blocks reviews until it is
                   discarded, so its button outlasts the load warnings. */}
               {(warnings.length > 0 || undecryptableKeys.length > 0) && (
-                <div
+                <Notice
+                  tone="warning"
                   role="alert"
-                  className="settings-load-warning ui-notice ui-notice--warning"
+                  className="settings-load-warning"
+                  action={undecryptableKeys.map((provider) => (
+                    <Button
+                      key={provider}
+                      size="sm"
+                      onClick={() => void discardStoredKey(provider)}
+                    >
+                      Discard stored {STORED_KEY_LABELS[provider] ?? provider}{" "}
+                      key
+                    </Button>
+                  ))}
                 >
                   {warnings.map((warning, i) => (
                     <p key={i}>{warning}</p>
@@ -420,24 +447,13 @@ export default function SettingsPage({
                     </p>
                   ) : (
                     <p>
-                      A stored API key cannot be decrypted on this computer.
+                      A stored API key can’t be decrypted on this computer.
                       Reviews that use it fail until you discard it and enter
                       the key again.
                     </p>
                   )}
-                  {undecryptableKeys.map((provider) => (
-                    <button
-                      key={provider}
-                      type="button"
-                      className="secondary"
-                      onClick={() => void discardStoredKey(provider)}
-                    >
-                      Discard stored {STORED_KEY_LABELS[provider] ?? provider}{" "}
-                      key
-                    </button>
-                  ))}
                   <ReportIssueLink />
-                </div>
+                </Notice>
               )}
               <div className="settings-page-body">
                 {section === "general" && (
@@ -458,7 +474,13 @@ export default function SettingsPage({
                 )}
                 {section === "connections" && (
                   <div id="dashboard-connections" tabIndex={-1}>
-                    <Suspense fallback="Loading connections…">
+                    <Suspense
+                      fallback={
+                        <div className="settings-card">
+                          <Skeleton label="Loading Dashboard sources…" />
+                        </div>
+                      }
+                    >
                       <ConnectionSettings />
                     </Suspense>
                   </div>
@@ -482,15 +504,6 @@ export default function SettingsPage({
                         setSettings={setSettings}
                         catalogs={catalogs}
                         catalogBlocked={catalogBlocked}
-                        dependencies={dependencies}
-                      />
-                      <ReviewSaveFeedback />
-                    </SettingsCard>
-                    <SettingsCard id="workflow-models">
-                      <ModelDefaultsSection
-                        settings={settings}
-                        setSettings={setSettings}
-                        catalogs={catalogs}
                         dependencies={dependencies}
                       />
                       <ReviewSaveFeedback />
@@ -537,6 +550,15 @@ export default function SettingsPage({
                 )}
                 {section === "workflow" && (
                   <>
+                    <SettingsCard id="workflow-models">
+                      <ModelDefaultsSection
+                        settings={settings}
+                        setSettings={setSettings}
+                        catalogs={catalogs}
+                        dependencies={dependencies}
+                      />
+                      <ReviewSaveFeedback />
+                    </SettingsCard>
                     <SettingsCard id="workflow-execution">
                       <WorkflowSection
                         settings={settings}
@@ -568,12 +590,6 @@ export default function SettingsPage({
                       />
                       <ReviewSaveFeedback />
                     </SettingsCard>
-                  </>
-                )}
-                {section === "storage" && (
-                  <>
-                    <StorageSettings onSavingChange={setStorageSaving} />
-                    <DropboxSyncSettings />
                     <SettingsCard id="workflow-history">
                       <SectionHeader
                         title="Review history"
@@ -585,21 +601,12 @@ export default function SettingsPage({
                       />
                       <ReviewSaveFeedback />
                     </SettingsCard>
-                    <SettingsCard id="storage-cache">
-                      <SectionHeader title="Extraction cache" />
-                      <Toggle
-                        label="Reuse earlier PDF extractions"
-                        description="Skip extraction when the same PDF was already read with the same settings."
-                        checked={settings.reuse_pdf_extraction_cache}
-                        onChange={(value) =>
-                          setSettings({
-                            ...settings,
-                            reuse_pdf_extraction_cache: value,
-                          })
-                        }
-                      />
-                      <ReviewSaveFeedback />
-                    </SettingsCard>
+                  </>
+                )}
+                {section === "storage" && (
+                  <>
+                    <StorageSettings onSavingChange={setStorageSaving} />
+                    <DropboxSyncSettings />
                     <WorkspaceResearchDataSettings
                       expanded
                       onSavingChange={setResearchDataSaving}
@@ -617,6 +624,7 @@ export default function SettingsPage({
                     setSettings={setSettings}
                   />
                 )}
+                {section === "pipeline" && <AppVersionSettings />}
               </div>
             </div>
           </div>

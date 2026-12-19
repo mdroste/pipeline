@@ -14,13 +14,10 @@ import {
 import { researchDraftInstruction } from "../../lib/researchContext";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import SourceDiff from "../file-workspace/SourceDiff";
-import {
-  button,
-  panel,
-  useAction,
-  ErrorNotice,
-  type StudioProps,
-} from "./shared";
+import { editStateLabel, runOutcomeLabel } from "../project-surface/shared";
+import ReportIssueLink from "../ReportIssueLink";
+import { Button, Notice, Select } from "../../ui";
+import { panel, useAction, useRevealOnError, type StudioProps } from "./shared";
 
 function ChangeEvidence({
   workspaceId,
@@ -64,17 +61,22 @@ function ChangeEvidence({
   }, [workspaceId, change.id, change.revision, path]);
   return (
     <details>
-      <summary>Inspect proposed change · {paths.length} files</summary>
-      <select
-        aria-label="Change evidence file"
+      <summary>
+        Inspect proposed change · {paths.length}{" "}
+        {paths.length === 1 ? "file" : "files"}
+      </summary>
+      <Select
+        label="Change evidence file"
+        size="sm"
         value={path}
-        onChange={(event) => setPath(event.target.value)}
-      >
-        {paths.map((path) => (
-          <option key={path}>{path}</option>
-        ))}
-      </select>
-      {error && <p role="alert">{error}</p>}
+        onChange={setPath}
+        options={paths.map((path) => ({ value: path, label: path }))}
+      />
+      {error && (
+        <Notice tone="error" role="alert" className="mt-2">
+          Couldn't show this change. {error}
+        </Notice>
+      )}
       {sides &&
         (sides.every((side) => !side || side.text != null) ? (
           <SourceDiff
@@ -83,7 +85,7 @@ function ChangeEvidence({
             after={sides[1]?.text ?? ""}
           />
         ) : (
-          <p>Binary change; inspect the artifacts in Review edits.</p>
+          <p>This file can't be shown as text. Open it in Assistant edits.</p>
         ))}
     </details>
   );
@@ -107,6 +109,7 @@ export default function ResponseLinks({
   onSaved: (record: ProjectRecord<ResponseRecord>) => void;
 }) {
   const { busy, error, run } = useAction();
+  const errorRef = useRevealOnError(error);
   const source = record.body.source;
   const clean =
     JSON.stringify(decision) === JSON.stringify(record.body.decision);
@@ -170,18 +173,19 @@ export default function ResponseLinks({
       <p className="whitespace-pre-wrap text-sm">
         {source.comment?.text ?? source.finding?.title}
       </p>
-      <ErrorNotice error={error} />
+      {error && (
+        <Notice ref={errorRef} tone="error" role="alert">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
       <div className="flex flex-wrap gap-2">
         {decision.taskId ? (
-          <button
-            className={button}
-            onClick={() => onRelatedTarget?.("tasks", decision.taskId!)}
-          >
+          <Button onClick={() => onRelatedTarget?.("tasks", decision.taskId!)}>
             Open revision task
-          </button>
+          </Button>
         ) : (
-          <button
-            className={button}
+          <Button
             disabled={busy || !clean}
             onClick={() =>
               void run(async () => {
@@ -202,18 +206,17 @@ export default function ResponseLinks({
             }
           >
             Create linked revision task
-          </button>
+          </Button>
         )}
         {onAsk && (
-          <button
-            className={button}
+          <Button
             disabled={busy || !clean}
             onClick={() => void run(draftReply)}
           >
             {linked?.body.state === "applied"
               ? "Draft reply from accepted change"
               : "Draft reply with selected evidence"}
-          </button>
+          </Button>
         )}
       </div>
       {!clean && (
@@ -224,12 +227,9 @@ export default function ResponseLinks({
       )}
       {changes.map((change) => (
         <div key={change.id} className="my-2">
-          <button
-            className={button}
-            onClick={() => onRelatedTarget?.("edits", change.id)}
-          >
-            Review edits · {change.body.state}
-          </button>
+          <Button onClick={() => onRelatedTarget?.("edits", change.id)}>
+            Assistant edits · {editStateLabel(change.body.state)}
+          </Button>
           <ChangeEvidence workspaceId={workspaceId} change={change} />
         </div>
       ))}
@@ -240,9 +240,8 @@ export default function ResponseLinks({
             application.id !== decision.applicationId,
         )
         .map((application) => (
-          <button
+          <Button
             key={application.id}
-            className={button}
             disabled={busy || !clean}
             onClick={() =>
               void run(() =>
@@ -250,12 +249,13 @@ export default function ResponseLinks({
               )
             }
           >
-            Link accepted edit · {application.body.files.length} files
-          </button>
+            Link accepted edit · {application.body.files.length}{" "}
+            {application.body.files.length === 1 ? "file" : "files"}
+          </Button>
         ))}
       {linked && (
         <p className="text-xs">
-          Linked edit: {linked.body.state} ·{" "}
+          Linked edit: {editStateLabel(linked.body.state)} ·{" "}
           {linked.body.files.map((file) => file.path).join(", ")}.{" "}
           {linked.body.checksValid
             ? "Checks match the accepted changes."
@@ -264,11 +264,10 @@ export default function ResponseLinks({
       )}
       {check && (
         <details>
-          <summary>Recorded check · {check.outcome}</summary>
+          <summary>Recorded check · {runOutcomeLabel(check.outcome)}</summary>
           <p className="text-xs">
-            {check.command.join(" ")} · {check.snapshotConsistency} input
-            capture. Outcome applies to declared inputs; it does not resolve the
-            objection.
+            {check.command.join(" ")}. The result covers the listed inputs; it
+            does not by itself answer the objection.
           </p>
           <pre className="overflow-auto text-xs">
             {JSON.stringify(

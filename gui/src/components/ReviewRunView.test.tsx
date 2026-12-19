@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import ReviewRunView from "./ReviewRunView";
 import { queuedRun } from "../test/queuedRunFixture";
+
+const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 function renderView(overrides: Partial<ComponentProps<typeof ReviewRunView>>) {
   const props: ComponentProps<typeof ReviewRunView> = {
@@ -39,15 +42,21 @@ describe("ReviewRunView", () => {
     expect(
       screen.getByText(/one of the 2 running reviews finishes/),
     ).toBeVisible();
+    expect(
+      screen.getByText(/stays in Activity until it finishes/),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Remove from queue" }));
     expect(props.onCancel).toHaveBeenCalledOnce();
     await user.click(
-      screen.getByRole("button", { name: "Set up another review" }),
+      screen.getByRole("button", { name: "More review actions" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Set up another review" }),
     );
     expect(props.onNewReview).toHaveBeenCalledOnce();
   });
 
-  it("shows a running review's progress with its name and cancel action", async () => {
+  it("shows a running review's progress with its name and stop action", async () => {
     const user = userEvent.setup();
     const props = renderView({
       run: queuedRun("draft", "running"),
@@ -55,13 +64,53 @@ describe("ReviewRunView", () => {
     });
 
     expect(screen.getByText("draft.pdf")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Pause parsing" })).toBeNull();
+    const stop = screen.getByRole("button", { name: "Stop review" });
+    await user.hover(stop);
     expect(
-      screen.getByRole("button", { name: "Cancel review" }),
-    ).toHaveAccessibleDescription(
-      "Project jobs keep running when you cancel a review.",
-    );
-    await user.click(screen.getByRole("button", { name: "Cancel review" }));
+      await screen.findByRole("tooltip", {
+        name: "Stopping this review doesn’t stop other work in your projects.",
+      }),
+    ).toBeVisible();
+    await user.click(stop);
     expect(props.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])(
+    "controls only the current Full Parser parse (paused %s)",
+    async (paused) => {
+      const user = userEvent.setup();
+      const run = queuedRun("paper", "running", {
+        stage: "extracting",
+        paddlePaused: paused,
+      });
+      const props = renderView({ run, state: { kind: "extracting" } });
+      const label = paused ? "Resume parsing" : "Pause parsing";
+      await user.click(screen.getByRole("button", { name: label }));
+      expect(invoke).toHaveBeenCalledWith("set_paddle_paused", {
+        runKey: "paper",
+        paused: !paused,
+      });
+      if (paused)
+        expect(screen.getByText(/Full Parser is paused/)).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Stop review" }));
+      expect(props.onCancel).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("names a paused parse the same way in the Now row and the Now title", () => {
+    const run = queuedRun("paper", "running", {
+      stage: "extracting",
+      paddlePaused: true,
+    });
+    renderView({ run, runs: [run], state: { kind: "extracting" } });
+
+    const nowRow = screen.getByRole("button", { name: /^Now/ });
+    expect(nowRow).toHaveTextContent("Parsing paused");
+    expect(
+      screen.getByRole("heading", { name: "Parsing paused" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Full Parser paused/)).toBeNull();
   });
 
   it("centers the queue message with auto margins so a tall view stays scrollable from its top", () => {
@@ -82,7 +131,9 @@ describe("ReviewRunView", () => {
       state: { kind: "error", message: "usage limit reached" },
     });
 
-    expect(screen.getByRole("alert")).toHaveTextContent("usage limit reached");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn’t finish this review.usage limit reached",
+    );
     expect(screen.queryByText("Progress")).not.toBeInTheDocument();
   });
 
@@ -97,6 +148,18 @@ describe("ReviewRunView", () => {
 
     await user.click(screen.getByRole("button", { name: "Open report" }));
     expect(props.onOpenHistory).toHaveBeenCalledWith("20261026-1");
+  });
+
+  it("heads a finished review with failed steps as a partial result", () => {
+    renderView({
+      run: queuedRun("draft", "done", {
+        partial: true,
+        resultAvailable: false,
+        runId: "20261026-1",
+      }),
+    });
+    expect(screen.getByText("Partial result")).toBeVisible();
+    expect(screen.queryByText("Finished")).not.toBeInTheDocument();
   });
 
   it("says when a review is no longer listed", async () => {
@@ -126,4 +189,28 @@ it("offers saved outputs and resumes the failed review without creating a fresh 
   expect(props.onNewReview).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Open saved outputs" }));
   expect(props.onOpenHistory).toHaveBeenCalledWith("saved");
+});
+
+it("keeps one action on a failed review's header and the rest in its menu", async () => {
+  const props = renderView({
+    run: queuedRun("draft", "failed", { runId: "saved" }),
+    state: { kind: "error", message: "Connection lost" },
+    onResume: vi.fn(),
+    onConnections: vi.fn(),
+  });
+  const header = screen.getByRole("banner");
+  expect(
+    within(header)
+      .getAllByRole("button")
+      .map((button) => button.textContent || button.getAttribute("aria-label")),
+  ).toEqual(["Resume unfinished steps", "More review actions"]);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "More review actions" }));
+  expect(
+    within(screen.getByRole("menu"))
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Open in Review history", "Model settings", "Start a new review"]);
+  await user.click(screen.getByRole("menuitem", { name: "Model settings" }));
+  expect(props.onConnections).toHaveBeenCalledOnce();
 });

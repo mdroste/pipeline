@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import useDraftText from "../../hooks/useDraftText";
 import type { InputSlot, StepConfig } from "../../lib/workflowTypes";
+import Select from "../../ui/Select";
 import ArtifactContextEditor from "./ArtifactContextEditor";
 
 /** A condition value as typed. A string that would read as JSON keeps its
@@ -147,7 +148,7 @@ function AdvancedStepOptions({
   };
 
   const inputClass =
-    "w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-xs font-mono text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-gray-400";
+    "w-full py-1 px-2 border border-line-strong rounded text-xs font-mono text-ink bg-raised";
 
   return (
     <div>
@@ -155,14 +156,12 @@ function AdvancedStepOptions({
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          className="text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
+          className="text-ui-label text-ink-muted hover:text-ink flex items-center gap-1"
         >
           <span>{open ? "▾" : "▸"}</span>
           <span>Files, inputs & run conditions</span>
           {hasAny && !open && (
-            <span className="text-ui-meta text-gray-600 dark:text-gray-400 ml-1">
-              set
-            </span>
+            <span className="text-ui-meta text-ink-muted ml-1">set</span>
           )}
         </button>
       )}
@@ -170,7 +169,7 @@ function AdvancedStepOptions({
         <div
           className={
             section === "all"
-              ? "mt-2 space-y-3 pl-3 border-l-2 border-gray-200 dark:border-gray-700"
+              ? "mt-2 space-y-3 pl-3 border-l-2 border-line"
               : "space-y-4"
           }
         >
@@ -206,7 +205,7 @@ function AdvancedStepOptions({
                     }
                     placeholder="Optional role, evidence standards, and writing instructions"
                   />
-                  <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 text-ui-meta text-ink-muted">
                     Trusted instructions supplied separately from the task.
                     Codex App Server uses developer instructions. Text is
                     literal; variables are not expanded.
@@ -216,10 +215,10 @@ function AdvancedStepOptions({
 
               {/* Order-only dependencies */}
               <div>
-                <label className="block text-ui-label font-medium text-gray-500 mb-0.5">
+                <label className="block text-ui-label font-medium text-ink-muted mb-0.5">
                   Wait for (order only)
                 </label>
-                <p className="text-ui-meta text-gray-600 dark:text-gray-400 mb-1">
+                <p className="text-ui-meta text-ink-muted mb-1">
                   Wait for selected steps to finish without giving this step
                   access to their files.
                 </p>
@@ -232,8 +231,8 @@ function AdvancedStepOptions({
                           key={producer.id}
                           className={`flex items-center gap-1 text-ui-label px-2 py-1 rounded-md border cursor-pointer ${
                             checked
-                              ? "border-gray-500 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200"
-                              : "border-gray-200 dark:border-gray-700 text-gray-500"
+                              ? "border-line-strong bg-sunken text-ink"
+                              : "border-line text-ink-muted"
                           }`}
                         >
                           <input
@@ -248,7 +247,7 @@ function AdvancedStepOptions({
                                     ),
                               })
                             }
-                            className="rounded border-gray-300 dark:border-gray-600"
+                            className="rounded border-line-strong"
                           />
                           {producer.label}
                         </label>
@@ -256,37 +255,37 @@ function AdvancedStepOptions({
                     })}
                   </div>
                 ) : (
-                  <p className="text-ui-meta text-gray-600 dark:text-gray-400">
-                    No other steps.
-                  </p>
+                  <p className="text-ui-meta text-ink-muted">No other steps.</p>
                 )}
               </div>
 
               {/* run_if condition */}
               <div>
-                <label className="block text-ui-label font-medium text-gray-500 mb-0.5">
+                <label className="block text-ui-label font-medium text-ink-muted mb-0.5">
                   Run only if…
                 </label>
-                <select
-                  aria-label="Run condition"
+                <Select
+                  size="sm"
+                  label="Run condition"
+                  className="w-full"
                   value={condKind}
-                  onChange={(e) => setCondKind(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="none">Always run</option>
-                  <option
-                    value="output_matches"
-                    disabled={conditionStepIds.length === 0}
-                  >
-                    An upstream step's output matches a pattern
-                  </option>
-                  <option value="survey_path">
-                    The document overview JSON matches
-                  </option>
-                </select>
+                  onChange={setCondKind}
+                  options={[
+                    { value: "none", label: "Always run" },
+                    {
+                      value: "output_matches",
+                      label: "An upstream step's output matches a pattern",
+                      disabled: conditionStepIds.length === 0,
+                    },
+                    {
+                      value: "survey_path",
+                      label: "The document overview JSON matches",
+                    },
+                  ]}
+                />
                 {cond?.kind === "output_matches" && (
                   <div className="mt-1.5 space-y-1.5">
-                    <p className="text-ui-meta italic text-gray-600 dark:text-gray-400">
+                    <p className="text-ui-meta italic text-ink-muted">
                       Runs only when the report from “{stepLabel(cond.step)}”{" "}
                       {cond.negate ? "does not " : ""}
                       {textMode
@@ -296,31 +295,38 @@ function AdvancedStepOptions({
                         : `match${cond.negate ? "" : "es"} the pattern /${cond.pattern}/`}
                       .
                     </p>
-                    <select
-                      aria-label="Condition source step"
+                    <Select
+                      size="sm"
+                      label="Condition source step"
+                      className="w-full"
                       value={cond.step}
-                      onChange={(e) =>
-                        onChange({ run_if: { ...cond, step: e.target.value } })
+                      onChange={(id) =>
+                        onChange({ run_if: { ...cond, step: id } })
                       }
-                      className={inputClass}
-                    >
-                      {!conditionStepIds.includes(cond.step) && cond.step && (
-                        <option value={cond.step} disabled>
-                          {stepLabel(cond.step)} (not upstream)
-                        </option>
-                      )}
-                      {conditionStepIds.map((id) => (
-                        <option key={id} value={id}>
-                          {stepLabel(id)}
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        ...(!conditionStepIds.includes(cond.step) && cond.step
+                          ? [
+                              {
+                                value: cond.step,
+                                label: `${stepLabel(cond.step)} (not upstream)`,
+                                disabled: true,
+                              },
+                            ]
+                          : []),
+                        ...conditionStepIds.map((id) => ({
+                          value: id,
+                          label: stepLabel(id),
+                        })),
+                      ]}
+                    />
                     <div className="flex gap-1.5">
-                      <select
-                        aria-label="Condition match mode"
+                      <Select
+                        size="sm"
+                        label="Condition match mode"
+                        className="shrink-0"
                         value={textMode ? "text" : "pattern"}
-                        onChange={(e) => {
-                          if (e.target.value === "pattern") {
+                        onChange={(mode) => {
+                          if (mode === "pattern") {
                             setForcedPatternFor(step.id);
                           } else {
                             setForcedPatternFor(null);
@@ -334,13 +340,14 @@ function AdvancedStepOptions({
                             });
                           }
                         }}
-                        className={`${inputClass} !w-auto`}
-                      >
-                        <option value="text">contains the text</option>
-                        <option value="pattern">
-                          matches the pattern (regex)
-                        </option>
-                      </select>
+                        options={[
+                          { value: "text", label: "contains the text" },
+                          {
+                            value: "pattern",
+                            label: "matches the pattern (regex)",
+                          },
+                        ]}
+                      />
                       <input
                         type="text"
                         aria-label={
@@ -369,7 +376,7 @@ function AdvancedStepOptions({
                         className={inputClass}
                       />
                     </div>
-                    <label className="flex items-center gap-1.5 text-ui-label text-gray-500">
+                    <label className="flex items-center gap-1.5 text-ui-label text-ink-muted">
                       <input
                         type="checkbox"
                         checked={!!cond.negate}
@@ -437,7 +444,7 @@ function AdvancedStepOptions({
                       placeholder='array contains (optional), e.g. "formal_proofs"'
                       className={inputClass}
                     />
-                    <p className="text-ui-meta text-gray-600 dark:text-gray-400">
+                    <p className="text-ui-meta text-ink-muted">
                       Set either an exact value or an array member. Leave both
                       blank to require only that the pointer exists.
                     </p>
@@ -448,7 +455,7 @@ function AdvancedStepOptions({
               {/* Fan-out (map) */}
               {(modelFields || !!step.for_each) && (
                 <div>
-                  <label className="flex items-center gap-1.5 text-ui-label font-medium text-gray-500 mb-1">
+                  <label className="flex items-center gap-1.5 text-ui-label font-medium text-ink-muted mb-1">
                     <input
                       type="checkbox"
                       checked={!!step.for_each}
@@ -464,20 +471,22 @@ function AdvancedStepOptions({
                     Run once for each item
                   </label>
                   {step.phase === "sequential" && (
-                    <p className="pl-4 text-ui-meta text-gray-600 dark:text-gray-400">
+                    <p className="pl-4 text-ui-meta text-ink-muted">
                       Only a step that runs independently can repeat for each
                       item.
                     </p>
                   )}
                   {step.for_each && (
                     <div className="space-y-1.5 pl-4">
-                      <select
-                        aria-label="Fan-out source type"
+                      <Select
+                        size="sm"
+                        label="Fan-out source type"
+                        className="w-full"
                         value={step.for_each.artifact ? "artifact" : "files"}
-                        onChange={(e) =>
+                        onChange={(source) =>
                           onChange({
                             for_each:
-                              e.target.value === "artifact"
+                              source === "artifact"
                                 ? {
                                     glob: "",
                                     max: step.for_each!.max,
@@ -493,51 +502,53 @@ function AdvancedStepOptions({
                                   },
                           })
                         }
-                        className={inputClass}
-                      >
-                        <option value="files">Matching files</option>
-                        <option
-                          value="artifact"
-                          disabled={otherSteps.length === 0}
-                        >
-                          Upstream JSON array
-                        </option>
-                      </select>
+                        options={[
+                          { value: "files", label: "Matching files" },
+                          {
+                            value: "artifact",
+                            label: "Upstream JSON array",
+                            disabled: otherSteps.length === 0,
+                          },
+                        ]}
+                      />
                       {step.for_each.artifact ? (
                         <>
-                          <select
-                            aria-label="Result containing the items"
+                          <Select
+                            size="sm"
+                            label="Result containing the items"
+                            className="w-full"
                             value={step.for_each.artifact.step}
-                            onChange={(e) =>
+                            onChange={(source) =>
                               onChange({
                                 for_each: {
                                   ...step.for_each!,
                                   glob: "",
                                   artifact: {
                                     ...step.for_each!.artifact!,
-                                    step: e.target.value,
+                                    step: source,
                                   },
                                 },
                               })
                             }
-                            className={inputClass}
-                          >
-                            {!otherSteps.some(
-                              ({ id }) => id === step.for_each!.artifact!.step,
-                            ) && (
-                              <option
-                                value={step.for_each.artifact.step}
-                                disabled
-                              >
-                                {step.for_each.artifact.step} (unavailable)
-                              </option>
-                            )}
-                            {otherSteps.map(({ id, label }) => (
-                              <option key={id} value={id}>
-                                {label}
-                              </option>
-                            ))}
-                          </select>
+                            options={[
+                              ...(!otherSteps.some(
+                                ({ id }) =>
+                                  id === step.for_each!.artifact!.step,
+                              )
+                                ? [
+                                    {
+                                      value: step.for_each.artifact.step,
+                                      label: `${step.for_each.artifact.step} (unavailable)`,
+                                      disabled: true,
+                                    },
+                                  ]
+                                : []),
+                              ...otherSteps.map(({ id, label }) => ({
+                                value: id,
+                                label,
+                              })),
+                            ]}
+                          />
                           <input
                             type="text"
                             aria-label="Fan-out JSON pointer"
@@ -576,7 +587,7 @@ function AdvancedStepOptions({
                           className={inputClass}
                         />
                       )}
-                      <label className="flex items-center gap-2 text-ui-label text-gray-500">
+                      <label className="flex items-center gap-2 text-ui-label text-ink-muted">
                         {step.for_each.artifact ? "Max items" : "Max files"}
                         <MaxItemsField
                           value={step.for_each.max}
@@ -586,7 +597,7 @@ function AdvancedStepOptions({
                           className={`${inputClass} w-20`}
                         />
                       </label>
-                      <p className="text-ui-meta text-gray-600 dark:text-gray-400">
+                      <p className="text-ui-meta text-ink-muted">
                         Bind <code className="font-mono">{"{item}"}</code> in
                         the prompt to each{" "}
                         {step.for_each.artifact ? "array item" : "file"}.

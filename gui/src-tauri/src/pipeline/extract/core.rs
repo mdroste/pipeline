@@ -401,7 +401,7 @@ fn run_bounded(
         let _ = stderr_tx.send(result);
     });
 
-    let started = std::time::Instant::now();
+    let started = crate::run_scope::paddle::Clock::start();
     let mut last_output_scan = std::time::Instant::now();
     let result = loop {
         deliver_lines(&line_rx, &mut on_stdout_line);
@@ -511,6 +511,10 @@ fn run_bounded(
         let _ = stderr_thread.join();
     }
     deliver_lines(&line_rx, &mut on_stdout_line);
+    // A stop can reap the process before the poll loop sees cancellation.
+    if crate::cancellation::is_cancelled() {
+        return Err("Pipeline cancelled".into());
+    }
     let (stdout, stdout_truncated) = stdout_result
         .ok_or_else(|| format!("{label} stdout pipe did not close after termination"))?;
     let (stderr, stderr_truncated) = stderr_result
@@ -725,52 +729,6 @@ fn staged_pdf_identity_matches_every_copied_byte() {
     let before = fs::metadata(&input).unwrap();
     fs::write(&input, b"replaced").unwrap();
     assert!(!same_pdf(&before, &fs::metadata(&input).unwrap()));
-}
-
-/// Find the main .tex file in a directory by looking for \documentclass.
-pub(crate) fn find_main_tex(dir: &Path) -> Option<PathBuf> {
-    if let Some(captured) = super::staged::main_file(dir) {
-        return captured;
-    }
-    let tex_files: Vec<PathBuf> = fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| ext_eq(p, "tex"))
-        .collect();
-
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    for path in &tex_files {
-        if let Ok((content, _)) = read_latex_capped(path, MAX_LATEX_SIZE) {
-            if latex_without_comments(&content).contains("\\documentclass") {
-                candidates.push(path.clone());
-            }
-        }
-    }
-
-    if candidates.is_empty() {
-        return None;
-    }
-
-    let preferred = ["main.tex", "paper.tex", "manuscript.tex"];
-    for name in &preferred {
-        if let Some(p) = candidates.iter().find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n == *name)
-                .unwrap_or(false)
-        }) {
-            return Some(p.clone());
-        }
-    }
-
-    candidates.sort_by_key(|p| {
-        p.file_name()
-            .and_then(|n| n.to_str())
-            .map(|n| n.len())
-            .unwrap_or(usize::MAX)
-    });
-    candidates.into_iter().next()
 }
 
 /// The only source paths exposed to orientation and review calls. A selected

@@ -9,19 +9,9 @@
     background: transparent;
     box-shadow: inset 0 -2px var(--ui-text);
   }
-  .review-reader .reader-recommendation {
-    margin-top: 1.45em;
-    border-top: 1px solid var(--ui-border);
-    padding-top: 0.85em;
-  }
-  .review-reader .reader-recommendation > strong:first-child {
-    display: block;
-    font: 600 0.85em/1.6 var(--ui-font-sans);
-    margin-bottom: 0.55em;
-  }
   .review-reader .toc-nav {
-    padding: 1rem 0.8rem;
-    background: color-mix(in srgb, var(--ui-sunken) 40%, var(--ui-surface));
+    padding: var(--ui-space-4) var(--ui-space-3);
+    background: var(--ui-ground);
     border-color: var(--ui-border);
     overflow-wrap: anywhere;
   }
@@ -30,35 +20,24 @@
     text-transform: none;
     font-size: var(--ui-text-body);
     letter-spacing: -0.01em;
-    padding-inline-start: 0.45rem;
+    padding-inline-start: var(--ui-space-2);
   }
-  .reader-order {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    background: var(--ui-sunken);
-    border-radius: 0.55rem;
-    padding: 0.2rem;
-    margin: 0 0 1rem;
-    font-size: var(--ui-text-meta);
-    color: var(--ui-muted);
-    font-weight: 500;
-  }
-  .reader-order button {
-    border-radius: 0.4rem;
-    padding: 0.32rem 0.1rem;
-  }
-  .reader-order button[aria-pressed="true"] {
-    background: var(--ui-raised);
-    box-shadow: 0 1px 3px var(--ui-border-strong);
+  /* A long report's part on screen, above its own contents. */
+  .toc-part {
+    margin: var(--ui-space-1) 0 var(--ui-space-1-5);
+    padding-inline: var(--ui-space-1-5);
+    font-size: var(--ui-text-label);
+    font-weight: 600;
     color: var(--ui-text);
+    overflow-wrap: anywhere;
   }
   .reader-group summary,
   .review-reader .toc-h2 {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.55rem 0.4rem;
-    margin-block-start: 0.45rem;
+    gap: var(--ui-space-1-5);
+    padding: var(--ui-space-2) var(--ui-space-1-5);
+    margin-block-start: var(--ui-space-2);
     font-size: var(--ui-text-label);
     color: var(--ui-text);
     font-weight: 600;
@@ -75,7 +54,7 @@
     border: solid var(--ui-muted);
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(-45deg);
-    margin-right: 0.25rem;
+    margin-right: var(--ui-space-1);
   }
   .reader-group[open] summary::before {
     transform: rotate(45deg);
@@ -88,19 +67,20 @@
   }
   .review-reader .toc-issue {
     margin: 0;
-    padding: 0.55rem 0.5rem;
+    padding: var(--ui-space-2) var(--ui-space-2);
     grid-template-columns: 1.7rem minmax(0, 1fr);
     hyphens: none;
-    border-radius: 0.45rem;
+    border-radius: var(--ui-radius-sm);
   }
   .review-reader .toc-issue-number {
-    font-weight: 550;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
   }
   .review-reader .toc-link[aria-current="location"] {
-    background: var(--ui-running-soft);
-    color: var(--ui-running);
-    font-weight: 550;
+    background: var(--ui-selection-soft);
+    color: var(--ui-selection);
+    box-shadow: inset 3px 0 var(--ui-selection-indicator);
+    font-weight: 500;
   }
   .review-reader .toc-link[aria-current="location"] .toc-issue-number {
     color: inherit;
@@ -124,63 +104,27 @@
     margin-bottom: 1em;
     line-height: inherit;
   }
-  .review-reader .reader-finding {
-    margin: 0 0 1.2em;
-  }
-  .review-reader .reader-finding ~ .reader-finding {
-    border-top: 1px solid var(--ui-border);
-    margin-top: 2.6em;
-    padding-top: 2em;
-    scroll-margin-top: 0.25rem;
-  }
-  .reader-meta,
-  .reader-actions,
+  /* Paragraphs stay left-aligned on screen; justified text opens uneven gaps
+     in a narrow column. Print and PDF keep their own alignment. */
   .reader-evidence-bar {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.55rem;
-  }
-  .reader-meta {
-    font-family: var(--ui-font-sans);
-    margin-bottom: 0.7rem;
-    font-size: var(--ui-text-label);
-    font-weight: 500;
-    color: var(--ui-muted);
-  }
-  .reader-position {
-    color: var(--ui-running);
-    font-weight: 600;
-  }
-  .reader-topic {
-    padding-left: 0.6rem;
-    border-left: 1px solid var(--ui-border-strong);
-  }
-  .reader-title {
-    text-wrap: balance;
-    font-size: 1.45em;
-    letter-spacing: -0.025em;
-    line-height: 1.28;
-    font-weight: 620;
-    color: var(--ui-text);
-  }
-  .reader-actions {
-    margin-left: auto;
-    gap: 0.25rem;
+    gap: var(--ui-space-2);
   }
   .review-reader .reader-actions :is(a, button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.45rem;
+    gap: var(--ui-space-2);
     min-height: 1.85rem;
     min-width: 1.85rem;
-    border-radius: 0.4rem;
+    border-radius: var(--ui-radius-sm);
     text-decoration: none;
     color: var(--ui-muted);
   }
   .review-reader .reader-actions button {
-    padding: 0 0.65rem;
+    padding: 0 var(--ui-space-2-5);
     border: 1px solid var(--ui-border);
   }
   .review-reader .reader-actions :is(a, button):hover {
@@ -188,8 +132,9 @@
     color: var(--ui-text);
   }
   .review-reader .reader-actions button[aria-expanded="true"] {
-    background: var(--ui-running-soft);
-    color: var(--ui-running);
+    background: var(--ui-selection-soft);
+    border-color: var(--ui-border-strong);
+    color: var(--ui-selection);
   }
   .reader-evidence {
     display: flex;
@@ -210,32 +155,28 @@
     border: 0;
   }
   .reader-evidence-bar {
-    padding: 1rem 1.25rem;
+    padding: var(--ui-space-4) var(--ui-space-5);
     justify-content: space-between;
     font-weight: 600;
   }
   .reader-citations > div > div {
     font-size: var(--ui-text-label);
     border-top: 1px solid var(--ui-border);
-    padding: 1rem 0 0.5rem;
+    padding: var(--ui-space-4) 0 var(--ui-space-2);
   }
   .reader-citations blockquote {
     color: var(--ui-text);
     border-color: var(--ui-border-strong);
-    padding-inline-start: 0.85rem;
-    margin-top: 0.8rem;
+    padding-inline-start: var(--ui-space-3);
+    margin-top: var(--ui-space-3);
     font-family: var(--ui-font-report);
     font-size: var(--ui-text-body);
     font-style: normal;
-    line-height: 1.55;
+    line-height: var(--ui-leading-normal);
   }
 }
 @media print {
-  .reader-actions,
   .reader-evidence {
     display: none;
-  }
-  .reader-title {
-    font-weight: bold;
   }
 }

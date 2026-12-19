@@ -113,3 +113,43 @@ fn a_transcription_cannot_bridge_a_table_and_a_different_execution_result() {
         }
     }
 }
+
+#[test]
+fn an_imported_receipt_cannot_satisfy_the_checked_output() {
+    let t = tempfile::tempdir().unwrap();
+    let s = crate::orchestration::store::Store::open(t.path()).unwrap();
+    let mut b = benchmark::case("supportedNull", &s);
+    let grade = |b: &benchmark::Case| {
+        assess(
+            "v1".into(),
+            ("Assessor", "child"),
+            std::slice::from_ref(&b.claim),
+            std::slice::from_ref(&b.input),
+            &b.retained,
+            vec![],
+            true,
+        )
+        .unwrap()
+    };
+    assert!(grade(&b).supported);
+    // The same completed receipt, copied from a coauthor's package.
+    b.retained.get_mut("r1-execution").unwrap()["imported"] = json!(true);
+    let r = grade(&b);
+    assert!(!r.supported);
+    let output = r.claims[0]
+        .evidence
+        .iter()
+        .find(|e| e.inspection.role == Role::Output)
+        .unwrap();
+    assert_eq!(output.origin, Origin::ImportedExecution);
+    assert!(!usable(Role::Output, Origin::ImportedExecution));
+    let text = r.describe();
+    assert!(
+        text.contains("Missing inspection: checked output."),
+        "{text}"
+    );
+    assert!(text.contains("No completed check links"), "{text}");
+    // A local receipt that says so keeps counting.
+    b.retained.get_mut("r1-execution").unwrap()["imported"] = json!(false);
+    assert!(grade(&b).supported);
+}

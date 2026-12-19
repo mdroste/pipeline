@@ -143,7 +143,7 @@ export default function Tooltip({
               top: position?.top ?? 0,
               visibility: position ? undefined : "hidden",
             }}
-            className="pointer-events-none fixed z-[120] max-w-[260px] animate-ui-pop rounded-ui-sm bg-inverse px-2 py-1 text-ui-meta text-on-inverse shadow-ui-2"
+            className="pointer-events-none fixed z-ui-tooltip max-w-[260px] animate-ui-pop rounded-ui-sm bg-inverse px-2 py-1 text-ui-meta text-on-inverse shadow-ui-2"
           >
             {label}
           </div>,

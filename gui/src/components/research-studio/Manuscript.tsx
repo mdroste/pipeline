@@ -14,23 +14,38 @@ import RecoveredManuscriptDraft from "./RecoveredManuscriptDraft";
 import SourceEditor, {
   type SourceEditorHandle,
 } from "../file-workspace/SourceEditor";
-import SourceDiff from "../file-workspace/SourceDiff";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 const PdfReader = lazy(() => import("../file-workspace/PdfReader"));
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { EmptyState, IconButton, Menu, MenuItem, Sheet } from "../../ui";
+import {
+  Button,
+  EmptyState,
+  IconButton,
+  Menu,
+  MenuItem,
+  Notice,
+  PaneToolbar,
+  SegmentedControl,
+  Select,
+  Sheet,
+  Spinner,
+  Tooltip,
+} from "../../ui";
+import useTabList from "../../hooks/useTabList";
+import ReportIssueLink from "../ReportIssueLink";
+import { plainLabel } from "../research-panel/format";
+import { relativeTime } from "../../lib/time";
 import { Icon } from "../../ui/icons";
 import { studioClient } from "../../lib/studioClient";
-import { proseForDiff } from "../../lib/studioPresentation";
-import { lineDiff } from "../../lib/diff";
 import { appEvents } from "../../lib/appEvents";
 import { projectClient } from "../../lib/projectClient";
 import useReopenCount from "../../hooks/useReopenCount";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { ErrorNotice, useAction, type StudioProps } from "./shared";
+import { useAction, useRevealOnError, type StudioProps } from "./shared";
 import EstimatePlacement from "./EstimatePlacement";
 import ManuscriptBuildSheet, { suggestBuild } from "./ManuscriptBuildSheet";
 import ManuscriptBuilds from "./ManuscriptBuilds";
+import ManuscriptChanges, { type ChangesMode } from "./ManuscriptChanges";
 import "./manuscript.css";
 
 const BUILD_STARTED = "Build started. The result opens here when it ends.";
@@ -76,7 +91,7 @@ export default function Manuscript({
   /* The file opens by itself, so the page starts on the manuscript rather than
      on a form. Build opens a sheet, which still shows the exact command for
      approval. The side panel holds the build's PDF and its results. */
-  const [diffMode, setDiffMode] = useState("source");
+  const [diffMode, setDiffMode] = useState<ChangesMode>("source");
   const [showChanges, setShowChanges] = useState(false);
   const [estimate, setEstimate] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -89,6 +104,12 @@ export default function Manuscript({
   const saveButton = useRef<HTMLButtonElement>(null);
   const [completionTexts, setCompletionTexts] = useState<string[]>([]);
   const { error, busy, run, setError } = useAction();
+  const errorRef = useRevealOnError(error);
+  const sideTabs = useTabList<SidePanel>(
+    ["pdf", "builds"],
+    side ?? "pdf",
+    setSide,
+  );
   const reopened = useReopenCount(active);
   const draftStorage = manuscriptDraftStorage(workspaceId, documentId);
   const {
@@ -229,13 +250,6 @@ export default function Manuscript({
       setSourceLine(String(target.line));
     },
   });
-  const diff = useMemo(
-    () =>
-      file && showChanges && diffMode === "prose"
-        ? lineDiff(proseForDiff(file.content), proseForDiff(draft))
-        : [],
-    [file, draft, diffMode, showChanges],
-  );
   // Open the manuscript without asking: a retained draft's file, the saved
   // build's root, then the project's main TeX file. A project with none of
   // these starts on the file menu, which is not an error.
@@ -432,51 +446,49 @@ export default function Manuscript({
   const shownFiles = [...new Set([...(path ? [path] : []), ...fileOptions])];
   return (
     <div className="manuscript">
-      <div className="manuscript-bar">
+      <PaneToolbar>
         {shownFiles.length > 1 || !path ? (
-          <select
+          <Select
+            size="sm"
             disabled={busy}
-            aria-label="File"
+            label="File"
             className="manuscript-file"
             value={path}
-            onChange={(e) => void switchFile(e.target.value)}
-          >
-            {!path && <option value="">Choose a file…</option>}
-            {shownFiles.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
+            placeholder="Choose a file…"
+            onChange={(next) => void switchFile(next)}
+            options={shownFiles.map((p) => ({ value: p, label: p }))}
+          />
         ) : (
           <strong className="manuscript-file" title={path}>
             {path}
           </strong>
         )}
         {(workingCopies.length > 0 || checkpoint) && (
-          <select
+          <Select
+            size="sm"
             disabled={busy}
-            aria-label="Edit in"
+            label="Edit in"
             className="manuscript-file"
             value={checkpoint}
-            onChange={(e) => {
-              if (path) void switchFile(path, e.target.value);
-              else setCheckpoint(e.target.value);
+            onChange={(next) => {
+              if (path) void switchFile(path, next);
+              else setCheckpoint(next);
             }}
-          >
-            <option value="">Project working copy</option>
-            {checkpoint &&
-              !workingCopies.some((copy) => copy.value === checkpoint) && (
-                <option value={checkpoint} disabled>
-                  {checkpoint} (no longer available)
-                </option>
-              )}
-            {workingCopies.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "Project working copy" },
+              ...(checkpoint &&
+              !workingCopies.some((copy) => copy.value === checkpoint)
+                ? [
+                    {
+                      value: checkpoint,
+                      label: "Earlier task copy (no longer available)",
+                      disabled: true,
+                    },
+                  ]
+                : []),
+              ...workingCopies,
+            ]}
+          />
         )}
         {file && (
           <SourcePassageReview
@@ -508,44 +520,43 @@ export default function Manuscript({
                 : "Unsaved changes"}
         </span>
         {file && dirty && (
-          <div className="file-modes" role="group" aria-label="View">
-            <button
-              aria-pressed={!showChanges}
-              onClick={() => setShowChanges(false)}
-            >
-              Source
-            </button>
-            <button
-              aria-pressed={showChanges}
-              onClick={() => setShowChanges(true)}
-            >
-              Changes
-            </button>
-          </div>
+          <SegmentedControl
+            label="View"
+            value={showChanges ? "changes" : "source"}
+            onChange={(next) => setShowChanges(next === "changes")}
+            options={[
+              { value: "source", label: "Source" },
+              { value: "changes", label: "Changes" },
+            ]}
+          />
         )}
         {dirty && fileState === "changed" && (
-          <button
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             disabled={busy}
             onClick={() => void compare()}
           >
             Compare with current file
-          </button>
+          </Button>
         )}
         {file && dirty && (
-          <button
-            ref={saveButton}
-            className="file-action"
-            disabled={busy}
-            title="Command/Ctrl+S"
-            onClick={() => void save()}
-          >
-            Save {file.checkpointId ? "task draft" : "working copy"}
-          </button>
+          <Tooltip label="Save (Command/Ctrl+S)" side="bottom">
+            <Button
+              ref={saveButton}
+              size="sm"
+              variant="quiet"
+              disabled={busy}
+              onClick={() => void save()}
+            >
+              Save {file.checkpointId ? "task draft" : "working copy"}
+            </Button>
+          </Tooltip>
         )}
         {receipt && (
-          <button
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             onClick={() => {
               sideClosed.current = false;
               setSide("builds");
@@ -553,12 +564,13 @@ export default function Manuscript({
           >
             {/complete|succe/.test(receipt.outcome)
               ? "Last build succeeded"
-              : `Last build ${receipt.outcome}`}
+              : `Last build ${plainLabel(receipt.outcome).toLowerCase()}`}
             {errors ? ` · ${errors} error${errors === 1 ? "" : "s"}` : ""}
-          </button>
+          </Button>
         )}
-        <button
-          className="file-action primary"
+        <Button
+          size="sm"
+          variant="primary"
           disabled={busy || building || fileState === "changed"}
           onClick={() =>
             scriptOutput
@@ -581,7 +593,7 @@ export default function Manuscript({
               : dirty
                 ? "Save and build"
                 : "Build"}
-        </button>
+        </Button>
         <IconButton
           size="sm"
           label={side ? "Hide PDF and builds" : "Show PDF and builds"}
@@ -659,8 +671,18 @@ export default function Manuscript({
             Open external editor
           </MenuItem>
         </Menu>
-      </div>
-      <ErrorNotice error={error} />
+      </PaneToolbar>
+      {error && (
+        <Notice
+          ref={errorRef}
+          tone="error"
+          role="alert"
+          className="manuscript-notice"
+        >
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
       {file && (
         <Citations
           key={`${workspaceId}/${file.checkpointId ?? "working"}/${file.path}`}
@@ -692,9 +714,9 @@ export default function Manuscript({
         />
       )}
       {file && sourcePassage?.quote && onAskSource && (
-        <button
-          type="button"
-          className="file-action self-start"
+        <Button
+          size="sm"
+          className="manuscript-ask"
           onClick={() =>
             onAskSource({
               ...sourcePassage,
@@ -706,7 +728,7 @@ export default function Manuscript({
           }
         >
           Ask about selected source
-        </button>
+        </Button>
       )}
       {recoveredDraft !== null && (
         <RecoveredManuscriptDraft
@@ -752,198 +774,165 @@ export default function Manuscript({
                 />
               </div>
               {showChanges && dirty && (
-                <div className="manuscript-changes">
-                  <div className="file-modes" role="group" aria-label="Compare">
-                    {["source", "prose"].map((m) => (
-                      <button
-                        key={m}
-                        aria-pressed={diffMode === m}
-                        onClick={() => setDiffMode(m)}
-                      >
-                        {m === "source" ? "Source diff" : "Prose aid"}
-                      </button>
-                    ))}
-                  </div>
-                  {diffMode === "prose" && (
-                    <p className="text-xs text-ink-muted">
-                      Check equations, labels, and citations in the source view.
-                    </p>
-                  )}
-                  {diffMode === "source" ? (
-                    <SourceDiff
-                      before={file.content}
-                      after={draft}
-                      path={file.path}
-                    />
-                  ) : (
-                    <pre className="whitespace-pre-wrap text-xs">
-                      {diff.map((line, i) => (
-                        <div key={i}>
-                          {line.type === "add"
-                            ? "+ "
-                            : line.type === "del"
-                              ? "− "
-                              : "  "}
-                          {line.text}
-                        </div>
-                      ))}
-                    </pre>
-                  )}
-                </div>
+                <ManuscriptChanges
+                  before={file.content}
+                  after={draft}
+                  path={file.path}
+                  mode={diffMode}
+                  onMode={setDiffMode}
+                />
               )}
             </>
           ) : (
             <div className="file-empty">
-              <EmptyState
-                icon={<Icon name="file" className="h-8 w-8" />}
-                title={
-                  !buildsLoaded || busy
-                    ? "Opening manuscript…"
-                    : "No manuscript file open"
-                }
-                description={
-                  !buildsLoaded || busy
-                    ? "Loading your manuscript and build settings."
-                    : "Choose a TeX, Markdown, BibTeX, or text file from the project."
-                }
-              />
+              {!buildsLoaded || busy ? (
+                <Spinner label="Opening manuscript…" />
+              ) : (
+                <EmptyState
+                  icon={<Icon name="file" className="h-8 w-8" />}
+                  title="No manuscript file open."
+                  description="Choose a TeX, Markdown, BibTeX, or text file from the project."
+                />
+              )}
             </div>
           )}
         </div>
         {side && (
           <div className="manuscript-side">
-            <div className="manuscript-side-tabs">
-              <div className="file-modes" role="group" aria-label="Side panel">
-                <button
-                  aria-pressed={side === "pdf"}
-                  onClick={() => setSide("pdf")}
-                >
+            <PaneToolbar>
+              <div role="tablist" aria-label="Side panel" className="flex">
+                <button {...sideTabs.tabProps("pdf")} className="ui-tab">
                   PDF
                 </button>
-                <button
-                  aria-pressed={side === "builds"}
-                  onClick={() => setSide("builds")}
-                >
+                <button {...sideTabs.tabProps("builds")} className="ui-tab">
                   Builds
                 </button>
               </div>
               {side === "pdf" && receipt?.pdf?.revision && (
-                <span className="overview-meta" title={receipt.executionId}>
-                  {shownBuild !== latestBuild ? "Earlier build" : "Build"}{" "}
-                  {receipt.executionId.slice(-8)}
+                <span className="overview-meta">
+                  {shownBuild !== latestBuild
+                    ? "Earlier build"
+                    : "Latest build"}
+                  {receipt.pdf.revision.capturedAt &&
+                    ` · ${relativeTime(receipt.pdf.revision.capturedAt)}`}
                   {dirty && " · Draft edits excluded"}
                 </span>
               )}
-            </div>
-            {side === "pdf" &&
-              (receipt?.pdf?.revision ? (
-                <div className="manuscript-pdf">
-                  <Suspense fallback={<p>Loading build PDF…</p>}>
-                    <PdfReader
-                      key={receipt.pdf.revision.id}
-                      positionKey={`${workspaceId}:${checkpoint}:${documentPath ?? path}`}
-                      documentKey={`${workspaceId}:${receipt.pdf.revision.id}`}
-                      title={
-                        receipt.pdf.revision.entrypoint || "Exact build PDF"
-                      }
-                      reviewHash={capturedPdfHash(
-                        receipt.pdf.revision.dependencyManifest,
-                      )}
-                      reviewBuild={receipt}
-                      reviewBuffer={
-                        file && !busy
-                          ? {
-                              path: file.path,
-                              checkpoint: file.checkpointId,
-                              text: draft,
-                              apply: editDraft,
-                            }
-                          : undefined
-                      }
-                      onReviewEdits={
-                        onRelatedTarget
-                          ? (id) => onRelatedTarget("edits", id)
-                          : undefined
-                      }
-                      onOpenReviewSource={(m) =>
-                        void run(() =>
-                          navigateSource(
-                            m.source.path,
-                            m.anchor.line,
-                            m.source.checkpointId ?? "",
-                          ),
-                        )
-                      }
-                      compact
-                      initialPage={pdfPage}
-                      position={{ ...pdfPosition.current, page: pdfPage }}
-                      onPosition={(position) => {
-                        pdfPosition.current = position;
-                        setPdfPage(position.page);
-                      }}
-                      capture={workspaceFileAdapter({
-                        workspaceId,
-                        revisionId: receipt.pdf.revision.id,
-                      })}
-                      onSource={(point) => void fromPdf(point)}
+            </PaneToolbar>
+            <div
+              {...sideTabs.panelProps(side)}
+              className="manuscript-side-panel"
+            >
+              {side === "pdf" &&
+                (receipt?.pdf?.revision ? (
+                  <div className="manuscript-pdf">
+                    <Suspense fallback={<Spinner label="Loading build PDF…" />}>
+                      <PdfReader
+                        key={receipt.pdf.revision.id}
+                        positionKey={`${workspaceId}:${checkpoint}:${documentPath ?? path}`}
+                        documentKey={`${workspaceId}:${receipt.pdf.revision.id}`}
+                        title={
+                          receipt.pdf.revision.entrypoint || "Exact build PDF"
+                        }
+                        reviewHash={capturedPdfHash(
+                          receipt.pdf.revision.dependencyManifest,
+                        )}
+                        reviewBuild={receipt}
+                        reviewBuffer={
+                          file && !busy
+                            ? {
+                                path: file.path,
+                                checkpoint: file.checkpointId,
+                                text: draft,
+                                apply: editDraft,
+                              }
+                            : undefined
+                        }
+                        onReviewEdits={
+                          onRelatedTarget
+                            ? (id) => onRelatedTarget("edits", id)
+                            : undefined
+                        }
+                        onOpenReviewSource={(m) =>
+                          void run(() =>
+                            navigateSource(
+                              m.source.path,
+                              m.anchor.line,
+                              m.source.checkpointId ?? "",
+                            ),
+                          )
+                        }
+                        compact
+                        initialPage={pdfPage}
+                        position={{ ...pdfPosition.current, page: pdfPage }}
+                        onPosition={(position) => {
+                          pdfPosition.current = position;
+                          setPdfPage(position.page);
+                        }}
+                        capture={workspaceFileAdapter({
+                          workspaceId,
+                          revisionId: receipt.pdf.revision.id,
+                        })}
+                        onSource={(point) => void fromPdf(point)}
+                      />
+                    </Suspense>
+                  </div>
+                ) : (
+                  <div className="file-empty">
+                    <EmptyState
+                      icon={<Icon name="file" className="h-8 w-8" />}
+                      title="No PDF yet."
+                      description="Build the manuscript to see it here."
                     />
-                  </Suspense>
-                </div>
-              ) : (
-                <div className="file-empty">
-                  <EmptyState
-                    icon={<Icon name="file" className="h-8 w-8" />}
-                    title="No PDF yet"
-                    description="Build the manuscript to see it here."
-                  />
-                </div>
-              ))}
-            {side === "builds" && (
-              <ManuscriptBuilds
-                workspaceId={workspaceId}
-                builds={finished}
-                receipts={receipts}
-                shownBuild={shownBuild}
-                receipt={receipt}
-                compareBuild={compareBuild}
-                comparison={comparison}
-                busy={busy}
-                run={run}
-                fileOpen={Boolean(file)}
-                sourcePath={file?.path ?? path}
-                sourceLine={sourceLine}
-                setSourceLine={setSourceLine}
-                pdfPage={pdfPage}
-                setPdfPage={setPdfPage}
-                sync={sync}
-                syncCandidates={syncCandidates}
-                onSync={showSync}
-                onPdfPoint={fromPdf}
-                onSelect={setSelectedBuild}
-                onCompare={setCompareBuild}
-                onInspected={async (id) => {
-                  await refresh();
-                  setSelectedBuild(`build_${id}`);
-                  await onRefresh();
-                }}
-                onRefreshBuilds={refresh}
-                onDocument={onDocument}
-                onJumpLine={jumpLine}
-                prefix={prefix}
-                onNavigate={(target, line) =>
-                  run(() => navigateSource(prefix + target, line))
-                }
-                onCandidate={(found, line) => {
-                  const target = prefix + found;
-                  void run(async () => {
-                    await navigateSource(target, line);
-                    setNotice(
-                      `Source at build time: ${target}:${line}. The file may have changed.`,
-                    );
-                  });
-                }}
-              />
-            )}
+                  </div>
+                ))}
+              {side === "builds" && (
+                <ManuscriptBuilds
+                  workspaceId={workspaceId}
+                  builds={finished}
+                  receipts={receipts}
+                  shownBuild={shownBuild}
+                  receipt={receipt}
+                  compareBuild={compareBuild}
+                  comparison={comparison}
+                  busy={busy}
+                  run={run}
+                  fileOpen={Boolean(file)}
+                  sourcePath={file?.path ?? path}
+                  sourceLine={sourceLine}
+                  setSourceLine={setSourceLine}
+                  pdfPage={pdfPage}
+                  setPdfPage={setPdfPage}
+                  sync={sync}
+                  syncCandidates={syncCandidates}
+                  onSync={showSync}
+                  onPdfPoint={fromPdf}
+                  onSelect={setSelectedBuild}
+                  onCompare={setCompareBuild}
+                  onInspected={async (id) => {
+                    await refresh();
+                    setSelectedBuild(`build_${id}`);
+                    await onRefresh();
+                  }}
+                  onRefreshBuilds={refresh}
+                  onDocument={onDocument}
+                  onJumpLine={jumpLine}
+                  prefix={prefix}
+                  onNavigate={(target, line) =>
+                    run(() => navigateSource(prefix + target, line))
+                  }
+                  onCandidate={(found, line) => {
+                    const target = prefix + found;
+                    void run(async () => {
+                      await navigateSource(target, line);
+                      setNotice(
+                        `Source at build time: ${target}:${line}. The file may have changed.`,
+                      );
+                    });
+                  }}
+                />
+              )}
+            </div>
           </div>
         )}
         <Sheet

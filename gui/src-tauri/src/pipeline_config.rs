@@ -54,7 +54,9 @@ pub use step::{
 };
 
 pub(crate) use persistence::load_profile;
-pub use persistence::{load, load_required_profile_for, load_required_workflow_for, save_profile};
+pub use persistence::{
+    load, load_required_profile_for, load_required_workflow_for, profile_config, save_profile,
+};
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_profile_data,
     get_active_profile_id, import_bundle, import_envelope, import_profile_data,
@@ -98,6 +100,12 @@ use validation::{validate_profile_data, validate_profile_steps};
 
 #[cfg(test)]
 use builtins::{default_steps, slide_review_profile, SLIDE_REVIEW_ID};
+
+/// The shipped Paper Review design, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn stock_paper_review() -> PipelineConfig {
+    defaults()
+}
 #[cfg(test)]
 use migrations::{
     archive_retired_profile, compact_builtin_auto_review_prompts, migrate_builtin_catalog,

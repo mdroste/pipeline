@@ -40,9 +40,8 @@ describe("DepsCheck", () => {
     );
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Ready")).toBeVisible();
-    expect(within(models).getByText("Not signed in")).toHaveClass(
-      "text-gray-500",
-    );
+    expect(within(models).getByText("Sign-in needed")).toBeVisible();
+    expect(within(models).getByText("Connected")).toBeVisible();
     expect(screen.queryByText("Sign in to Claude.")).not.toBeInTheDocument();
     expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
@@ -65,10 +64,10 @@ describe("DepsCheck", () => {
     expect(
       screen.getByText("Connect at least one provider in Settings → Models."),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Close" })).toBeVisible();
   });
 
-  it("keeps success color on a ready status, off the row behind it", () => {
+  it("keeps success color on the status dot, off the text and row", () => {
     render(
       <DepsCheck
         report={{
@@ -80,14 +79,16 @@ describe("DepsCheck", () => {
     );
     const row = screen.getByText("Claude").closest("li")!;
     expect(row.className).not.toMatch(/success/);
-    expect(row.className).toContain("dark:bg-neutral-800/30");
-    expect(row.innerHTML).toMatch(/text-success/);
+    const pill = within(row).getByText("Connected");
+    expect(pill).toHaveClass("status-pill", "ui-status--ok");
+    expect(pill.className).not.toMatch(/text-success/);
+    expect(pill.querySelector(".ui-status-dot")).not.toBeNull();
   });
 
   it("opens with a progress message before the first result arrives", () => {
     render(<DepsCheck report={null} checking onDismiss={() => {}} />);
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-      "Checking dependencies…",
+      "Checking setup…",
     );
     for (const name of ["Model access", "PDF parsing"]) {
       const section = screen.getByRole("region", { name });
@@ -133,9 +134,9 @@ describe("DepsCheck", () => {
       "The workflow could not be read.",
     );
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-      "Could not finish checking setup.",
+      "Couldn’t finish checking setup.",
     );
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
@@ -157,7 +158,7 @@ describe("DepsCheck", () => {
     );
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("ChatGPT")).toBeVisible();
-    expect(within(models).getByText("Subscription")).toBeVisible();
+    expect(within(models).getByText("Connected")).toBeVisible();
     expect(within(models).getByText("Ready")).toBeVisible();
   });
 
@@ -179,10 +180,16 @@ describe("DepsCheck", () => {
     );
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Needs attention")).toBeVisible();
-    expect(within(models).getByText("Not connected")).toHaveClass(
-      "text-danger",
-    );
-    expect(within(models).getByText("Not set up")).toHaveClass("text-gray-500");
+    expect(
+      within(within(models).getByText("ChatGPT").closest("li")!).getByText(
+        "Sign-in needed",
+      ),
+    ).toHaveClass("ui-status--attention");
+    expect(
+      within(within(models).getByText("Gemini").closest("li")!).getByText(
+        "API key needed",
+      ),
+    ).toBeVisible();
     expect(within(models).getByText(hint)).toBeVisible();
     // An unused provider that is not set up needs no remedy.
     expect(within(models).queryByText(/install it/)).not.toBeInTheDocument();
@@ -270,7 +277,7 @@ describe("DepsCheck", () => {
     expect(
       screen.getByText(/needs a subscription or API\s+key/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Subscription")).toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
@@ -288,11 +295,11 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByText("Sign-in needed")).toBeInTheDocument();
     expect(
       screen.getByText(/Check the required model connections/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it("keeps unused model providers optional when the required provider is ready", () => {
@@ -319,7 +326,8 @@ describe("DepsCheck", () => {
     render(<DepsCheck report={report} onDismiss={() => {}} />);
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Ready")).toBeInTheDocument();
-    expect(within(models).getAllByText("Not set up")).toHaveLength(2);
+    expect(within(models).getByText("Sign-in needed")).toBeInTheDocument();
+    expect(within(models).getByText("API key needed")).toBeInTheDocument();
     expect(
       screen.queryByText(/Check the required model connections/),
     ).not.toBeInTheDocument();
@@ -348,9 +356,10 @@ describe("DepsCheck", () => {
         onOpenPdfSettings={onOpenPdfSettings}
       />,
     );
-    const label = screen.getByText("highly recommended");
-    expect(label).toHaveClass("text-danger");
-    expect(screen.queryByText("required")).not.toBeInTheDocument();
+    // A review set to use the Full Parser can't run without it.
+    expect(screen.getByText("Full Parser")).toBeInTheDocument();
+    expect(screen.getByText("Required")).toHaveClass("ui-status--error");
+    expect(screen.queryByText(/PaddleOCR/)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Required PDF parsing tools are missing\./),
     ).toBeInTheDocument();
@@ -360,7 +369,11 @@ describe("DepsCheck", () => {
     expect(settingsLink).toHaveAttribute("href", "#paddleocr-local-engine");
     await userEvent.setup().click(settingsLink);
     expect(onOpenPdfSettings).toHaveBeenCalledOnce();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Not now" })).toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Install Full Parser" }));
+    expect(onOpenPdfSettings).toHaveBeenCalledTimes(2);
   });
 
   it("shows 'not signed in' for a required dep that is present but unauthenticated", () => {
@@ -375,7 +388,7 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("Not signed in")).toBeInTheDocument();
+    expect(screen.getByText("Sign-in needed")).toBeInTheDocument();
     expect(
       screen.getByText(/Check the required model connections/),
     ).toBeInTheDocument();
@@ -396,13 +409,13 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("Sign-in not verified")).toBeInTheDocument();
-    expect(screen.queryByText("Not signed in")).not.toBeInTheDocument();
+    expect(screen.getByText("Not checked")).toBeInTheDocument();
+    expect(screen.queryByText("Sign-in needed")).not.toBeInTheDocument();
     expect(screen.getByText(hint)).toBeInTheDocument();
     expect(
       screen.getByText(/Check the required model connections/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
   it("shows Google API readiness without a CLI sign-in state", () => {
@@ -424,10 +437,10 @@ describe("DepsCheck", () => {
     render(<DepsCheck report={report} onDismiss={() => {}} />);
     const models = screen.getByRole("region", { name: "Model access" });
     expect(within(models).getByText("Gemini")).toBeInTheDocument();
-    expect(within(models).getByText("API key")).toBeInTheDocument();
+    expect(within(models).getByText("Connected")).toBeInTheDocument();
     expect(within(models).getByText("Ready")).toBeInTheDocument();
     expect(
-      screen.queryByText(/not signed in|sign-in not verified/i),
+      screen.queryByText(/sign-in needed|not checked/i),
     ).not.toBeInTheDocument();
   });
 
@@ -490,8 +503,8 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("API key")).toBeInTheDocument();
-    expect(screen.queryByText("Not signed in")).not.toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.queryByText("Sign-in needed")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
 
@@ -509,7 +522,7 @@ describe("DepsCheck", () => {
       ],
     };
     render(<DepsCheck report={report} onDismiss={() => {}} />);
-    expect(screen.getByText("optional")).toBeInTheDocument();
+    expect(screen.getByText("Recommended")).toBeInTheDocument();
     expect(
       screen.queryByText(/Required PDF parsing tools are missing/),
     ).not.toBeInTheDocument();
@@ -536,7 +549,7 @@ describe("DepsCheck", () => {
     const user = userEvent.setup();
     render(<DepsCheck report={report} onDismiss={onDismiss} />);
     expect(
-      screen.getByRole("dialog", { name: "Dependencies" }),
+      screen.getByRole("dialog", { name: "Ready to review?" }),
     ).toHaveAttribute("aria-modal", "true");
     const close = screen.getByRole("button", { name: "Close" });
     await waitFor(() => expect(close).toHaveFocus());
@@ -585,6 +598,26 @@ it("targets the provider that blocks the review even without a hint", async () =
   );
   await userEvent
     .setup()
-    .click(screen.getByRole("button", { name: "Open Models" }));
+    .click(screen.getByRole("button", { name: "Open model settings" }));
   expect(onOpenModels).toHaveBeenCalledWith("google-provider");
+});
+
+it("makes the fix the main button and walking away the quiet one", async () => {
+  const onOpenModels = vi.fn();
+  const onDismiss = vi.fn();
+  render(
+    <DepsCheck
+      scope="system"
+      report={{ ready: false, deps: [dep({ authenticated: false })] }}
+      onOpenModels={onOpenModels}
+      onDismiss={onDismiss}
+    />,
+  );
+  expect(screen.getByRole("dialog", { name: "Setup check" })).toBeVisible();
+  const open = screen.getByRole("button", { name: "Open model settings" });
+  expect(open).toHaveClass("ui-button--primary");
+  const notNow = screen.getByRole("button", { name: "Not now" });
+  expect(notNow).not.toHaveClass("ui-button--primary");
+  await userEvent.setup().click(notNow);
+  expect(onDismiss).toHaveBeenCalledOnce();
 });

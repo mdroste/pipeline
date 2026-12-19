@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { chooseOption } from "../test/selectHelpers";
 import SettingsPageComponent from "./SettingsPage";
 import type { ComponentProps } from "react";
 // Existing Review behavior tests enter Reviews explicitly after the navigation redesign.
@@ -85,8 +86,8 @@ describe("SettingsPage autosave", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Open diagnostics" }));
     expect(diagnostics).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole("button", { name: "Retry settings" }));
-    await screen.findByLabelText("Step time limit");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("combobox", { name: "Step time limit" });
     expect(screen.queryByText("Settings file is busy")).toBeNull();
     expect(close).not.toHaveBeenCalled();
     errorLog.mockRestore();
@@ -102,7 +103,7 @@ describe("SettingsPage autosave", () => {
         onThemeChange={() => {}}
       />,
     );
-    await screen.findByLabelText("Step time limit");
+    await screen.findByRole("combobox", { name: "Step time limit" });
 
     expect(
       screen.queryByRole("button", { name: "Save" }),
@@ -110,7 +111,11 @@ describe("SettingsPage autosave", () => {
     expect(
       screen.queryByText("Preferences save automatically."),
     ).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText("Step time limit"), "1800");
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Step time limit" }),
+      "30 minutes",
+    );
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_settings", {
@@ -152,13 +157,14 @@ describe("SettingsPage autosave", () => {
         onThemeChange={() => {}}
       />,
     );
-    await user.selectOptions(
-      await screen.findByLabelText("Step time limit"),
-      "1800",
+    await chooseOption(
+      user,
+      await screen.findByRole("combobox", { name: "Step time limit" }),
+      "30 minutes",
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not save settings: settings file is locked",
+      "Couldn’t save settings: settings file is locked",
     );
     await user.click(screen.getAllByRole("button", { name: "Retry" })[0]);
     await waitFor(() => expect(saveAttempts).toBe(2));
@@ -217,6 +223,34 @@ describe("SettingsPage autosave", () => {
     expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 
+  it("leaves the prompt about a pending save to the app's navigation guard", async () => {
+    const user = userEvent.setup();
+    mockLoad(makeSettings());
+    const load = invoke.getMockImplementation()!;
+    invoke.mockImplementation((cmd: string, ...args: unknown[]) =>
+      cmd === "save_settings" ? new Promise(() => {}) : load(cmd, ...args),
+    );
+    const onClose = vi.fn();
+    const onDirtyChange = vi.fn();
+    render(
+      <SettingsPage
+        onClose={onClose}
+        onDirtyChange={onDirtyChange}
+        showBack="Back to review"
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Reviews" }));
+    await user.click(
+      screen.getByRole("switch", { name: /compare with the previous report/i }),
+    );
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(true));
+    await user.click(screen.getByRole("button", { name: "Back to review" }));
+    expect(confirmDialog).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("shows an error state with a working back button when loading fails", async () => {
     invoke.mockRejectedValue(new Error("disk on fire"));
     const onClose = vi.fn();
@@ -226,9 +260,9 @@ describe("SettingsPage autosave", () => {
     );
 
     expect(
-      await screen.findByText(/Settings could not be loaded/),
+      await screen.findByText("Couldn’t load settings."),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Go back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
     expect(onClose).toHaveBeenCalled();
   });
 });

@@ -247,3 +247,87 @@ fn user_filters_find_older_rows_before_paging_and_match_project_literally() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn status_groups_match_any_listed_state_across_kinds() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    insert(&store, "task", "task-finished", "finished", 4);
+    insert(&store, "research", "mission-completed", "completed", 3);
+    insert(&store, "discovery", "discovery-partial", "partial", 2);
+    insert(&store, "task", "task-failed", "failed", 1);
+    let finished = AutomationFilters {
+        states: vec!["finished".into(), "completed".into(), "partial".into()],
+        ..Default::default()
+    };
+    let rows = store.filtered_automations("history", 0, &finished).unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        vec!["task-finished", "mission-completed", "discovery-partial"]
+    );
+    // An empty group list leaves the status unfiltered.
+    let all = store
+        .filtered_automations("history", 0, &AutomationFilters::default())
+        .unwrap();
+    assert_eq!(all.len(), 4);
+}
+
+#[test]
+fn recognizes_the_starting_point_of_step_automations() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path()).unwrap();
+    let steps = [
+        (
+            "review",
+            json!([{"id":"draft","kind":"workspace"},{"id":"reviewCycle","kind":"repeat"},{"id":"result","kind":"deliver"}]),
+        ),
+        ("followUp", json!([{"id":"followup","kind":"workspace"}])),
+        (
+            "input",
+            json!([{"id":"answer","kind":"input"},{"id":"followup","kind":"workspace"}]),
+        ),
+        (
+            "custom",
+            json!([{"id":"first","kind":"workspace"},{"id":"followup","kind":"workspace"}]),
+        ),
+    ];
+    for (n, (id, outline)) in steps.iter().enumerate() {
+        insert(&store, "task", id, "running", 10 - n as i64);
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET body=json_set(body,'$.chain.steps',json(?2)) WHERE id=?1",
+                params![id, outline.to_string()],
+            )
+            .unwrap();
+    }
+    insert(&store, "research", "study", "running", 1);
+    let rows = store.automations("active", 0).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.id.as_str(), r.template.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("review", Some("review")),
+            ("followUp", Some("followUp")),
+            ("input", Some("input")),
+            ("custom", Some("custom")),
+            ("study", None),
+        ]
+    );
+    let inputs = store
+        .filtered_automations(
+            "active",
+            0,
+            &AutomationFilters {
+                template: "input".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        inputs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+        vec!["input"]
+    );
+}

@@ -11,16 +11,22 @@ import {
   type ReportNavigationEntry,
 } from "../../lib/reportNavigation";
 import type { FindingSet } from "../../lib/reviewTypes";
+import { reportFindingOrder } from "../../lib/reportPresentation";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import { ReportFindingActions } from "../report-workspace/ReportRevisions";
 import { FindingEvidence } from "./FindingEvidence";
 import { InlineMathText } from "./CompactMarkdown";
+import FindingHeader from "./FindingHeader";
+import Tooltip from "../../ui/Tooltip";
 import "./reviewReader.css";
+import "./revisionPriorities.css";
 
 export interface ReviewReaderData {
   findings: FindingSet;
   issues: Issue[];
-  onOpenEvidence?: (evidence: IssueEvidence) => void;
+  /** Opens a citation; the finding lets Sources offer a way back to it. */
+  onOpenEvidence?: (evidence: IssueEvidence, issue?: Issue) => void;
   pagesUnavailable: boolean;
 }
 
@@ -30,6 +36,7 @@ export interface ReaderFinding {
   issue: Issue;
   topic?: string;
   shortTitle?: string;
+  priority?: boolean;
   previous?: string;
   next?: string;
 }
@@ -45,13 +52,7 @@ export function buildReaderIndex(
   if (!review || !entries.length) return index;
   const { findings, issues } = review;
   const paper = findings.paper_review;
-  const groups = new Map<string, Issue[]>();
-  for (const issue of issues) {
-    const key = issue.section.trim() || "Findings";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key)!.push(issue);
-  }
-  const ordered = paper ? issues : Array.from(groups.values()).flat();
+  const ordered = reportFindingOrder(issues, !!paper);
   const labels = new Map(paper?.topics?.map((row) => [row.finding_id, row]));
   const complete =
     paper?.topics?.length === issues.length &&
@@ -66,6 +67,7 @@ export function buildReaderIndex(
       issue,
       topic: row?.topic,
       shortTitle: row?.short_title,
+      priority: paper?.priorities?.includes(issue.id),
     });
   }
   const linked = Array.from(index.values());
@@ -83,6 +85,27 @@ export const ReviewContext = createContext<{
   show: (item: ReaderFinding, trigger: HTMLButtonElement) => void;
 } | null>(null);
 
+// Render at the first matched finding, after any report title and warnings.
+// Anchors are the reader’s own, including across parts of a long report.
+function RevisionPriorities({ index }: { index: Map<string, ReaderFinding> }) {
+  const rows = Array.from(index).filter(([, item]) => item.priority);
+  if (!rows.length) return null;
+  return (
+    <nav className="reader-priorities" aria-label="Revision priorities">
+      <div className="reader-priorities-title">Revision priorities</div>
+      {rows.map(([anchor, item]) => (
+        <a key={anchor} href={"#" + anchor}>
+          <span className="reader-priorities-number">{item.entry.number}</span>
+          <span>
+            <InlineMathText text={item.shortTitle || item.issue.title} />
+          </span>
+          <Icon name="chevron-right" className="h-3.5 w-3.5" />
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function FindingHeading({
   id,
   number,
@@ -95,56 +118,61 @@ export function FindingHeading({
 }) {
   const reader = useContext(ReviewContext);
   const item = id && reader?.index.get(id);
+  // Without a matched finding (an older report, or the raw output) the header
+  // looks the same, with only what the text itself says.
   if (!item || !reader)
     return (
-      <div {...props} id={id} className="comment-header">
-        <span className="comment-num">{number}</span>
-        <span className="comment-title">{children}</span>
-      </div>
+      <FindingHeader
+        {...props}
+        id={id}
+        position={`Finding ${number}`}
+        title={children}
+      />
     );
   const count = item.issue.evidence?.length ?? 0;
   return (
-    <div {...props} id={id} className="reader-finding">
-      <div className="reader-meta">
-        <span className="reader-position">
-          Finding {number} of {reader.total}
-        </span>
-        {item.topic && <span className="reader-topic">{item.topic}</span>}
-        <div className="reader-actions">
-          {(count > 0 || !!item.issue.sources?.length) && (
-            <button
-              type="button"
-              aria-expanded={reader.selected === item}
-              onClick={(e) => reader.show(item, e.currentTarget)}
-            >
-              <Icon name="notes" className="h-3.5 w-3.5" />
-              {count ? `Evidence ${count}` : "Reviewers"}
-            </button>
-          )}
-          {item.previous && (
-            <a
-              href={"#" + item.previous}
-              aria-label="Previous finding"
-              title="Previous finding"
-            >
-              <Icon name="chevron-left" className="h-4 w-4" />
-            </a>
-          )}
-          {item.next && (
-            <a
-              href={"#" + item.next}
-              aria-label="Next finding"
-              title="Next finding"
-            >
-              <Icon name="chevron-right" className="h-4 w-4" />
-            </a>
-          )}
-        </div>
-      </div>
-      <div className="reader-title" role="heading" aria-level={3}>
-        {children}
-      </div>
-    </div>
+    <>
+      {number === "1" && item.priority && (
+        <RevisionPriorities index={reader.index} />
+      )}
+      <FindingHeader
+        {...props}
+        id={id}
+        position={`Finding ${number} of ${reader.total}`}
+        severity={item.issue.severity}
+        topic={item.topic}
+        title={children}
+        actions={
+          <>
+            <ReportFindingActions compact id={item.issue.id} />
+            {(count > 0 || !!item.issue.sources?.length) && (
+              <button
+                type="button"
+                aria-expanded={reader.selected === item}
+                onClick={(e) => reader.show(item, e.currentTarget)}
+              >
+                <Icon name="notes" className="h-3.5 w-3.5" />
+                {count ? `Evidence ${count}` : "Reviewers"}
+              </button>
+            )}
+            {item.previous && (
+              <Tooltip label="Previous finding">
+                <a href={"#" + item.previous} aria-label="Previous finding">
+                  <Icon name="chevron-left" className="h-4 w-4" />
+                </a>
+              </Tooltip>
+            )}
+            {item.next && (
+              <Tooltip label="Next finding">
+                <a href={"#" + item.next} aria-label="Next finding">
+                  <Icon name="chevron-right" className="h-4 w-4" />
+                </a>
+              </Tooltip>
+            )}
+          </>
+        }
+      />
+    </>
   );
 }
 

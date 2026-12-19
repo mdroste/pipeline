@@ -7,7 +7,12 @@ import { basePromptOwner } from "./harnessCopy";
 // collapsed preview of the assembled developer instructions when the preset
 // is the one in use. Mirrors PromptEditor's chip + lint layout.
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
+import Tooltip from "../../ui/Tooltip";
 import NativePromptViewer from "./NativePromptViewer";
 import type {
   EffectiveHarness,
@@ -55,6 +60,7 @@ function HarnessInstructionsEditor({
   const baseLint =
     baseInstructions === null ? [] : lintHarnessInstructions(baseInstructions);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const baseLabelId = useId();
   const lint = useMemo(() => lintHarnessInstructions(value), [value]);
   const bytes = useMemo(() => byteLength(value), [value]);
 
@@ -77,25 +83,29 @@ function HarnessInstructionsEditor({
   };
 
   return (
-    <div className="space-y-3 text-gray-700 dark:text-gray-200">
-      <label className="block text-ui-label font-semibold">
-        Base prompt
-        <select
-          aria-label="Base prompt mode"
+    <div className="space-y-3 text-ink">
+      <div>
+        <p id={baseLabelId} className="ui-field-label">
+          Base prompt
+        </p>
+        <Select
+          labelledBy={baseLabelId}
+          className="mt-1 w-full"
           value={baseInstructions === null ? "default" : "replace"}
           disabled={readOnly || busy}
-          onChange={(event) =>
-            onBaseChange(event.target.value === "default" ? null : "")
-          }
-          className="mt-1 block w-full rounded border border-gray-300 bg-white p-2 text-ui-label font-normal dark:border-gray-600 dark:bg-gray-800"
-        >
-          <option value="default">Use {provider} default</option>
-          <option value="replace">Replace base prompt</option>
-        </select>
-      </label>
+          options={[
+            { value: "default", label: `Use ${provider} default` },
+            { value: "replace", label: "Replace base prompt" },
+          ]}
+          onChange={(mode) => {
+            if ((mode === "default") !== (baseInstructions === null))
+              onBaseChange(mode === "default" ? null : "");
+          }}
+        />
+      </div>
       {baseInstructions !== null && (
         <>
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-ink-muted">
             This text replaces{" "}
             {owner
               ? `${owner}’s built-in base prompt`
@@ -106,26 +116,31 @@ function HarnessInstructionsEditor({
           {readOnly ? (
             <pre
               aria-label="Replacement base prompt"
-              className="max-h-80 overflow-auto whitespace-pre-wrap rounded border border-gray-200 bg-gray-50 p-3 text-xs leading-relaxed dark:border-gray-700 dark:bg-gray-800"
+              className="max-h-80 overflow-auto whitespace-pre-wrap rounded border border-line bg-sunken p-3 text-xs leading-relaxed"
             >
               {baseInstructions}
             </pre>
           ) : (
-            <textarea
-              aria-label="Replacement base prompt"
+            <TextField
+              multiline
+              label="Replacement base prompt"
+              hideLabel
               value={baseInstructions}
               disabled={busy}
               onChange={(event) => onBaseChange(event.target.value)}
-              className="min-h-64 w-full rounded border border-gray-300 bg-gray-50 p-3 text-ui-label leading-relaxed dark:border-gray-600 dark:bg-gray-800"
+              inputClassName="min-h-64 leading-relaxed"
+              help={`${Math.round((byteLength(baseInstructions) / 1024) * 10) / 10} KiB · maximum 256 KiB`}
+              error={
+                baseInstructions.trim()
+                  ? undefined
+                  : `Enter a replacement prompt or choose Use ${provider} default.`
+              }
             />
           )}
-          <p className="text-ui-meta text-gray-500">
-            {Math.round((byteLength(baseInstructions) / 1024) * 10) / 10} KiB ·
-            maximum 256 KiB
-          </p>
-          {!baseInstructions.trim() && (
-            <p className="text-xs text-danger">
-              Enter a replacement prompt or choose Use {provider} default.
+          {readOnly && (
+            <p className="text-ui-meta text-ink-muted">
+              {Math.round((byteLength(baseInstructions) / 1024) * 10) / 10} KiB
+              · maximum 256 KiB
             </p>
           )}
           {baseLint.map((hit) => (
@@ -138,13 +153,13 @@ function HarnessInstructionsEditor({
       <details
         open={viewNative}
         onToggle={(event) => setViewNative(event.currentTarget.open)}
-        className="rounded-lg border border-gray-200 text-xs dark:border-gray-700"
+        className="rounded-lg border border-line text-xs"
       >
         <summary className="cursor-pointer px-3 py-2 font-semibold">
           View {provider} default prompt
         </summary>
         {viewNative && (
-          <div className="border-t border-gray-200 p-3 dark:border-gray-700">
+          <div className="border-t border-line p-3">
             {isApiProvider(runtime) ? (
               <p>
                 API connections have no built-in base prompt. Unless a profile
@@ -167,32 +182,29 @@ function HarnessInstructionsEditor({
         )}
       </details>
       <h3 className="text-xs font-semibold">Additional instructions</h3>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-ink-muted">
         Add instructions for every message that uses this profile.
       </p>
       {!readOnly && blocks.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-ui-meta">
-          <span className="mr-1 text-gray-500 dark:text-gray-400">
-            Insert built-in block:
-          </span>
+          <span className="mr-1 text-ink-muted">Insert built-in block:</span>
           {blocks.map((block) => (
-            <button
-              key={block.id}
-              type="button"
-              disabled={busy}
-              onClick={() => insertBlock(block.text)}
-              title={block.text}
-              className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
-            >
-              {block.label}
-            </button>
+            <Tooltip key={block.id} label={block.text}>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => insertBlock(block.text)}
+              >
+                {block.label}
+              </Button>
+            </Tooltip>
           ))}
         </div>
       )}
       {readOnly ? (
         <pre
           aria-label="Additional instructions"
-          className="min-h-[8rem] flex-1 overflow-auto whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 p-4 text-xs leading-relaxed text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+          className="min-h-[8rem] flex-1 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-sunken p-4 text-xs leading-relaxed text-ink"
         >
           {value.trim() || "This profile adds no supplemental instructions."}
         </pre>
@@ -204,51 +216,46 @@ function HarnessInstructionsEditor({
           disabled={busy}
           onChange={(event) => onChange(event.target.value)}
           spellCheck
-          className="min-h-[8rem] w-full flex-1 resize-none rounded-lg border border-gray-300 bg-gray-50 p-4 text-ui-label leading-relaxed focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+          className="ui-input min-h-[8rem] w-full flex-1 resize-none p-4 leading-relaxed"
         />
       )}
-      <div className="mt-1 text-ui-meta text-gray-400">
+      <div className="mt-1 text-ui-meta text-ink-muted">
         {Math.round((bytes / 1024) * 10) / 10} KiB
       </div>
       {lint.length > 0 && (
         <ul className="mt-2 space-y-1">
           {lint.map((hit) => (
-            <li
-              key={hit.message}
-              className={`rounded border px-2 py-1.5 text-ui-meta ${
-                hit.level === "error"
-                  ? "border-danger bg-danger-soft text-danger"
-                  : "border-warning bg-warning-soft text-warning"
-              }`}
-            >
-              {hit.message}
+            <li key={hit.message}>
+              <Notice tone={hit.level === "error" ? "error" : "warning"}>
+                {hit.message}
+              </Notice>
             </li>
           ))}
         </ul>
       )}
-      <details className="mt-3 rounded-lg border border-gray-200 dark:border-gray-700">
+      <details className="mt-3 rounded-lg border border-line">
         <summary className="cursor-pointer px-3 py-2 text-ui-label font-semibold">
           Pipeline instructions for this conversation
         </summary>
-        <div className="space-y-2 border-t border-gray-200 p-3 dark:border-gray-700">
+        <div className="space-y-2 border-t border-line p-3">
           {(inUse && effective
             ? instructionSections(effective)
             : (promptLayers ?? [])
           ).map((section) => (
             <section
               key={section.id}
-              className="rounded border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+              className="rounded border border-line bg-surface"
             >
-              <h4 className="border-b border-gray-100 px-2 py-1 text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-800">
+              <h4 className="ui-section-label border-b border-line px-2 py-1">
                 {section.label}
               </h4>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap p-2 text-ui-meta text-gray-700 dark:text-gray-300">
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap p-2 text-ui-meta text-ink">
                 {section.text}
               </pre>
             </section>
           ))}
           {!inUse && (
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-ink-muted">
               Use this profile in the conversation to preview its supplemental
               instructions with the recipe and context.
             </p>

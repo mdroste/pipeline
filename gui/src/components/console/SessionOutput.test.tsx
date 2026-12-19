@@ -57,9 +57,8 @@ it("shows live and completed output, pins selection, and retains it when the run
   );
   expect(screen.getByText("Finished")).toBeVisible();
   expect(screen.queryByText("Other response")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox", { name: "Output session" }), {
-    target: { value: "2" },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "Model call" }));
+  fireEvent.click(screen.getByRole("option", { name: /^Review 2/ }));
   expect(screen.getByText("Other response")).toBeVisible();
 });
 it("renders JSON fields lazily and keeps an inspectable source view", () => {
@@ -140,11 +139,14 @@ it("reads saved responses lazily and ignores a stale response after switching", 
       : Promise.resolve(artifact("Second response")),
   );
   render(<SavedResponses runId="one" copyText={vi.fn()} />);
-  await screen.findByRole("option", { name: "First" });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Saved output" }),
+    ).toHaveTextContent("First"),
+  );
   await waitFor(() => expect(first).toBeDefined());
-  fireEvent.change(screen.getByRole("combobox", { name: "Saved response" }), {
-    target: { value: "agent-responses/b.md" },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "Saved output" }));
+  fireEvent.click(screen.getByRole("option", { name: "Second" }));
   expect(await screen.findByText("Second response")).toBeVisible();
   await act(async () => first(artifact("Stale first response")));
   expect(screen.queryByText("Stale first response")).not.toBeInTheDocument();
@@ -154,7 +156,7 @@ it("surfaces saved response errors and retries", async () => {
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue({ artifacts: [] } as unknown as RunManifest);
   render(<SavedResponses runId="two" copyText={vi.fn()} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load");
   fireEvent.click(screen.getByText("Retry"));
   expect(await screen.findByText(/has no saved model responses/)).toBeVisible();
 });

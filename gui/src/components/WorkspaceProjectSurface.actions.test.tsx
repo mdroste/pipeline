@@ -95,18 +95,23 @@ async function mount(
   destination: "documents" | "project-settings" = "documents",
   onDestination?: (tab: string) => void,
 ) {
-  render(
+  const surface = (
     <WorkspaceProjectSurface
       workspaceId="workspace"
       destination={destination}
       onDestination={onDestination}
       onConversation={vi.fn()}
       onWorkspaceChanged={vi.fn()}
-    />,
+    />
   );
+  const view = render(surface);
   await screen.findByText(
     destination === "documents" ? "Document fixture" : "Settings fixture",
   );
+  // The loaded project's effects, such as the focus listener, may still be
+  // queued when its text appears on a busy machine. React runs pending effects
+  // before any new update, so an unchanged re-render inside act settles them.
+  view.rerender(surface);
 }
 it("retains the mutation gate until the post-mutation refresh finishes", async () => {
   await mount();
@@ -206,7 +211,7 @@ it("anchors a revision action before creating the task with that anchor", async 
     },
   ]);
 });
-it("sends a proposed revision to Review edits with its action item chosen", async () => {
+it("sends a proposed revision to Assistant edits with its action item chosen", async () => {
   const onDestination = vi.fn();
   await mount("documents", onDestination);
   act(() => documentProps().onSelection(selected, "revision"));
@@ -314,11 +319,24 @@ it("debounces focus refreshes for 400ms and watches only at the existing 30-seco
   await act(async () => vi.advanceTimersByTime(400));
   expect(mocks.check).toHaveBeenCalledTimes(2);
 });
+/** Fires a window focus and runs its 400 ms debounce inside act, so the check
+ *  starts, and a settled check finishes, before the test reads the page. */
 async function focusRefresh() {
   vi.useFakeTimers();
-  act(() => window.dispatchEvent(new Event("focus")));
-  await act(async () => vi.advanceTimersByTime(400));
-  vi.useRealTimers();
+  try {
+    act(() => window.dispatchEvent(new Event("focus")));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+  } finally {
+    vi.useRealTimers();
+  }
+}
+/** Lets a chain of settled mock promises finish inside act. It waits for one
+ *  task rather than for a deadline, so a slow machine cannot run out of time. */
+async function settle(start: () => void = () => {}) {
+  await act(async () => {
+    start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 it("checks the folder on focus without disabling the project or clearing an error", async () => {
   await mount("project-settings");
@@ -355,8 +373,8 @@ it("says nothing when a focus check finds the project in use", async () => {
     message: "Another project operation is in progress; retry when it finishes",
   });
   await focusRefresh();
-  await waitFor(() => expect(mocks.check).toHaveBeenCalledOnce());
-  await act(async () => {});
+  expect(mocks.check).toHaveBeenCalledOnce();
+  await settle();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 it("starts a user action only after a focus check finishes", async () => {
@@ -373,12 +391,10 @@ it("starts a user action only after a focus check finishes", async () => {
   expect(screen.getByRole("status")).toHaveTextContent("Saving…");
   expect(mocks.check).toHaveBeenCalledTimes(1);
   expect(mocks.mutate).not.toHaveBeenCalled();
-  await act(async () => finish({}));
-  await waitFor(() =>
-    expect(mocks.mutate).toHaveBeenLastCalledWith(
-      "workspace",
-      expect.objectContaining({ action: "saveHome" }),
-    ),
+  await settle(() => finish({}));
+  expect(mocks.mutate).toHaveBeenLastCalledWith(
+    "workspace",
+    expect.objectContaining({ action: "saveHome" }),
   );
-  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  expect(screen.queryByRole("status")).toBeNull();
 });

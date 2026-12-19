@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { choose } from "./selectTesting";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Timing } from "./Timing";
@@ -45,40 +46,37 @@ function Harness({
 it("offers starting when something happens in the conversation's project", async () => {
   const changes = vi.fn();
   render(<Harness changes={changes} />);
-  fireEvent.change(screen.getByRole("combobox", { name: "Start rule" }), {
-    target: { value: "event" },
-  });
+  await choose(
+    screen.getByRole("combobox", { name: "Start rule" }),
+    "When something happens",
+  );
   expect(changes).toHaveBeenLastCalledWith({
     kind: "event",
     on: { event: "build", outcome: "any" },
     settleSeconds: 60,
   });
   expect(
-    screen.getByRole("option", { name: "When something happens" }),
-  ).toBeInTheDocument();
+    screen.getByRole("combobox", { name: "Start rule" }),
+  ).toHaveTextContent("When something happens");
   expect(
     screen.getByText(/A build you stop doesn’t count/),
   ).toBeInTheDocument();
   expect(screen.getByText(/\{\{input:event\}\}/)).toBeInTheDocument();
   // Only builds succeeded or failed.
-  fireEvent.change(screen.getByRole("combobox", { name: "Outcome" }), {
-    target: { value: "failed" },
-  });
+  await choose(screen.getByRole("combobox", { name: "Outcome" }), "Failed");
   expect(changes).toHaveBeenLastCalledWith(
     expect.objectContaining({ on: { event: "build", outcome: "failed" } }),
   );
   // After a run of one saved run profile. Builds are not run profiles.
-  fireEvent.change(screen.getByRole("combobox", { name: "Event" }), {
-    target: { value: "run" },
-  });
-  const profile = screen.getByRole("combobox", { name: "Run profile" });
+  await choose(screen.getByRole("combobox", { name: "Event" }), "After a run");
+  fireEvent.click(screen.getByRole("combobox", { name: "Run profile" }));
   await waitFor(() =>
     expect(
       screen.getByRole("option", { name: "Main tables" }),
     ).toBeInTheDocument(),
   );
   expect(screen.queryByRole("option", { name: "Paper" })).toBeNull();
-  fireEvent.change(profile, { target: { value: "profile_tables" } });
+  fireEvent.click(screen.getByRole("option", { name: "Main tables" }));
   expect(changes).toHaveBeenLastCalledWith(
     expect.objectContaining({
       on: {
@@ -94,9 +92,10 @@ it("offers starting when something happens in the conversation's project", async
     { workspaceId: "project" },
   );
   // When files change, and how long to wait after the first one.
-  fireEvent.change(screen.getByRole("combobox", { name: "Event" }), {
-    target: { value: "files" },
-  });
+  await choose(
+    screen.getByRole("combobox", { name: "Event" }),
+    "When files change",
+  );
   fireEvent.change(screen.getByRole("textbox", { name: "File pattern" }), {
     target: { value: "tables/*.tex" },
   });
@@ -109,9 +108,10 @@ it("offers starting when something happens in the conversation's project", async
     settleSeconds: 10,
   });
   expect(screen.getByText(/every 30 seconds/)).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox", { name: "Event" }), {
-    target: { value: "commits" },
-  });
+  await choose(
+    screen.getByRole("combobox", { name: "Event" }),
+    "When new commits arrive",
+  );
   expect(changes).toHaveBeenLastCalledWith(
     expect.objectContaining({ on: { event: "commits" } }),
   );
@@ -161,8 +161,8 @@ it("keeps a saved profile that is gone, and says so", async () => {
     await screen.findByText(/no longer in the project/),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("option", { name: "Old tables (not found)" }),
-  ).toBeInTheDocument();
+    screen.getByRole("combobox", { name: "Run profile" }),
+  ).toHaveTextContent("Old tables (not found)");
 });
 
 it("describes each event in a sentence", () => {

@@ -1,6 +1,7 @@
 //! Where the paper and the code meet: which script writes each exhibit's file.
 
 use super::code::{Scan, ScriptScan, Shape, Target};
+use super::expr::WILD;
 use super::paper::{Document, Float};
 use super::paths::{self, Index};
 use super::{
@@ -89,7 +90,7 @@ fn resolved<'a>(shape: &Shape, script: &str, index: &Index<'a>) -> Option<(&'a s
             written
         }
         Shape::Tail(written) => written,
-        Shape::Pattern(_) => return None,
+        Shape::Pattern { .. } => return None,
     };
     let parts = parts(written);
     for keep in (2..=parts.len()).rev() {
@@ -113,6 +114,66 @@ fn resolved<'a>(shape: &Shape, script: &str, index: &Index<'a>) -> Option<(&'a s
     Some((*only, level))
 }
 
+/// The folders, in lower case, where a pattern's files can be, or `None` for
+/// any folder when it names none. A literal folder is found like a path: from
+/// the script's folder or the project top, else as the one folder whose path
+/// ends with its last folders. `named` are the files whose names match.
+fn pattern_folders(folder: &str, script: &str, named: &[&str]) -> Option<Vec<String>> {
+    let literal_path = !folder.contains(WILD)
+        && (paths::normalize(folder.trim_start_matches("./")).is_some()
+            || folder.starts_with(".."));
+    let mut folders: Vec<String> = if literal_path {
+        candidates(script, folder)
+            .map(|found| found.to_ascii_lowercase())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let holds = |wanted: &str| {
+        named
+            .iter()
+            .any(|path| paths::folder(path).eq_ignore_ascii_case(wanted))
+    };
+    if folders.iter().any(|wanted| holds(wanted)) {
+        return Some(folders);
+    }
+    // The whole folders after the last run-time part.
+    let tail = parts(folder.rsplit(WILD).next().unwrap_or(""));
+    if tail.is_empty() && folders.is_empty() {
+        return None;
+    }
+    for keep in (1..=tail.len()).rev() {
+        let end = tail[tail.len() - keep..].join("/");
+        let mut found: Vec<String> = named
+            .iter()
+            .map(|path| paths::folder(path).to_ascii_lowercase())
+            .filter(|found| *found == end || found.ends_with(&format!("/{end}")))
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        match found.as_slice() {
+            [] => continue,
+            [only] => folders.push(only.clone()),
+            // Two folders end the same way: neither is meant.
+            _ => {}
+        }
+        break;
+    }
+    Some(folders)
+}
+
+/// Whether `path` can be one of a pattern's files.
+fn in_pattern(name: &str, folders: Option<&[String]>, path: &str) -> bool {
+    paths::glob(
+        &name.to_ascii_lowercase(),
+        &paths::file_name(path).to_ascii_lowercase(),
+    ) && folders.is_none_or(|folders| {
+        folders
+            .iter()
+            .any(|folder| paths::folder(path).eq_ignore_ascii_case(folder))
+    })
+}
+
 /// Each float as an exhibit, with the scripts that write its files.
 pub(super) fn exhibits(
     document: &Document,
@@ -125,7 +186,18 @@ pub(super) fn exhibits(
     let mut writes = Vec::new();
     for script in &scan.scripts {
         for target in &script.writes {
-            writes.push((script, target, resolved(&target.shape, &script.path, index)));
+            let folders = match &target.shape {
+                Shape::Pattern { folder, name } => {
+                    pattern_folders(folder, &script.path, &index.matching(name))
+                }
+                _ => None,
+            };
+            writes.push((
+                script,
+                target,
+                resolved(&target.shape, &script.path, index),
+                folders,
+            ));
         }
     }
     document
@@ -151,13 +223,11 @@ pub(super) fn exhibits(
                         }
                     });
                     let mut producers = Vec::new();
-                    for &(script, target, file) in &writes {
+                    for (script, target, file, folders) in &writes {
+                        let (script, file) = (*script, *file);
                         let level = match &target.shape {
-                            Shape::Pattern(pattern)
-                                if paths::glob(
-                                    &pattern.to_ascii_lowercase(),
-                                    &paths::file_name(path).to_ascii_lowercase(),
-                                ) =>
+                            Shape::Pattern { name, .. }
+                                if in_pattern(name, folders.as_deref(), path) =>
                             {
                                 Match::Pattern
                             }
@@ -351,8 +421,14 @@ fn links(targets: &[Target], script: &ScriptScan, index: &Index<'_>) -> Vec<Link
                 });
             }
         };
-        if let Shape::Pattern(pattern) = &target.shape {
-            for path in index.matching(pattern).into_iter().take(40) {
+        if let Shape::Pattern { folder, name } = &target.shape {
+            let named = index.matching(name);
+            let folders = pattern_folders(folder, &script.path, &named);
+            for path in named
+                .into_iter()
+                .filter(|path| in_pattern(name, folders.as_deref(), path))
+                .take(40)
+            {
                 add(path, Match::Pattern);
             }
         } else if let Some((path, level)) = resolved(&target.shape, &script.path, index) {

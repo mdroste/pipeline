@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ReportViewer from "./ReportViewer";
+import { chooseOption, selectOptionLabels } from "../test/selectHelpers";
 import CompactMarkdown, {
   InlineMathText,
 } from "./report-viewer/CompactMarkdown";
@@ -62,16 +64,16 @@ describe("report math presentation", () => {
     ]);
     expect(container).toHaveTextContent("costs $5.");
   });
-  it("keeps legacy equations working across report parts and navigation", () => {
+  it("keeps legacy equations working across report parts and navigation", async () => {
     const markdown =
       "# First\n\n" +
       "A short paragraph.\n\n".repeat(4200) +
       "\n## Last\n\nThe slope κ_w = cλ_w(1−β) holds.";
     const { container } = render(<ReportViewer markdown={markdown} />);
-    const select = screen.getByLabelText("Report part") as HTMLSelectElement;
-    fireEvent.change(select, {
-      target: { value: select.options[select.options.length - 1].value },
-    });
+    const user = userEvent.setup();
+    const part = screen.getByRole("combobox", { name: "Report part" });
+    const parts = await selectOptionLabels(user, part);
+    await chooseOption(user, part, parts[parts.length - 1]);
     expect(annotations(container)).toContain("κ_{w} = cλ_{w}(1 − β)");
     expect(screen.getByRole("heading", { name: "Last" }).id).not.toBe("");
   });

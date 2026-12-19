@@ -7,6 +7,7 @@ import {
   type ToolchainReport,
 } from "../../lib/workbench/toolchains";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
 
 type Props = {
   workspaceId: string;
@@ -40,8 +41,8 @@ export default function ToolchainPicker({
   const environmentFiles = report?.project?.files.map((file) => file.path);
   return (
     <div className="space-y-2">
-      <button
-        type="button"
+      <Button
+        size="sm"
         disabled={disabled || detecting}
         onClick={() => {
           setDetecting(true);
@@ -51,12 +52,11 @@ export default function ToolchainPicker({
             .catch((error) => onError(workbenchErrorMessage(error)))
             .finally(() => setDetecting(false));
         }}
-        className="rounded border px-2 py-1 text-ui-label"
       >
         {detecting ? "Looking for installed tools…" : "Detect installed tools"}
-      </button>
+      </Button>
       {report && matching.length === 0 && (
-        <p className="text-ui-meta text-gray-500">
+        <p className="text-ui-meta text-ink-muted">
           {NO_MATCH[adapter] ??
             "No matching tool was found in the standard folders or on PATH. Enter its path yourself."}
         </p>
@@ -66,46 +66,45 @@ export default function ToolchainPicker({
           {matching.map((tool) => (
             <li
               key={`${tool.kind}:${tool.path}`}
-              className="flex items-start justify-between gap-2 rounded border bg-white p-2 text-ui-meta dark:bg-neutral-950"
+              className="flex items-start justify-between gap-2 rounded border border-line bg-surface p-2 text-ui-meta"
             >
               <span className="min-w-0">
                 <span className="font-medium">{tool.label}</span>
                 {tool.version && (
-                  <span className="text-gray-500"> · {tool.version}</span>
+                  <span className="text-ink-muted"> · {tool.version}</span>
                 )}
-                <span className="block break-all font-mono text-ui-meta text-gray-500">
+                <span className="block break-all font-mono text-ui-meta text-ink-muted">
                   {tool.path}
                 </span>
                 {tool.note && (
-                  <span className="block text-ui-meta text-gray-500">
+                  <span className="block text-ui-meta text-ink-muted">
                     {tool.note}
                   </span>
                 )}
               </span>
-              <button
-                type="button"
+              <Button
+                size="sm"
                 aria-label={`Use ${tool.label}`}
                 onClick={() =>
                   setArgv(
                     withDetectedProgram(argv, adapter, tool, report!.platform),
                   )
                 }
-                className="shrink-0 rounded border px-2 py-1"
               >
                 Use
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
       {environmentFiles && environmentFiles.length > 0 && (
-        <p className="text-ui-meta text-gray-500">
+        <p className="text-ui-meta text-ink-muted">
           Environment files in this project: {environmentFiles.join(", ")}. Runs
           record their hashes so you can tell when the environment changed.
         </p>
       )}
       {report && (
-        <p className="text-ui-meta text-gray-500">{report.boundary}</p>
+        <p className="text-ui-meta text-ink-muted">{report.boundary}</p>
       )}
     </div>
   );

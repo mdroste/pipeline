@@ -246,7 +246,7 @@ fn ready_sql() -> String {
 }
 
 fn next_due_sql() -> String {
-    format!("SELECT MIN(t) FROM (SELECT due_at t FROM runs WHERE state IN ('queued','running','waiting') UNION ALL SELECT {RUN_DEADLINE} t FROM runs INDEXED BY run_active_deadline WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM missions WHERE state IN ('queued','running','waiting','paused','stopping') UNION ALL SELECT json_extract(body,'$.deadlineAt') t FROM missions WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') UNION ALL SELECT deadline_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused') AND json_extract(body,'$.selectionSince') IS NULL UNION ALL SELECT next_due_at t FROM schedules s WHERE enabled=1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed')))")
+    format!("SELECT MIN(t) FROM (SELECT due_at t FROM runs WHERE state IN ('queued','running','waiting') UNION ALL SELECT {RUN_DEADLINE} t FROM runs INDEXED BY run_active_deadline WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM missions WHERE state IN ('queued','running','waiting','paused','stopping') UNION ALL SELECT json_extract(body,'$.deadlineAt') t FROM missions WHERE state IN ('queued','running','waiting') UNION ALL SELECT due_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') UNION ALL SELECT deadline_at t FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused') AND json_extract(body,'$.selectionSince') IS NULL UNION ALL SELECT next_due_at t FROM schedules s WHERE enabled=1 AND NOT EXISTS(SELECT 1 FROM runs r WHERE r.schedule_id=s.id AND r.state NOT IN ('finished','cancelled','failed','unreadable')))")
 }
 
 impl Store {
@@ -336,6 +336,35 @@ impl Store {
             self.owe_notice("tasks:notice", &run.notice())?;
         }
         Ok(())
+    }
+}
+
+impl TaskRun {
+    /// A run set for a planned time gets its whole deadline when it starts
+    /// later, because it was approved late or Pipeline was closed then, so it
+    /// cannot reach its deadline before running a step. Only a run that has
+    /// not begun and still has the deadline it was prepared with moves, so
+    /// this happens once. Runs started now and scheduled runs already count
+    /// from their start. Returns whether the deadline moved.
+    pub(crate) fn start_planned_deadline(&mut self, started: i64) -> bool {
+        if self.schedule_id.is_some()
+            || !self.progress.receipts.is_empty()
+            || !self.progress.decisions.is_empty()
+        {
+            return false;
+        }
+        let Ok(crate::orchestration::triggers::Trigger::Once { at }) =
+            serde_json::from_value(self.inputs["__trigger"].clone())
+        else {
+            return false;
+        };
+        let hours = self.chain.limits.deadline_hours as i64 * 3600;
+        let deadline = at.max(started).saturating_add(hours);
+        if self.deadline_at != at.saturating_add(hours) || deadline <= self.deadline_at {
+            return false;
+        }
+        self.deadline_at = deadline;
+        true
     }
 }
 

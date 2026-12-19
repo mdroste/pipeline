@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Settings } from "../../lib/settingsTypes";
 import { Field, inputClass } from "./controls";
 import { useSettingsOperation } from "./SaveState";
+import Button from "../../ui/Button";
 
 /**
  * A saved key belongs to one server, and the host erases it when the address
@@ -61,9 +62,8 @@ export default function LocalServerUrl({
             address removes it. You can then add a key for the new server.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="settings-button-primary"
+            <Button
+              variant="primary"
               onClick={() =>
                 setSettings({
                   ...settings,
@@ -73,10 +73,8 @@ export default function LocalServerUrl({
               }
             >
               Change server and remove key
-            </button>
-            <button type="button" className="settings-button" onClick={revert}>
-              Keep current server
-            </button>
+            </Button>
+            <Button onClick={revert}>Keep current server</Button>
           </div>
         </div>
       )}

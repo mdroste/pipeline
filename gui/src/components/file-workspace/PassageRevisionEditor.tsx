@@ -6,6 +6,7 @@ import {
   sourceLineEndings,
 } from "../../lib/passageReview";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { Button, Checkbox, Notice, Spinner, TextField } from "../../ui";
 export default function RevisionEditor({
   source,
   original,
@@ -31,21 +32,23 @@ export default function RevisionEditor({
   const [replacement, setReplacement] = useState(
     initialReplacement ?? original,
   );
-  const [busy, setBusy] = useState(false);
+  /** What is in progress, in words for the status line. */
+  const [pending, setPending] = useState("");
+  const busy = Boolean(pending);
   const [error, setError] = useState("");
   const [refused, setRefused] = useState(false);
   const [ack, setAck] = useState(false);
   const checks = revisionChecks(original, replacement);
   const unknown = newCitations(source, replacement);
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
+  const run = async (fn: () => Promise<void>, what: string, doing: string) => {
+    setPending(doing);
     setError("");
     try {
       await fn();
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
     } finally {
-      setBusy(false);
+      setPending("");
     }
   };
   const edit = (s: string) => {
@@ -56,61 +59,61 @@ export default function RevisionEditor({
     <div className="review-revision">
       <h3>{title}</h3>
       <pre>{original}</pre>
-      <label>
-        Guidance
-        <textarea
-          disabled={busy}
-          value={guidance}
-          maxLength={2000}
-          onChange={(e) => setGuidance(e.target.value)}
-          placeholder="For example, shorten the opening and preserve the caveat."
-        />
-      </label>
-      <button
-        className="file-action"
+      <TextField
+        multiline
+        label="Guidance"
+        disabled={busy}
+        value={guidance}
+        maxLength={2000}
+        onChange={(e) => setGuidance(e.target.value)}
+        placeholder="For example, shorten the opening and preserve the caveat."
+      />
+      <Button
+        size="sm"
         disabled={busy}
         onClick={() =>
-          void run(async () =>
-            edit(await reviewClient.suggest(original, guidance)),
+          void run(
+            async () => edit(await reviewClient.suggest(original, guidance)),
+            "suggest wording",
+            "Suggesting wording…",
           )
         }
       >
         Suggest wording
-      </button>
+      </Button>
       <small>
         Suggest wording sends the passage and guidance to the configured model.
         You can edit the replacement yourself.
       </small>
-      <label>
-        Proposed replacement
-        <textarea
-          disabled={busy}
-          rows={5}
-          value={replacement}
-          onChange={(e) => edit(e.target.value)}
-        />
-      </label>
+      <TextField
+        multiline
+        label="Proposed replacement"
+        disabled={busy}
+        rows={5}
+        value={replacement}
+        onChange={(e) => edit(e.target.value)}
+      />
       {unknown.length > 0 && (
-        <p role="alert">
+        <Notice tone="warning" role="alert">
           Unrecognized citation {unknown.join(", ")}. Use a key already cited in
           this source, or insert the reference using the citation editor.
-        </p>
+        </Notice>
       )}
       {checks.length > 0 && (
-        <label className="review-check">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(e) => setAck(e.target.checked)}
-          />
-          I reviewed the changed {checks.join(", ")}.
-        </label>
+        <Checkbox
+          label={`I reviewed the changed ${checks.join(", ")}.`}
+          checked={ack}
+          onChange={setAck}
+        />
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
       {refused && onRecover && (
-        <button
-          type="button"
-          className="file-action"
+        <Button
+          size="sm"
           disabled={busy}
           onClick={() => {
             setAck(false);
@@ -120,12 +123,13 @@ export default function RevisionEditor({
           }}
         >
           Find source again
-        </button>
+        </Button>
       )}
-      {busy && <p role="status">Working…</p>}
+      {busy && <Spinner inline label={pending} />}
       <div className="review-actions">
-        <button
-          className="file-action primary"
+        <Button
+          size="sm"
+          variant="primary"
           disabled={
             busy ||
             unknown.length > 0 ||
@@ -133,21 +137,24 @@ export default function RevisionEditor({
             (!ack && !!checks.length)
           }
           onClick={() =>
-            void run(() =>
-              onApply(sourceLineEndings(source, replacement), guidance).catch(
-                (cause) => {
-                  setRefused(true);
-                  throw cause;
-                },
-              ),
+            void run(
+              () =>
+                onApply(sourceLineEndings(source, replacement), guidance).catch(
+                  (cause) => {
+                    setRefused(true);
+                    throw cause;
+                  },
+                ),
+              "apply the revision",
+              "Applying…",
             )
           }
         >
           {applyLabel}
-        </button>
-        <button className="file-action" disabled={busy} onClick={onCancel}>
+        </Button>
+        <Button size="sm" disabled={busy} onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

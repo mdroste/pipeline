@@ -388,7 +388,11 @@ impl FolderOmissions {
             "\n## Left out of this copy\n\nThese files are in the selected folder, but they are not under the root and cannot be opened.\n\n| File | Bytes |\n|---|---|\n",
         );
         for file in &self.too_large {
-            text.push_str(&format!("| {} | {} |\n", file.path, file.bytes));
+            text.push_str(&format!(
+                "| {} | {} |\n",
+                super::folder::inventory_cell(&file.path),
+                file.bytes
+            ));
         }
         text
     }

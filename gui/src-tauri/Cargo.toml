@@ -1,6 +1,6 @@
 [package]
 name = "pipeline-gui"
-version = "1.8.1"
+version = "1.8.2"
 description = "Desktop agent orchestration suite for academic research and review"
 homepage = "https://github.com/mdroste/pipeline"
 repository = "https://github.com/mdroste/pipeline"
@@ -48,6 +48,8 @@ tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 ammonia = "4.2.5"
 html5ever = "0.40.1"
 encoding_rs = "0.8"
+# Compares archive and synced file names as macOS and Windows volumes do.
+unicode-normalization = "0.1.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "io-util", "process", "time", "sync", "signal", "macros", "net"] }
@@ -94,7 +96,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPrintInfo", "NSPrintOperation", "NSPrinter", "NSResponder", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSButton", "NSControl", "NSPrintInfo", "NSPrintOperation", "NSPrinter", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSString", "NSURL", "NSGeometry", "NSObject"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
 

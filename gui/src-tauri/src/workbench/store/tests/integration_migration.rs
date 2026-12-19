@@ -199,3 +199,72 @@ fn powerpoint_upgrade_preserves_existing_review_handoffs_and_revision_indexing()
     db.execute("INSERT INTO paper_revisions(id,paper_id,input_kind,entrypoint,dependency_manifest_json,content_hash,extraction_json,capture_complete,captured_at) VALUES('v2','paper','pptx','talk.pptx','{}','newhash','{}',1,'u')", []).unwrap();
     assert!(generation() > before);
 }
+
+#[test]
+fn imported_runs_read_as_imported_in_research_search_after_upgrade() {
+    let temp = tempfile::tempdir().unwrap();
+    let old = historical_test_database(temp.path(), 42);
+    let before_view: String = old
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name='research_search_sources'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    old.execute_batch(
+        "INSERT INTO workspaces(id,name,created_at,updated_at) VALUES('ws','Imported','t','t'),('plain','Local only','t','t');
+         INSERT INTO research_executions(id,workspace_id,adapter,command_json,cwd,input_manifest_json,dependency_hash,outcome,output_manifest_json,validation_json,snapshot_consistency,created_at) VALUES
+           ('local','ws','python','[]','/tmp','{}','h','completed','{}','{}','complete','t'),
+           ('package','ws','python','[]','/tmp','{}','h','completed','{}','{\"importedFrom\":\"ns\"}','complete','t'),
+           ('plain-run','plain','python','[]','/tmp','{}','h','completed','{}','{}','complete','t');
+         INSERT INTO structured_results(id,execution_id,result_id,body_json,created_at) VALUES
+           ('r-local','local','slope','{}','t'),('r-package','package','slope','{}','t');
+         UPDATE research_index_state SET generation=5,complete=1;",
+    )
+    .unwrap();
+    drop(old);
+    let store = Store::open_at(temp.path()).unwrap();
+    let db = store.connection().unwrap();
+    let provenance = |kind: &str, id: &str| -> String {
+        db.query_row(
+            "SELECT provenance FROM research_search_sources WHERE kind=?1 AND id=?2",
+            [kind, id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(provenance("execution", "local"), "execution receipt");
+    assert_eq!(
+        provenance("execution", "package"),
+        "imported execution receipt"
+    );
+    assert_eq!(provenance("result", "r-local"), "structured result");
+    assert_eq!(
+        provenance("result", "r-package"),
+        "imported structured result"
+    );
+    // Only the two provenance labels changed.
+    let after_view: String = db
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name='research_search_sources'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let normalize = |sql: &str| {
+        sql.replace("CASE WHEN NOT json_valid(validation_json) THEN 'execution receipt' WHEN json_extract(validation_json,'$.importedFrom') IS NOT NULL THEN 'imported execution receipt' ELSE 'execution receipt' END", "'execution receipt'")
+            .replace("CASE WHEN NOT json_valid(e.validation_json) THEN 'structured result' WHEN json_extract(e.validation_json,'$.importedFrom') IS NOT NULL THEN 'imported structured result' ELSE 'structured result' END", "'structured result'")
+    };
+    assert_eq!(normalize(&after_view), before_view);
+    // The project holding imported runs is indexed again; the other is not.
+    let state = |ws: &str| -> (i64, bool) {
+        db.query_row(
+            "SELECT generation,complete FROM research_index_state WHERE workspace_id=?1",
+            [ws],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(state("ws"), (6, false));
+    assert_eq!(state("plain"), (5, true));
+}

@@ -17,6 +17,10 @@ pub struct ConversationFileSave {
 struct PrivateEdit {
     path: String,
     claim: String,
+    /// The hash of the content the save places. Recovery finds it at the path
+    /// when only removing the claim was left. Earlier saves did not record it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hash: Option<String>,
 }
 
 pub fn save_conversation_file(
@@ -105,6 +109,7 @@ pub fn save_conversation_file(
                         json!(PrivateEdit {
                             path: path.clone(),
                             claim: claim.clone(),
+                            hash: Some(hash(content.as_bytes())),
                         })
                         .to_string(),
                         now()
@@ -192,9 +197,22 @@ fn restore_private_edit(
     edit: &str,
 ) -> WorkbenchResult<()> {
     let edit: PrivateEdit = serde_json::from_str(edit).map_err(err)?;
-    // Restore a missing target. If an external writer has already placed a
-    // file at that path, keep both versions on disk.
-    folder.recover_claim(&edit.path, &edit.claim)?;
+    // Restore a missing target. A target holding what the save placed means
+    // the save finished but for removing the claim, so remove it now. If an
+    // external writer has already placed a file at that path, keep both
+    // versions on disk.
+    if !folder.recover_claim(&edit.path, &edit.claim)? {
+        let placed = edit.hash.as_deref().is_some_and(|saved| {
+            folder
+                .optional_read(&edit.path)
+                .ok()
+                .flatten()
+                .is_some_and(|current| hash(&current) == saved)
+        });
+        if placed {
+            folder.clear_claim(&edit.path, &edit.claim)?;
+        }
+    }
     clear_journal(store, key)
 }
 
@@ -248,7 +266,8 @@ mod tests {
                     hash(b"print(1)"),
                     json!(PrivateEdit {
                         path: path.into(),
-                        claim
+                        claim,
+                        hash: None,
                     })
                     .to_string(),
                     now()
@@ -261,5 +280,66 @@ mod tests {
             .unwrap();
         assert_eq!(listing.entries[0].path, path);
         assert_eq!(fs::read_to_string(root.join(path)).unwrap(), "print(1)");
+    }
+
+    #[test]
+    fn recovery_removes_the_claim_of_a_save_that_landed() {
+        let f = super::super::test_support::fixture();
+        let session = f
+            .store
+            .create_session(crate::workbench::store::CreateSessionRequest {
+                workspace_id: None,
+                title: "Artifacts".into(),
+                operation_id: id("session").unwrap(),
+            })
+            .unwrap()
+            .record;
+        let root = f.store.runtime_root(&session.id).unwrap();
+        // Each case: what the path holds, the hash the save recorded, and
+        // whether the previous copy should stay on disk.
+        let cases = [
+            ("landed.py", "print(2)", Some(hash(b"print(2)")), false),
+            ("external.py", "print(3)", Some(hash(b"print(2)")), true),
+            ("earlier.py", "print(2)", None, true),
+        ];
+        for (path, current, saved, kept) in cases {
+            let claim = id("artifact-edit").unwrap();
+            let previous = root.join(format!(".pipeline-apply-{claim}"));
+            fs::write(&previous, "print(1)").unwrap();
+            fs::write(root.join(path), current).unwrap();
+            let key = journal_key(&session.id, path);
+            f.store
+                .connection()
+                .unwrap()
+                .execute(
+                    "INSERT INTO project_operations VALUES (?1, ?2, ?3, ?4)",
+                    params![
+                        key,
+                        hash(b"print(1)"),
+                        json!(PrivateEdit {
+                            path: path.into(),
+                            claim,
+                            hash: saved,
+                        })
+                        .to_string(),
+                        now()
+                    ],
+                )
+                .unwrap();
+            recover_private_edits(&f.store, &session.id, &root).unwrap();
+            assert_eq!(previous.exists(), kept, "{path}");
+            assert_eq!(fs::read_to_string(root.join(path)).unwrap(), current);
+            let journaled: bool = f
+                .store
+                .connection()
+                .unwrap()
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM project_operations WHERE operation_id = ?1)",
+                    [&key],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!journaled, "{path}");
+        }
     }
 }

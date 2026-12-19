@@ -23,10 +23,17 @@ import {
 } from "./report-viewer/ReviewReader";
 import ReportContents from "./report-viewer/ReportContents";
 import {
+  useQuoteHighlight,
+  type QuoteRequest,
+} from "./report-viewer/quoteHighlight";
+import {
+  ReaderSettingsButtons,
   ReaderSettingsContext,
-  ReaderSettingsControls,
   useReaderSettingsState,
 } from "./report-viewer/ReaderSettings";
+import rehypeNumericColumns from "./report-viewer/numericColumns";
+import Notice from "../ui/Notice";
+import type { ReportParts } from "./report-viewer/PagedReport";
 import { stripLeadingReportHeading } from "../lib/reportPresentation";
 import useContainerWidth from "../hooks/useContainerWidth";
 import React, {
@@ -72,6 +79,12 @@ interface Props {
   hideLeadingTitle?: boolean;
   /** This Markdown already prepared, as a paged report's part is. */
   prepared?: PreparedReport;
+  /** Marks a cited quotation and scrolls to it; a new key repeats it. */
+  highlightQuote?: QuoteRequest | null;
+  /** Says whether the quotation was found in the text on screen. */
+  onQuoteResult?: (found: boolean) => void;
+  /** One thin notice at the top of the reading column. */
+  notice?: React.ReactNode;
 }
 
 /**
@@ -124,19 +137,7 @@ const MARKDOWN_COMPONENTS: Components = {
         );
       }
     }
-    const lead = childArray[0];
-    const action =
-      React.isValidElement<{ children?: React.ReactNode }>(lead) &&
-      lead.type === "strong" &&
-      lead.props.children === "Recommended action.";
-    return (
-      <p
-        {...props}
-        className={action ? "reader-recommendation" : props.className}
-      >
-        {children}
-      </p>
-    );
+    return <p {...props}>{children}</p>;
   },
 };
 
@@ -160,10 +161,10 @@ const ReportMarkdown = memo(function ReportMarkdown({
       {(fallback) => (
         <>
           {fallback && (
-            <div className="mb-4 rounded border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
-              Some math in this report could not be rendered — formulas are
-              shown as raw LaTeX notation.
-            </div>
+            <Notice tone="warning" className="mb-4">
+              Some math in this report couldn't be rendered, so formulas are
+              shown as LaTeX notation.
+            </Notice>
           )}
           <ReactMarkdown
             urlTransform={fileMarkdownUrlTransform}
@@ -174,10 +175,11 @@ const ReportMarkdown = memo(function ReportMarkdown({
             }
             rehypePlugins={
               fallback
-                ? [rehypeAnchors]
+                ? [rehypeNumericColumns, rehypeAnchors]
                 : [
                     rehypeValidateMath,
                     [rehypeKatex, REPORT_KATEX_OPTIONS],
+                    rehypeNumericColumns,
                     rehypeAnchors,
                   ]
             }
@@ -227,6 +229,37 @@ export const ReportMarkdownBlock = memo(function ReportMarkdownBlock({
   );
 });
 
+/** Other parts of a long report that also contain the search text. */
+function PartMatches({ parts, query }: { parts: ReportParts; query: string }) {
+  const matches = parts
+    .matching(query)
+    .filter((page) => page !== parts.current);
+  return (
+    <div
+      role="status"
+      className="basis-full px-1.5 pt-1 text-ui-meta text-ink-muted"
+    >
+      {matches.length === 0 ? (
+        "No other part contains this text."
+      ) : (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          Also in
+          {matches.map((page) => (
+            <button
+              type="button"
+              key={page}
+              className="rounded-sm font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
+              onClick={() => parts.find(page, query)}
+            >
+              Part {page + 1}
+            </button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ReportViewerContent({
   markdown,
   review,
@@ -237,9 +270,15 @@ function ReportViewerContent({
   prepared,
   allIssues,
   topicOrder,
+  highlightQuote,
+  onQuoteResult,
+  notice,
+  parts,
 }: Props & {
   allIssues?: PreparedReport["index"]["issues"];
   topicOrder: [boolean, React.Dispatch<React.SetStateAction<boolean>>];
+  /** A long report's other parts, for the contents and for Find. */
+  parts?: ReportParts;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const instanceId = useId();
@@ -282,6 +321,9 @@ function ReportViewerContent({
     [markdown, prepared],
   );
   const find = useFindBar(contentRef, normalizedMarkdown);
+  // Quote marks change the DOM as the find bar's do, so they count the same.
+  const [quoteMutations, setQuoteMutations] = useState(0);
+  const domMutations = find.mutations + quoteMutations;
   // The find bar mutates the rendered DOM (wrapping matches in <mark>), and
   // React must never diff against a mutated tree: that throws or shows stale
   // text. A content change therefore remounts the subtree when the find bar
@@ -292,15 +334,15 @@ function ReportViewerContent({
   const [mount, setMount] = useState({
     markdown: normalizedMarkdown,
     key: 0,
-    mutations: find.mutations,
+    mutations: domMutations,
   });
   let contentKey = mount.key;
   if (mount.markdown !== normalizedMarkdown) {
-    contentKey = find.mutations === mount.mutations ? mount.key : mount.key + 1;
+    contentKey = domMutations === mount.mutations ? mount.key : mount.key + 1;
     setMount({
       markdown: normalizedMarkdown,
       key: contentKey,
-      mutations: find.mutations,
+      mutations: domMutations,
     });
   }
   useEffect(() => {
@@ -310,7 +352,7 @@ function ReportViewerContent({
     }
   }, [findRequest, find.setOpen, find.setQuery]);
   // Only a new request opens the find bar, not one made before this mounted.
-  const hostFindRequest = sharedSettings?.findRequest ?? 0;
+  const hostFindRequest = (sharedSettings ?? localSettings).findRequest;
   const seenHostFind = useRef(hostFindRequest);
   useEffect(() => {
     if (hostFindRequest === seenHostFind.current) return;
@@ -379,6 +421,14 @@ function ReportViewerContent({
     setActiveAnchor(target.id || null);
     target.scrollIntoView({ block: "start" });
   }, [requestKey, requestedHeading, navigationIndex, anchorPrefix]);
+  useQuoteHighlight({
+    container: contentRef,
+    request: highlightQuote,
+    content: normalizedMarkdown,
+    mount: contentKey,
+    onMutate: () => setQuoteMutations((value) => value + 1),
+    onResult: onQuoteResult,
+  });
 
   const headings = useMemo(() => {
     return navigationIndex.headings.filter(
@@ -449,44 +499,48 @@ function ReportViewerContent({
               if (e.key === "Escape") find.close();
             }}
             placeholder="Find in report…"
-            className="w-44 py-0.5 px-1.5 text-sm bg-transparent text-gray-900 dark:text-gray-100 focus:outline-none"
+            className="w-44 bg-transparent px-1.5 py-0.5 text-ui-body text-ink"
           />
-          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums min-w-[3rem] text-right">
+          <span className="min-w-12 text-right text-ui-meta tabular-nums text-ink-muted">
             {find.count > 0
               ? `${find.current + 1}/${find.count}${find.capped ? "+" : ""}`
               : "0/0"}
           </span>
-          <button
-            aria-label="Previous match"
+          <IconButton
+            label="Previous match"
+            tooltip="Previous match (Shift+Enter)"
+            size="sm"
             onClick={find.prev}
             disabled={find.count === 0}
-            className="px-1 text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-30"
-            title="Previous (Shift+Enter)"
           >
-            ↑
-          </button>
-          <button
-            aria-label="Next match"
+            <Icon name="arrow-up" className="h-4 w-4" />
+          </IconButton>
+          <IconButton
+            label="Next match"
+            tooltip="Next match (Enter)"
+            size="sm"
             onClick={find.next}
             disabled={find.count === 0}
-            className="px-1 text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-30"
-            title="Next (Enter)"
           >
-            ↓
-          </button>
+            <Icon name="arrow-down" className="h-4 w-4" />
+          </IconButton>
           <IconButton
             label="Close find"
+            size="sm"
             onClick={find.close}
-
             tooltip="Close (Esc)"
           >
             <Icon name="close" className="h-4 w-4" />
           </IconButton>
+          {parts && find.query.trim() && (
+            <PartMatches parts={parts} query={find.query.trim()} />
+          )}
         </div>
       )}
       {!onlyEvidence && (
         <ReportContents
           index={index}
+          parts={parts}
           topicOrder={topicOrder}
           compact={compact}
           contents={
@@ -538,10 +592,9 @@ function ReportViewerContent({
           }
         >
           {!sharedSettings && (
-            <ReaderSettingsControls
-              settings={localSettings}
-              className="sticky right-3 top-2 z-10 ml-auto mr-3 w-fit rounded-lg border border-gray-200 bg-white/95 p-1 shadow-sm backdrop-blur dark:border-gray-700 dark:bg-gray-900/95"
-            />
+            <div className="sticky right-3 top-2 z-ui-sticky ml-auto mr-3 flex w-fit items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-ui-1">
+              <ReaderSettingsButtons settings={localSettings} />
+            </div>
           )}
           {/* A new key remounts this subtree after a find-bar mutation; see
             contentKey above. */}
@@ -561,14 +614,23 @@ function ReportViewerContent({
                     : undefined,
                 "--report-unit": `${fontScale / 100}px`,
                 lineHeight: relaxedLeading ? 1.75 : 1.5,
-                maxWidth: wideReading ? "68em" : "52em",
+                // A comfortable measure of about 68 characters, or 84 when
+                // wide, plus the column's side padding.
+                maxWidth: wideReading
+                  ? "calc(84ch + 6rem)"
+                  : "calc(68ch + 6rem)",
               } as React.CSSProperties
             }
           >
+            {notice}
             {truncationNotice && (
-              <div className="mb-4 rounded border border-warning bg-warning-soft px-3 py-2 text-sm text-warning">
+              <Notice
+                tone="warning"
+                className="mb-4"
+                style={{ fontFamily: "var(--ui-font-sans)" }}
+              >
                 {truncationNotice}
-              </div>
+              </Notice>
             )}
             <ReviewContext.Provider
               value={
@@ -630,6 +692,7 @@ function ReportViewer({ hideLeadingTitle, ...rest }: Props) {
             findRequest,
             prepared,
             allIssues,
+            parts,
           ) => (
             <ReportViewerContent
               {...props}
@@ -638,6 +701,7 @@ function ReportViewer({ hideLeadingTitle, ...rest }: Props) {
               findRequest={findRequest}
               prepared={prepared}
               allIssues={allIssues}
+              parts={parts}
             />
           )}
         />

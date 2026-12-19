@@ -6,6 +6,10 @@ import CommandReview, { rememberApproval } from "../CommandReview";
 // runs it only once the researcher authorizes it. Run… opens the full setup.
 
 import { useContext, useEffect, useState } from "react";
+import { comboAria, comboLabel } from "../app/shortcuts";
+
+/** Runs the script from its editor. */
+const RUN_KEYS = ["mod", "shift", "enter"];
 import { ScriptContext } from "./scriptContext";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { projectClient } from "../../lib/projectClient";
@@ -18,6 +22,7 @@ import type {
 import type { HostExecutionPreview } from "../../lib/projectTypes";
 import { notify } from "../DialogService";
 import { Icon } from "../../ui/icons";
+import { Button, Tooltip } from "../../ui";
 import OverviewDialog from "./OverviewDialog";
 
 const ACTIVE: ReadonlySet<ResearchExecution["outcome"]> = new Set([
@@ -107,12 +112,11 @@ export default function ScriptRunControls({
     let live = true;
     let pending = false;
     const timer = setInterval(() => {
-      if (pending) return;
+      if (pending || document.visibilityState === "hidden") return;
       pending = true;
       void executionClient
-        .listExecutions(workspaceId)
-        .then((runs) => {
-          const next = runs.find((r) => r.id === runId);
+        .executionSummary(workspaceId, runId)
+        .then((next) => {
           if (live && next) setRun(next);
         })
         .catch(() => undefined)
@@ -128,12 +132,12 @@ export default function ScriptRunControls({
 
   if (!runnable) return null;
 
-  const attempt = async (step: () => Promise<void>) => {
+  const attempt = async (lead: string, step: () => Promise<void>) => {
     setBusy(true);
     try {
       await step();
     } catch (cause) {
-      notify(workbenchErrorMessage(cause));
+      notify(`${lead} ${workbenchErrorMessage(cause)}`);
     } finally {
       setBusy(false);
     }
@@ -152,7 +156,7 @@ export default function ScriptRunControls({
     onShowRun(path, started.id);
   };
   const play = () =>
-    attempt(async () => {
+    attempt(`Couldn't run ${name}.`, async () => {
       if (dirty && !(await save?.())) return;
       const profile = profileFor(
         await executionClient.listExecutionProfiles(workspaceId),
@@ -172,7 +176,7 @@ export default function ScriptRunControls({
     const pending = review;
     if (!pending || dirty || busy) return;
     setReview(null);
-    void attempt(async () => {
+    void attempt(`Couldn't run ${name}.`, async () => {
       rememberApproval(
         await projectClient.authorizeExecution(
           pending.profile.id,
@@ -183,75 +187,76 @@ export default function ScriptRunControls({
     });
   };
   const stop = () =>
-    attempt(async () => {
+    attempt(`Couldn't stop ${name}.`, async () => {
       if (run) await executionClient.cancelExecution(run.id);
     });
 
   return (
     <>
       {running ? (
-        <button
-          type="button"
-          className="file-play"
-          data-running="true"
-          aria-label={`Stop ${name}`}
-          title={`Stop ${name}`}
-          disabled={busy}
-          onClick={() => void stop()}
-        >
-          <Icon name="stop" className="h-4 w-4" />
-        </button>
+        <Tooltip label={`Stop ${name}`}>
+          <button
+            type="button"
+            className="file-play"
+            data-running="true"
+            aria-label={`Stop ${name}`}
+            disabled={busy}
+            onClick={() => void stop()}
+          >
+            <Icon name="stop" className="h-4 w-4" />
+          </button>
+        </Tooltip>
       ) : (
-        <button
-          type="button"
-          className="file-play"
-          data-play-script={dirty ? undefined : ""}
-          aria-label={`Run ${name}`}
-          title={
-            dirty
-              ? "Save the script before running it"
-              : `Run ${name} (Ctrl/⌘ Shift Enter)`
-          }
-          disabled={busy || dirty}
-          onClick={() => void play()}
-        >
-          <Icon name="play" className="h-4 w-4" />
-        </button>
+        <Tooltip label={`Run ${name} (${comboLabel(RUN_KEYS)})`}>
+          <button
+            type="button"
+            aria-keyshortcuts={comboAria(RUN_KEYS)}
+            className="file-play"
+            data-play-script={dirty ? undefined : ""}
+            aria-label={`Run ${name}`}
+            disabled={busy || dirty}
+            onClick={() => void play()}
+          >
+            <Icon name="play" className="h-4 w-4" />
+          </button>
+        </Tooltip>
       )}
       {dirty && save && !running && (
-        <button
-          className="file-action"
-          data-play-script=""
-          disabled={busy}
-          title="Save and run (Ctrl/⌘ Shift Enter)"
-          onClick={() => void play()}
-        >
-          Save and run
-        </button>
+        <Tooltip label={`Save and run (${comboLabel(RUN_KEYS)})`}>
+          <button
+            type="button"
+            aria-keyshortcuts={comboAria(RUN_KEYS)}
+            className="file-action"
+            data-play-script=""
+            disabled={busy}
+            onClick={() => void play()}
+          >
+            Save and run
+          </button>
+        </Tooltip>
       )}
       {run && (
+        <Tooltip label="Show this run's output">
+          <button
+            type="button"
+            className="file-run-status"
+            data-outcome={run.outcome}
+            onClick={() => onShowRun(path, run.id)}
+          >
+            {test ? `Test: ${LABELS[run.outcome]}` : LABELS[run.outcome]}
+          </button>
+        </Tooltip>
+      )}
+      <Tooltip label="Set up how this script runs">
         <button
           type="button"
-          className="file-run-status"
-          data-outcome={run.outcome}
-          title="Show this run's output"
-          onClick={() => onShowRun(path, run.id)}
+          className="file-action"
+          disabled={dirty}
+          onClick={() => onSetup(path)}
         >
-          {test ? `Test: ${LABELS[run.outcome]}` : LABELS[run.outcome]}
+          Run…
         </button>
-      )}
-      <button
-        className="file-action"
-        disabled={dirty}
-        title={
-          dirty
-            ? "Save the script before preparing a run"
-            : "Set up how this script runs"
-        }
-        onClick={() => onSetup(path)}
-      >
-        Run…
-      </button>
+      </Tooltip>
       <OverviewDialog
         title="Review command before running"
         open={review !== null}
@@ -264,23 +269,16 @@ export default function ScriptRunControls({
               target={`${review.profile.testStatus === "passed" ? "Run" : "Test"} · ${path}`}
               timeout={review.profile.timeoutSeconds}
             />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="ui-button ui-button--primary"
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setReview(null)}>Cancel</Button>
+              <Button
+                variant="primary"
                 disabled={dirty || busy}
                 onClick={authorize}
               >
                 Authorize this command and{" "}
                 {review.profile.testStatus === "passed" ? "run" : "test"}
-              </button>
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() => setReview(null)}
-              >
-                Cancel
-              </button>
+              </Button>
             </div>
           </div>
         )}

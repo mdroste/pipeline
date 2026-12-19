@@ -8,13 +8,30 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub(in crate::pipeline) async fn server(
     responses: Vec<(u16, Value)>,
 ) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
+    server_with_barrier(responses, None).await
+}
+
+/// If requested, hold a numbered response until another model request is
+/// in flight. Model discovery requests do not count toward the barrier.
+pub(in crate::pipeline) async fn server_with_barrier(
+    responses: Vec<(u16, Value)>,
+    hold: Option<usize>,
+) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let task = tokio::spawn(async move {
         let mut requests = Vec::new();
+        let mut waiting = None;
         let mut responses = responses.into_iter().peekable();
         while responses.peek().is_some() {
-            let (mut socket, _) = listener.accept().await.unwrap();
+            let (mut socket, _) = if waiting.is_some() {
+                tokio::time::timeout(std::time::Duration::from_secs(10), listener.accept())
+                    .await
+                    .expect("model calls did not overlap")
+                    .unwrap()
+            } else {
+                listener.accept().await.unwrap()
+            };
             let mut bytes = Vec::new();
             let mut discovery = false;
             loop {
@@ -49,7 +66,17 @@ pub(in crate::pipeline) async fn server(
                 responses.next().unwrap()
             };
             let body = body.to_string();
-            socket.write_all(format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            let response = format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+            if !discovery && hold == Some(requests.len()) {
+                waiting = Some((socket, response));
+                continue;
+            }
+            socket.write_all(response.as_bytes()).await.unwrap();
+            if !discovery {
+                if let Some((mut parked, bytes)) = waiting.take() {
+                    parked.write_all(bytes.as_bytes()).await.unwrap();
+                }
+            }
         }
         requests
     });
@@ -310,6 +337,7 @@ async fn rejected_tool_replies_cannot_invoke_a_tool_or_continue() {
 #[derive(Default)]
 struct RecordingMeter {
     class: std::sync::Mutex<Option<crate::usage_allowance::Class>>,
+    reserved_output: std::sync::Mutex<Option<u64>>,
     settled: std::sync::Mutex<Option<[u64; 4]>>,
 }
 impl crate::usage_allowance::Meter for RecordingMeter {
@@ -318,9 +346,10 @@ impl crate::usage_allowance::Meter for RecordingMeter {
         class: crate::usage_allowance::Class,
         _: &str,
         _: u64,
-        _: u64,
+        output: u64,
     ) -> Result<i64, String> {
         *self.class.lock().unwrap() = Some(class);
+        *self.reserved_output.lock().unwrap() = Some(output);
         Ok(1)
     }
     fn settle(&self, _: i64, _: &str, tokens: [u64; 4]) -> Result<(), String> {
@@ -414,4 +443,54 @@ async fn incomplete_receipts_keep_the_cost_reservation() {
         task.await.unwrap();
         assert_eq!(*m.settled.lock().unwrap(), expected);
     }
+}
+
+/// OpenAI Review steps send no output cap, and reasoning models often write
+/// far more than a few thousand tokens. Admission must reserve the step
+/// ceiling so parallel calls cannot overshoot a cost limit before settling.
+#[tokio::test]
+async fn an_uncapped_openai_request_reserves_the_step_output_ceiling() {
+    let (url, task) = server(vec![(200, answer())]).await;
+    let m = std::sync::Arc::new(RecordingMeter::default());
+    let scope = crate::run_scope::ActiveScope::begin("uncapped-reservation");
+    let _ = scope.scope().allowance.set(m.clone());
+    let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let request = OpenAIRequest {
+        model: "fixture".into(),
+        messages: vec![OpenAIMessage {
+            role: "user".into(),
+            content: Some(json!("test")),
+            tool_calls: None,
+            tool_call_id: None,
+        }],
+        tools: vec![],
+        reasoning_effort: None,
+        max_completion_tokens: None,
+        prompt_cache_key: None,
+        response_format: None,
+    };
+    crate::run_scope::scoped(
+        scope.scope().clone(),
+        openai_tool_loop(
+            &app,
+            &LOCAL_HTTP_CLIENT,
+            &url,
+            "",
+            crate::connections::ApiProvider::OpenAi,
+            request,
+            StepClock::starting_now(60),
+            "reservation test",
+            false,
+            &ToolAccess::default(),
+        ),
+    )
+    .await
+    .unwrap();
+    task.await.unwrap();
+    assert_eq!(
+        *m.reserved_output.lock().unwrap(),
+        Some(u64::from(
+            crate::pipeline::api_common::DEFAULT_STEP_MAX_OUTPUT_TOKENS
+        ))
+    );
 }

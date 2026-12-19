@@ -5,6 +5,7 @@ import SettingsPage from "./SettingsPage";
 import { catalog, makeSettings } from "../test/settingsFixtures";
 import { mockSettingsLoad } from "../test/settingsPageFixtures";
 import type { Settings } from "../lib/settingsTypes";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -40,7 +41,7 @@ it("uses one default connection control and keeps other providers configurable",
   mount();
   const provider = await screen.findByLabelText("Default provider");
   const connection = screen.getByLabelText("Default connection");
-  expect(connection).toHaveValue("claude-code-api");
+  expect(selectValue(connection)).toBe("claude-code-api");
   expect(
     screen.queryByLabelText("Anthropic connection"),
   ).not.toBeInTheDocument();
@@ -53,12 +54,12 @@ it("uses one default connection control and keeps other providers configurable",
   await user.click(screen.getByRole("button", { name: "Set up connection" }));
   expect(document.activeElement?.closest("#anthropic-provider")).not.toBeNull();
 
-  await user.selectOptions(provider, "codex");
+  await chooseOption(user, provider, "OpenAI");
   expect(screen.queryByLabelText("OpenAI connection")).not.toBeInTheDocument();
   const other = screen.getByLabelText("Anthropic connection");
-  expect(other).toHaveValue("claude-code-api");
-  await user.selectOptions(other, "anthropic-api");
-  expect(provider).toHaveValue("codex");
+  expect(selectValue(other)).toBe("claude-code-api");
+  await chooseOption(user, other, /^Direct API · API key/);
+  expect(selectValue(provider)).toBe("codex");
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("save_settings", {
       settings: expect.objectContaining({
@@ -67,19 +68,19 @@ it("uses one default connection control and keeps other providers configurable",
       }),
     }),
   );
-  await user.selectOptions(provider, "claude");
-  expect(screen.getByLabelText("Default connection")).toHaveValue(
+  await chooseOption(user, provider, "Anthropic");
+  expect(selectValue(screen.getByLabelText("Default connection"))).toBe(
     "anthropic-api",
   );
-  expect(screen.getByLabelText("Claude API Key")).toBeVisible();
+  expect(screen.getByLabelText("Claude API key")).toBeVisible();
 });
 
 it.each([
-  ["claude-code-api", "code_api"],
-  ["anthropic-api", "api"],
+  ["claude-code-api", "code_api", /^Claude Code · Console billing/],
+  ["anthropic-api", "api", /^Direct API · API key/],
 ] as const)(
   "refreshes the catalog only after saving the %s connection",
-  async (id, mode) => {
+  async (_id, mode, label) => {
     const user = userEvent.setup();
     const settings = {
       ...makeSettings(),
@@ -128,7 +129,11 @@ it.each([
       ).toBeInTheDocument(),
     );
     await user.keyboard("{Escape}");
-    await user.selectOptions(screen.getByLabelText("Default connection"), id);
+    await chooseOption(
+      user,
+      screen.getByLabelText("Default connection"),
+      label,
+    );
     expect(
       screen.queryByRole("option", { name: "subscription model" }),
     ).not.toBeInTheDocument();

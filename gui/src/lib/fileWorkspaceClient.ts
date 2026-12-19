@@ -1,4 +1,5 @@
 import { artifactClient } from "./artifactClient";
+import type { ArtifactContent } from "./artifactTypes";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { studioClient } from "./studioClient";
 import type { FileKind } from "./fileKinds";
@@ -380,37 +381,63 @@ export async function readArtifactImage(runId: string, path: string) {
     throw new Error("Image not retained in this run");
   return `data:${artifactMime(content.kind, path)};base64,${content.base64}`;
 }
+/** The extensions the backend streams; it treats the same ones as PDF or image. */
+const STREAMED_ARTIFACT = /\.(pdf|png|jpe?g|gif|webp|svg)$/i;
 export function artifactFileAdapter(
   runId: string,
   paths: string[],
 ): FileAdapter {
   const allowed = new Set(paths);
+  const preview = (
+    path: string,
+    content: ArtifactContent,
+    streamToken: string | null,
+    base64: string | null,
+  ): FilePreview => ({
+    path,
+    hash: "",
+    bytes: content.bytes,
+    text: content.text,
+    base64,
+    streamToken,
+    mime: artifactMime(content.kind, path),
+    editable: false,
+    truncated: content.truncated,
+    externalPath: content.abs_path,
+  });
   return {
     id: `run:${runId}`,
+    // A viewer streams PDFs and images, so their bytes are read inline only
+    // when no stream can be opened.
     read: async (path) => {
       if (!allowed.has(path)) throw new Error(UNRETAINED_ARTIFACT);
-      const content = await artifactClient.read(runId, path);
-      const mime = artifactMime(content.kind, path);
-      const viewable = content.kind === "pdf" || content.kind === "image";
-      const streamToken = viewable
+      const streamToken = STREAMED_ARTIFACT.test(path)
         ? await artifactClient.stream(runId, path).catch(() => null)
         : null;
+      let content: ArtifactContent;
+      try {
+        content = await artifactClient.read(runId, path, {
+          inline: !streamToken,
+        });
+      } catch (error) {
+        if (streamToken) releaseFileStream(streamToken);
+        throw error;
+      }
       const base64 =
         content.kind === "pdf" && !streamToken
           ? await artifactClient.pdfBytes(runId, path)
           : content.base64;
-      return {
-        path,
-        hash: "",
-        bytes: content.bytes,
-        text: content.text,
-        base64,
-        streamToken,
-        mime,
-        editable: false,
-        truncated: content.truncated,
-        externalPath: content.abs_path,
-      };
+      return preview(path, content, streamToken, base64);
+    },
+    /** Bytes inline and no stream, for images embedded in rendered Markdown. */
+    readInline: async (path) => {
+      if (!allowed.has(path)) throw new Error(UNRETAINED_ARTIFACT);
+      const content = await artifactClient.read(runId, path);
+      const base64 =
+        content.kind === "pdf"
+          ? await artifactClient.pdfBytes(runId, path)
+          : content.base64;
+      return preview(path, content, null, base64);
     },
     release: releaseFileStream,
     reveal: (path) => artifactClient.reveal(runId, path),

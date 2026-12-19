@@ -126,7 +126,8 @@ export default function ConsoleWorkspace({
             data-position={preview}
             role="status"
           >
-            Dock console {preview === "bottom" ? "below" : `on the ${preview}`}
+            Dock the activity log{" "}
+            {preview === "bottom" ? "below" : `on the ${preview}`}
           </div>
         )}
       </div>
@@ -140,8 +141,8 @@ export function ConsoleDockControls() {
   return (
     <>
       <IconButton
-        label="Drag console to dock"
-        tooltip="Drag to an edge, or use View to choose the console position."
+        label="Drag the activity log to dock it"
+        tooltip="Drag to an edge, or use View to choose where the activity log sits."
         size="sm"
         className="console-drag-handle"
         onPointerDown={dock.drag}
@@ -149,7 +150,7 @@ export function ConsoleDockControls() {
         <Icon name="grip" />
       </IconButton>
       <ViewMenu scope="Review output · all reviews" onReset={dock.reset}>
-        <div role="group" aria-label="Console position">
+        <div role="group" aria-label="Activity log position">
           {positions.map((position) => (
             <MenuItem
               key={position}

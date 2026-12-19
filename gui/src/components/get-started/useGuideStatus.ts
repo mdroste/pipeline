@@ -1,18 +1,15 @@
-import { type ApiCheck, savedApiProviders } from "./guide";
+import { type ApiCheck, type ApiKeyField, savedApiProviders } from "./guide";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  chatgptAccountClient,
-  type AccountStatus,
-} from "../../lib/chatgptAccountClient";
+import type { AccountStatus } from "../../lib/chatgptAccountClient";
 import { settingsClient } from "../../lib/settingsClient";
+import useChatgptAccount, {
+  type ChatgptAccount,
+} from "../settings/useChatgptAccount";
 import type { EngineStatus } from "../../lib/engineTypes";
 import type { Settings } from "../../lib/settingsTypes";
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { ToolchainReport } from "../../lib/workbench/toolchains";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 
 export interface ToolchainCheck {
   report: ToolchainReport | null;
@@ -20,21 +17,31 @@ export interface ToolchainCheck {
   error: string | null;
 }
 
+export interface KeySave {
+  field: ApiKeyField;
+  pending: boolean;
+  error: string | null;
+}
+
 export interface GuideStatus {
   apiCheck: ApiCheck | undefined;
   verifyApiKeys: () => void;
+  /** Saves one API key, then verifies the saved keys. An empty value removes it. */
+  saveApiKey: (field: ApiKeyField, value: string) => void;
+  /** The last key save from the guide, until it succeeds. */
+  keySave: (KeySave & { retry: () => void }) | null;
+  /** The ChatGPT account, read live while the guide is open. */
+  chatgpt: ChatgptAccount;
   /** undefined while loading; null when no status was returned. */
   account: AccountStatus | null | undefined;
   accountError: string | null;
   /** undefined while loading; null when settings could not be read. */
   settings: Settings | null | undefined;
-  /** Read the account and settings again, after a visit to Settings. */
-  reload: () => void;
   tools: ToolchainCheck;
   detectTools: () => void;
   /**
    * Whether the Full Parser is installed, from the installer's own engine
-   * list; undefined until the Reading PDFs step has loaded it.
+   * list; undefined until the Reading PDFs row has loaded it.
    */
   parserInstalled: boolean | undefined;
   /** Stable, for EnginesPanel's onEngineStatusChange. */
@@ -45,15 +52,19 @@ export interface GuideStatus {
 export const FULL_PARSER_ENGINE_ID = "paddleocr-vl-parser";
 
 /**
- * What the guide reads, shared by every step and the closing summary. All of
- * it is read-only. The host owns it, so a visit to the example review keeps the
- * tool check; the account, settings and parser state are read again each time
- * the guide opens, since Settings may have changed them.
+ * What the guide reads, shared by every step and the closing summary. The
+ * guide changes only the ChatGPT sign-in and API keys; everything else is
+ * read-only. The host owns it, so a visit to the example review keeps the tool
+ * check; settings and parser state are read again each time the guide opens,
+ * since Settings may have changed them, and the account is read while it is
+ * open.
  */
 export default function useGuideStatus(open: boolean): GuideStatus {
-  const [account, setAccount] = useState<AccountStatus | null>();
-  const [accountError, setAccountError] = useState<string | null>(null);
+  const chatgpt = useChatgptAccount({ enabled: open });
   const [settings, setSettings] = useState<Settings | null>();
+  const [keySave, setKeySave] = useState<KeySave | null>(null);
+  // The value of a failed save, kept only until the retry or the next save.
+  const unsaved = useRef("");
   const [tools, setTools] = useState<ToolchainCheck>({
     report: null,
     detecting: false,
@@ -71,20 +82,12 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     if (parser) setParserInstalled(parser.installed);
   }, []);
 
-  const reload = useCallback(() => {
+  const loadSettings = useCallback(() => {
     const request = ++generation.current;
-    setAccountError(null);
     setApiCheck(undefined);
     setSettings(undefined);
-    setAccount(undefined);
-    chatgptAccountClient
-      .status()
-      .then((next) => {
-        if (request === generation.current) setAccount(next ?? null);
-      })
-      .catch((error: unknown) => {
-        if (request === generation.current) setAccountError(message(error));
-      });
+    setKeySave(null);
+    unsaved.current = "";
     settingsClient
       .load()
       .then((response) => {
@@ -103,17 +106,17 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     };
   }, []);
 
+  // The account reader starts reading by itself when the guide opens.
   useEffect(() => {
     if (!open) return;
     setParserInstalled(undefined);
-    reload();
+    loadSettings();
     return () => {
       generation.current += 1;
     };
-  }, [open, reload]);
+  }, [open, loadSettings]);
 
-  const verifyApiKeys = useCallback(async () => {
-    if (!settings) return;
+  const verify = useCallback(async (settings: Settings) => {
     const request = generation.current;
     setApiCheck({ checking: true, verified: [], failed: [] });
     const results = await Promise.all(
@@ -152,7 +155,38 @@ export default function useGuideStatus(open: boolean): GuideStatus {
           .filter((result) => !result.ok)
           .map((result) => result.label),
       });
-  }, [settings]);
+  }, []);
+
+  const verifyApiKeys = useCallback(() => {
+    if (settings) void verify(settings);
+  }, [settings, verify]);
+
+  const saveApiKey = useCallback(
+    async (field: ApiKeyField, value: string) => {
+      const request = generation.current;
+      unsaved.current = value;
+      setKeySave({ field, pending: true, error: null });
+      try {
+        // Only this key changes; Settings' own draft is never sent from here.
+        await settingsClient.save({ settings: { [field]: value } });
+        const next = (await settingsClient.load())?.settings ?? null;
+        if (request !== generation.current) return;
+        unsaved.current = "";
+        setKeySave(null);
+        setSettings(next);
+        if (next && savedApiProviders(next).length) void verify(next);
+        else setApiCheck(undefined);
+      } catch (error) {
+        if (request === generation.current)
+          setKeySave({
+            field,
+            pending: false,
+            error: workbenchErrorMessage(error),
+          });
+      }
+    },
+    [verify],
+  );
 
   const detectTools = useCallback(() => {
     setTools((current) => ({ ...current, detecting: true, error: null }));
@@ -183,10 +217,15 @@ export default function useGuideStatus(open: boolean): GuideStatus {
   return {
     apiCheck,
     verifyApiKeys,
-    account,
-    accountError,
+    saveApiKey,
+    keySave: keySave && {
+      ...keySave,
+      retry: () => void saveApiKey(keySave.field, unsaved.current),
+    },
+    chatgpt,
+    account: chatgpt.status ?? (chatgpt.pollError ? null : undefined),
+    accountError: chatgpt.pollError,
     settings,
-    reload,
     tools,
     detectTools,
     parserInstalled,

@@ -153,42 +153,47 @@ pub(super) async fn run_analyzer_step(
     })
 }
 
-/// An analyzer's output, or its recorded failure. Stopping the Review
-/// propagates; ✕ on this check fails only this check, as it does a model step.
+/// An analyzer's output, reserved in the run output budget, or its recorded
+/// failure. Stopping the Review propagates; ✕ on this check or an output over
+/// the run output limit fails only this check, as it does a model step.
 /// `prior` holds the outputs so far; the step reads those it selects.
 pub(super) async fn analyzer_result(
     app: &crate::emit::EventBus,
     step: &StepConfig,
     inputs: &AnalyzerInputs<'_>,
     prior: &[StepOutput],
+    budget: &super::checkpoints::OutputBudget,
 ) -> Result<Result<StepOutput, StepFailure>, String> {
-    match run_analyzer_step(app, step, inputs, prior).await {
-        Ok(output) => Ok(Ok(output)),
+    let error = match run_analyzer_step(app, step, inputs, prior).await {
+        Ok(output) => match budget.reserve(&output) {
+            Ok(()) => return Ok(Ok(output)),
+            Err(error) => error,
+        },
         Err(error)
             if super::step_call::is_cancellation_error(&error)
                 && crate::cancellation::is_cancelled() =>
         {
-            Err("Pipeline cancelled".to_string())
+            return Err("Pipeline cancelled".to_string());
         }
-        Err(error) => {
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({"name": step.id, "status": "error"}),
-            );
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!("WARNING: check '{}' failed: {error}", step.label) }),
-            );
-            Ok(Err(StepFailure {
-                step_id: step.id.clone(),
-                step_label: step.label.clone(),
-                phase: match step.phase {
-                    Phase::Parallel => "parallel",
-                    Phase::Sequential => "sequential",
-                }
-                .to_string(),
-                error,
-            }))
+        Err(error) => error,
+    };
+    let _ = app.emit_event(
+        "pipeline:pass",
+        serde_json::json!({"name": step.id, "status": "error"}),
+    );
+    let _ = app.emit_event(
+        "pipeline:log",
+        serde_json::json!({ "line": format!("WARNING: check '{}' failed: {error}", step.label) }),
+    );
+    Ok(Err(StepFailure {
+        step_id: step.id.clone(),
+        step_label: step.label.clone(),
+        phase: match step.phase {
+            Phase::Parallel => "parallel",
+            Phase::Sequential => "sequential",
         }
-    }
+        .to_string(),
+        error,
+        ..Default::default()
+    }))
 }

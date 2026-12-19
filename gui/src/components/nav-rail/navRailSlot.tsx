@@ -21,7 +21,10 @@ export interface WorkspaceRailReport {
   disabled?: boolean;
 }
 
-/** What the open Automations page tells the sidebar. */
+/**
+ * What the open Automations page reports. The sidebar shows Automations as one
+ * row and no longer reads it; it stays until the page stops sending it.
+ */
 export interface AutomationsRailReport {
   view: AutomationView;
   /** The starting points or a builder are open. */
@@ -46,7 +49,6 @@ const NavRailSlotContext = createContext<NavRailSlotValue | null>(null);
  * Joins two siblings: the sidebar in the app shell and the lazily loaded
  * Workspace page. The page keeps owning its sessions, save gates, and busy
  * checks, and only portals its navigation into a place the sidebar provides.
- * The Automations page reports its open tab here so the sidebar can mark it.
  */
 export function NavRailSlotProvider({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);

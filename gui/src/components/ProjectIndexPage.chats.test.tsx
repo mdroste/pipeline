@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import ProjectIndexPage from "./ProjectIndexPage";
 import type { ProjectIndexItem } from "../lib/projectIndex";
 import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
+import { router } from "../lib/router";
+import { selectValue } from "../test/selectHelpers";
 
 const session = (
   id: string,
@@ -177,9 +179,30 @@ it("filters to unfiled and archived conversations and by search", async () => {
     screen.getByRole("searchbox", { name: "Search conversations" }),
     "nothing like this",
   );
-  await waitFor(() =>
-    expect(screen.getByText(/No conversations match/)).toBeVisible(),
-  );
+  await waitFor(() => expect(screen.getByText(/No matches\./)).toBeVisible());
+});
+
+it("opens on conversations with no project from Projects → Unfiled conversations", async () => {
+  const scrolled = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scrolled;
+  router.init({ page: "project-index", conversations: "unfiled" });
+  try {
+    renderPage();
+    expect(
+      await screen.findByRole("button", { name: "Bartik shares" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Elasticity priors" }),
+    ).toBeNull();
+    expect(screen.getByRole("radio", { name: "No project" })).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Browse conversations" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(scrolled).toHaveBeenCalled();
+  } finally {
+    router.init({ page: "home" });
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  }
 });
 
 it("reports a list that cannot load", async () => {
@@ -201,7 +224,7 @@ it("starts an independent chat and links a chat to its project", async () => {
   await user.click(
     screen.getByRole("button", { name: "Browse conversations" }),
   );
-  await user.click(screen.getByRole("button", { name: "+ New conversation" }));
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(onNew).toHaveBeenCalledOnce();
   expect(onOpenProject).not.toHaveBeenCalled();
   await user.click(
@@ -243,7 +266,7 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
     }),
   );
   const dialog = screen.getByRole("dialog", { name: "Move “Bartik shares”" });
-  expect(within(dialog).getByRole("combobox")).toHaveValue("trade");
+  expect(selectValue(within(dialog).getByRole("combobox"))).toBe("trade");
   await user.click(within(dialog).getByRole("button", { name: "Move" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(mocks.moveSession).toHaveBeenCalledWith({
@@ -270,7 +293,7 @@ it("keeps a failed move retryable and can remove a chat's project", async () => 
     }),
   );
   const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByRole("combobox")).toHaveValue("");
+  expect(selectValue(dialog.getByRole("combobox"))).toBe("");
   await user.click(dialog.getByRole("button", { name: "Move" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("Chat is busy");
   mocks.moveSession.mockResolvedValueOnce(undefined);
@@ -324,7 +347,8 @@ it("keeps project and conversation queries independent and waits for the index",
     screen.getByRole("searchbox", { name: "Search conversations" }),
     "Elasticity",
   );
-  expect(screen.queryByText(/No conversations match/)).toBeNull();
+  // Only the project list is filtered empty; conversations keep their match.
+  expect(screen.getAllByText(/No matches\./)).toHaveLength(1);
   await screen.findByRole("button", { name: "Elasticity priors" });
   expect(mocks.index).toHaveBeenLastCalledWith(
     false,

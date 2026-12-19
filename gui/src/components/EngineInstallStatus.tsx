@@ -83,7 +83,7 @@ function StepIcon({ status }: { status: PhaseStatus | undefined }) {
   return (
     <span
       aria-hidden="true"
-      className="h-3.5 w-3.5 rounded-full border-2 border-gray-300 dark:border-gray-600"
+      className="h-3.5 w-3.5 rounded-full border-2 border-line-strong"
     />
   );
 }
@@ -139,12 +139,12 @@ export default function EngineInstallStatus({
               aria-current={shown === "running" ? "step" : undefined}
               className={`flex items-center gap-1.5 text-xs ${
                 shown === "running"
-                  ? "font-medium text-gray-900 dark:text-gray-100"
+                  ? "font-medium text-ink"
                   : shown === "failed"
                     ? "font-medium text-danger"
                     : shown === "done"
-                      ? "text-gray-600 dark:text-gray-300"
-                      : "text-gray-400 dark:text-gray-500"
+                      ? "text-ink-muted"
+                      : "text-ink-muted"
               }`}
             >
               <StepIcon status={shown} />
@@ -157,11 +157,11 @@ export default function EngineInstallStatus({
       {active && (
         <div className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-3 text-xs">
-            <span className="min-w-0 truncate font-medium text-gray-800 dark:text-gray-200">
+            <span className="min-w-0 truncate font-medium text-ink">
               {activity}
             </span>
             {percent !== null && (
-              <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">
+              <span className="shrink-0 tabular-nums text-ink-muted">
                 {percent}%
               </span>
             )}
@@ -188,9 +188,7 @@ export default function EngineInstallStatus({
           {download && (
             <p
               className={`text-xs tabular-nums ${
-                download.retrying
-                  ? "text-warning"
-                  : "text-gray-500 dark:text-gray-400"
+                download.retrying ? "text-warning" : "text-ink-muted"
               }`}
             >
               {download.retrying
@@ -203,12 +201,12 @@ export default function EngineInstallStatus({
 
       {logLines.length > 0 && (
         <details onToggle={followLog}>
-          <summary className="cursor-pointer select-none text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+          <summary className="cursor-pointer select-none text-ui-label text-ink-muted hover:text-ink">
             Show details
           </summary>
           <pre
             ref={logRef}
-            className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-white p-2.5 font-mono text-ui-meta leading-relaxed text-gray-600 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-400"
+            className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface p-2.5 font-mono text-ui-meta leading-relaxed text-ink-muted"
           >
             {logLines.join("\n")}
           </pre>

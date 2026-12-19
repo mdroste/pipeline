@@ -5,8 +5,10 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WorkspaceRecipesPanel from "./WorkspaceRecipesPanel";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
 import type { RecipeRun, ResearchRecipe } from "../lib/workbench/releaseTypes";
 
@@ -62,6 +64,7 @@ const inspectRecipe = recipe({ id: "b", name: "Inspect recipe" });
 const snapshot = {
   session: { id: "s1", workspaceId: "ws", overrides: {} },
 } as unknown as ConversationSnapshot;
+const guidedTask = () => screen.getByRole("combobox", { name: "Guided task" });
 const panel = () => (
   <WorkspaceRecipesPanel
     snapshot={snapshot}
@@ -106,17 +109,14 @@ it("names a recipe copy in an in-app prompt and aborts when cancelled", async ()
 
 it("resets the custom recipe form when another recipe is selected", async () => {
   mocks.updateRecipe.mockResolvedValue({});
-  const { container } = render(panel());
-  await screen.findByRole("option", { name: /Inspect recipe/ });
-  fireEvent.click(screen.getByText("Edit custom recipe"));
+  render(panel());
+  fireEvent.click(await screen.findByText("Edit custom guided task"));
   const mode = () =>
-    container.querySelector<HTMLSelectElement>('select[name="mode"]')!;
-  expect(mode()).toHaveValue("edit");
-  fireEvent.change(screen.getByRole("combobox", { name: "Recipe" }), {
-    target: { value: "b" },
-  });
-  expect(mode()).toHaveValue("inspect");
-  fireEvent.click(screen.getByRole("button", { name: "Save recipe version" }));
+    selectValue(screen.getByRole("combobox", { name: "Suggested access" }));
+  expect(mode()).toBe("edit");
+  await chooseOption(userEvent.setup(), guidedTask(), /^Inspect recipe/);
+  expect(mode()).toBe("inspect");
+  fireEvent.click(screen.getByRole("button", { name: "Save guided task" }));
   await waitFor(() =>
     expect(mocks.updateRecipe).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -128,6 +128,46 @@ it("resets the custom recipe form when another recipe is selected", async () => 
   );
 });
 
+it("labels every field of the custom recipe form and saves what they hold", async () => {
+  mocks.updateRecipe.mockResolvedValue({});
+  render(panel());
+  fireEvent.click(await screen.findByText("Edit custom guided task"));
+  const field = (name: string) => screen.getByRole("textbox", { name });
+  expect(field("Name")).toHaveValue("Edit recipe");
+  fireEvent.change(field("Description"), { target: { value: "Checks" } });
+  fireEvent.change(field("Instructions"), { target: { value: "Run it" } });
+  fireEvent.change(field("Required inputs (one per line)"), {
+    target: { value: "data.csv\n\n  codebook.pdf " },
+  });
+  fireEvent.change(field("Required tools (one per line)"), {
+    target: { value: "stata" },
+  });
+  fireEvent.change(field("Expected checks (one per line)"), {
+    target: { value: "robustness" },
+  });
+  await chooseOption(
+    userEvent.setup(),
+    screen.getByRole("combobox", { name: "Suggested access" }),
+    "Read only",
+  );
+  const save = screen.getByRole("button", { name: "Save guided task" });
+  expect(save).toHaveClass("ui-button--primary");
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(mocks.updateRecipe).toHaveBeenCalledWith({
+      recipeId: "a",
+      expectedRevision: 1,
+      name: "Edit recipe",
+      description: "Checks",
+      instructions: "Run it",
+      requiredInputs: ["data.csv", "codebook.pdf"],
+      requiredTools: ["stata"],
+      suggestedPermissionMode: "inspect",
+      expectedChecks: ["robustness"],
+    }),
+  );
+});
+
 it("shows input checks only for the recipe selected now", async () => {
   const pending: Record<string, (checks: unknown[]) => void> = {};
   mocks.checkRecipeInputs.mockImplementation(
@@ -135,11 +175,9 @@ it("shows input checks only for the recipe selected now", async () => {
       new Promise((resolve) => (pending[recipeId] = resolve)),
   );
   render(panel());
-  await screen.findByRole("option", { name: /Inspect recipe/ });
+  await screen.findByText("Edit custom guided task");
   await waitFor(() => expect(pending.a).toBeDefined());
-  fireEvent.change(screen.getByRole("combobox", { name: "Recipe" }), {
-    target: { value: "b" },
-  });
+  await chooseOption(userEvent.setup(), guidedTask(), /^Inspect recipe/);
   await waitFor(() => expect(pending.b).toBeDefined());
   const check = (input: string) => ({ input, available: true, detail: "" });
   await act(async () => pending.b([check("inspect_input")]));
@@ -202,21 +240,22 @@ describe("recipes and Access mode", () => {
     mocks.startRecipe.mockResolvedValue({});
   });
 
-  it("asks before an edit recipe allows edits and keeps the mode when declined", async () => {
+  it("asks before a guided task allows edits, in the Access selector's words, and keeps the mode when declined", async () => {
     mocks.sessionSnapshot.mockResolvedValue(session({ webSearch: true }));
     mocks.confirmDialog.mockResolvedValue(false);
     render(panelWith({ webSearch: true }));
     expect(
-      await screen.findByText("Suggested access: Allow edits"),
+      await screen.findByText("Suggested access: Ask before changes"),
     ).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Use in this conversation" }),
     );
     await waitFor(() => expect(mocks.startRecipe).toHaveBeenCalled());
     expect(mocks.confirmDialog).toHaveBeenCalledWith(
-      expect.stringContaining("Allow edits"),
+      expect.stringContaining("Ask before changes"),
       expect.objectContaining({
-        confirmLabel: "Allow edits",
+        title: "Change access for this guided task?",
+        confirmLabel: "Switch to Ask before changes",
         cancelLabel: "Keep Read only",
       }),
     );
@@ -245,9 +284,8 @@ describe("recipes and Access mode", () => {
   it("does not ask when the recipe suggests the mode already in use", async () => {
     mocks.sessionSnapshot.mockResolvedValue(session({}));
     render(panelWith({}));
-    fireEvent.change(await screen.findByRole("combobox", { name: "Recipe" }), {
-      target: { value: "b" },
-    });
+    await screen.findByText("Edit custom guided task");
+    await chooseOption(userEvent.setup(), guidedTask(), /^Inspect recipe/);
     fireEvent.click(
       screen.getByRole("button", { name: "Use in this conversation" }),
     );
@@ -272,7 +310,7 @@ describe("recipes and Access mode", () => {
       { recipePriorMode: null, mode: "inspect" },
       { mode: "inspect" },
     ],
-  ])("Disable recipe %s", async (_name, saved, expected) => {
+  ])("Turn off guided task %s", async (_name, saved, expected) => {
     const overrides = {
       recipeId: "a",
       recipeSetMode: "edit",
@@ -282,7 +320,7 @@ describe("recipes and Access mode", () => {
     mocks.sessionSnapshot.mockResolvedValue(session(overrides));
     render(panelWith(overrides));
     const disable = await screen.findByRole("button", {
-      name: "Disable recipe",
+      name: "Turn off guided task",
     });
     await waitFor(() => expect(disable).toBeEnabled());
     fireEvent.click(disable);

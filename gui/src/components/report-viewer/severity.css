@@ -1,0 +1,30 @@
+/* Severity is an outlined, sentence-case label; text carries the meaning and
+   the state color is secondary. */
+.report-severity {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--ui-space-1-5);
+  border: 1px solid currentColor;
+  border-radius: var(--ui-radius-xs);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: 0.02em;
+  line-height: var(--ui-leading-snug);
+  white-space: nowrap;
+}
+.report-severity--high {
+  color: var(--ui-danger);
+}
+.report-severity--medium {
+  color: var(--ui-warning);
+}
+.report-severity--low {
+  color: var(--ui-muted);
+}
+/* In the report's contents the label follows the finding's short title. */
+.toc-issue-severity {
+  margin-inline-start: var(--ui-space-1-5);
+  line-height: var(--ui-leading-tight);
+}

@@ -1,11 +1,19 @@
 /** A lazy, cross-project view. The shell still owns guarded navigation.
- * Only presentation, local time blocks and due dates belong to Dashboard. */
-import { useEffect, useState } from "react";
+ * Only presentation, local time blocks and due dates belong to Dashboard.
+ * The page follows the Automations reference: ui/PageHeader with the date,
+ * Customize and a "⋯" menu for sources, refresh and new views; the view tabs
+ * with the project scope beside them; then quiet cards. */
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-shell";
-import { Icon } from "../../ui/icons";
 import Select from "../../ui/Select";
-import SegmentedControl from "../../ui/SegmentedControl";
+import PageHeader from "../../ui/PageHeader";
+import Button from "../../ui/Button";
+import EmptyState from "../../ui/EmptyState";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import { confirmDialog, notify } from "../DialogService";
+import WorkspaceMenu from "../WorkspaceMenu";
+import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import useProjectIndex from "../../hooks/useProjectIndex";
 import { router } from "../../lib/router";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -21,7 +29,7 @@ import {
   type Tile,
 } from "./layout";
 import { useUpdates, useSource } from "./data";
-import { Action, Row, small, quiet } from "./Rows";
+import { Row, small, quiet } from "./Rows";
 import { Automations, Commits, Conversations, Projects } from "./Research";
 import { BoardEditor, Scope, TileEditor } from "./Editor";
 import Actions from "./Actions";
@@ -30,26 +38,50 @@ import Schedule from "./Schedule";
 import { usePlan } from "./plan";
 import { useFeeds } from "./feeds";
 import Sources from "./Sources";
+import ViewTabs from "./ViewTabs";
 import "./dashboard.css";
 
 type Navigation = { onConversation: (id: string) => void };
+
+const today = () =>
+  new Date().toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+/** The local date. It rolls over at midnight; an unchanged date leaves the
+ * page alone. */
+function useToday() {
+  const [date, setDate] = useState(today);
+  useEffect(() => {
+    const timer = setInterval(() => setDate(today()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return date;
+}
 export default function DashboardPage(props: Navigation) {
   const [attempt, retry] = useState(0);
   const source = useSource("dashboard-location", attempt, dashboardKey);
   if (!source.data)
     return (
-      <div className="dash-empty">
+      <main className="ui-page ui-page--index dash" aria-label="Dashboard">
         {source.error ? (
-          <>
-            <p role="alert">{source.error}</p>
-            <button className={small} onClick={() => retry(attempt + 1)}>
-              Try again
-            </button>
-          </>
+          <Notice
+            tone="error"
+            role="alert"
+            title="Couldn't open the Dashboard."
+            action={
+              <Button size="sm" onClick={() => retry(attempt + 1)}>
+                Retry
+              </Button>
+            }
+          >
+            {source.error}
+          </Notice>
         ) : (
-          "Loading Dashboard…"
+          <Spinner label="Loading the Dashboard…" />
         )}
-      </div>
+      </main>
     );
   return <Dashboard key={source.data} storageKey={source.data} {...props} />;
 }
@@ -60,7 +92,8 @@ function Dashboard({
 }: Navigation & { storageKey: string }) {
   const index = useProjectIndex();
   const { projects } = index;
-  const { revision, autoRevision, refresh } = useUpdates();
+  const { revision, autoRevision, accountRevision, refresh, refreshAll } =
+    useUpdates();
   const planning = usePlan(storageKey);
   const connections = useFeeds();
   const [sources, showSources] = useState(false);
@@ -73,12 +106,17 @@ function Dashboard({
   });
   const [error, setError] = useState("");
   const [draft, edit] = useState<Board | null>(null);
-  const [target, highlight] = useState(-1);
-  const [now, clock] = useState(() => new Date());
+  // The editor replaces the controls that open it. When it closes, focus
+  // goes back to Customize instead of falling to the page body.
+  const customize = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  const editing = draft !== null;
   useEffect(() => {
-    const timer = setInterval(() => clock(new Date()), 30000);
-    return () => clearInterval(timer);
-  }, []);
+    if (wasEditing.current && !editing) customize.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+  const [target, highlight] = useState(-1);
+  const date = useToday();
   function write(next: Layout) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
@@ -86,17 +124,24 @@ function Dashboard({
       setError("");
       edit(null);
     } catch (e) {
-      setError("Could not save your layout. " + workbenchErrorMessage(e));
+      setError("Couldn't save your layout. " + workbenchErrorMessage(e));
     }
   }
   if (!layout)
     return (
-      <div className="dash-empty">
-        <p role="alert">{error || "Could not load your saved views."}</p>
-        <button className={small} onClick={() => write(defaults())}>
-          Restore starter views
-        </button>
-      </div>
+      <main className="ui-page ui-page--index dash" aria-label="Dashboard">
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            <Button size="sm" onClick={() => write(defaults())}>
+              Restore starter views
+            </Button>
+          }
+        >
+          {error || "Couldn't load your saved views."}
+        </Notice>
+      </main>
     );
   const { views, active } = layout;
   const current = views.find((v) => v.id === active)!;
@@ -126,80 +171,110 @@ function Dashboard({
         v.name.toLowerCase() === board.name.trim().toLowerCase(),
     );
   const choose = (id: string) => write({ ...layout, active: id });
-  const options = views.map((v) => ({ value: v.id, label: v.name }));
   const widths = fullWidths(board.tiles);
   const missing = board.projects.filter(
     (id) => !projects.some((p) => p.id === id),
   );
-  const hasErrors = connections.error || connections.feeds.some((f) => f.error);
-  const displayDate = now.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-  const refreshAll = () => {
-    refresh();
+  const projectsPending = index.loading && !projects.length;
+  const scope =
+    board.projects.length > 1 ? "custom" : (board.projects[0] ?? "all");
+  const scopeOptions = [
+    { value: "all", label: "All projects" },
+    ...(board.projects.length > 1
+      ? [{ value: "custom", label: board.projects.length + " projects" }]
+      : []),
+    ...projects.map((p) => ({ value: p.id, label: p.name })),
+  ];
+  // A deleted project keeps its own option, so the picker never shows its ID.
+  if (!scopeOptions.some((o) => o.value === scope))
+    scopeOptions.push({
+      value: scope,
+      label: projectsPending ? "Loading projects…" : "Unavailable project",
+    });
+  const failing =
+    (connections.error ? 1 : 0) +
+    connections.feeds.filter((f) => f.error).length;
+  const refreshEverything = () => {
+    refreshAll();
     void index.refresh();
     connections.sync();
   };
   return (
-    <div className="dash" role="region" aria-label="Dashboard">
-      <div className="dash-bar">
-        <div className="dash-tools">
-          <Icon name="grid" />
-          <h1>Dashboard</h1>
-          {!draft && (
+    <main className="ui-page ui-page--index dash" aria-label="Dashboard">
+      <PageHeader
+        variant="compact"
+        title="Dashboard"
+        description={date}
+        action={
+          !draft && (
+            <>
+              <Button ref={customize} onClick={() => edit(current)}>
+                Customize
+              </Button>
+              <WorkspaceMenu label="Dashboard options">
+                <MenuItem onSelect={() => showSources(!sources)}>
+                  {sources ? "Hide sources" : "Show sources"}
+                </MenuItem>
+                <MenuItem disabled={index.loading} onSelect={refreshEverything}>
+                  Refresh
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  onSelect={() =>
+                    edit({
+                      ...board,
+                      id: crypto.randomUUID(),
+                      name: board.name.slice(0, 43) + " copy",
+                      tiles: board.tiles.map((t) => ({
+                        ...t,
+                        id: crypto.randomUUID(),
+                      })),
+                    })
+                  }
+                >
+                  Duplicate view
+                </MenuItem>
+                <MenuItem
+                  onSelect={() =>
+                    edit({
+                      name: "New view",
+                      id: crypto.randomUUID(),
+                      tiles: [],
+                      projects: [],
+                    })
+                  }
+                >
+                  New view
+                </MenuItem>
+              </WorkspaceMenu>
+            </>
+          )
+        }
+      />
+      <ViewTabs
+        views={views}
+        active={active}
+        choose={choose}
+        hidden={!!draft}
+        tools={
+          <>
+            {failing > 0 && !sources && (
+              <button className={quiet} onClick={() => showSources(true)}>
+                Sources · {failing}{" "}
+                {failing === 1 ? "needs attention" : "need attention"}
+              </button>
+            )}
             <Select
               label="Dashboard projects"
-              value={
-                board.projects.length > 1
-                  ? "custom"
-                  : (board.projects[0] ?? "all")
-              }
-              placeholder="Unavailable project"
-              options={[
-                { value: "all", label: "All projects" },
-                ...(board.projects.length > 1
-                  ? [
-                      {
-                        value: "custom",
-                        label: board.projects.length + " projects",
-                      },
-                    ]
-                  : []),
-                ...projects.map((p) => ({ value: p.id, label: p.name })),
-              ]}
+              value={scope}
+              options={scopeOptions}
               onChange={(id) =>
                 save({ ...board, projects: id === "all" ? [] : [id] })
               }
             />
-          )}
-        </div>
-        <div className="dash-tools">
-          <button
-            className={quiet}
-            aria-expanded={sources}
-            onClick={() => showSources(!sources)}
-          >
-            <Icon name="link" />
-            Connections{hasErrors ? " · Check connection" : ""}
-          </button>
-          <button
-            className={quiet}
-            onClick={refreshAll}
-            disabled={index.loading}
-          >
-            Refresh
-          </button>
-          {!draft && (
-            <button className={small} onClick={() => edit(current)}>
-              <Icon name="settings" />
-              Customize
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="dash-body">
+          </>
+        }
+      >
         {sources && (
           <Sources
             connections={connections}
@@ -215,32 +290,34 @@ function Dashboard({
         ].map(
           (e, i) =>
             e && (
-              <p className="dash-error" role="alert" key={i}>
+              <Notice tone="error" role="alert" key={i}>
                 {e}
-              </p>
+              </Notice>
             ),
         )}
         {planning.reset && (
-          <button
-            className={small}
-            onClick={async () => {
-              if (
-                await confirmDialog(
-                  "Remove unreadable local dates and work blocks? Project action items will stay intact.",
-                  {
-                    title: "Reset schedule?",
-                    confirmLabel: "Reset schedule",
-                    destructive: true,
-                  },
+          <div>
+            <button
+              className={small}
+              onClick={async () => {
+                if (
+                  await confirmDialog(
+                    "Remove unreadable local dates and work blocks? Project action items will stay intact.",
+                    {
+                      title: "Reset schedule?",
+                      confirmLabel: "Reset schedule",
+                      destructive: true,
+                    },
+                  )
                 )
-              )
-                planning.reset?.();
-            }}
-          >
-            Reset schedule
-          </button>
+                  planning.reset?.();
+              }}
+            >
+              Reset schedule
+            </button>
+          </div>
         )}
-        {draft ? (
+        {draft && (
           <BoardEditor
             board={draft}
             set={edit}
@@ -257,7 +334,7 @@ function Dashboard({
                 await confirmDialog(
                   "Remove this saved view? Your projects, action items and schedule will stay intact.",
                   {
-                    title: "Delete view?",
+                    title: `Delete ${board.name || "this view"}?`,
                     confirmLabel: "Delete view",
                     destructive: true,
                   },
@@ -268,88 +345,33 @@ function Dashboard({
               }
             }}
           />
-        ) : (
-          <div className="dash-heading">
-            <h2>
-              {board.name !== board.id
-                ? board.name
-                : board.id === "Today"
-                  ? displayDate
-                  : board.id === "Activity"
-                    ? "Recent activity"
-                    : board.id === "Discovery"
-                      ? "Research discovery"
-                      : board.name}
-            </h2>
-            <div className="dash-tools">
-              {views.length <= 4 && views.every((v) => v.name.length <= 18) ? (
-                <SegmentedControl
-                  label="Saved views"
-                  value={active}
-                  options={options}
-                  onChange={choose}
-                />
-              ) : (
-                <Select
-                  label="Saved views"
-                  value={active}
-                  options={options}
-                  onChange={choose}
-                />
-              )}
-              <Action
-                label="Duplicate view"
-                icon="copy"
-                onClick={() =>
-                  edit({
-                    ...board,
-                    id: crypto.randomUUID(),
-                    name: board.name.slice(0, 43) + " copy",
-                    tiles: board.tiles.map((t) => ({
-                      ...t,
-                      id: crypto.randomUUID(),
-                    })),
-                  })
-                }
-              />
-              <Action
-                label="New view"
-                icon="plus"
-                onClick={() =>
-                  edit({
-                    name: "New view",
-                    id: crypto.randomUUID(),
-                    tiles: [],
-                    projects: [],
-                  })
-                }
-              />
-            </div>
-          </div>
         )}
         {missing.length > 0 && !index.loading && (
-          <p className="dash-error">
+          <Notice tone="warning">
             Some selected projects are unavailable. Change the project selection
             in Customize.
-          </p>
+          </Notice>
         )}
         {!index.loading && !index.error && !projects.length && !draft && (
-          <div className="dash-tools dash-welcome">
-            <span>Open a project to see its work here.</span>
-            <button
-              className={small}
-              onClick={() => void router.navigate({ page: "project-index" })}
-            >
-              All projects
-            </button>
-          </div>
+          <EmptyState
+            title="No projects yet."
+            description="Open a project to see its work here."
+            action={
+              <Button
+                size="sm"
+                onClick={() => void router.navigate({ page: "project-index" })}
+              >
+                All projects
+              </Button>
+            }
+          />
         )}
         {draft && !board.tiles.length && (
-          <p className="dash-empty">Choose Add module to start this view.</p>
+          <EmptyState compact title="Choose Add section to start this view." />
         )}
         <div className="dash-grid">
           {board.tiles.map((item, i) => {
-            const [label, icon] = modules[item.kind];
+            const [label] = modules[item.kind];
             const ids =
               item.scope === "follow"
                 ? board.projects.length
@@ -385,7 +407,7 @@ function Dashboard({
             return (
               <section
                 className={
-                  "dash-card" +
+                  "ui-page-card dash-card" +
                   (wide ? " full" : "") +
                   (target === i ? " drop" : "")
                 }
@@ -413,16 +435,14 @@ function Dashboard({
                   />
                 )}
                 <div className="dash-cardhead">
-                  <h3>
-                    <Icon name={icon} />
-                    {label}
-                  </h3>
+                  <h2>{label}</h2>
                   {item.kind === "usage" ? (
                     <span className="dash-pill">Account &amp; reviews</span>
                   ) : item.kind === "chats" && !draft ? (
                     <Scope
                       item={item}
                       projects={projects}
+                      loading={projectsPending}
                       change={(patch) => change(item.id, patch)}
                     />
                   ) : pinned ? (
@@ -440,9 +460,14 @@ function Dashboard({
                   item.scope !== "unfiled" &&
                   !scoped.length &&
                   item.kind !== "usage" ? (
-                    <p className="dash-empty">
-                      {index.loading ? "Loading…" : "Project unavailable."}
-                    </p>
+                    <EmptyState
+                      compact
+                      title={
+                        index.loading
+                          ? "Loading projects…"
+                          : "Project unavailable."
+                      }
+                    />
                   ) : item.kind === "chats" ? (
                     <Conversations
                       {...props}
@@ -472,7 +497,7 @@ function Dashboard({
                                 .join(" · ")}
                               onClick={() =>
                                 void open(issue.url).catch(() =>
-                                  notify("Could not open this issue."),
+                                  notify("Couldn't open this issue."),
                                 )
                               }
                             />
@@ -487,7 +512,10 @@ function Dashboard({
                       onConversation={onConversation}
                     />
                   ) : item.kind === "usage" ? (
-                    <Usage revision={revision} />
+                    <Usage
+                      revision={revision}
+                      accountRevision={accountRevision}
+                    />
                   ) : (
                     <Automations {...props} />
                   )}
@@ -496,7 +524,7 @@ function Dashboard({
             );
           })}
         </div>
-      </div>
-    </div>
+      </ViewTabs>
+    </main>
   );
 }

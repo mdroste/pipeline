@@ -42,7 +42,9 @@ beforeEach(() => {
 it("keeps all export actions, skips disabled steps, and restores trigger focus", async () => {
   const user = userEvent.setup();
   render(<PipelinePage onClose={() => {}} />);
-  const trigger = await screen.findByRole("button", { name: "Design" });
+  const trigger = await screen.findByRole("button", {
+    name: "More design actions",
+  });
   await user.click(trigger);
   const menu = screen.getByRole("menu", { name: "Design actions" });
   const selectedStep = within(menu).getByRole("menuitem", {
@@ -107,12 +109,12 @@ it("opens a disabled reviewer from the picker even when the graph has no enabled
     name: "Choose a stage",
   });
   expect(
-    screen.getByRole("combobox", { name: "Active review design" }),
+    screen.getByRole("combobox", { name: "Review design" }),
   ).toHaveTextContent("Declaude");
   expect(screen.queryByRole("button", { name: "Read" })).toBeNull();
   await user.click(picker);
   await user.click(screen.getByRole("option", { name: /Read.*Disabled/ }));
-  await user.click(screen.getByRole("switch", { name: "Enable Read" }));
+  await user.click(screen.getByRole("switch", { name: "Enabled" }));
   await user.click(screen.getByRole("button", { name: "Back to overview" }));
   expect(screen.getByRole("button", { name: "Read" })).toHaveFocus();
 });

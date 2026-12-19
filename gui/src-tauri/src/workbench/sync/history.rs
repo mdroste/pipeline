@@ -428,6 +428,7 @@ pub fn summarize(
         conflict_count,
         devices,
         pending,
+        progress: Vec::new(),
         unpublished,
         received: 0,
         published: 0,

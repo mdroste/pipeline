@@ -1,5 +1,4 @@
 import SetupTab from "./research-panel/SetupTab";
-import MemoryTab from "./research-panel/MemoryTab";
 import ResultsTab from "./research-panel/ResultsTab";
 import ReleaseTab from "./research-panel/ReleaseTab";
 import { useResearchPanelController } from "./research-panel/useResearchPanelController";
@@ -7,6 +6,10 @@ import type { ResearchTab } from "./research-panel/types";
 import WorkspaceRecipesPanel from "./WorkspaceRecipesPanel";
 import SidebarPanel, { SidebarHeader } from "./SidebarPanel";
 import WorkspaceIcon from "./WorkspaceIcon";
+import Button from "../ui/Button";
+import IconButton from "../ui/IconButton";
+import Notice from "../ui/Notice";
+import Tabs from "../ui/Tabs";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
@@ -88,14 +91,9 @@ export default function WorkspaceResearchPanel({
     effective,
     papers,
     setProjectPaperId,
-    notes,
     profiles,
     executions,
     busy,
-    noteBody,
-    setNoteBody,
-    noteKind,
-    setNoteKind,
     profileName,
     setProfileName,
     adapter,
@@ -138,14 +136,14 @@ export default function WorkspaceResearchPanel({
               }
             }
       }
-      aria-label={embedded ? title : "Research workspace"}
+      aria-label={embedded ? title : "Assistant settings"}
       side="right"
       width={width}
       defaultWidth={432}
       min={320}
       max={560}
       onResize={setWidth}
-      resizeLabel="Resize research workspace"
+      resizeLabel="Resize assistant settings"
     >
       {embedded ? (
         hint && <p className="project-page-hint">{hint}</p>
@@ -153,15 +151,14 @@ export default function WorkspaceResearchPanel({
         <SidebarHeader
           title={title}
           actions={
-            <button
-              type="button"
+            <IconButton
+              size="sm"
               onClick={onClose}
               disabled={busy}
-              className="workspace-sidebar-icon-button"
-              aria-label="Close research workspace"
+              label="Close assistant settings"
             >
               <WorkspaceIcon name="close" />
-            </button>
+            </IconButton>
           }
         >
           <p className="mt-1 truncate text-ui-meta text-ink-muted">
@@ -172,39 +169,30 @@ export default function WorkspaceResearchPanel({
         </SidebarHeader>
       )}
       {(!allowedTabs || allowedTabs.length > 1) && (
-        <div className="workspace-research-tabs ui-segmented mx-4 mb-2 shrink-0 self-start">
-          {tabs
+        <Tabs
+          label="Research views"
+          className="mx-4 mb-2 shrink-0"
+          value={tab}
+          onChange={setTab}
+          tabs={tabs
             .filter(([id]) => !allowedTabs || allowedTabs.includes(id))
-            .map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={tab === id}
-                onClick={() => setTab(id)}
-              >
-                {label}
-              </button>
-            ))}
-        </div>
+            .map(([value, label]) => ({ value, label }))}
+        />
       )}
       <div className="workspace-research-content min-h-0 min-w-0 flex-1 overflow-auto p-5 text-sm">
         {!workspaceId && tab !== "setup" && (
-          <div className="rounded border border-warning bg-warning-soft p-3 text-warning">
-            <p>
-              Move this conversation to a project to use notes and saved
-              commands.
-            </p>
-            {onMove && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onMove}
-                className="mt-2 rounded border border-warning px-2 py-1 text-ui-label"
-              >
-                Move to project…
-              </button>
-            )}
-          </div>
+          <Notice
+            tone="warning"
+            action={
+              onMove && (
+                <Button size="sm" disabled={busy} onClick={onMove}>
+                  Move to project…
+                </Button>
+              )
+            }
+          >
+            Move this conversation to a project to use notes and saved commands.
+          </Notice>
         )}
 
         {/* Conversation-scoped quick settings with a full editor for inheritance. */}
@@ -232,20 +220,6 @@ export default function WorkspaceResearchPanel({
               onError={onError}
             />
           </fieldset>
-        )}
-
-        {tab === "memory" && workspaceId && (
-          <MemoryTab
-            busy={busy}
-            act={act}
-            noteKind={noteKind}
-            setNoteKind={setNoteKind}
-            noteBody={noteBody}
-            setNoteBody={setNoteBody}
-            notes={notes}
-            workspaceId={workspaceId}
-            snapshot={snapshot}
-          />
         )}
 
         {tab === "results" && workspaceId && (

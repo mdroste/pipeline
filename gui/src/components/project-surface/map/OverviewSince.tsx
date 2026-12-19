@@ -6,6 +6,7 @@ import type {
 } from "../../../lib/project-map/catchup";
 import { catchUpPrompt } from "../../../lib/project-map/catchup";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import Button from "../../../ui/Button";
 
 const GROUP_ICON: Record<CatchUpGroup["kind"], IconName> = {
   coauthor: "project",
@@ -48,62 +49,11 @@ function SinceGroup({
         <p className="map-since-text">{group.text}</p>
       </div>
       {group.action && (
-        <button
-          type="button"
-          className="ui-button ui-button--sm"
-          onClick={() => onAction(group.action!)}
-        >
+        <Button size="sm" onClick={() => onAction(group.action!)}>
           {group.action.label}
-        </button>
+        </Button>
       )}
     </li>
-  );
-}
-
-/** Since your last visit, by who did it, on the Overview. */
-export default function OverviewSince({
-  catchUp,
-  onAction,
-  onOpen,
-  onSeen,
-}: {
-  catchUp: CatchUp;
-  onAction: (action: OverviewAction) => void;
-  onOpen: () => void;
-  onSeen: () => void;
-}) {
-  return (
-    <section
-      className="overview-card overview-activity map-since"
-      aria-label="Since your last visit"
-    >
-      <div className="overview-card-heading">
-        <h2>
-          {catchUp.title}
-          {catchUp.source === "folder" && (
-            <span className="map-heading-meta">from the folder's files</span>
-          )}
-        </h2>
-        <button type="button" className="project-home-link" onClick={onOpen}>
-          File by file →
-        </button>
-      </div>
-      <ul className="map-since-groups">
-        {catchUp.groups.slice(0, 4).map((group) => (
-          <SinceGroup key={group.id} group={group} onAction={onAction} />
-        ))}
-      </ul>
-      <div className="overview-card-footer overview-actions">
-        {catchUp.groups.length > 4 && (
-          <button type="button" className="project-home-link" onClick={onOpen}>
-            {catchUp.groups.length - 4} more →
-          </button>
-        )}
-        <button type="button" className="project-home-link" onClick={onSeen}>
-          Mark as seen
-        </button>
-      </div>
-    </section>
   );
 }
 
@@ -128,13 +78,9 @@ function SinceItem({
         </p>
         {item.detail && <p className="map-since-text">{item.detail}</p>}
       </div>
-      <button
-        type="button"
-        className="ui-button ui-button--sm"
-        onClick={() => onAction(item.action)}
-      >
+      <Button size="sm" onClick={() => onAction(item.action)}>
         {item.action.label}
-      </button>
+      </Button>
     </li>
   );
 }
@@ -170,9 +116,8 @@ export function CatchUpPane({
               ))}
             </ul>
           )}
-          <button
-            type="button"
-            className="ui-button ui-button--sm"
+          <Button
+            size="sm"
             onClick={() =>
               onAction({
                 kind: "tab",
@@ -182,7 +127,7 @@ export function CatchUpPane({
             }
           >
             Compare in version control
-          </button>
+          </Button>
         </section>
       )}
       <section aria-label="What changed">
@@ -213,9 +158,7 @@ export function CatchUpPane({
         </section>
       )}
       <div className="overview-actions map-catchup-actions">
-        <button
-          type="button"
-          className="ui-button"
+        <Button
           onClick={() =>
             onAction({
               kind: "ask",
@@ -226,15 +169,10 @@ export function CatchUpPane({
         >
           <Icon name="assistant" />
           Summarize in a paragraph
-        </button>
-        <button
-          type="button"
-          className="ui-button"
-          disabled={busy}
-          onClick={onSeen}
-        >
+        </Button>
+        <Button disabled={busy} onClick={onSeen}>
           Mark these changes seen
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -2,26 +2,23 @@ import type { ComponentProps } from "react";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
+import { harnessClient } from "../../lib/workbench/harnessClient";
 import { useAppPreferences } from "../../lib/appPreferences";
+import { assistantLabel } from "../../lib/secondModel";
+import { isApiProvider } from "../../lib/workspaceProviders";
+import {
+  accessSettings,
+  savedAccessMode,
+  savedApprovalMode,
+} from "./conversationAccess";
+
+export { defaultApprovalMode } from "./conversationAccess";
 import WorkspaceComposerControls, {
   loadAccountSummary,
   loadClaudeUsage,
 } from "../WorkspaceComposerControls";
 
 type Controls = ComponentProps<typeof WorkspaceComposerControls>;
-
-/**
- * The mode the backend applies while a conversation has not chosen one
- * (`workbench/runtime/submission.rs`). Both Claude Code connections run
- * sandboxed commands without prompts; ChatGPT asks.
- */
-export function defaultApprovalMode(
-  runtime: Controls["runtime"],
-): ChatApprovalMode {
-  return runtime === "claude" || runtime === "claude-code-api"
-    ? "sandbox"
-    : "ask";
-}
 
 interface Props extends Pick<
   Controls,
@@ -42,6 +39,7 @@ interface Props extends Pick<
     effort: string,
     runtime?: Controls["runtime"],
     approvalMode?: ChatApprovalMode,
+    mode?: "inspect" | "edit" | null,
   ) => void;
 }
 
@@ -70,19 +68,41 @@ export default function WorkspaceComposerToolbar({
       runtime={runtime}
       second={second}
       onSecondChange={onSecondChange}
-      approvalMode={
-        snapshot?.session.overrides.approvalMode === "ask" ||
-        snapshot?.session.overrides.approvalMode === "auto" ||
-        snapshot?.session.overrides.approvalMode === "sandbox"
-          ? snapshot.session.overrides.approvalMode
-          : defaultApprovalMode(runtime)
-      }
-      onApprovalModeChange={(mode) =>
-        saveSelection(model, effort, runtime, mode)
-      }
-      onClearApprovals={
+      access={
         snapshot
-          ? () => runtimeClient.clearChatApprovals(snapshot.session.id)
+          ? {
+              assistant: assistantLabel(runtime),
+              approvals: !isApiProvider(runtime ?? "codex"),
+              approvalMode: savedApprovalMode(
+                snapshot.session.overrides.approvalMode,
+                runtime,
+              ),
+              savedMode: savedAccessMode(snapshot.session.overrides),
+              inProject: Boolean(snapshot.workspace),
+              scope: snapshot.session.id,
+              loadInheritedMode: () =>
+                harnessClient
+                  .effectiveHarness(snapshot.session.id)
+                  .then((effective) => effective?.mode ?? null),
+              onAccessChange: (level) => {
+                if (level === "inherit") {
+                  saveSelection(model, effort, runtime, undefined, null);
+                  return;
+                }
+                const next = accessSettings(level);
+                saveSelection(
+                  model,
+                  effort,
+                  runtime,
+                  isApiProvider(runtime ?? "codex")
+                    ? undefined
+                    : next.approvalMode,
+                  next.mode,
+                );
+              },
+              onClearApprovals: () =>
+                runtimeClient.clearChatApprovals(snapshot.session.id),
+            }
           : undefined
       }
       loadAccount={runtime === "codex" ? loadAccountSummary : undefined}

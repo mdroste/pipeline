@@ -10,6 +10,7 @@ const origins: Record<string, string> = {
   sourceRevision: "source version",
   checkedExecution: "completed check",
   failedExecution: "unsuccessful check",
+  importedExecution: "check run on another computer",
   other: "unclassified record",
 };
 export default function ClaimAssessment({
@@ -45,7 +46,7 @@ export default function ClaimAssessment({
           ? "Accepted by researcher."
           : "Not accepted by researcher."}
       </p>
-      <details>
+      <details className="task-disclosure">
         <summary>Claims and inspected evidence</summary>
         {record.claims.map((c, i) => (
           <article key={i}>
@@ -81,7 +82,11 @@ export default function ClaimAssessment({
         </p>
       </details>
       {record.supported && record.acceptedAt == null && onAccept && (
-        <button disabled={busy} onClick={onAccept}>
+        <button
+          className="ui-button ui-button--sm"
+          disabled={busy}
+          onClick={onAccept}
+        >
           Accept this assessment
         </button>
       )}

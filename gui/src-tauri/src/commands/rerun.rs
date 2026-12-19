@@ -70,6 +70,16 @@ impl RerunPlan {
         .map_err(|e| e.to_string())
     }
 
+    /// The re-run's planned schedule, built as a new review's preview builds
+    /// it, so its progress lists every stage before the executor reaches it,
+    /// including those it reuses from the earlier run. Display only: a
+    /// schedule that cannot be planned is refused when the re-run starts.
+    pub(super) fn stages(&self) -> Vec<executor::ExecutionPlanStage> {
+        let mut config = self.workflow.document.config.clone();
+        pipeline_config::apply_agent_defaults(&mut config, &self.settings);
+        executor::execution_plan(&config).unwrap_or_default()
+    }
+
     pub(super) fn verify(&self, expected: Option<&str>) -> Result<(), String> {
         if let Some(expected) = expected {
             if self.fingerprint()? != expected {
@@ -153,6 +163,60 @@ pub async fn rerun_requirements(
     })
 }
 
+/// The local server address in `settings` is not the one the device's local
+/// key was saved for, and the Review can call that server.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct LocalServerChanged;
+
+/// Whether a Review with these settings and workflow can call the local model
+/// server: the providers its dependency check probes, including the
+/// usage-limit backup.
+pub(super) fn uses_local_server(
+    settings: &crate::settings::Settings,
+    config: &crate::pipeline_config::PipelineConfig,
+    input_path: Option<&str>,
+    extra_inputs: Option<&std::collections::HashMap<String, String>>,
+) -> bool {
+    let mut config = config.clone();
+    pipeline_config::apply_agent_defaults(&mut config, settings);
+    crate::deps::run_providers(settings, &config, false, input_path, extra_inputs)
+        .iter()
+        .any(|provider| provider == "local")
+}
+
+/// Binds this device's API keys into settings captured earlier, as a queued
+/// re-run's or an automation's. Captured settings never hold keys, and a key
+/// belongs to the server it was saved for: when the local server's address
+/// changed since the capture, a saved local key is never sent to the old one.
+/// A Review that can call that server (`uses_local`) is refused; any other
+/// gets its other keys and no local key. Call this before anything, the
+/// dependency check included, contacts a server.
+pub(super) fn bind_device_credentials(
+    settings: &mut crate::settings::Settings,
+    device: &crate::settings::Settings,
+    uses_local: bool,
+) -> Result<(), LocalServerChanged> {
+    fn address(url: &str) -> &str {
+        url.trim().trim_end_matches('/')
+    }
+    let moved = !device.local_api_key.is_empty()
+        && address(&settings.local_base_url) != address(&device.local_base_url);
+    if moved && uses_local {
+        return Err(LocalServerChanged);
+    }
+    settings
+        .anthropic_api_key
+        .clone_from(&device.anthropic_api_key);
+    settings.openai_api_key.clone_from(&device.openai_api_key);
+    settings.google_api_key.clone_from(&device.google_api_key);
+    if moved {
+        settings.local_api_key.clear();
+    } else {
+        settings.local_api_key.clone_from(&device.local_api_key);
+    }
+    Ok(())
+}
+
 pub(super) async fn rerun_run_inner(
     app: &crate::emit::EventBus,
     parent_run_id: &str,
@@ -173,16 +237,13 @@ pub(super) async fn rerun_run_inner(
     } = plan;
     let device = crate::settings::load_persisted_required()
         .map_err(|e| format!("Cannot read Review credentials: {e}"))?;
-    if !device.local_api_key.is_empty()
-        && settings.local_base_url.trim_end_matches('/')
-            != device.local_base_url.trim_end_matches('/')
-    {
-        return Err("The local model endpoint changed after this Review was queued. Prepare the re-run again.".into());
-    }
-    settings.anthropic_api_key = device.anthropic_api_key;
-    settings.openai_api_key = device.openai_api_key;
-    settings.google_api_key = device.google_api_key;
-    settings.local_api_key = device.local_api_key;
+    // The re-run extracts nothing new, so no input path; with none the check
+    // counts any extraction the workflow could run.
+    let uses_local = uses_local_server(&settings, &workflow.document.config, None, None);
+    bind_device_credentials(&mut settings, &device, uses_local).map_err(|LocalServerChanged| {
+        "The local model endpoint changed after this Review was queued. Prepare the re-run again."
+            .to_string()
+    })?;
     // Store-wide recovery waits until no review is running, so a parent that
     // stopped since then may not have its report yet.
     let parent_recovery = crate::runs::recover_stopped_run(parent_run_id);
@@ -438,6 +499,7 @@ pub(super) async fn rerun_run_inner(
             quality_notes: orientation_notes.clone(),
             ..resumed_extraction.clone()
         };
+        let planning_start = std::time::Instant::now();
         let prepared = match orient::build_paper_orientation(
             app,
             &extraction,
@@ -453,6 +515,12 @@ pub(super) async fn rerun_run_inner(
         {
             Ok(prepared) => prepared,
             Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+                let usage = super::run::preparation::stopped_stage_usage(
+                    Vec::new(),
+                    "orienting",
+                    orientation_label,
+                    planning_start.elapsed(),
+                );
                 return super::run::preparation::finish(
                     app,
                     run_writer,
@@ -462,6 +530,7 @@ pub(super) async fn rerun_run_inner(
                     completion,
                     start.elapsed(),
                     &error,
+                    usage,
                 );
             }
             Err(error) => return Err(error),
@@ -796,6 +865,18 @@ mod plan_tests {
             before
         );
         std::fs::write(home.join("verified"), "").unwrap();
+    }
+
+    #[test]
+    fn plan_lists_every_stage_a_resumed_run_reuses_or_has_yet_to_reach() {
+        let stages = RerunPlan::fixture().stages();
+        let kinds = stages
+            .iter()
+            .map(|stage| stage.kind.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(kinds[..2], ["extracting", "orienting"]);
+        assert_eq!(kinds.last(), Some(&"done"));
+        assert!(kinds.len() > 3, "{kinds:?}");
     }
 
     #[test]

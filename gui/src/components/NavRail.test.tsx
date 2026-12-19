@@ -1,16 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLayoutEffect, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import NavRail, { NAV_RAIL_WIDTH } from "./NavRail";
-import {
-  NavRailSlotProvider,
-  useNavRailSlot,
-  type AutomationsRailReport,
-} from "./nav-rail/navRailSlot";
+import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import { queuedRun } from "../test/queuedRunFixture";
 import type { QueuedRun } from "../lib/reviewTypes";
+import { router } from "../lib/router";
+
+const index = vi.hoisted(() =>
+  vi.fn(async () => ({ items: [] as unknown[], nextCursor: null })),
+);
+vi.mock("../lib/workbench/conversationClient", () => ({
+  conversationClient: { index },
+}));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+const unfiledRow = {
+  session: {
+    id: "loose",
+    workspaceId: null,
+    title: "Loose idea",
+    archivedAt: null,
+    updatedAt: "2026-12-01T10:00:00Z",
+  },
+  projectName: null,
+};
 
 // Times relative to now so the rail's relative labels are stable.
 function run(
@@ -33,7 +57,6 @@ function railProps(
 ): ComponentProps<typeof NavRail> {
   return {
     activePage: "home",
-    hasCurrentRun: false,
     dependenciesReady: true,
     dependenciesLoading: false,
     width: NAV_RAIL_WIDTH.default,
@@ -109,11 +132,11 @@ describe("NavRail", () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(["Projects", "Reviews", "Automations"])(
+  it.each(["Projects", "Reviews"])(
     "toggles %s without leaving the current page",
     async (name) => {
       const user = userEvent.setup();
-      const props = renderRail({ onOpenAutomationView: vi.fn() });
+      const props = renderRail();
       const toggle = screen.getByRole("button", { name, expanded: false });
 
       await user.click(toggle);
@@ -124,7 +147,6 @@ describe("NavRail", () => {
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByRole("group", { name })).toBeNull();
       expect(props.onNavigate).not.toHaveBeenCalled();
-      expect(props.onOpenAutomationView).not.toHaveBeenCalled();
       expect(props.onNewRun).not.toHaveBeenCalled();
     },
   );
@@ -158,44 +180,108 @@ describe("NavRail", () => {
 
     await expand(user, "Reviews");
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
-    await user.click(reviews.getByRole("button", { name: "History" }));
+    // New review leads the places; it opens the same page as New → New review.
+    expect(
+      reviews.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["New review", "Review history", "Collections", "Designer"]);
+    await user.click(reviews.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("history");
+    await user.click(reviews.getByRole("button", { name: "Collections" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("projects");
     await user.click(reviews.getByRole("button", { name: "Designer" }));
-    expect(props.onNavigate).toHaveBeenCalledWith("pipeline");
+    expect(props.onNavigate).toHaveBeenLastCalledWith("pipeline");
+    expect(props.onNewRun).not.toHaveBeenCalled();
     await user.click(reviews.getByRole("button", { name: "New review" }));
     expect(props.onNewRun).toHaveBeenCalledOnce();
-    // Collections live inside history and project Reviews, not the rail.
-    expect(
-      reviews.queryByRole("button", { name: "Review collections" }),
-    ).not.toBeInTheDocument();
   });
 
-  it("opens each Automations tab and starts a new automation", async () => {
+  it("marks New review only while its setup page is open", () => {
+    const { rerender } = render(
+      <NavRail {...railProps({ activePage: "main", newReviewOpen: true })} />,
+    );
+    expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    // A review on screen is not New review, though both use the same page.
+    rerender(
+      <NavRail {...railProps({ activePage: "main", activeRunKey: "run-1" })} />,
+    );
+    expect(
+      screen.getByRole("button", { name: "New review" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("opens Automations from one row that carries its update badge", async () => {
     const user = userEvent.setup();
     const onNewAutomation = vi.fn();
-    const onOpenAutomationView = vi.fn();
-    renderRail({ onNewAutomation, onOpenAutomationView });
+    const props = renderRail({ onNewAutomation, tasksAttention: true });
 
-    await expand(user, "Automations");
-    const automations = within(
-      screen.getByRole("group", { name: "Automations" }),
-    );
-    await user.click(
-      automations.getByRole("button", { name: "New automation" }),
-    );
-    expect(onNewAutomation).toHaveBeenCalledOnce();
-    for (const [name, view] of [
-      ["Active", "active"],
-      ["Scheduled", "scheduled"],
-      ["History", "history"],
-    ] as const) {
-      await user.click(automations.getByRole("button", { name }));
-      expect(onOpenAutomationView).toHaveBeenLastCalledWith(view);
-    }
+    const automations = screen.getByRole("button", { name: /^Automations/ });
+    expect(automations).not.toHaveAttribute("aria-expanded");
+    expect(screen.getByLabelText("Automation update")).toBeVisible();
+    await user.click(automations);
+    expect(props.onNavigate).toHaveBeenCalledWith("tasks");
+    expect(screen.queryByRole("group", { name: "Automations" })).toBeNull();
+    for (const name of ["Active", "Scheduled", "History", "New automation"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "New" }));
     await user.click(screen.getByRole("menuitem", { name: /^New automation/ }));
-    expect(onNewAutomation).toHaveBeenCalledTimes(2);
+    expect(onNewAutomation).toHaveBeenCalledOnce();
+  });
+
+  it("marks Automations as the page on every tab", () => {
+    renderRail({ activePage: "tasks" });
+    expect(
+      screen.getByRole("button", { name: /^Automations/ }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the name Reviews inside a project", () => {
+    render(
+      <NavRailSlotProvider>
+        <NavRail {...railProps({ activePage: "workspace" })} />
+        <ProjectReporter />
+      </NavRailSlotProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: /^Reviews/, expanded: false }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /All reviews/ })).toBeNull();
+  });
+
+  it("lists Batch reviews under Reviews while a batch runs", async () => {
+    const user = userEvent.setup();
+    const props = renderRail({ batchActive: true });
+    await expand(user, "Reviews");
+    const reviews = within(screen.getByRole("group", { name: "Reviews" }));
+    await user.click(reviews.getByRole("button", { name: "Batch reviews" }));
+    expect(props.onNavigate).toHaveBeenCalledWith("batch");
+  });
+
+  it("files the Activity page under Dashboard", () => {
+    renderRail({ activePage: "activity" });
+    const dashboard = screen.getByRole("button", { name: "Dashboard" });
+    expect(dashboard).toHaveAttribute("data-active", "true");
+    expect(dashboard).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getByRole("button", { name: /^Activity/ }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows each shortcut in its tooltip", async () => {
+    const user = userEvent.setup();
+    renderRail({ onSearch: vi.fn() });
+    await user.hover(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Search (Ctrl+K)",
+    );
+    await user.unhover(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByRole("button", { name: "New" }));
+    expect(
+      screen.getByRole("menuitem", { name: /^New conversation/ }),
+    ).toHaveTextContent("Ctrl+N");
   });
 
   it("starts each kind of work from one menu", async () => {
@@ -244,7 +330,9 @@ describe("NavRail", () => {
     expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
     rerender(<NavRail {...railProps({ activePage: "history" })} />);
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "History" })).toBeVisible(),
+      expect(
+        screen.getByRole("button", { name: "Review history" }),
+      ).toBeVisible(),
     );
   });
 
@@ -288,10 +376,10 @@ describe("NavRail", () => {
     await expand(user, "Projects");
     await user.click(screen.getByRole("button", { name: "Monetary policy" }));
     expect(onOpenProject).toHaveBeenCalledWith("monetary");
-    expect(screen.getByRole("button", { name: /Trade paper/ })).toHaveAttribute(
-      "title",
-      "Trade paper · Folder unavailable",
-    );
+    // The badge names the problem; the row repeats nothing in a tooltip.
+    expect(
+      screen.getByRole("button", { name: /Trade paper/ }),
+    ).not.toHaveAttribute("title");
     expect(screen.getByLabelText("Folder unavailable")).toBeVisible();
   });
 
@@ -309,24 +397,26 @@ describe("NavRail", () => {
     expect(screen.getByLabelText("needs attention")).toBeVisible();
   });
 
-  it("marks gallery and batch as parts of their review destinations", () => {
-    const { unmount } = render(
-      <NavRail {...railProps({ activePage: "gallery" })} />,
-    );
-    expect(screen.getByRole("button", { name: "Designer" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    unmount();
-
-    render(<NavRail {...railProps({ activePage: "batch" })} />);
-    expect(screen.getByRole("button", { name: "History" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(
-      screen.queryByRole("button", { name: /Current batch/ }),
-    ).not.toBeInTheDocument();
+  it("marks each review page as its own place", () => {
+    for (const [page, row] of [
+      ["gallery", "Designer"],
+      ["pipeline", "Designer"],
+      ["batch", "Batch reviews"],
+      ["projects", "Collections"],
+      ["history", "Review history"],
+    ] as const) {
+      const { unmount } = render(
+        <NavRail {...railProps({ activePage: page })} />,
+      );
+      const reviews = within(screen.getByRole("group", { name: "Reviews" }));
+      expect(
+        reviews
+          .getAllByRole("button")
+          .filter((button) => button.getAttribute("aria-current") === "page")
+          .map((button) => button.textContent),
+      ).toEqual([row]);
+      unmount();
+    }
   });
 
   it("lists every queued, running, and finished review in Activity", async () => {
@@ -343,7 +433,6 @@ describe("NavRail", () => {
     ];
     renderRail({
       activePage: "main",
-      hasCurrentRun: true,
       runs,
       runLimit: 1,
       activeRunKey: "active",
@@ -353,7 +442,7 @@ describe("NavRail", () => {
       onDismissRuns,
     });
 
-    const activity = screen.getByRole("button", { name: /^All activity/ });
+    const activity = screen.getByRole("button", { name: /^Activity/ });
     expect(activity).toHaveTextContent("3 updates");
     await user.click(activity);
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -367,10 +456,12 @@ describe("NavRail", () => {
     const rows = list.getAllByRole("listitem");
     // Running first, then queued, then finished.
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^active\.pdfReviewing · 2:0\d/),
+      expect.stringMatching(
+        /^active\.pdfRunning · Independent reviewers · 2:0\d/,
+      ),
       "waiting.pdfQueued · next",
       expect.stringMatching(
-        /^finished\.pdfReport ready · just now · not opened yet/,
+        /^finished\.pdfFinished · just now · not opened yet/,
       ),
       "broken.pdfFailed",
     ]);
@@ -380,7 +471,7 @@ describe("NavRail", () => {
     );
 
     await user.click(
-      list.getByRole("button", { name: "Cancel review of active.pdf" }),
+      list.getByRole("button", { name: "Stop review of active.pdf" }),
     );
     expect(onCancelRun).toHaveBeenCalledWith(runs[2]);
     await user.click(
@@ -396,7 +487,7 @@ describe("NavRail", () => {
 
     await user.click(list.getByRole("button", { name: /^finished\.pdf/ }));
     expect(onOpenRun).toHaveBeenCalledWith("finished");
-    expect(screen.queryByRole("dialog", { name: "All activity" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull();
   });
 
   it("collects conversation and automation attention in Activity", async () => {
@@ -412,7 +503,7 @@ describe("NavRail", () => {
       onActivity,
     });
     const open = () =>
-      user.click(screen.getByRole("button", { name: /^All activity/ }));
+      user.click(screen.getByRole("button", { name: /^Activity/ }));
 
     await open();
     await user.click(
@@ -432,20 +523,43 @@ describe("NavRail", () => {
   it("says so when nothing is running", async () => {
     const user = userEvent.setup();
     renderRail({ onOpenRun: vi.fn() });
-    await user.click(screen.getByRole("button", { name: "All activity" }));
+    await user.click(screen.getByRole("button", { name: "Activity" }));
     expect(screen.getByText("Nothing is running.")).toBeVisible();
     expect(
       screen.queryByRole("list", { name: /Reviews in progress/ }),
     ).toBeNull();
   });
 
-  it("shows a setup row only when the system needs something", async () => {
+  it("names the system state in words in the footer row", async () => {
     const user = userEvent.setup();
     const props = renderRail({ dependenciesReady: false });
 
-    await user.click(screen.getByRole("button", { name: "Setup needed" }));
+    const pill = screen.getByRole("button", { name: "Setup needed" });
+    expect(pill).toHaveTextContent("Setup needed");
+    expect(pill).toHaveAttribute("data-tone", "attention");
+    await user.click(pill);
     expect(props.onDependencies).toHaveBeenCalledOnce();
-    expect(screen.getByText("See what is missing")).toBeVisible();
+    // Settings and Help share the row as icon buttons.
+    const row = pill.closest(".nav-preferences")!;
+    expect(
+      within(row as HTMLElement)
+        .getAllByRole("button")
+        .map(
+          (button) => button.getAttribute("aria-label") ?? button.textContent,
+        ),
+    ).toEqual(["Settings", "Help", "Setup needed"]);
+  });
+
+  it("shows a row's full name as a tooltip only when the name is cut off", () => {
+    renderRail({ activePage: "history" });
+    const row = screen.getByRole("button", { name: "Review history" });
+    const label = row.querySelector(".nav-row-label")!;
+    fireEvent.pointerEnter(row);
+    expect(row).not.toHaveAttribute("title");
+    Object.defineProperty(label, "scrollWidth", { value: 200 });
+    Object.defineProperty(label, "clientWidth", { value: 100 });
+    fireEvent.pointerEnter(row);
+    expect(row).toHaveAttribute("title", "Review history");
   });
 
   it("exposes an adjustable primary-navigation divider", async () => {
@@ -472,8 +586,11 @@ describe("NavRail", () => {
     await user.click(screen.getByRole("button", { name: "Reviews" }));
     const flyout = within(screen.getByRole("dialog", { name: "Reviews" }));
     expect(flyout.queryByRole("button", { name: "Open" })).toBeNull();
+    expect(
+      flyout.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["New review", "Review history", "Collections", "Designer"]);
     expect(props.onNavigate).toHaveBeenCalledOnce();
-    await user.click(flyout.getByRole("button", { name: "History" }));
+    await user.click(flyout.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenCalledWith("history");
     expect(screen.queryByRole("dialog", { name: "Reviews" })).toBeNull();
 
@@ -486,10 +603,6 @@ describe("NavRail", () => {
     expect(screen.queryByRole("dialog", { name: "Reviews" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Automations" }));
-    const automations = within(
-      screen.getByRole("dialog", { name: "Automations" }),
-    );
-    await user.click(automations.getByRole("button", { name: "Scheduled" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("tasks");
     expect(screen.queryByRole("dialog", { name: "Automations" })).toBeNull();
 
@@ -505,43 +618,19 @@ describe("NavRail", () => {
   });
 });
 
-describe("Automations in the sidebar", () => {
-  function Reporter({ report }: { report: AutomationsRailReport }) {
-    const setAutomations = useNavRailSlot()?.setAutomations;
-    useLayoutEffect(() => {
-      setAutomations?.(report);
-      return () => setAutomations?.(null);
-    }, [setAutomations, report]);
-    return null;
-  }
-  const renderAutomations = (report: AutomationsRailReport) =>
-    render(
-      <NavRailSlotProvider>
-        <NavRail {...railProps({ activePage: "tasks" })} />
-        <Reporter report={report} />
-      </NavRailSlotProvider>,
-    );
-  const marked = () =>
-    within(screen.getByRole("group", { name: "Automations" }))
-      .getAllByRole("button")
-      .filter((button) => button.getAttribute("aria-current") === "page")
-      .map((button) => button.textContent);
-
-  it("marks the open tab, or New automation during setup", () => {
-    const { rerender } = renderAutomations({
-      view: "scheduled",
-      creating: false,
+function ProjectReporter() {
+  const setWorkspace = useNavRailSlot()?.setWorkspace;
+  useLayoutEffect(() => {
+    setWorkspace?.({
+      projectId: "monetary",
+      projectName: "Monetary policy",
+      newConversation: vi.fn(),
+      openView: vi.fn(),
     });
-    expect(marked()).toEqual(["Scheduled"]);
-    rerender(
-      <NavRailSlotProvider>
-        <NavRail {...railProps({ activePage: "tasks" })} />
-        <Reporter report={{ view: "scheduled", creating: true }} />
-      </NavRailSlotProvider>,
-    );
-    expect(marked()).toEqual(["New automation"]);
-  });
-});
+    return () => setWorkspace?.(null);
+  }, [setWorkspace]);
+  return null;
+}
 
 describe("Workspace navigation in the sidebar", () => {
   function Reporter({ projectId }: { projectId: string | null }) {
@@ -596,5 +685,80 @@ describe("Workspace navigation in the sidebar", () => {
       await conversations.findByRole("button", { name: "Project tree" }),
     ).toBeVisible();
     expect(screen.queryByRole("group", { name: "Conversations" })).toBeNull();
+  });
+});
+
+describe("Unfiled conversations in the sidebar", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    router.init({ page: "home" });
+    router.setGuard(null);
+    index.mockResolvedValue({ items: [unfiledRow], nextCursor: null });
+  });
+
+  it("appears under Projects only when some conversation has no project", async () => {
+    index.mockResolvedValue({ items: [], nextCursor: null });
+    const user = userEvent.setup();
+    renderRail();
+    await expand(user, "Projects");
+    await waitFor(() => expect(index).toHaveBeenCalled());
+    await act(async () => {
+      await index.mock.results.at(-1)?.value;
+    });
+    expect(
+      screen.queryByRole("button", { name: "Unfiled conversations" }),
+    ).toBeNull();
+  });
+
+  it("opens their list on Projects and marks it there", async () => {
+    const user = userEvent.setup();
+    const props = railProps();
+    const view = render(<NavRail {...props} />);
+    await expand(user, "Projects");
+    await user.click(
+      await screen.findByRole("button", { name: "Unfiled conversations" }),
+    );
+    expect(router.route).toEqual({
+      page: "project-index",
+      conversations: "unfiled",
+    });
+
+    view.rerender(<NavRail {...props} activePage="project-index" />);
+    expect(
+      screen.getByRole("button", { name: "Unfiled conversations" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("button", { name: "All projects" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("leaves the place out while the sidebar already lists them", async () => {
+    function Report({ projectId }: { projectId: string | null }) {
+      const setWorkspace = useNavRailSlot()?.setWorkspace;
+      useLayoutEffect(() => {
+        setWorkspace?.({
+          projectId,
+          projectName: projectId ? "Monetary policy" : null,
+          newConversation: vi.fn(),
+          openView: vi.fn(),
+        });
+      }, [setWorkspace, projectId]);
+      return null;
+    }
+    const shell = (projectId: string | null) => (
+      <NavRailSlotProvider>
+        <NavRail {...railProps({ activePage: "workspace" })} />
+        <Report projectId={projectId} />
+      </NavRailSlotProvider>
+    );
+    const view = render(shell("monetary"));
+    expect(
+      await screen.findByRole("button", { name: "Unfiled conversations" }),
+    ).toBeVisible();
+    // An unfiled conversation is open, so its list is already in the sidebar.
+    view.rerender(shell(null));
+    expect(
+      screen.queryByRole("button", { name: "Unfiled conversations" }),
+    ).toBeNull();
   });
 });

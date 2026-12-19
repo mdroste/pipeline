@@ -41,3 +41,20 @@ it("sends an automation's approval to its conversation, where it can be answered
   fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
   expect(onOpen).toHaveBeenCalledOnce();
 });
+
+it("keeps plain waiting neutral and marks an approval as a warning", () => {
+  const notice = (waiting: number) => {
+    const { getByRole, unmount } = render(
+      <WorkspaceBackgroundTurnNotice
+        title="Tariff paper"
+        waiting={waiting}
+        onOpen={vi.fn()}
+      />,
+    );
+    const className = getByRole("status").className;
+    unmount();
+    return className;
+  };
+  expect(notice(0)).toContain("ui-notice--info");
+  expect(notice(1)).toContain("ui-notice--warning");
+});

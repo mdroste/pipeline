@@ -135,9 +135,11 @@ export function stepActivity(
   return { lines, calls, usage: total };
 }
 
-/** Response snapshots and request summaries say nothing new about progress. */
+/** Request summaries say nothing new about progress. Response snapshots do:
+ *  their line says the call is writing, has answered or has failed, and a
+ *  call that only streams text (a Codex turn without tools) has no other. */
 function isProgressLine(entry: LogEntry): boolean {
-  return !entry.response && !entry.request && entry.line.trim().length > 0;
+  return !entry.request && entry.line.trim().length > 0;
 }
 
 /** The newest progress line for each pass and each stage, for the Now view. */

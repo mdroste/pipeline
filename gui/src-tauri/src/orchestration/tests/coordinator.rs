@@ -788,3 +788,142 @@ async fn a_coordinator_that_is_stopping_dispatches_nothing() {
     m.tick().await.unwrap();
     assert!(!m.store.get(&run.id).unwrap().progress.receipts.is_empty());
 }
+
+/// A run with every step of `c` dispatched and running. Notices are saved
+/// rather than raised, so a test can count them.
+async fn all_running(m: &Arc<Coordinator>, c: Chain) -> (TaskRun, Vec<String>) {
+    m.listening.store(false, Ordering::Release);
+    let mut run = m
+        .store
+        .create("running", c, Scope::default(), json!({}), now(), true)
+        .unwrap();
+    let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &run.inputs) else {
+        panic!()
+    };
+    for step in &ready {
+        done(&mut run.progress, step, json!({}));
+        run.progress.receipts.get_mut(&step.address).unwrap().state = "running".into();
+    }
+    run.state = "running".into();
+    m.save(&mut run, "fixture", "fixture").await.unwrap();
+    let addresses = ready.into_iter().map(|step| step.address).collect();
+    (run, addresses)
+}
+
+#[tokio::test]
+async fn a_failed_branch_keeps_its_reason_when_its_stopped_sibling_ends() {
+    let (_temp, m) = coordinator_fixture();
+    let c = chain(vec![step(
+        "parallel",
+        Action::Parallel {
+            branches: vec![vec![delay("review")], vec![delay("ask")]],
+        },
+    )]);
+    let (run, addresses) = all_running(&m, c).await;
+    let failure = "The Review could not read the document";
+    m.complete(
+        &run.id,
+        &addresses[0],
+        Ok(json!({"state":"failed","reviewRunId":"review-run","error":failure})),
+    )
+    .await
+    .unwrap();
+    let notices = m.store.take_notices().unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].payload["reason"], failure);
+    // The failure stopped the other branch, whose turn ends as interrupted.
+    let stopped = "Task stopped; the conversation turn was interrupted";
+    m.complete(&run.id, &addresses[1], Err(stopped.into()))
+        .await
+        .unwrap();
+    let run = m.store.get(&run.id).unwrap();
+    assert_eq!(run.state, "attention");
+    assert_eq!(run.reason.as_deref(), Some(failure));
+    assert_eq!(
+        run.progress.receipts[&addresses[1]].error.as_deref(),
+        Some(stopped)
+    );
+    assert!(m.store.take_notices().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_step_stopped_by_quitting_says_pipeline_quit() {
+    let (_temp, m) = coordinator_fixture();
+    let (run, addresses) = all_running(&m, chain(vec![delay("ask")])).await;
+    m.stopping.store(true, Ordering::Release);
+    let stopped = "Task stopped; the conversation turn was interrupted";
+    m.complete(&run.id, &addresses[0], Err(stopped.into()))
+        .await
+        .unwrap();
+    let run = m.store.get(&run.id).unwrap();
+    assert_eq!(run.state, "attention");
+    assert_eq!(
+        run.reason.as_deref(),
+        Some(crate::orchestration::completion::QUIT_DURING_STEP)
+    );
+    assert_eq!(
+        run.progress.receipts[&addresses[0]].error.as_deref(),
+        Some(stopped)
+    );
+    // The notice waits for the next launch and says why.
+    let notices = m.store.take_notices().unwrap();
+    assert_eq!(
+        notices[0].payload["reason"],
+        crate::orchestration::completion::QUIT_DURING_STEP
+    );
+}
+
+/// A run set for a time gets its whole deadline from when it starts, whether
+/// it is approved late or Pipeline was closed when it was due. Runs started
+/// now and runs that have begun keep theirs.
+#[tokio::test]
+async fn a_run_set_for_a_time_that_starts_late_gets_its_whole_deadline() {
+    let (_temp, m) = coordinator_fixture();
+    let hours = Limits::default().deadline_hours as i64 * 3600;
+    // Its deadline, counted from the planned time, passed an hour ago.
+    let planned = now() - hours - 3600;
+    let create = |operation: &str, trigger: Trigger, steps: Vec<Step>, approved: bool| {
+        m.store
+            .create(
+                operation,
+                chain(steps),
+                Scope::default(),
+                json!({"__trigger": trigger}),
+                planned,
+                approved,
+            )
+            .unwrap()
+    };
+    let once = Trigger::Once { at: planned };
+
+    let draft = create("approved-late", once.clone(), vec![delay("wait")], false);
+    assert_eq!(draft.deadline_at, planned + hours);
+    let started = commands::control(&m, draft.id.clone(), draft.revision, "start".into())
+        .await
+        .unwrap();
+    assert!(started.deadline_at >= now() + hours - 5);
+
+    let queued = create("closed-when-due", once.clone(), vec![delay("wait")], true);
+    let mut begun = create("begun", once, vec![delay("first"), delay("second")], true);
+    let Advance::Ready(ready) = state::advance(&begun.chain, &mut begun.progress, &begun.inputs)
+    else {
+        panic!()
+    };
+    done(&mut begun.progress, &ready[0], json!({}));
+    m.store.save(&mut begun, "fixture", "fixture").unwrap();
+    let now_run = create("started-now", Trigger::Now, vec![delay("wait")], true);
+    m.tick().await.unwrap();
+
+    let ran = m.store.get(&queued.id).unwrap();
+    assert_eq!(ran.progress.receipts["wait"].state, "timer");
+    assert!(ran.deadline_at >= now() + hours - 5);
+    let moved = ran.deadline_at;
+    m.tick().await.unwrap();
+    assert_eq!(m.store.get(&queued.id).unwrap().deadline_at, moved);
+    for kept in [begun.id, now_run.id] {
+        let run = m.store.get(&kept).unwrap();
+        assert_eq!(run.state, "attention");
+        assert_eq!(run.reason.as_deref(), Some("Task deadline reached"));
+        assert_eq!(run.deadline_at, planned + hours);
+    }
+}

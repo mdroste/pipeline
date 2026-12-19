@@ -1,5 +1,6 @@
 /** OAuth stays native. Only the browser prompt and a temporary list of
  * choices enter the view. Cancel pending flows when leaving this editor. */
+import Notice from "../../ui/Notice";
 import { useEffect, useRef, useState } from "react";
 import {
   dashboardClient,
@@ -61,7 +62,7 @@ export default function AccountPicker({
   }
   function browse(url: string) {
     void open(url).catch(() =>
-      setError("Could not open your browser. Try again."),
+      setError("Couldn't open your browser. Choose Retry to try once more."),
     );
   }
   async function start(login: Login) {
@@ -80,7 +81,11 @@ export default function AccountPicker({
       setError("");
     } catch (e) {
       if (active.current === attempt)
-        setError(typeof e === "string" ? e : "Could not sign in. Try again.");
+        setError(
+          typeof e === "string"
+            ? e
+            : "Couldn't sign in. Choose Retry to try once more.",
+        );
     } finally {
       if (active.current === attempt) {
         setPending(false);
@@ -269,9 +274,9 @@ export default function AccountPicker({
         </>
       )}
       {error && (
-        <p className="dash-error" role="alert">
+        <Notice tone="error" role="alert">
           {error}
-        </p>
+        </Notice>
       )}
     </div>
   );

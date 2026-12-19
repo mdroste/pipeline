@@ -12,7 +12,9 @@ import type {
   ExecutionProfile,
   ResearchExecution,
 } from "../../lib/workbench/executionTypes";
-import { ErrorNotice, useAction } from "./shared";
+import ReportIssueLink from "../ReportIssueLink";
+import { Button, Notice } from "../../ui";
+import { useAction, useRevealOnError } from "./shared";
 
 export default function ManuscriptBuildReview({
   profile,
@@ -23,6 +25,7 @@ export default function ManuscriptBuildReview({
 }) {
   const [preview, setPreview] = useState<HostExecutionPreview | null>(null);
   const { error, busy, run } = useAction();
+  const errorRef = useRevealOnError(error);
   const request = useRef(0);
   const review = () =>
     run(async () => {
@@ -42,7 +45,12 @@ export default function ManuscriptBuildReview({
   }, [profile.id, profile.revision]);
   return (
     <div className="manuscript-build-review">
-      <ErrorNotice error={error} />
+      {error && (
+        <Notice ref={errorRef} tone="error" role="alert">
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
       {preview ? (
         <>
           <CommandReview
@@ -51,8 +59,9 @@ export default function ManuscriptBuildReview({
             timeout={profile.timeoutSeconds}
           />
           <div className="flex items-center gap-2">
-            <button
-              className="file-action primary"
+            <Button
+              size="sm"
+              variant="primary"
               disabled={busy}
               onClick={() =>
                 void run(async () => {
@@ -74,24 +83,16 @@ export default function ManuscriptBuildReview({
               }
             >
               {busy ? "Starting…" : "Authorize and build"}
-            </button>
-            <button
-              className="file-action"
-              disabled={busy}
-              onClick={() => void review()}
-            >
+            </Button>
+            <Button size="sm" disabled={busy} onClick={() => void review()}>
               Refresh
-            </button>
+            </Button>
           </div>
         </>
       ) : (
-        <button
-          className="file-action"
-          disabled={busy}
-          onClick={() => void review()}
-        >
+        <Button size="sm" disabled={busy} onClick={() => void review()}>
           {busy ? "Preparing build…" : "Review build"}
-        </button>
+        </Button>
       )}
     </div>
   );

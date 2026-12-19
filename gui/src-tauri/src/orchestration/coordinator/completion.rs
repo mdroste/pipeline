@@ -1,10 +1,31 @@
 //! Saved transitions and completion adoption; distinct from restart recovery.
+//!
+//! A run that asks for attention stops its other steps, such as the other
+//! branches of **Side by side**, and the run deadline and quitting Pipeline stop
+//! every step. A step that ends after the run already asks for attention keeps
+//! its own error on its receipt; the run keeps the reason it already gave, and
+//! the researcher is not told a second time.
 use super::store::{now, Result, TaskRun};
 use super::{adapters, discovery, missions, state, Coordinator};
 use serde_json::Value;
 
+/// Why a run stopped when Pipeline quit while one of its steps was running.
+pub(crate) const QUIT_DURING_STEP: &str = "Pipeline quit while this step was running.";
+
 impl Coordinator {
     pub(crate) async fn save(&self, run: &mut TaskRun, kind: &str, detail: &str) -> Result<()> {
+        self.save_announcing(run, kind, detail, true).await
+    }
+
+    /// Saves a transition and, when `announce` allows it, tells the researcher
+    /// about a run that finished or needs them.
+    async fn save_announcing(
+        &self,
+        run: &mut TaskRun,
+        kind: &str,
+        detail: &str,
+        announce: bool,
+    ) -> Result<()> {
         if matches!(run.state.as_str(), "running" | "waiting" | "queued") {
             run.due_at = run.progress.next_wake(run.due_at);
         }
@@ -83,7 +104,8 @@ impl Coordinator {
         self.notify();
         let needs_input =
             kind == "stepStarted" && run.progress.receipts.values().any(|r| r.state == "input");
-        if !mission_owned
+        if announce
+            && !mission_owned
             && (matches!(kind, "finished" | "attention" | "deadline" | "budget")
                 || run.state == "attention"
                 || needs_input)
@@ -159,7 +181,16 @@ impl Coordinator {
         if previous.state != "running" || operation.is_some_and(|op| op != previous.operation) {
             return Ok(());
         }
+        // A run that already asks for attention keeps its reason, and the
+        // researcher has been told: the coordinator stopped this step because
+        // of it, or the step ended meanwhile.
+        let announce = run.state != "attention";
+        let quitting = self.stopping.load(std::sync::atomic::Ordering::Acquire);
         let mut not_submitted = false;
+        // Why this step ended, when lookup then finds its turn interrupted with
+        // no reason of its own, as a turn this step stopped records, or when
+        // Pipeline is quitting. The receipt still records the turn's ending.
+        let mut stopped_turn = None;
         if result.as_ref().is_err_and(|e| {
             !e.starts_with("task_busy:") && e != super::scheduler::TIME_LIMIT_REACHED
         }) {
@@ -178,6 +209,11 @@ impl Coordinator {
                                 .join("result.json"),
                             &v,
                         )?;
+                        if v["state"] == "interrupted"
+                            && (quitting || v["error"].as_str().is_none())
+                        {
+                            stopped_turn = result.as_ref().err().cloned();
+                        }
                         result = Ok(v);
                     }
                     Ok(Outcome::NotSubmitted) => not_submitted = true,
@@ -201,20 +237,27 @@ impl Coordinator {
         receipt.finished_at = Some(now());
         match result {
             Ok(value) if adapters::terminal_failure(&value) => {
-                let message = adapters::failure_message(&value);
+                // As for a step that ended with an error, the run says when
+                // Pipeline quit; the receipt keeps the step's own reason.
+                let reason = match &stopped_turn {
+                    Some(_) if quitting => QUIT_DURING_STEP.to_string(),
+                    Some(stopped) => stopped.clone(),
+                    None => adapters::failure_message(&value),
+                };
                 receipt.state = "failed".into();
                 receipt.output = Some(adapters::output_preview(&value));
-                receipt.error = Some(message.clone());
+                receipt.error = Some(stopped_turn.unwrap_or_else(|| reason.clone()));
                 // This run's own turn moved the conversation past the recorded
                 // cursor, so a Retry starts from where that turn left it.
                 if let Some(cursor) = value.get("cursor").and_then(Value::as_str) {
                     run.scope.session_cursor = Some(cursor.into());
                 }
-                if !["cancelled", "cancelling"].contains(&run.state.as_str()) {
+                if announce && !["cancelled", "cancelling"].contains(&run.state.as_str()) {
                     run.state = "attention".into();
-                    run.reason = Some(message.clone());
+                    run.reason = Some(reason.clone());
                 }
-                self.save(&mut run, "attention", &message).await?;
+                self.save_announcing(&mut run, "attention", &reason, announce)
+                    .await?;
             }
             Ok(value) => {
                 receipt.state = "completed".into();
@@ -232,7 +275,7 @@ impl Coordinator {
                     run.reason = None;
                     run.due_at = Some(now());
                 }
-                self.save(&mut run, "stepCompleted", "Action completed")
+                self.save_announcing(&mut run, "stepCompleted", "Action completed", announce)
                     .await?;
             }
             Err(message) if message.starts_with("task_busy:") => {
@@ -256,16 +299,24 @@ impl Coordinator {
                     run.due_at = Some(now() + 2);
                     run.reason = Some("Waiting for an execution slot".into());
                 }
-                self.save(&mut run, "retry", &detail).await?;
+                self.save_announcing(&mut run, "retry", &detail, announce)
+                    .await?;
             }
             Err(message) => {
                 receipt.state = if not_submitted { "failed" } else { "unknown" }.into();
                 receipt.error = Some(message.clone());
-                if run.state != "cancelled" && run.state != "cancelling" {
+                // The step's stop reads as yours unless the run says Pipeline quit.
+                let reason = if quitting {
+                    QUIT_DURING_STEP.to_string()
+                } else {
+                    message
+                };
+                if announce && run.state != "cancelled" && run.state != "cancelling" {
                     run.state = "attention".into();
-                    run.reason = Some(message.clone());
+                    run.reason = Some(reason.clone());
                 }
-                self.save(&mut run, "attention", &message).await?;
+                self.save_announcing(&mut run, "attention", &reason, announce)
+                    .await?;
             }
         }
         if run.state == "cancelling"

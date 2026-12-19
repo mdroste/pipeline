@@ -10,6 +10,8 @@ import {
 import { discoverOutputs } from "../../lib/projectRoots";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
 import BulkOutputLocks, { type BulkLockRow } from "./BulkOutputLocks";
 
 export interface DocumentLockReview {
@@ -84,7 +86,7 @@ export default function DocumentBulkOutputLocks({
         setResult({
           rows,
           notice: scan.partial
-            ? "Some files could not be inspected. Only the listed paths will be locked."
+            ? "Some files couldn't be read. Only the listed paths will be locked."
             : undefined,
         });
       })
@@ -93,7 +95,7 @@ export default function DocumentBulkOutputLocks({
           setResult({
             rows: review.rows,
             notice:
-              "Could not check for paired files. Only the listed paths will be locked. " +
+              "Couldn't check for paired files. Only the listed paths will be locked. " +
               workbenchErrorMessage(error),
           });
       });
@@ -118,19 +120,23 @@ export default function DocumentBulkOutputLocks({
             </p>
           )}
           {result?.notice && (
-            <p role="status" className="text-xs text-ink-muted">
-              {result.notice}{" "}
-              <button
-                type="button"
-                className="underline"
-                onClick={() => {
-                  setResult(null);
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                Retry lookup
-              </button>
-            </p>
+            <Notice
+              tone="warning"
+              role="status"
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setResult(null);
+                    setAttempt((n) => n + 1);
+                  }}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              {result.notice}
+            </Notice>
           )}
         </>
       }

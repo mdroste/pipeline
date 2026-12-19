@@ -2,7 +2,7 @@ import type { ProjectHome } from "../../lib/projectClient";
 import type { Workspace } from "../../lib/workbench/sessionTypes";
 import type { OverviewAction } from "../../lib/project-overview/types";
 import { documentTypeLabel } from "../../lib/documentTypes";
-import { projectDate } from "../../lib/projectIndex";
+import { dateTimeLabel } from "../../lib/time";
 import {
   workingDocuments,
   workingSourceResolver,
@@ -14,32 +14,28 @@ import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
-import DocumentMenuItems from "./DocumentMenuItems";
+import DocumentMenuItems, {
+  type DocumentMenuActions,
+} from "./DocumentMenuItems";
 
-export default function OverviewWorkingSet({
+/** The actions on a document card or menu: read, edit and compare it, copy
+ * its name or path, and show its source file. */
+export function useDocumentCommands({
   data,
   workspace,
   onAction,
   onError,
   sourceOf = workingSourceResolver(data, workspace?.root),
-  items,
-  status,
-  shelf = false,
 }: {
-  items?: PaperWithRevision[];
-  status?: ReactNode;
-  shelf?: boolean;
-  sourceOf?: ReturnType<typeof workingSourceResolver>;
   data: ProjectHome;
   workspace: Workspace | null;
   onAction: (action: OverviewAction) => void;
-  /** Reports a failed Show in folder or Open externally. */
   onError?: (cause: unknown) => void;
+  sourceOf?: ReturnType<typeof workingSourceResolver>;
 }) {
   const { embeddedDialogs } = useProjectEnvironment();
-  const menu = useContextMenu<PaperWithRevision>();
   // The buttons on each card, plus copying and the source file's folder.
-  const actions = (document: PaperWithRevision) => {
+  return (document: PaperWithRevision): DocumentMenuActions => {
     const revisionId = document.revision!.id;
     const source = sourceOf(document);
     // A sample project has no folder on this computer.
@@ -79,6 +75,36 @@ export default function OverviewWorkingSet({
           : undefined,
     };
   };
+}
+
+export default function OverviewWorkingSet({
+  data,
+  workspace,
+  onAction,
+  onError,
+  sourceOf = workingSourceResolver(data, workspace?.root),
+  items,
+  status,
+  shelf = false,
+}: {
+  items?: PaperWithRevision[];
+  status?: ReactNode;
+  shelf?: boolean;
+  sourceOf?: ReturnType<typeof workingSourceResolver>;
+  data: ProjectHome;
+  workspace: Workspace | null;
+  onAction: (action: OverviewAction) => void;
+  /** Reports a failed Show in folder or Open externally. */
+  onError?: (cause: unknown) => void;
+}) {
+  const menu = useContextMenu<PaperWithRevision>();
+  const actions = useDocumentCommands({
+    data,
+    workspace,
+    onAction,
+    onError,
+    sourceOf,
+  });
   const documents = items ?? workingDocuments(data).slice(0, 4);
   return (
     <div className="overview-working-set">
@@ -103,7 +129,7 @@ export default function OverviewWorkingSet({
                 <strong>{document.paper.title}</strong>
                 <small>
                   {documentTypeLabel(document.paper)} ·{" "}
-                  {projectDate(revision.capturedAt)}
+                  {dateTimeLabel(revision.capturedAt)}
                 </small>
               </button>
               <WorkspaceMenu label={`Actions for ${document.paper.title}`}>
@@ -123,7 +149,7 @@ export default function OverviewWorkingSet({
               {status ?? (
                 <p className="overview-meta">
                   {documentTypeLabel(document.paper)} · Saved{" "}
-                  {projectDate(revision.capturedAt)}
+                  {dateTimeLabel(revision.capturedAt)}
                 </p>
               )}
             </div>
@@ -140,7 +166,7 @@ export default function OverviewWorkingSet({
               {commands.edit && (
                 <button
                   type="button"
-                  className="ui-button ui-button--primary ui-button--sm"
+                  className="ui-button ui-button--sm"
                   aria-label={`Edit ${document.paper.title}`}
                   onClick={commands.edit}
                 >

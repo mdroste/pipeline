@@ -1,7 +1,24 @@
 //! Fresh-run product evidence, quality, and report assembly.
 
-use crate::models::PipelineReport;
+use crate::models::{PipelineReport, StageUsage};
 use crate::output;
+
+/// The model calls held since the previous stage, as this stage's usage.
+/// A stage that called no model, such as local extraction, keeps only its
+/// duration; one that took under a second and called nothing returns `None`.
+pub(super) fn take_stage_usage(
+    stage: &str,
+    label: &str,
+    elapsed: std::time::Duration,
+) -> Option<StageUsage> {
+    let calls = crate::run_scope::current().take_stage_calls();
+    (!calls.is_empty() || elapsed.as_secs() > 0).then(|| StageUsage {
+        stage: stage.to_string(),
+        label: label.to_string(),
+        duration_secs: elapsed.as_secs(),
+        calls,
+    })
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::commands) fn assemble_report(
@@ -75,6 +92,7 @@ pub(in crate::commands) fn assemble_report(
     PipelineReport {
         orientation,
         step_outputs: result.outputs,
+        stage_usage: Vec::new(),
         failed_steps: result.failed_steps,
         products,
         quality,

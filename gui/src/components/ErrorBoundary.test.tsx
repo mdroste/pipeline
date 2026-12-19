@@ -86,11 +86,9 @@ describe("ErrorBoundary", () => {
         <Boom fail={true} />
       </ErrorBoundary>,
     );
-    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
     expect(screen.getByText("kaboom")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /try again/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "GitHub Issues" })).toHaveAttribute(
       "href",
       "https://github.com/mdroste/pipeline/issues",
@@ -104,11 +102,12 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
 
-    expect(screen.getByText("kaboom")).toBeVisible();
+    // The first line of the message stays available under Details.
+    expect(screen.getByText("Details")).toBeInTheDocument();
+    expect(screen.getByText("kaboom")).toBeInTheDocument();
     expect(
       screen.queryByText(/private\/project\/secret/),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("Technical details")).not.toBeInTheDocument();
   });
 
   it("keeps stack details available in explicitly enabled development diagnostics", () => {
@@ -118,18 +117,17 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
 
-    expect(screen.getByText("Technical details")).toBeInTheDocument();
     expect(screen.getByText(/private\/project\/secret/)).toBeInTheDocument();
   });
 
-  it("clears the error and remounts children when Try Again is clicked", async () => {
+  it("clears the error and remounts children when Retry is clicked", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <ErrorBoundary>
         <Boom fail={true} />
       </ErrorBoundary>,
     );
-    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
 
     // Swap child to a non-throwing version, then click retry.
     rerender(
@@ -137,9 +135,11 @@ describe("ErrorBoundary", () => {
         <Boom fail={false} />
       </ErrorBoundary>,
     );
-    await user.click(screen.getByRole("button", { name: /try again/i }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByText("child-ok")).toBeInTheDocument();
-    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("This view stopped working"),
+    ).not.toBeInTheDocument();
   });
 
   it("adds no layout box, so children keep the parent's height chain", () => {
@@ -151,7 +151,7 @@ describe("ErrorBoundary", () => {
     expect(container.firstChild).toBe(screen.getByText("child-ok"));
   });
 
-  it("remounts children with fresh state after Try Again", async () => {
+  it("remounts children with fresh state after Retry", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       <ErrorBoundary nested>
@@ -171,8 +171,75 @@ describe("ErrorBoundary", () => {
         <Clicker fail={false} />
       </ErrorBoundary>,
     );
-    await user.click(screen.getByRole("button", { name: /try again/i }));
+    await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByRole("button", { name: "clicks 0" })).toBeVisible();
+  });
+
+  it("reports each caught error and clears it for a new destination", () => {
+    const onError = vi.fn();
+    const { rerender } = render(
+      <ErrorBoundary nested resetOn="#/dashboard" onError={onError}>
+        <Boom fail={true} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledOnce();
+
+    // The same destination keeps the error.
+    rerender(
+      <ErrorBoundary nested resetOn="#/dashboard" onError={onError}>
+        <Boom fail={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
+
+    rerender(
+      <ErrorBoundary nested resetOn="#/" onError={onError}>
+        <Boom fail={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("child-ok")).toBeInTheDocument();
+    expect(onError).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an error that happens while moving to a new destination", () => {
+    const { rerender } = render(
+      <ErrorBoundary nested resetOn="#/">
+        <Boom fail={false} />
+      </ErrorBoundary>,
+    );
+    rerender(
+      <ErrorBoundary nested resetOn="#/settings">
+        <Boom fail={true} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
+  });
+
+  it("tells the caller about Retry and hands the way out a reset", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    let fail = true;
+    function Flaky() {
+      if (fail) throw new Error("kaboom");
+      return <div>child-ok</div>;
+    }
+    const onBack = vi.fn((reset: () => void) => {
+      fail = false;
+      reset();
+    });
+    render(
+      <ErrorBoundary onRetry={onRetry} onBack={onBack} backLabel="Go to Home">
+        <Flaky />
+      </ErrorBoundary>,
+    );
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(screen.getByText("This view stopped working")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Go to Home" }));
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(screen.getByText("child-ok")).toBeInTheDocument();
   });
 
   it("fills the window at the root and its pane when nested", () => {

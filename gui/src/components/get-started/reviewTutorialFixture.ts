@@ -4,13 +4,19 @@ import type { PipelineConfig } from "../../lib/workflowTypes";
 import type { createReviewSetupReads } from "../reviewSetupReads";
 import type { RunPreviewPlan } from "../RunPreview";
 import type { ReviewSetupEnvironmentValue } from "../reviewSetupEnvironment";
+import { adaptiveAgentCountLabel } from "../../lib/autoReview";
 import {
   EXAMPLE_REPORT,
   EXAMPLE_CORE_REVIEWERS,
   EXAMPLE_ADAPTIVE_REVIEWERS,
 } from "./exampleReviewData";
 
+// The stock Paper Review as setup reads it. Like the shipped design, it fixes
+// no specialist count and inherits the PDF reader from Settings, whose
+// automatic choice is the Full Parser when it is installed.
 export const SAMPLE_PATH = "Example/port-harlan-brt.pdf";
+export const SAMPLE_DESIGN_NAME = "Paper Review";
+const PDF_READER = "paddleocr-vl-full";
 export const SAMPLE_NOTE =
   "Focus on identification assumptions, the event-study evidence, and whether the cost-benefit claims follow from the results.";
 export const SAMPLE_CONFIG: PipelineConfig = {
@@ -18,9 +24,8 @@ export const SAMPLE_CONFIG: PipelineConfig = {
   orientation_prompt: "",
   orientation_schema: {
     "x-pipeline-contract": "auto-review-v2",
-    "x-pipeline-adaptive-agent-count": EXAMPLE_ADAPTIVE_REVIEWERS.length,
   },
-  extraction: { method: "pdftotext", input_mode: "document" },
+  extraction: { method: "", input_mode: "document" },
   parallel_context_template: "",
   merge: { enabled: false, prompt: "", agents: [] },
   steps: EXAMPLE_REPORT.step_outputs
@@ -34,9 +39,41 @@ export const SAMPLE_CONFIG: PipelineConfig = {
       enabled: true,
       phase: step.phase === "parallel" ? "parallel" : "sequential",
       agents: ["claude"],
-      tools: [],
+      tools:
+        step.step_id === "auto_contribution" ||
+        step.step_id === "auto_synthesis"
+          ? ["WebSearch"]
+          : [],
+      output_schema: {
+        type: "object",
+        "x-pipeline-schema":
+          step.phase === "parallel"
+            ? "review-comments"
+            : step.step_id === EXAMPLE_REPORT.products?.primary_step_id
+              ? "ranked-findings"
+              : "checked-findings",
+      },
       context: {
-        include: [{ kind: "primary", parts: ["text"] }, { kind: "survey" }],
+        include:
+          step.step_id === EXAMPLE_REPORT.products?.primary_step_id
+            ? [
+                { kind: "survey" },
+                { kind: "step", step: "auto_synthesis", parts: ["report"] },
+              ]
+            : [
+                {
+                  kind: "primary",
+                  parts: ["text", "structure", "visuals", "source"],
+                },
+                { kind: "survey" },
+                ...(step.phase === "parallel"
+                  ? []
+                  : EXAMPLE_CORE_REVIEWERS.map(([id]) => ({
+                      kind: "step" as const,
+                      step: id,
+                      parts: ["report" as const],
+                    }))),
+              ],
       },
     })),
 };
@@ -61,7 +98,7 @@ const settings: Settings = {
   codex_model: "example-model",
   codex_effort: "high",
   antigravity_effort: "high",
-  pdf_extractor: "pdftotext",
+  pdf_extractor: "auto",
   paddle_page_concurrency: 0,
   paddle_mtmd_batch_tokens: 0,
   paddle_flash_attention: "auto",
@@ -92,45 +129,50 @@ const settings: Settings = {
   local_api_key: "",
 };
 
+/** One model row, set by this review's own model choice. */
+const rosterEntry = (
+  entry: Pick<RosterEntry, "stage" | "label" | "step_ids" | "step_labels"> &
+    Partial<RosterEntry>,
+): RosterEntry => ({
+  provider: "claude",
+  transport: "cli",
+  model: { mode: "pinned", model: "example-model" },
+  effort: "high",
+  source: "review",
+  note: null,
+  ...entry,
+});
+const sequentialSteps = SAMPLE_CONFIG.steps.filter(
+  (step) => step.phase === "sequential",
+);
+/** The model list commands/model_roster.rs builds for this design: steps on
+ *  the same model share a row. */
 export const SAMPLE_ROSTER: RosterEntry[] = [
-  {
+  rosterEntry({
+    stage: "orientation",
+    label: "Document bundle preparation",
+    step_ids: [],
+    step_labels: [],
+  }),
+  rosterEntry({
     stage: "parallel",
-    label: "Core reviewers",
+    label: "Parallel steps",
     step_ids: EXAMPLE_CORE_REVIEWERS.map(([id]) => id),
     step_labels: EXAMPLE_CORE_REVIEWERS.map(([, label]) => label),
-    provider: "claude",
-    transport: "cli",
-    model: { mode: "pinned", model: "example-model" },
-    effort: "high",
-    source: "default",
-    note: null,
-  },
-  {
+  }),
+  rosterEntry({
     stage: "adaptive",
-    label: "Tailored adaptive reviewers",
-    step_ids: EXAMPLE_ADAPTIVE_REVIEWERS.map(([id]) => id),
-    step_labels: EXAMPLE_ADAPTIVE_REVIEWERS.map(([, label]) => label),
-    provider: "claude",
-    transport: "cli",
-    model: { mode: "pinned", model: "example-model" },
-    effort: "high",
-    source: "default",
-    note: "Tailored adaptive reviewers for this paper’s subject and methods.",
-  },
-  ...SAMPLE_CONFIG.steps
-    .filter((step) => step.phase === "sequential")
-    .map((step): RosterEntry => ({
-      stage: "sequential",
-      label: step.label,
-      step_ids: [step.id],
-      step_labels: [step.label],
-      provider: "claude",
-      transport: "cli",
-      model: { mode: "pinned", model: "example-model" },
-      effort: "high",
-      source: "default",
-      note: null,
-    })),
+    label: "Subject and method specialists",
+    step_ids: [],
+    step_labels: [],
+    note: `${adaptiveAgentCountLabel(null)} calls per document. Selected during preparation.`,
+  }),
+  rosterEntry({
+    stage: "sequential",
+    label: "Sequential steps",
+    step_ids: sequentialSteps.map((step) => step.id),
+    step_labels: sequentialSteps.map((step) => step.label),
+  }),
 ];
 export const SAMPLE_READS: ReturnType<typeof createReviewSetupReads> = {
   config: async () => SAMPLE_CONFIG,
@@ -139,7 +181,7 @@ export const SAMPLE_READS: ReturnType<typeof createReviewSetupReads> = {
     [
       {
         id: "auto-paper-review",
-        name: "Paper Review",
+        name: SAMPLE_DESIGN_NAME,
         builtin: true,
         step_count: SAMPLE_CONFIG.steps.length,
       },
@@ -172,7 +214,7 @@ export const SAMPLE_ENVIRONMENT: ReviewSetupEnvironmentValue = {
     ],
   }),
   modelRoster: async () => SAMPLE_ROSTER,
-  pdfOptions: async () => ({ method: "pdftotext" }),
+  pdfOptions: async () => ({ method: PDF_READER }),
   switchWorkflow: async () => SAMPLE_CONFIG,
   chooseFiles: (async () => [
     SAMPLE_PATH,
@@ -187,36 +229,41 @@ export const SAMPLE_PLAN: RunPreviewPlan = {
   providers: ["claude"],
   orientationAgent: "claude",
   modelRoster: SAMPLE_ROSTER,
+  // The plan is made before preparation chooses the specialists, so the
+  // reviewer wave lists only the fixed reviewers.
   stages: [
     {
-      id: "prepare",
+      id: "extracting",
       kind: "extracting",
-      label: "Creating document bundle",
+      label: "Preparing document bundle",
       stepIds: [],
     },
     {
-      id: "orient",
+      id: "orienting",
       kind: "orienting",
-      label: "Identifying content",
+      label: "Choosing reviewers",
       stepIds: [],
     },
     {
-      id: "review",
+      id: "wave-1-parallel",
       kind: "dispatching",
-      label: "Reviewers working together",
-      stepIds: EXAMPLE_REPORT.step_outputs
-        .slice(0, -2)
-        .map((step) => step.step_id),
-      stepLabels: EXAMPLE_REPORT.step_outputs
-        .slice(0, -2)
-        .map((step) => step.step_label),
+      label: "Parallel agent wave",
+      stepIds: EXAMPLE_CORE_REVIEWERS.map(([id]) => id),
+      stepLabels: EXAMPLE_CORE_REVIEWERS.map(([, label]) => label),
     },
     {
-      id: "validate",
+      id: "wave-2-sequential",
       kind: "synthesizing",
-      label: "Consolidate and validate feedback",
-      stepIds: ["auto_synthesis", "auto_validate"],
-      stepLabels: ["Consolidate Feedback", "Validate Feedback"],
+      label: "Parallel comment checks",
+      stepIds: ["auto_synthesis"],
+      stepLabels: ["Check Related Comments"],
+    },
+    {
+      id: "wave-3-sequential",
+      kind: "synthesizing",
+      label: "Final ranking",
+      stepIds: ["auto_validate"],
+      stepLabels: ["Rank Findings"],
     },
     { id: "done", kind: "done", label: "Complete", stepIds: [] },
   ],

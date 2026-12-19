@@ -1,17 +1,21 @@
+// The open conversation: the transcript as one log of what happened, then
+// the strip of notices and the message box. Approvals the response waits on
+// sit at the end of the transcript; messages written while it runs wait in
+// a queue above the message box.
 import { startTiming } from "../lib/performanceTrace";
 import ConversationReadingArea from "./workspace/ConversationReadingArea";
 import { useWorkspacePaneVisible } from "./workspacePaneVisibility";
-import { useAppPreferences, shouldSendMessage } from "../lib/appPreferences";
+import { useAppPreferences } from "../lib/appPreferences";
 import { isMac } from "../lib/platform";
 import {
   fromResearcher,
   payloadText,
   roleFor,
   quotedReply,
-  TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
 import {
   addressMatches,
+  answerModel,
   assistantLabel,
   parseAddress,
   secondNote,
@@ -27,12 +31,36 @@ import {
   type SecondModelView,
 } from "./workspace/SecondModelControls";
 import PassageOpinion from "./workspace/PassageOpinion";
+import WorkspaceLiveActivity from "./workspace/WorkspaceLiveActivity";
+import WorkspaceWorkSummary from "./workspace/WorkspaceWorkSummary";
+import LiveMessage from "./workspace/LiveMessage";
+import TurnFailureRow from "./workspace/TurnFailureRow";
+import ConversationNotices from "./workspace/ConversationNotices";
+import ConversationAnnouncer from "./workspace/ConversationAnnouncer";
+import ConversationEmptyState, {
+  type SourceSummary,
+} from "./workspace/ConversationEmptyState";
+import TranscriptPager from "./workspace/TranscriptPager";
+import JumpToLatest from "./workspace/JumpToLatest";
+import QueuedMessages from "./workspace/QueuedMessages";
+import {
+  ApprovalPill,
+  ApprovalsBlock,
+  revealApprovals,
+  useOnScreen,
+} from "./workspace/PendingApprovals";
+import { MessageIcon } from "./workspace/MessageIcons";
+import { handleComposerKey } from "./workspace/composerKeys";
+import useQueuedMessages, {
+  type QueueOptions,
+} from "../hooks/workspace/useQueuedMessages";
+import { turnWork, workByMessage } from "../lib/workspaceActivity";
+import { markdownPlainText } from "../lib/markdownPlainText";
 import {
   Fragment,
   Suspense,
   useEffect,
   useCallback,
-  useDeferredValue,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -48,27 +76,32 @@ import type { MutableRefObject, ReactNode, RefObject } from "react";
 import {
   TranscriptMessage,
   MessageMenuItems,
-  TranscriptMarkdown,
   preloadTranscript,
 } from "./transcriptPreload";
 import type { MessageMenuTarget } from "./MessageMenuItems";
-import { ContextMenu, useContextMenu, type ContextMenuController } from "../ui";
+import { ContextMenu, useContextMenu } from "../ui";
 import useTranscriptFollow from "../hooks/workspace/useTranscriptFollow";
 import type { StreamStore } from "../hooks/workspace/streamStore";
-import WorkspaceIcon from "./WorkspaceIcon";
+import Button from "../ui/Button";
+import Spinner from "../ui/Spinner";
+import IconButton from "../ui/IconButton";
 import Tooltip from "../ui/Tooltip";
 import { Icon } from "../ui/icons";
 import type { FileDropState } from "../hooks/useComposerFileDrop";
 import "./WorkspaceTranscript.css";
 import "./WorkspaceComposer.css";
+import "./workspace/ConversationFlow.css";
 import "../ui/page.css";
 import type {
   ConversationSnapshot,
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
-import ReportIssueLink from "./ReportIssueLink";
 interface Props {
   assistantName?: string;
+  /** The display name of the model answering now, for the streaming note. */
+  liveModel?: string;
+  /** A saved answer's model ID, as the note after its author shows it. */
+  modelName?: (id: string) => string;
   /** The conversation's second model. Absent where one cannot be used. */
   second?: SecondModelView;
   taskCards?: ReactNode;
@@ -77,13 +110,18 @@ interface Props {
   inspectorTitle?: string;
   onCloseInspector?: () => void;
   composerControls?: ReactNode;
-  composerSetup?: ReactNode;
   voiceChat?: ReactNode;
   /** A file drag is over the conversation, or dropped files are importing. */
   dropState?: FileDropState;
   header: ReactNode;
   onOpenFile?: (location: FileLocation) => void;
+  /** Approval cards the response is waiting on, shown in the transcript. */
   requests: ReactNode;
+  /** How many approvals are waiting, and the first one's question. */
+  requestCount?: number;
+  waitingFor?: string | null;
+  /** Responses in other conversations, shown above the message box. */
+  background?: ReactNode;
   composerMenu: ReactNode;
   contextTray: ReactNode;
   snapshot: ConversationSnapshot | null;
@@ -99,10 +137,15 @@ interface Props {
   transcriptRef: RefObject<HTMLDivElement | null>;
   messageRef: RefObject<HTMLTextAreaElement | null>;
   error: string | null;
+  onDismissError?: () => void;
   /** A neutral update, such as a response the researcher stopped. */
   notice?: string | null;
   /** Something the researcher should check, though the response may have finished. */
   warnings?: string[];
+  /** The conversation's sources, for the empty conversation. */
+  sources?: SourceSummary[];
+  /** What the assistant may do, as the Access selector names it. */
+  accessLabel?: string;
   draft: string;
   disabled: boolean;
   /** Draft editing is independent of whether a turn can be submitted. */
@@ -112,8 +155,12 @@ interface Props {
   contextBusy: boolean;
   onDraft: (text: string) => void;
   onSend: () => void;
+  /** Sends a prompt again, after a failure. */
+  onRetry?: (text: string) => void;
   onStop: () => void;
   stopping?: boolean;
+  /** Messages written while a response runs wait in this queue. */
+  queue?: QueueOptions;
   /** Set only while no conversation is selected, when the composer cannot open. */
   onNewConversation?: () => void;
   onLatest: () => void;
@@ -122,82 +169,11 @@ interface Props {
   /** Shared with the controller: whether the latest message stays in view. */
   followLatestRef: MutableRefObject<boolean>;
 }
-type MessageMenu = ContextMenuController<MessageMenuTarget>["onContextMenu"];
-/** Why a turn did not finish. Saved with the turn, so it stays in the transcript. */
-function TurnFailure({ text, onMenu }: { text: string; onMenu?: MessageMenu }) {
-  return (
-    <p
-      className="my-2 text-sm text-danger"
-      onContextMenu={onMenu?.({ kind: "failure", text })}
-    >
-      {text}
-    </p>
-  );
-}
-/** The answer as it arrives. Flushes re-render this message and nothing else. */
-function LiveMessage({
-  store,
-  assistantName,
-  note,
-  active,
-  onMenu,
-}: {
-  store: StreamStore;
-  assistantName: string;
-  /** What a second model's answer is, after its name. */
-  note?: string | null;
-  active: boolean;
-  onMenu?: MessageMenu;
-}) {
-  const stream = useSyncExternalStore(store.subscribe, store.get);
-  // Streamed Markdown may lag a frame behind so typing stays responsive.
-  const deferredStream = useDeferredValue(stream);
-  const paint = useRef<ReturnType<typeof startTiming>>(undefined);
-  useLayoutEffect(() => {
-    if (!stream) paint.current = undefined;
-    else paint.current ??= startTiming("stream-paint");
-  }, [stream]);
-  useLayoutEffect(() => {
-    if (!paint.current || !deferredStream) return;
-    const frame = requestAnimationFrame(() => {
-      paint.current?.();
-      paint.current = undefined;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [deferredStream]);
-  if (!stream) return null;
-  return (
-    <article
-      className="workspace-message workspace-message--assistant"
-      data-second={note !== undefined || undefined}
-      onContextMenu={onMenu?.({ kind: "streaming", text: stream })}
-    >
-      <div className="workspace-message-author">
-        <span className="workspace-assistant-mark">
-          <WorkspaceIcon name="message" size={14} />
-        </span>
-        {assistantName}
-        {note && <span className="workspace-message-note">· {note}</span>}
-        {/* A finished answer stays here until the transcript reloads. */}
-        {active && (
-          <span className="ml-1 h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" />
-        )}
-      </div>
-      <div className="workspace-message-body">
-        <Suspense
-          fallback={
-            <span className="whitespace-pre-wrap">{deferredStream}</span>
-          }
-        >
-          <TranscriptMarkdown text={deferredStream} />
-        </Suspense>
-      </div>
-    </article>
-  );
-}
 
 export default function WorkspaceConversationView({
   assistantName = "ChatGPT",
+  liveModel,
+  modelName = (id) => id,
   second,
   taskCards,
   inspector,
@@ -205,12 +181,14 @@ export default function WorkspaceConversationView({
   inspectorTitle = "Inspector",
   onCloseInspector,
   composerControls,
-  composerSetup,
   voiceChat,
   dropState = "idle",
   header,
   onOpenFile,
   requests,
+  requestCount = 0,
+  waitingFor = null,
+  background,
   composerMenu,
   contextTray,
   snapshot,
@@ -226,8 +204,11 @@ export default function WorkspaceConversationView({
   transcriptRef,
   messageRef,
   error,
+  onDismissError,
   notice = null,
   warnings = [],
+  sources = [],
+  accessLabel,
   draft,
   disabled,
   canEditDraft = !disabled,
@@ -236,8 +217,10 @@ export default function WorkspaceConversationView({
   contextBusy,
   onDraft,
   onSend: sendMessage,
+  onRetry,
   onStop: stopMessage,
   stopping = false,
+  queue,
   onNewConversation,
   onLatest,
   onEarlier,
@@ -304,26 +287,54 @@ export default function WorkspaceConversationView({
     () => turnFailures(snapshot?.turns ?? [], renderedItems),
     [snapshot?.turns, renderedItems],
   );
+  // What each finished answer did, derived once per loaded transcript.
+  const work = useMemo(
+    () =>
+      workByMessage(
+        turnWork(
+          snapshot?.items ?? [],
+          snapshot?.turns ?? [],
+          !snapshot?.olderCursor,
+          snapshot?.workspace?.root ? [snapshot.workspace.root] : [],
+        ),
+      ),
+    [
+      snapshot?.items,
+      snapshot?.turns,
+      snapshot?.olderCursor,
+      snapshot?.workspace?.root,
+    ],
+  );
   // One menu for every message. Its handlers keep their identity, so saved
   // messages do not render again while the researcher types.
   const messageMenu = useContextMenu<MessageMenuTarget>();
-  const quote =
-    canEditDraft && !onNewConversation
-      ? (text: string) => {
-          onDraft(
-            draft.trim()
-              ? `${draft.trimEnd()}\n\n${quotedReply(text)}`
-              : quotedReply(text),
-          );
-          // After the menu has handed focus back to the message.
-          requestAnimationFrame(() => {
-            const field = messageRef.current;
-            if (!field) return;
-            field.focus();
-            field.setSelectionRange(field.value.length, field.value.length);
-          });
-        }
-      : undefined;
+  const focusDraftEnd = () =>
+    // After the menu has handed focus back to the message.
+    requestAnimationFrame(() => {
+      const field = messageRef.current;
+      if (!field) return;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+  const appendToDraft = (text: string) => {
+    onDraft(draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
+    focusDraftEnd();
+  };
+  const canWrite = canEditDraft && !onNewConversation;
+  const quote = canWrite
+    ? (text: string) => appendToDraft(quotedReply(text))
+    : undefined;
+  // Stable identities for every message, so typing re-renders none of them.
+  const writer = useRef({ quote, appendToDraft });
+  writer.current = { quote, appendToDraft };
+  const quoteMessage = useCallback(
+    (text: string) => writer.current.quote?.(text),
+    [],
+  );
+  const editPrompt = useCallback(
+    (text: string) => writer.current.appendToDraft(text),
+    [],
+  );
   // Which of the saved turns were the second model's, and what for.
   const secondKinds = useMemo(
     () => secondTurns(snapshot?.turns ?? []),
@@ -337,10 +348,25 @@ export default function WorkspaceConversationView({
     (id: string) => askOpinion.current?.(id),
     [],
   );
-  const newest =
-    transcriptEnd >= totalItems
-      ? renderedItems[renderedItems.length - 1]
-      : null;
+  const atLatest = transcriptEnd >= totalItems;
+  const newest = atLatest ? renderedItems[renderedItems.length - 1] : null;
+  // The prompt Edit and Retry work from: the researcher's newest message.
+  const lastPrompt = atLatest
+    ? [...renderedItems].reverse().find((item) => fromResearcher(item))
+    : undefined;
+  const lastPromptText = lastPrompt ? payloadText(lastPrompt) : "";
+  const newestTurn = snapshot?.turns?.[0];
+  const promptOf = (turnId: string) =>
+    renderedItems.find(
+      (item) => item.turnId === turnId && fromResearcher(item),
+    );
+  const retryFor = (turnId: string) => {
+    if (!onRetry || !idle || turnId !== newestTurn?.id) return undefined;
+    if (secondKinds.has(turnId)) return undefined;
+    const prompt = promptOf(turnId);
+    const text = prompt && payloadText(prompt);
+    return text ? () => onRetry(text) : undefined;
+  };
   // A message that starts with `@` is being addressed. The menu follows the
   // name as it is typed; Escape leaves the text as it is.
   const choices = useMemo(
@@ -352,7 +378,7 @@ export default function WorkspaceConversationView({
   const [fieldFocused, setFieldFocused] = useState(false);
   const [addressIndex, setAddressIndex] = useState(0);
   const addressing =
-    second && !second.recipient && canEditDraft && !onNewConversation
+    second && !second.recipient && canWrite
       ? parseAddress(draft, choices)
       : null;
   const suggestions =
@@ -385,6 +411,26 @@ export default function WorkspaceConversationView({
       : second?.name && second.recipient === "both"
         ? `${firstName} and ${second.name}`
         : firstName;
+  // Messages written while a response runs go to the conversation's model.
+  const queued = useQueuedMessages({
+    sessionId: snapshot?.session.id,
+    busy: active || submitting,
+    turns: snapshot?.turns ?? [],
+    options: queue,
+  });
+  const [queueing, setQueueing] = useState(false);
+  const canQueue =
+    Boolean(queue) && active && canWrite && !second?.recipient && !queueing;
+  const queueDraft = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setQueueing(true);
+    try {
+      if (await queued.enqueue(text)) onDraft("");
+    } finally {
+      setQueueing(false);
+    }
+  };
   // WebKit ends an input-method composition before the Enter keydown that
   // confirms it, so that keydown alone does not report isComposing.
   const composing = useRef(false);
@@ -416,6 +462,11 @@ export default function WorkspaceConversationView({
   const { sendShortcut, answerBubbles } = useAppPreferences();
   const shortcut =
     sendShortcut === "enter" ? "Enter" : `${isMac ? "⌘" : "Ctrl+"}Enter`;
+  // Shown beside Send while typing: the key Enter does not cover.
+  const lineHint =
+    sendShortcut === "enter"
+      ? `${isMac ? "⇧↵" : "Shift+Enter"} new line`
+      : `${isMac ? "⌘↵" : "Ctrl+Enter"} send`;
   // The field grows with its content; CSS caps the height and scrolls past it.
   const fitComposer = useCallback(() => {
     const field = messageRef.current;
@@ -443,6 +494,39 @@ export default function WorkspaceConversationView({
     observer.observe(field);
     return () => observer.disconnect();
   }, [fitComposer, messageRef]);
+  // Approvals show at the end of the newest window; out of view, a pill
+  // above the message box brings them back.
+  const approvals = useRef<HTMLElement>(null);
+  const showApprovals = requestCount > 0 && atLatest;
+  const approvalsOnScreen = useOnScreen(
+    approvals,
+    transcriptRef,
+    showApprovals,
+  );
+  const approvalsHidden =
+    requestCount > 0 &&
+    (!showApprovals ||
+      (approvalsOnScreen === null ? !following : !approvalsOnScreen));
+  // Review asks once; a later request never takes focus by itself.
+  const [reviewRequested, setReviewRequested] = useState(false);
+  useEffect(() => {
+    if (!reviewRequested || !showApprovals) return;
+    revealApprovals(approvals.current);
+    setReviewRequested(false);
+  }, [reviewRequested, showApprovals]);
+  const failureText = newestTurn
+    ? ((failures.atEnd?.turnId === newestTurn.id
+        ? failures.atEnd.text
+        : [...failures.afterItem.values()].find(
+            (failure) => failure.turnId === newestTurn.id,
+          )?.text) ?? null)
+    : null;
+  const empty =
+    !snapshot || (!totalItems && !hasEarlier && !pendingUser && !streaming);
+  const roles = useMemo(
+    () => new Set(sources.map((source) => source.role)),
+    [sources],
+  );
   return (
     <FileNavigationContext.Provider value={fileNavigation}>
       {header}
@@ -450,8 +534,9 @@ export default function WorkspaceConversationView({
         snapshot.workspace && (
           <div className="border-b border-line px-4 py-2 text-ui-meta">
             Changes stay in a separate copy until you accept them.{" "}
-            <button
-              className="underline"
+            <Button
+              variant="link"
+              size="sm"
               onClick={() =>
                 appEvents.emit("workspace-destination", {
                   workspaceId: snapshot.workspace!.id,
@@ -459,10 +544,18 @@ export default function WorkspaceConversationView({
                 })
               }
             >
-              Review edits
-            </button>
+              Assistant edits
+            </Button>
           </div>
         )}
+      <ConversationAnnouncer
+        sessionId={snapshot?.session.id}
+        name={liveName}
+        working={active || submitting}
+        waitingFor={requestCount ? waitingFor : null}
+        failure={failureText}
+        readReply={() => markdownPlainText(streamStore.get())}
+      />
       <ConversationReadingArea
         inspector={inspector}
         open={inspectorOpen}
@@ -477,60 +570,51 @@ export default function WorkspaceConversationView({
           <div
             className="workspace-transcript-content"
             data-answer-bubbles={answerBubbles}
+            // A log for reading and navigation; the announcer says when a
+            // reply starts and ends instead of reading every streamed word.
+            role="log"
+            aria-label="Messages"
+            aria-live="off"
           >
-            {(!snapshot ||
-              (!totalItems && !hasEarlier && !pendingUser && !streaming)) && (
-              <div className="workspace-chat-empty">
-                <WorkspaceIcon
-                  name="message"
-                  size={30}
-                  style={{ margin: "0 auto" }}
-                />
-                <h2>
-                  {snapshot
-                    ? "What are you working on?"
-                    : "Start a conversation"}
-                </h2>
-                {snapshot && <p>Ask a question or add files.</p>}
-                {onNewConversation && (
-                  <button
-                    type="button"
-                    className="ui-page-button primary"
-                    onClick={onNewConversation}
-                  >
-                    New conversation
-                  </button>
-                )}
-              </div>
+            {empty && (
+              <ConversationEmptyState
+                started={Boolean(snapshot)}
+                projectName={snapshot?.workspace?.name}
+                sources={sources}
+                roles={roles}
+                access={accessLabel}
+                onStarter={
+                  canWrite
+                    ? (prompt) => {
+                        onDraft(prompt);
+                        focusDraftEnd();
+                      }
+                    : undefined
+                }
+                onNewConversation={onNewConversation}
+              />
             )}
             {(transcriptStart > 0 || hasEarlier) && (
-              <button
-                type="button"
-                onClick={() => {
+              <TranscriptPager
+                direction="earlier"
+                root={transcriptRef}
+                loading={loadingEarlier}
+                position={transcriptStart}
+                onLoad={() => {
                   beforePaging("earlier");
                   onEarlier();
                 }}
-                disabled={loadingEarlier}
-                className="mx-auto block rounded border px-3 py-2 text-ui-label text-ink-muted"
-              >
-                {loadingEarlier
-                  ? "Loading earlier messages…"
-                  : "Show earlier messages"}
-              </button>
+              />
             )}
-            <Suspense
-              fallback={
-                <span role="status" className="text-ui-label text-ink-muted">
-                  Loading messages…
-                </span>
-              }
-            >
+            <Suspense fallback={<Spinner inline label="Loading messages…" />}>
               {renderedItems.map((item) => {
                 const text = payloadText(item);
                 const failure = failures.afterItem.get(item.id);
                 const kind = item.turnId ? secondKinds.get(item.turnId) : null;
                 const mine = fromResearcher(item);
                 const last = item.id === newest?.id;
+                const done = work.get(item.id);
+                const model = mine ? "" : answerModel(item.payload);
                 return (
                   <Fragment key={item.id}>
                     {text && (
@@ -539,18 +623,29 @@ export default function WorkspaceConversationView({
                         text={text}
                         role={roleFor(item)}
                         note={
-                          !kind
-                            ? null
-                            : mine
+                          kind
+                            ? mine
                               ? `to ${assistantLabel(item.payload?.runtime)}`
                               : secondNote(kind)
+                            : model
+                              ? modelName(model)
+                              : null
                         }
                         second={Boolean(kind) && !mine}
+                        latest={last && !mine}
+                        work={done && !done.after ? done : undefined}
                         selected={selectedMessage === item.id}
                         workspaceId={snapshot?.session.workspaceId ?? undefined}
                         conversationId={snapshot?.session.id}
+                        conversationTitle={snapshot?.session.title}
                         onMenu={messageMenu.onContextMenu}
                         onMenuKey={messageMenu.onMenuKey}
+                        onQuote={canWrite ? quoteMessage : undefined}
+                        onEdit={
+                          canWrite && idle && item.id === lastPrompt?.id
+                            ? editPrompt
+                            : undefined
+                        }
                         onSecondOpinion={
                           second?.name && idle && !mine && !kind
                             ? opinionFromMenu
@@ -560,28 +655,30 @@ export default function WorkspaceConversationView({
                           !second || mine ? undefined : kind ? (
                             second.name && (
                               <>
-                                <button
-                                  type="button"
-                                  className="workspace-copy-button"
+                                <IconButton
+                                  label={`Reply to ${second.name}`}
+                                  size="sm"
                                   disabled={!canEditDraft}
-                                  title={`Write to ${second.name}`}
                                   onClick={() => {
                                     second.setRecipient("second");
                                     messageRef.current?.focus();
                                   }}
                                 >
-                                  Reply
-                                </button>
+                                  <MessageIcon name="reply" />
+                                </IconButton>
                                 {kind === "opinion" && last && (
-                                  <button
-                                    type="button"
-                                    className="workspace-copy-button"
+                                  <IconButton
+                                    label={`Have ${firstName} respond`}
+                                    tooltip={`Ask ${firstName} to answer these points`}
+                                    size="sm"
                                     disabled={!idle}
-                                    title={`Ask ${firstName} to answer these points`}
                                     onClick={second.respond}
                                   >
-                                    Have {firstName} respond
-                                  </button>
+                                    <Icon
+                                      name="assistant"
+                                      className="h-4 w-4"
+                                    />
+                                  </IconButton>
                                 )}
                               </>
                             )
@@ -589,14 +686,19 @@ export default function WorkspaceConversationView({
                             <SecondOpinionButton
                               second={second}
                               disabled={!idle}
+                              iconOnly
                             />
                           ) : undefined
                         }
                       />
                     )}
+                    {text && done?.after && (
+                      <WorkspaceWorkSummary work={done} />
+                    )}
                     {failure && (
-                      <TurnFailure
-                        text={failure}
+                      <TurnFailureRow
+                        failure={failure}
+                        onRetry={retryFor(failure.turnId)}
                         onMenu={messageMenu.onContextMenu}
                       />
                     )}
@@ -604,9 +706,10 @@ export default function WorkspaceConversationView({
                 );
               })}
             </Suspense>
-            {failures.atEnd && transcriptEnd >= totalItems && (
-              <TurnFailure
-                text={failures.atEnd}
+            {failures.atEnd && atLatest && (
+              <TurnFailureRow
+                failure={failures.atEnd}
+                onRetry={retryFor(failures.atEnd.turnId)}
                 onMenu={messageMenu.onContextMenu}
               />
             )}
@@ -628,10 +731,25 @@ export default function WorkspaceConversationView({
               <LiveMessage
                 store={streamStore}
                 assistantName={liveName}
-                note={second?.live ? secondNote(second.live) : undefined}
+                note={
+                  second?.live
+                    ? secondNote(second.live)
+                    : liveModel || undefined
+                }
+                second={Boolean(second?.live)}
                 active={active}
                 onMenu={messageMenu.onContextMenu}
               />
+            )}
+            {visible && (active || submitting) && (
+              <WorkspaceLiveActivity
+                stream={streamStore}
+                sessionId={snapshot?.session.id}
+                streaming={streaming}
+              />
+            )}
+            {showApprovals && (
+              <ApprovalsBlock blockRef={approvals}>{requests}</ApprovalsBlock>
             )}
             <Suspense fallback={null}>
               <ContextMenu menu={messageMenu} label="Message actions">
@@ -645,67 +763,67 @@ export default function WorkspaceConversationView({
               </ContextMenu>
             </Suspense>
             {taskCards}
-            {transcriptEnd < totalItems && (
-              <button
-                type="button"
-                onClick={() => {
+            {!atLatest && (
+              <TranscriptPager
+                direction="newer"
+                root={transcriptRef}
+                position={transcriptEnd}
+                onLoad={() => {
                   beforePaging("newer");
                   onNewer();
                 }}
-                className="mx-auto block rounded border px-3 py-2 text-ui-label text-ink-muted"
-              >
-                Show {TRANSCRIPT_WINDOW} newer messages
-              </button>
+              />
             )}
           </div>
         </div>
-      </ConversationReadingArea>
-      {(!following || transcriptEnd < totalItems) && (
-        <div className="workspace-latest-control">
-          <button
-            type="button"
-            onClick={() => {
+        {(!following || !atLatest) && (
+          <JumpToLatest
+            stream={streamStore}
+            total={totalItems}
+            onJump={() => {
               follow(true);
               onLatest();
             }}
-            className="ui-button ui-button--link ui-button--sm"
-          >
-            ↓ Latest
-          </button>
-        </div>
+          />
+        )}
+      </ConversationReadingArea>
+      {approvalsHidden && (
+        <ApprovalPill
+          count={requestCount}
+          onReview={() => {
+            if (!atLatest) {
+              follow(true);
+              onLatest();
+            }
+            setReviewRequested(true);
+          }}
+        />
       )}
-
-      <div className="workspace-conversation-notices">
-        {requests}
-        {notice && (
-          <div
-            role="status"
-            className="border-t border-line py-2 text-ui-label text-ink-muted"
-          >
-            {notice}
-          </div>
-        )}
-        {warnings.map((warning) => (
-          <div
-            key={warning}
-            role="status"
-            className="rounded-lg border border-warning bg-warning-soft p-3 text-sm text-warning"
-          >
-            {warning}
-          </div>
-        ))}
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-danger bg-danger-soft p-3 text-sm text-danger"
-          >
-            {error}
-            <ReportIssueLink />
-          </div>
-        )}
-      </div>
+      <ConversationNotices
+        background={background}
+        notice={notice}
+        warnings={warnings}
+        error={error}
+        onDismissError={onDismissError}
+      />
       <div className="workspace-composer-dock" aria-busy={contextBusy}>
-        <div className="mx-auto max-w-3xl">
+        <div className="workspace-composer-column">
+          <QueuedMessages
+            rows={queued.rows}
+            name={firstName}
+            busy={active || submitting}
+            held={queued.held}
+            working={queued.working}
+            automatic={queued.automatic}
+            onEdit={(row) => {
+              void queued.cancel(row).then((removed) => {
+                if (removed) appendToDraft(row.request.text);
+              });
+            }}
+            onCancel={(row) => void queued.cancel(row)}
+            onSendNow={(row) => void queued.sendNow(row)}
+            onDismiss={(row) => void queued.dismiss(row)}
+          />
           <div
             className="workspace-composer"
             data-drop={dropState === "idle" ? undefined : dropState}
@@ -756,77 +874,43 @@ export default function WorkspaceConversationView({
                   composing.current = false;
                 });
               }}
-              onKeyDown={(event) => {
-                const typing = !(
-                  event.nativeEvent.isComposing || composing.current
-                );
-                if (suggestions.length && typing) {
-                  const step =
-                    event.key === "ArrowDown"
-                      ? 1
-                      : event.key === "ArrowUp"
-                        ? -1
-                        : 0;
-                  if (step) {
-                    event.preventDefault();
-                    setAddressIndex(
-                      (suggested + step + suggestions.length) %
-                        suggestions.length,
-                    );
-                    return;
-                  }
-                  if (event.key === "Enter" || event.key === "Tab") {
-                    event.preventDefault();
-                    pickAddress(suggestions[suggested].id);
-                    return;
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setAddressClosed(true);
-                    return;
-                  }
-                }
-                // Backspace at the start removes who the message is for.
-                if (
-                  second?.recipient &&
-                  event.key === "Backspace" &&
-                  typing &&
-                  event.currentTarget.selectionStart === 0 &&
-                  event.currentTarget.selectionEnd === 0
-                ) {
-                  event.preventDefault();
-                  second.setRecipient(null);
-                  return;
-                }
-                if (
-                  !disabled &&
-                  !active &&
-                  !submitting &&
-                  draft.trim() &&
-                  shouldSendMessage(
-                    {
-                      key: event.key,
-                      shiftKey: event.shiftKey,
-                      metaKey: event.metaKey,
-                      ctrlKey: event.ctrlKey,
-                      altKey: event.altKey,
-                      isComposing:
-                        event.nativeEvent.isComposing ||
-                        event.keyCode === 229 ||
-                        composing.current,
-                    },
-                    sendShortcut,
-                  )
-                ) {
-                  event.preventDefault();
-                  onSend();
-                }
-              }}
+              onKeyDown={(event) =>
+                handleComposerKey(event, {
+                  composing: composing.current,
+                  suggestions: suggestions.length,
+                  suggested,
+                  onSuggest: setAddressIndex,
+                  onPickSuggestion: () =>
+                    pickAddress(suggestions[suggested].id),
+                  onCloseSuggestions: () => setAddressClosed(true),
+                  addressed: Boolean(second?.recipient),
+                  onClearAddress: () => second?.setRecipient(null),
+                  sendShortcut,
+                  onSend:
+                    !disabled && !active && !submitting && draft.trim()
+                      ? onSend
+                      : undefined,
+                  onQueue:
+                    canQueue && draft.trim()
+                      ? () => void queueDraft()
+                      : undefined,
+                  // An open inspector takes Escape first.
+                  onStop:
+                    active && !stopping && !inspectorOpen ? onStop : undefined,
+                  onRecall:
+                    canWrite && !draft && lastPromptText
+                      ? () => editPrompt(lastPromptText)
+                      : undefined,
+                })
+              }
               placeholder={
-                second?.name && !second.recipient
-                  ? `Ask ${firstName}… @ for ${second.name}`
-                  : `Ask ${asked}… ${shortcut} to send`
+                active && canQueue
+                  ? `Write your next message. It sends when ${firstName} finishes.`
+                  : second?.name && !second.recipient
+                    ? `Ask ${firstName}… @ for ${second.name}`
+                    : snapshot?.session.workspaceId
+                      ? `Ask ${asked} about this project…`
+                      : `Ask ${asked}…`
               }
               rows={1}
               className="workspace-composer-input"
@@ -835,8 +919,7 @@ export default function WorkspaceConversationView({
               <div className="workspace-composer-leading">
                 {composerMenu}
                 {composerControls}
-                {composerSetup}
-                {second && !onNewConversation && (
+                {second?.name && !onNewConversation && (
                   <AddressButton second={second} disabled={!canEditDraft} />
                 )}
               </div>
@@ -846,11 +929,16 @@ export default function WorkspaceConversationView({
                 !second?.recipient &&
                 dropState === "idle" &&
                 voiceChat}
+              {draft && !active && (
+                <span className="workspace-composer-hint">{lineHint}</span>
+              )}
               {/* One control in one place: Send when idle, Stop while working. */}
               <Tooltip
                 label={
                   active
-                    ? "Stop the response"
+                    ? canQueue
+                      ? `Stop the response (Esc). ${shortcut} queues your next message.`
+                      : "Stop the response (Esc)"
                     : `Send · ${shortcut}. Shift+Enter adds a line.`
                 }
               >

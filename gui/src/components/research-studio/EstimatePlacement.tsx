@@ -1,5 +1,14 @@
-import { useEffect, useState } from "react";
-import { Sheet } from "../../ui";
+import { useEffect, useId, useState } from "react";
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Notice,
+  Select,
+  Sheet,
+  Spinner,
+  TextField,
+} from "../../ui";
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { ResearchResultV1 } from "../../lib/workbench/executionTypes";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
@@ -30,6 +39,12 @@ export default function EstimatePlacement({
   >([]);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const resultLabel = useId(),
+    placementLabel = useId();
+  const changed = () => {
+    setPreview([]);
+    setError("");
+  };
   useEffect(() => {
     let live = true;
     void executionClient
@@ -38,7 +53,10 @@ export default function EstimatePlacement({
         if (live) setResults(rows);
       })
       .catch((e) => {
-        if (live) setError(workbenchErrorMessage(e));
+        if (live)
+          setError(
+            `Couldn't load recorded estimates. ${workbenchErrorMessage(e)}`,
+          );
       });
     return () => {
       live = false;
@@ -80,7 +98,9 @@ export default function EstimatePlacement({
         setPreview(rows);
       }
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(
+        `Couldn't ${preview.length ? "stage the edits" : "preview the placements"}. ${workbenchErrorMessage(e)}`,
+      );
       setPreview([]);
     } finally {
       setBusy(false);
@@ -98,85 +118,87 @@ export default function EstimatePlacement({
       <div className="space-y-4 p-4 text-ui-label">
         {result && results ? (
           <>
-            <fieldset
-              disabled={busy}
-              className="space-y-3"
-              onChange={() => {
-                setPreview([]);
-                setError("");
-              }}
-            >
-              <label className="block">
-                Result
-                <select
-                  className="ui-input w-full"
-                  value={next}
-                  onChange={(e) => {
-                    setNext(Number(e.target.value));
+            <fieldset disabled={busy} className="space-y-3" onChange={changed}>
+              <div className="ui-field">
+                <span id={resultLabel} className="ui-field-label">
+                  Result
+                </span>
+                <Select
+                  labelledBy={resultLabel}
+                  className="w-full"
+                  disabled={busy}
+                  value={String(next)}
+                  onChange={(value) => {
+                    setNext(Number(value));
                     setPrevious(-1);
+                    changed();
                   }}
-                >
-                  {results.map((r, i) => (
-                    <option key={i} value={i}>
-                      {r.estimand} · {r.estimate} {r.units} ·{" "}
-                      {r.sourceExecutionId} / {r.resultId}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={results.map((r, i) => ({
+                    value: String(i),
+                    label: `${r.estimand} · ${r.estimate} ${r.units} · ${r.resultId}`,
+                  }))}
+                />
+              </div>
               <p>
                 Sample {result.sampleId} · Specification{" "}
                 {result.specificationId}
               </p>
-              <label className="block">
-                Placement
-                <select
-                  className="ui-input w-full"
-                  value={previous}
-                  onChange={(e) => setPrevious(Number(e.target.value))}
-                >
-                  <option value={-1}>
-                    Replace a {"{{estimate}}"} placeholder
-                  </option>
-                  {results.map(
-                    (r, i) =>
-                      sameEstimate(r, result) && (
-                        <option key={i} value={i}>
-                          Update {r.estimate} {r.units} from{" "}
-                          {r.sourceExecutionId} / {r.resultId}
-                        </option>
-                      ),
-                  )}
-                </select>
-              </label>
-              <label className="block">
-                Decimal places
-                <input
-                  type="number"
-                  min={0}
-                  max={12}
-                  value={digits}
-                  className="ui-input ml-2 w-16"
-                  onChange={(e) => setDigits(e.target.valueAsNumber)}
+              <div className="ui-field">
+                <span id={placementLabel} className="ui-field-label">
+                  Placement
+                </span>
+                <Select
+                  labelledBy={placementLabel}
+                  className="w-full"
+                  disabled={busy}
+                  value={String(previous)}
+                  onChange={(value) => {
+                    setPrevious(Number(value));
+                    changed();
+                  }}
+                  options={[
+                    {
+                      value: "-1",
+                      label: "Replace a {{estimate}} placeholder",
+                    },
+                    ...results.flatMap((r, i) =>
+                      sameEstimate(r, result)
+                        ? [
+                            {
+                              value: String(i),
+                              label: `Update ${r.estimate} ${r.units} from ${r.resultId}`,
+                            },
+                          ]
+                        : [],
+                    ),
+                  ]}
                 />
-              </label>
+              </div>
+              <TextField
+                label="Decimal places"
+                type="number"
+                min={0}
+                max={12}
+                value={digits}
+                inputClassName="w-24"
+                onChange={(e) => setDigits(e.target.valueAsNumber)}
+              />
               <fieldset>
                 <legend>Output sources</legend>
                 {options.map((p) => (
-                  <label className="flex items-center gap-2 py-1" key={p}>
-                    <input
-                      type="checkbox"
-                      checked={sources.includes(p)}
-                      onChange={(e) =>
-                        setSources(
-                          e.target.checked
-                            ? [...sources, p]
-                            : sources.filter((s) => s !== p),
-                        )
-                      }
-                    />
-                    {p}
-                  </label>
+                  <Checkbox
+                    key={p}
+                    label={p}
+                    className="py-1"
+                    checked={sources.includes(p)}
+                    onChange={(checked) =>
+                      setSources(
+                        checked
+                          ? [...sources, p]
+                          : sources.filter((s) => s !== p),
+                      )
+                    }
+                  />
                 ))}
               </fieldset>
             </fieldset>
@@ -191,28 +213,36 @@ export default function EstimatePlacement({
                 <pre className="whitespace-pre-wrap">{p.after}</pre>
               </div>
             ))}
-            <button
-              className="ui-button"
+            <Button
+              variant="primary"
               disabled={busy || !sources.length}
               onClick={() => void submit()}
             >
               {busy
-                ? "Working…"
+                ? preview.length
+                  ? "Staging edits…"
+                  : "Previewing…"
                 : preview.length
                   ? "Stage and review edits"
                   : "Preview placements"}
-            </button>
+            </Button>
           </>
         ) : (
-          !error && (
-            <p>
-              {results
-                ? "This project has no recorded estimates."
-                : "Loading recorded estimates…"}
-            </p>
-          )
+          !error &&
+          (results ? (
+            <EmptyState
+              title="No recorded estimates yet."
+              description="Run a script that records structured results, then place its estimates here."
+            />
+          ) : (
+            <Spinner label="Loading recorded estimates…" />
+          ))
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <Notice tone="error" role="alert">
+            {error}
+          </Notice>
+        )}
       </div>
     </Sheet>
   );

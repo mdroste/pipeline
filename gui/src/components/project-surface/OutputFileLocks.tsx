@@ -1,6 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import useModalDialog from "../../hooks/useModalDialog";
+import { useEffect, useRef, useState } from "react";
 import type useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import { discoverOutputs } from "../../lib/projectRoots";
 import {
@@ -10,7 +8,10 @@ import {
   type OutputLockFiles,
 } from "../../lib/outputLockFiles";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button, primaryButton } from "../../ui/classes";
+import Button from "../../ui/Button";
+import Dialog from "../../ui/Dialog";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 
 export default function OutputFileLocks({
   workspaceId,
@@ -31,14 +32,6 @@ export default function OutputFileLocks({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const heading = useId();
-  const ref = useModalDialog<HTMLDivElement>(
-    () => {
-      if (!savingRef.current) onClose();
-    },
-    true,
-    true,
-  );
   useEffect(() => {
     if (!target.findPair) return;
     const controller = new AbortController();
@@ -51,7 +44,7 @@ export default function OutputFileLocks({
           setFiles({ ...discoveredLockFiles(row), title: target.title });
         else if (scan.partial)
           setNotice(
-            "Some files could not be inspected. Only the listed file will be affected.",
+            "Some files couldn't be read. Only the listed file will be affected.",
           );
         else
           setNotice(
@@ -63,7 +56,7 @@ export default function OutputFileLocks({
       .catch((e) => {
         if (!controller.signal.aborted)
           setNotice(
-            "Could not check for a paired file. " + workbenchErrorMessage(e),
+            "Couldn't check for a paired file. " + workbenchErrorMessage(e),
           );
       })
       .finally(() => {
@@ -98,86 +91,32 @@ export default function OutputFileLocks({
       setSaving(false);
     }
   };
-  return createPortal(
-    <div
-      ref={ref}
-      tabIndex={-1}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={heading}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-[var(--ui-scrim)] p-4"
-    >
-      <section className="ui-overlay-frame max-h-full w-full max-w-md space-y-4 overflow-auto p-5">
-        <div>
-          <h2 id={heading} className="text-base font-semibold">
-            Assistant file locks
-          </h2>
-          <p className="mt-1 break-words text-sm">{target.title}</p>
-        </div>
-        <p className="text-xs text-ink-muted">
-          Lock the working files to protect them from assistant edits. You can
-          still edit them yourself.
-        </p>
-        <ul className="space-y-3" aria-live="polite">
-          {rows.map((r) => (
-            <li key={r.path}>
-              <div className="flex flex-wrap justify-between gap-1 text-xs">
-                <strong>{r.label}</strong>
-                <span>
-                  {!locks.paths
-                    ? ""
-                    : r.folder
-                      ? "Locked by folder · " + r.folder
-                      : r.direct
-                        ? "Locked for assistants"
-                        : "Unlocked"}
-                </span>
-              </div>
-              <div className="break-all text-sm">{r.path}</div>
-            </li>
-          ))}
-        </ul>
-        {!looking && !locks.paths && !locks.error && (
-          <p role="status" className="text-xs">
-            Reading file locks…
-          </p>
-        )}
-        {looking && (
-          <p role="status" className="text-xs">
-            Checking for a paired file…
-          </p>
-        )}
-        {notice && <p className="text-xs text-ink-muted">{notice}</p>}
-        {(error || locks.error) && (
-          <p role="alert" className="ui-notice ui-notice--error">
-            {error || locks.error}{" "}
-            {locks.error && (
-              <button className={button} onClick={locks.reload}>
-                Retry
-              </button>
-            )}
-          </p>
-        )}
-        <footer className="flex flex-wrap justify-end gap-2">
-          <button className={button} onClick={onClose} disabled={saving}>
+  return (
+    <Dialog
+      open
+      size="sm"
+      title="Assistant file locks"
+      description={<span className="break-words">{target.title}</span>}
+      onClose={onClose}
+      dismissible={!saving}
+      bodyClassName="space-y-4"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={saving}>
             Close
-          </button>
+          </Button>
           {locks.paths && !looking && direct.length > 0 && (
-            <button
-              className={button}
-              disabled={saving}
-              onClick={() => void change(false)}
-            >
+            <Button disabled={saving} onClick={() => void change(false)}>
               {direct.some((r) => r.folder)
                 ? "Remove direct file locks"
                 : direct.length === 2
                   ? "Unlock both files"
                   : "Unlock file"}
-            </button>
+            </Button>
           )}
           {locks.paths && !looking && missing.length > 0 && (
-            <button
-              className={primaryButton}
+            <Button
+              variant="primary"
               disabled={saving}
               onClick={() => void change(true)}
             >
@@ -186,11 +125,56 @@ export default function OutputFileLocks({
                 : rows.length === 2
                   ? "Lock remaining file"
                   : "Lock file"}
-            </button>
+            </Button>
           )}
-        </footer>
-      </section>
-    </div>,
-    document.body,
+        </>
+      }
+    >
+      <p className="text-ui-label text-ink-muted">
+        Lock the working files to protect them from assistant edits. You can
+        still edit them yourself.
+      </p>
+      <ul className="space-y-3" aria-live="polite">
+        {rows.map((r) => (
+          <li key={r.path}>
+            <div className="flex flex-wrap justify-between gap-1 text-ui-meta">
+              <strong>{r.label}</strong>
+              <span>
+                {!locks.paths
+                  ? ""
+                  : r.folder
+                    ? "Locked by folder · " + r.folder
+                    : r.direct
+                      ? "Locked for assistants"
+                      : "Unlocked"}
+              </span>
+            </div>
+            <div className="break-all text-ui-label">{r.path}</div>
+          </li>
+        ))}
+      </ul>
+      {!looking && !locks.paths && !locks.error && (
+        <Spinner inline label="Reading file locks…" />
+      )}
+      {looking && <Spinner inline label="Checking for a paired file…" />}
+      {notice && <p className="text-ui-meta text-ink-muted">{notice}</p>}
+      {(error || locks.error) && (
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            locks.error ? (
+              <Button size="sm" onClick={locks.reload}>
+                Retry
+              </Button>
+            ) : undefined
+          }
+        >
+          {error
+            ? "Couldn't change the file locks. " + error
+            : "Couldn't read the file locks. " + locks.error}
+        </Notice>
+      )}
+    </Dialog>
   );
 }

@@ -1,9 +1,17 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Icon } from "../ui/icons";
+import IconButton from "../ui/IconButton";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
+import { paddleAction } from "./review-run/paddleAction";
 import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import type { QueuedRun } from "../lib/reviewTypes";
-import { isActiveRun, orderRuns, runStatusLine } from "../lib/reviewRuns";
+import {
+  isActiveRun,
+  orderRuns,
+  reviewRunState,
+  runStatusLine,
+} from "../lib/reviewRuns";
+import { workStatus } from "../lib/workStatus";
 
 /** Already-opened finished reviews kept in the rail; unopened ones always
  *  show, and everything stays in Review history. */
@@ -37,6 +45,8 @@ function useNow(active: boolean): number {
 function StatusGlyph({ run, unseen }: { run: QueuedRun; unseen: boolean }) {
   switch (run.status) {
     case "running":
+      if (run.paddlePaused)
+        return <Icon name="pause" className="h-3.5 w-3.5 text-ink-muted" />;
       return (
         <span
           aria-hidden="true"
@@ -47,7 +57,7 @@ function StatusGlyph({ run, unseen }: { run: QueuedRun; unseen: boolean }) {
       return (
         <span
           aria-hidden="true"
-          className="block h-3.5 w-3.5 rounded-full border-[1.5px] border-dashed border-gray-400 dark:border-neutral-500"
+          className="block h-3.5 w-3.5 rounded-full border-[1.5px] border-dashed border-line-strong"
         />
       );
     case "done":
@@ -64,12 +74,7 @@ function StatusGlyph({ run, unseen }: { run: QueuedRun; unseen: boolean }) {
     case "failed":
       return <Icon name="warning" className="h-4 w-4 text-danger" />;
     case "cancelled":
-      return (
-        <Icon
-          name="stop"
-          className="h-4 w-4 text-gray-400 dark:text-neutral-500"
-        />
-      );
+      return <Icon name="stop" className="h-4 w-4 text-ink-muted" />;
   }
 }
 
@@ -88,9 +93,10 @@ function runActions(
       : run.status === "done"
         ? "Open report"
         : "Open",
+    parsing: paddleAction(run),
     stop:
       run.status === "running"
-        ? { label: "Cancel review", run: onCancel }
+        ? { label: "Stop review", run: onCancel }
         : run.status === "queued"
           ? { label: "Remove from queue", run: onCancel }
           : undefined,
@@ -125,10 +131,16 @@ function RunRow({
   const live = isActiveRun(run);
   const actionLabel =
     run.status === "running"
-      ? `Cancel review of ${run.label}`
+      ? `Stop review of ${run.label}`
       : run.status === "queued"
         ? `Remove ${run.label} from the queue`
         : `Dismiss ${run.label}`;
+  const actionTooltip =
+    run.status === "running"
+      ? "Stop review"
+      : run.status === "queued"
+        ? "Remove from queue"
+        : "Dismiss from list";
   return (
     <li className="group relative">
       <button
@@ -138,22 +150,17 @@ function RunRow({
         onContextMenu={onContextMenu}
         title={`${run.label}\n${status}${run.inputPath ? `\n${run.inputPath}` : ""}`}
         data-run-status={run.status}
-        className={`flex w-full items-start gap-2.5 rounded-lg py-1 pl-2.5 pr-7 text-left transition-colors
-                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
-                      active
-                        ? "bg-white shadow-sm ring-1 ring-gray-200/80 dark:bg-neutral-800 dark:ring-neutral-700"
-                        : "hover:bg-white/70 dark:hover:bg-neutral-800/70"
-                    }`}
+        className={`flex w-full items-start gap-2.5 rounded-lg py-1 pl-2.5 pr-7 text-left transition-colors ${
+          active ? "bg-[var(--nav-active)]" : "hover:bg-[var(--nav-hover)]"
+        }`}
       >
-        <span className="mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center">
+        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
           <StatusGlyph run={run} unseen={unseen} />
         </span>
         <span className="min-w-0 flex-1">
           <span
-            className={`block truncate text-[0.8125rem] leading-5 ${
-              unseen || live
-                ? "font-medium text-gray-900 dark:text-neutral-100"
-                : "text-gray-600 dark:text-neutral-400"
+            className={`block truncate text-ui-label leading-5 ${
+              unseen || live ? "font-medium text-ink" : "text-ink-muted"
             }`}
           >
             {run.label}
@@ -164,34 +171,32 @@ function RunRow({
                 ? "tabular-nums text-running"
                 : run.status === "failed"
                   ? "text-danger"
-                  : "text-gray-500 dark:text-neutral-500"
+                  : "text-ink-muted"
             }`}
           >
+            {run.status === "running" && !run.paddlePaused && (
+              <span className="sr-only">
+                {workStatus(reviewRunState(run)).label} ·{" "}
+              </span>
+            )}
             {status}
             {unseen && <span className="sr-only"> · not opened yet</span>}
           </span>
         </span>
       </button>
-      <button
-        type="button"
+      <IconButton
+        size="sm"
+        label={actionLabel}
+        tooltip={actionTooltip}
+        tooltipSide="right"
         onClick={live ? onCancel : onDismiss}
-        aria-label={actionLabel}
-        title={
-          run.status === "running"
-            ? "Cancel review"
-            : run.status === "queued"
-              ? "Remove from queue"
-              : "Dismiss from list"
-        }
-        className="absolute right-1 top-1 rounded-md p-1 text-gray-400 opacity-0 transition hover:bg-gray-200/80 hover:text-gray-800
-                   focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400
-                   group-focus-within:opacity-100 group-hover:opacity-100 dark:hover:bg-neutral-700 dark:hover:text-neutral-100"
+        className="absolute right-0.5 top-0.5 !h-6 !w-6 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
       >
         <Icon
           name={run.status === "running" ? "stop" : "close"}
           className="h-3.5 w-3.5"
         />
-      </button>
+      </IconButton>
     </li>
   );
 }
@@ -230,23 +235,21 @@ export default function ReviewRunList({
   ];
   return (
     <div className="space-y-0.5 pt-1">
-      <div className="flex items-center gap-1 pl-2.5 pr-1 text-ui-meta text-gray-500 dark:text-neutral-500">
+      <div className="flex items-center gap-1 pl-2.5 pr-1 text-ui-meta text-ink-muted">
         <p role="status" className="min-w-0 flex-1 truncate tabular-nums">
           {running + queued > 0
             ? `${running} of ${limit} running${queued > 0 ? ` · ${queued} queued` : ""}`
             : "Recently finished"}
         </p>
         {onConfigure && (
-          <button
-            type="button"
+          <IconButton
+            size="sm"
+            label="Change how many reviews run at once"
             onClick={onConfigure}
-            aria-label="Change how many reviews run at once"
-            title="Change how many reviews run at once"
-            className="rounded p-0.5 text-gray-400 hover:bg-gray-200/80 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2
-                       focus-visible:ring-gray-400 dark:hover:bg-neutral-700 dark:hover:text-neutral-200"
+            className="!h-6 !w-6"
           >
             <Icon name="settings" className="h-3.5 w-3.5" />
-          </button>
+          </IconButton>
         )}
       </div>
       <ul
@@ -284,7 +287,7 @@ export default function ReviewRunList({
         <button
           type="button"
           onClick={() => onDismiss()}
-          className="ml-2.5 rounded px-0 py-0.5 text-ui-label text-gray-400 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-neutral-500 dark:hover:text-neutral-200"
+          className="ml-2.5 rounded px-0 py-0.5 text-ui-label text-ink-muted hover:text-ink"
         >
           Clear finished
           {finished.length > 1 ? ` (${finished.length})` : ""}

@@ -6,11 +6,15 @@ import {
   adaptiveAgentRange,
   isAutoReview,
 } from "../lib/autoReview";
+import type { WaveSelection } from "../lib/workflowOverview";
 import WaveDiagram from "./WaveDiagram";
+import StepDetails from "./review-setup/StepDetails";
 import Spinner from "../ui/Spinner";
+import Notice from "../ui/Notice";
 
-/** Live preview of the active review workflow on the New review screen:
- * what will actually run, replacing the former static explainer. */
+/** Live preview of the active review design on the New review screen: what
+ * will actually run. Selecting a stage shows its details below the diagram;
+ * only "Edit in designer" leaves setup. */
 export default function RunPlanPreview({
   refreshKey,
   onOpenDesigner,
@@ -18,8 +22,10 @@ export default function RunPlanPreview({
   refreshKey: number;
   inputMode: string;
   hasInput: boolean;
-  onOpenDesigner: (stageId?: string) => void;
+  /** Opens a stage in the designer; omitted while setup is busy. */
+  onOpenDesigner?: (stageId?: string) => void;
 }) {
+  const [selected, setSelected] = useState<WaveSelection | null>(null);
   const [config, setConfig] = useState<PipelineConfig | null>(null);
   const [profileName, setProfileName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -45,11 +51,9 @@ export default function RunPlanPreview({
   }, [reads]);
   if (error)
     return (
-      <div className="flex min-h-full items-center justify-center p-8">
-        <p className="max-w-sm text-center text-xs text-gray-500 dark:text-gray-400">
-          The review plan could not be loaded. {error}
-        </p>
-      </div>
+      <Notice tone="error" role="alert">
+        Couldn't load the review plan. {error}
+      </Notice>
     );
   if (!config)
     return (
@@ -62,7 +66,7 @@ export default function RunPlanPreview({
       <div className="w-full max-w-2xl">
         <div className="mb-6 text-center">
           {profileName && (
-            <h2 className="text-base font-semibold text-gray-900 dark:text-ink">
+            <h2 className="text-ui-title font-semibold text-ink">
               {profileName}
             </h2>
           )}
@@ -74,10 +78,21 @@ export default function RunPlanPreview({
           adaptiveReview={isAutoReview(config)}
           adaptiveAgentCount={adaptiveAgentCount(config)}
           adaptiveAgentRange={adaptiveAgentRange(config)}
-          selectedId={null}
-          onSelect={onOpenDesigner}
-          hint="Select any stage to open it in the Review designer."
+          selectedId={selected}
+          onSelect={(id) =>
+            setSelected((current) => (current === id ? null : id))
+          }
+          hint="Select a stage to see what it reads, which model runs it and what it produces."
         />
+        {selected && (
+          <div className="mt-4 border-t border-line pt-3">
+            <StepDetails
+              selection={selected}
+              config={config}
+              onEdit={onOpenDesigner}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

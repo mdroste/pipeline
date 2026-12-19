@@ -195,6 +195,77 @@ describe("run provenance", () => {
     expect(markdown).not.toContain("**Run total**");
   });
 
+  it("lists planning calls first so the rows add up to the run total", () => {
+    const withPlanning: PipelineReport = {
+      ...report(),
+      stage_usage: [
+        {
+          stage: "orienting",
+          label: "Choosing reviewers",
+          duration_secs: 73,
+          calls: [
+            {
+              provider: "codex",
+              model: "gpt-5.6-sol",
+              model_transport: "cli",
+              effort: "xhigh",
+              input_tokens: 500,
+              output_tokens: 50,
+              cached_input_tokens: 100,
+              peak_input_tokens: 300,
+              model_round_trips: 2,
+              tool_calls: {
+                text_file: 3,
+                image: 0,
+                web: 0,
+                shell_or_other: 0,
+                unknown: 0,
+              },
+            },
+          ],
+        },
+        // Local extraction calls no model and adds no row.
+        { stage: "extracting", label: "Reading document", calls: [] },
+      ],
+    };
+
+    const rows = aggregateStepModelUsage(withPlanning);
+    expect(rows.map((row) => row.step_label)).toEqual([
+      "Choosing reviewers",
+      "Technical",
+      "Technical",
+    ]);
+    expect(rows[0]).toEqual(
+      expect.objectContaining({
+        step_id: "stage:orienting",
+        provider: "ChatGPT",
+        model: "gpt-5.6-sol",
+        efforts: ["xhigh"],
+        input_tokens: 500,
+        peak_input_tokens: 300,
+        requests: 2,
+        tools: 3,
+      }),
+    );
+    expect(aggregateProviderModelUsage(withPlanning)[0].efforts).toEqual([
+      "xhigh",
+      "high",
+    ]);
+
+    const provenance = buildRunProvenance({
+      report: withPlanning,
+      manifest: {
+        run_id: "run-123",
+        usage: {
+          input_tokens: 3_500,
+          output_tokens: 350,
+          cached_input_tokens: 2_300,
+        },
+      },
+    });
+    expect(provenance.usage_matches_total).toBe(true);
+  });
+
   it("survives a paper-shaped survey with no metadata or authors", () => {
     // Schema-less profiles validate the survey only as a JSON object, so a
     // paper-shaped survey (stated_contribution present) may omit metadata
@@ -226,4 +297,38 @@ describe("run provenance", () => {
     expect(fromNull.subject).toBe("T");
     expect(fromNull.authors).toEqual([]);
   });
+});
+
+it("takes per-request maxima and flags only measured Astra API crossings", () => {
+  const r = report();
+  const step = r.step_outputs[0];
+  const call = {
+    provider: "codex",
+    model: "gpt-6.3-astra",
+    model_transport: "api",
+    input_tokens: 880000,
+    peak_input_tokens: 272000,
+    model_round_trips: 3,
+    tool_calls: {
+      web: 2,
+      image: 1,
+      unknown: 0,
+      text_file: 0,
+      shell_or_other: 0,
+    },
+  };
+  step.calls = [
+    call,
+    { ...call, model_transport: "cli", peak_input_tokens: 380000 },
+  ];
+  const [row] = aggregateStepModelUsage(r);
+  expect(row.peak_input_tokens).toBe(380000);
+  expect(row.requests).toBe(6);
+  expect(row.tools).toBe(6);
+  expect(row.long_context_api).toBeUndefined();
+  step.calls.push({ ...call, peak_input_tokens: 272001 });
+  expect(aggregateStepModelUsage(r)[0].long_context_api).toBe(true);
+  expect(
+    aggregateStepModelUsage(report())[0].peak_input_tokens,
+  ).toBeUndefined();
 });

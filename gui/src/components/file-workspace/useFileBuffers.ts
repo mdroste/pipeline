@@ -268,7 +268,7 @@ export function useFileBuffers({
           retained = false;
           if (alive.current)
             setError(
-              "Draft storage is full. Save your files before closing Pipeline.",
+              "Couldn't keep your draft because draft storage is full. Save your files before closing Pipeline.",
             );
         }
       }
@@ -360,7 +360,7 @@ export function useFileBuffers({
       return latest.current[path]?.draft === text;
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict") {
-        setError(workbenchErrorMessage(e));
+        setError(`Couldn't save ${path}. ${workbenchErrorMessage(e)}`);
         return;
       }
       // A conflict means either a newer copy of the file or a save refused for
@@ -372,7 +372,10 @@ export function useFileBuffers({
         release(current);
         changed = current.hash !== buffer.file.hash;
       } catch (readError) {
-        if (alive.current) setError(workbenchErrorMessage(readError));
+        if (alive.current)
+          setError(
+            `Couldn't check ${path} on disk. ${workbenchErrorMessage(readError)}`,
+          );
         return;
       }
       if (!alive.current) return;
@@ -406,7 +409,8 @@ export function useFileBuffers({
       }));
       onConflict(path);
     } catch (e) {
-      if (alive.current) setError(workbenchErrorMessage(e));
+      if (alive.current)
+        setError(`Couldn't read ${path}. ${workbenchErrorMessage(e)}`);
     }
   };
   /** Tabs not read since a restart hold their drafts only in storage. */
@@ -416,7 +420,7 @@ export function useFileBuffers({
         moveFileDrafts(adapter.id, from, to);
       } catch {
         setError(
-          "Draft storage is full. Save your files before closing Pipeline.",
+          "Couldn't keep your draft because draft storage is full. Save your files before closing Pipeline.",
         );
       }
     },

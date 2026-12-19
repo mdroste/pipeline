@@ -5,7 +5,9 @@ import {
   orderRuns,
   queuePosition,
   queuedExplanation,
+  reviewRunState,
   runStatusLine,
+  stageWord,
 } from "./reviewRuns";
 import { queuedRun } from "../test/queuedRunFixture";
 
@@ -43,19 +45,25 @@ describe("review run presentation", () => {
         runs,
         1_000 + 3_725_000,
       ),
-    ).toBe("Writing report · 1:02:05");
+    ).toBe("Checking and ranking findings · 1:02:05");
+    expect(runStatusLine({ ...runs[5], paddlePaused: true }, runs, now)).toBe(
+      "Paused · Reading the document",
+    );
     expect(runStatusLine(runs[1], runs, now)).toBe("Queued · next");
     expect(runStatusLine(runs[4], runs, now)).toBe("Queued · #2 in line");
     expect(
       runStatusLine({ ...runs[1], waiting: "Batch running" }, runs, now),
-    ).toBe("Waiting for another job");
+    ).toBe("Queued · waiting for other work");
     expect(runStatusLine(runs[3], runs, 9_000 + 5 * 60_000)).toBe(
-      "Report ready · 5m ago",
+      "Finished · 5m ago",
     );
     expect(
       runStatusLine({ ...runs[3], partial: true }, runs, 9_000 + 30_000),
-    ).toBe("Finished with errors · just now");
+    ).toBe("Partial result · just now");
     expect(runStatusLine(queuedRun("x", "failed"), runs, now)).toBe("Failed");
+    expect(
+      runStatusLine(queuedRun("x", "cancelled", { startedAt: 5 }), runs, now),
+    ).toBe("Stopped");
     expect(
       runStatusLine(
         queuedRun("x", "cancelled", { startedAt: null }),
@@ -63,6 +71,51 @@ describe("review run presentation", () => {
         now,
       ),
     ).toBe("Removed from queue");
+  });
+
+  it("names stages as the step list does, never with executor labels", () => {
+    expect(stageWord("extracting")).toBe("Reading the document");
+    expect(stageWord("orienting")).toBe("Planning the review");
+    expect(stageWord("dispatching")).toBe("Independent reviewers");
+    expect(stageWord("merging")).toBe("Combining reviewers’ comments");
+    expect(
+      stageWord("extracting", {
+        stageLabel: "Creating source-tree inventory",
+        stages: [],
+      }),
+    ).toBe("Reading the source files");
+    expect(
+      stageWord("synthesizing", {
+        stageLabel: "Sequential agent wave",
+        stages: [
+          {
+            id: "wave-3",
+            kind: "synthesizing",
+            label: "Sequential agent wave",
+            stepIds: ["auto_validate"],
+            stepLabels: ["Rank Findings"],
+            passes: {},
+            status: "active",
+          },
+        ],
+      }),
+    ).toBe("Produce final review");
+    expect(stageWord(null)).toBe("Starting");
+  });
+
+  it("maps each review to one shared status", () => {
+    expect(reviewRunState(queuedRun("a", "done", { partial: true }))).toBe(
+      "partial",
+    );
+    expect(
+      reviewRunState(queuedRun("a", "running", { paddlePaused: true })),
+    ).toBe("paused");
+    expect(
+      reviewRunState(queuedRun("a", "cancelled", { startedAt: null })),
+    ).toBe("removed");
+    expect(reviewRunState(queuedRun("a", "cancelled", { startedAt: 1 }))).toBe(
+      "cancelled",
+    );
   });
 
   it("explains why a queued review has not started", () => {
@@ -89,7 +142,7 @@ describe("review run presentation", () => {
         1,
       ),
     ).toBe(
-      "A batch, automation, or history operation is running. This review starts once that job finishes.",
+      "A batch, automation, or history operation is running. This review starts once that finishes.",
     );
   });
 

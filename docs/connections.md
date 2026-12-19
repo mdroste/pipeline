@@ -1,7 +1,8 @@
 # Models
 
 Pipeline sends your prompts to an AI provider that you connect. Set up at
-least one connection under **Settings → Models**.
+least one connection under **Settings → Models**, or in the first step of the
+[Get started guide](settings.md#startup).
 
 ## Choose a connection
 
@@ -17,7 +18,7 @@ least one connection under **Settings → Models**.
 
 Every conversation connection can use web search with a model that supports
 tool calls. Turn on **Web search** in
-**Assistant settings → Manage agent profiles… → Access & inheritance**. The table’s last
+**Assistant settings → Manage assistant profiles… → Access & inheritance**. The table’s last
 column applies to reviews, where you enable search on individual steps.
 
 Each conversation remembers its provider. New conversations start on your
@@ -49,9 +50,10 @@ Each model call can search eight times and read sixteen pages, with
 and stops when you cancel the step or review. Private network pages and
 website sign-ins are unavailable through these review tools.
 
-If a local/custom server rejects a request with search enabled, choose a
-model that supports tool calls or turn off **Web search** for that step.
-The run log shows search errors.
+If a provider rejects a request with search enabled, for example because the
+model or your organization doesn't offer web search, the step stops instead of
+running without search. Choose another model or turn off **Web search** for
+that step. The run log shows search errors.
 Check the cited pages before relying on a review's claims.
 
 ## Connect ChatGPT
@@ -64,16 +66,21 @@ Check the cited pages before relying on a review's claims.
    For a conversation, choose **ChatGPT** in the conversation's model picker.
 
 One sign-in covers both conversations and reviews. **Models & usage** lists
-the models your plan offers and how much of your usage limit is left.
+the models your plan offers and how much of each usage limit is left, such as
+"5-hour limit · 62% left".
 
 Pipeline keeps its own ChatGPT sign-in. Signing in with `codex login` in a
 terminal doesn't connect Pipeline, so sign in inside Pipeline even if Codex
 already works in your terminal. For troubleshooting reviews only, **Advanced
-connection settings → Legacy Codex CLI** uses your terminal's account instead.
+connection settings → Reviews connection → Terminal sign-in (older)** uses your
+terminal's account instead. The terminal sign-in can read files outside a
+review's selected folders, anywhere your account can, so use it only with
+documents you trust.
 
 ### Change or disconnect the account
 
-Use **Change account** or **Sign out** on the same panel. The change applies
+Open **More account actions** (**⋯**) on the same panel and choose **Change
+account** or **Sign out**. The change applies
 to conversations and reviews together. Wait for running conversations and
 reviews to finish first, because Pipeline can't change the account while it's
 in use.
@@ -95,7 +102,8 @@ Models → OpenAI → Reviews**:
 - **Check saved result** looks up what ChatGPT recorded for that call, shows
   it, and saves a copy. The text isn't added to the interrupted review. If
   ChatGPT finished the call, this also closes the record. If the call is still
-  running, check again later.
+  running, check again later. **Show saved record** shows where the record is
+  saved, with **Copy path** and a button that opens its folder.
 - **Continue without it** closes the record so you can run reviews again.
 
 The interrupted call still counts against your plan.
@@ -180,13 +188,15 @@ interrupted by quitting Pipeline stays in the history and isn't sent again.
 ## Conversation access
 
 These settings apply to every conversation provider. In a conversation, open
-**Assistant settings**, choose **Manage agent profiles…**, and then choose
+**Assistant settings**, choose **Manage assistant profiles…**, and then choose
 **Access & inheritance**. Each setting has a column for **Built-in**, **Global**,
 **Project** (this project), and **This conversation**. A column overrides the
 ones to its left.
 
-The **Access mode** menu in **Assistant settings** sets the same choice for this
-conversation. **Assistants** in **Project settings** sets it for the project.
+**Access** below the message box sets the same choice for this conversation:
+**Read only** reads, and its other choices allow edits. **Assistant settings**
+shows the current access. **Assistants** in **Project settings** sets it for
+the project.
 
 | Setting | What it permits |
 | --- | --- |
@@ -200,21 +210,21 @@ conversation. **Assistants** in **Project settings** sets it for the project.
 
 The assistant checks that a file has not changed since it read it before
 saving an edit. Creating a file never replaces an existing one. Changes in
-the main project appear in **Review edits** and can be undone.
+the main project appear in **Assistant edits** and can be undone.
 
 **Review copy** is the default for Edit conversations. Pipeline prepares the
 copy before your message starts and keeps it for subsequent messages in the
 same conversation. It collects changes when the assistant finishes or stops.
-Open [Review edits](analysis-and-writing.md#review-edits) to accept or discard
+Open [Assistant edits](analysis-and-writing.md#assistant-edits) to accept or discard
 them, including files created by commands. After you settle the copy, your next
 message prepares a fresh one from the project. Conversation history stays available.
 
 Copies exclude Git metadata, build output, caches, and dependency folders.
 Each file must fit within 32 MB, and the copy within 256 MB and 5,000 files.
-If a project cannot be copied completely, select files in **Review edits**,
+If a project cannot be copied completely, select files in **Assistant edits**,
 exclude large data folders in **Project settings**, or choose **Direct edits**.
 Accept or discard an existing copy before switching to direct edits.
-Automations and conversations started from **Review edits** keep their chosen file scope.
+Automations and conversations started from **Assistant edits** keep their chosen file scope.
 
 The shared web search tool sends queries to Bing and returns links and
 snippets. Subscription providers can also use their native search tools. Read
@@ -251,7 +261,7 @@ in `~/.local/bin`, `/usr/local/bin`, or `/usr/bin`. Sign in there with
 Pipeline uses the default WSL2 distribution when these dependencies are ready.
 It maps the project and working-copy folders into Linux and uses the same
 access settings as on macOS and Linux. Windows projects must be accessible
-from that distribution. Native Windows research commands in **Command settings**
+from that distribution. Native Windows research commands in **Project settings → Commands**
 continue to run on Windows. Without WSL2, Claude retains project and research
 tools but has no shell.
 
@@ -274,13 +284,15 @@ API keys work for conversations and reviews. The provider bills you for each cal
 
 | Provider | Where | Field |
 | --- | --- | --- |
-| OpenAI | **OpenAI** card, under **Connection**, choose **OpenAI API** | **OpenAI API Key** |
-| Anthropic | **Anthropic** card, under **Connection**, choose **Direct API · API key** | **Claude API Key** |
-| Google | **Google** card | **Gemini API Key** |
+| OpenAI | **OpenAI** card, under **Connection**, choose **OpenAI API** | **OpenAI API key** |
+| Anthropic | **Anthropic** card, under **Connection**, choose **Direct API · API key** | **Claude API key** |
+| Google | **Google** card | **Gemini API key** |
 
 For your default provider, select the connection under **Default model**;
 the provider card links back to that field. Enter the key, then choose **Save**.
-Pipeline stores keys encrypted on this
+**Get an API key** below the field opens the provider's page for creating one.
+To remove a saved key, choose **Edit**, then **Remove**, and confirm with
+**Remove key**. Pipeline stores keys encrypted on this
 computer; see [Privacy](../PRIVACY.md). In a conversation, open the model picker
 and choose **OpenAI API**, **Anthropic API**, or **Gemini API**. Review access
 settings do not change an existing conversation’s connection. Gemini always uses
@@ -292,7 +304,7 @@ Connect a server that supports OpenAI-compatible chat completions, such as
 Ollama, LM Studio, llama.cpp, or vLLM. On the **OpenAI-compatible** card:
 
 1. Enter the **Server URL**, such as `http://localhost:11434/v1` for Ollama.
-2. Add a key under **Local API Key** if the server needs one.
+2. Add a key under **Local API key** if the server needs one.
 3. Choose a **Model** from the list the server reports.
 
 A saved key belongs to its server. Changing the **Server URL** removes the key,
@@ -357,10 +369,15 @@ Conversations**.
   estimates calls, tokens, and list-price cost. See
   [estimated use and limits](reviews.md#estimated-use-and-limits).
 - **Account limits during a review:** turn on **Continue after an account usage
-  limit** under **Settings → Models** to retry a call once with a backup
-  provider you choose. Otherwise the call fails when the limit is reached.
+  limit** under **Settings → Reviews → Review models** to retry a call once
+  with a backup provider you choose. Otherwise the call fails when the limit
+  is reached. A Claude subscription call switches only to a ChatGPT account
+  backup, never to an API key or a local server.
 
 ## If a connection fails
 
-Choose **Check connection** on the provider's card and read the message. For
-common problems, see [Support](../.github/SUPPORT.md#common-problems).
+Each provider card in **Settings → Models** shows its status: **Connected**,
+**Sign-in needed**, **API key needed**, **Problem**, or **Not checked**. The
+OpenAI card's status follows the ChatGPT account. Choose **Check connection**
+on the provider's card and read the message. For common problems, see
+[Support](../.github/SUPPORT.md#common-problems).

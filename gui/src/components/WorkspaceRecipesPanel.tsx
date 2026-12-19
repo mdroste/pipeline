@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { executionClient } from "../lib/workbench/executionClient";
 import { recipeClient } from "../lib/workbench/recipeClient";
@@ -14,6 +14,15 @@ import type {
   ResearchRecipe,
 } from "../lib/workbench/releaseTypes";
 import type { ResearchExecution } from "../lib/workbench/executionTypes";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
+import { input } from "../ui/classes";
+import { Field } from "./research-programs/shared";
+import Tag from "../ui/Tag";
+import Select from "../ui/Select";
+import { conversationProvider } from "../lib/workspaceProviders";
+import { assistantLabel } from "../lib/secondModel";
+import { accessLabel } from "./workspace/conversationAccess";
 
 function operation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -27,22 +36,59 @@ function lines(value: string) {
 }
 
 type AccessMode = "inspect" | "edit";
+const ACCESS_OPTIONS: { value: AccessMode; label: string }[] = [
+  { value: "inspect", label: "Read only" },
+  { value: "edit", label: "Allow edits" },
+];
 
-const ACCESS_LABEL: Record<AccessMode, string> = {
-  inspect: "Read only",
-  edit: "Allow edits",
-};
+/** The recipe form's access choice; the form reads it as "mode". */
+function SuggestedAccessField({ initial }: { initial: AccessMode }) {
+  const [mode, setMode] = useState(initial);
+  const labelId = useId();
+  return (
+    <div className="space-y-1 text-ui-label">
+      <span id={labelId} className="block">
+        Suggested access
+      </span>
+      <Select
+        labelledBy={labelId}
+        value={mode}
+        onChange={setMode}
+        className="w-full"
+        options={ACCESS_OPTIONS}
+      />
+      <input type="hidden" name="mode" value={mode} />
+    </div>
+  );
+}
 
-/** Asks before a recipe changes this conversation's Access mode. */
-function confirmRecipeAccess(suggested: AccessMode, current?: AccessMode) {
-  const keep = current ? ACCESS_LABEL[current] : "current access";
+/**
+ * A guided task suggests reading or editing; the composer's Access selector
+ * names what that means with the conversation's approvals.
+ */
+function accessName(
+  mode: AccessMode,
+  overrides: Record<string, unknown>,
+): string {
+  const runtime = conversationProvider(overrides.runtime);
+  return accessLabel({ ...overrides, mode }, runtime, assistantLabel(runtime));
+}
+
+/** Asks before a guided task changes this conversation's access. */
+function confirmRecipeAccess(
+  suggested: AccessMode,
+  overrides: Record<string, unknown>,
+  current?: AccessMode,
+) {
+  const next = accessName(suggested, overrides);
+  const keep = current ? accessName(current, overrides) : "current access";
   return confirmDialog(
     suggested === "edit"
-      ? "This recipe works best with Allow edits. Switch this conversation to Allow edits? Assistants can then change files in this project."
-      : "This recipe works best with Read only. Switch this conversation to Read only? Assistants can then read project files but not change them.",
+      ? `This guided task works best when assistants can change files. Switch this conversation to ${next}?`
+      : "This guided task works best with Read only. Switch this conversation to Read only? Assistants can then read project files but not change them.",
     {
-      title: "Change access for this recipe?",
-      confirmLabel: ACCESS_LABEL[suggested],
+      title: "Change access for this guided task?",
+      confirmLabel: `Switch to ${next}`,
       cancelLabel: `Keep ${keep}`,
     },
   );
@@ -74,6 +120,9 @@ interface WorkspaceRecipesPanelProps {
   onError: (message: string) => void;
 }
 
+const countLabel = (count: number, one: string) =>
+  `${count} ${count === 1 ? one : `${one}s`}`;
+
 export default function WorkspaceRecipesPanel({
   snapshot,
   effectiveMode,
@@ -93,6 +142,7 @@ export default function WorkspaceRecipesPanel({
     Record<string, string>
   >({});
   const [busy, setBusy] = useState(false);
+  const recipeLabelId = useId();
 
   const load = useCallback(async () => {
     if (!workspaceId) {
@@ -190,36 +240,37 @@ export default function WorkspaceRecipesPanel({
 
   return (
     <div className="space-y-4">
-      <label className="block">
-        <span className="text-xs font-medium">Recipe</span>
-        <select
+      <div>
+        <span id={recipeLabelId} className="text-ui-label font-medium">
+          Guided task
+        </span>
+        <Select
+          labelledBy={recipeLabelId}
           value={selectedId}
-          onChange={(event) => setSelectedId(event.target.value)}
-          className="mt-1 w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-        >
-          {recipes.map((recipe) => (
-            <option key={recipe.id} value={recipe.id}>
-              {recipe.name} · v{recipe.version}
-              {recipe.builtIn ? "" : " · custom"}
-            </option>
-          ))}
-        </select>
-      </label>
+          onChange={setSelectedId}
+          className="mt-1 w-full"
+          options={recipes.map((recipe) => ({
+            value: recipe.id,
+            label: `${recipe.name} · v${recipe.version}${
+              recipe.builtIn ? "" : " · custom"
+            }`,
+          }))}
+        />
+      </div>
 
       {selected && (
-        <div className="rounded border bg-white p-3 dark:bg-neutral-950">
+        <div className="rounded border bg-surface p-3">
           <p className="text-xs">{selected.description}</p>
           <div className="mt-2 flex flex-wrap gap-1">
-            <span className="rounded bg-gray-100 px-2 py-1 text-ui-meta dark:bg-neutral-800">
-              Suggested access: {ACCESS_LABEL[selected.suggestedPermissionMode]}
-            </span>
+            <Tag>
+              Suggested access:{" "}
+              {accessName(
+                selected.suggestedPermissionMode,
+                snapshot.session.overrides,
+              )}
+            </Tag>
             {selected.expectedChecks.map((check) => (
-              <span
-                key={check}
-                className="rounded bg-gray-100 px-2 py-1 text-ui-meta dark:bg-neutral-800"
-              >
-                {check.replaceAll("_", " ")}
-              </span>
+              <Tag key={check}>{check.replaceAll("_", " ")}</Tag>
             ))}
           </div>
         </div>
@@ -229,7 +280,7 @@ export default function WorkspaceRecipesPanel({
         {checks.map((check) => (
           <div
             key={check.input}
-            className={`rounded border p-2 text-xs ${check.available ? "border-success text-success dark:border-neutral-700" : "border-warning text-warning dark:border-neutral-700"}`}
+            className={`rounded-ui-sm border border-line p-2 text-ui-label ${check.available ? "text-success" : "text-warning"}`}
           >
             <span className="font-medium">
               {check.available ? "Ready" : "Missing"}:{" "}
@@ -243,8 +294,8 @@ export default function WorkspaceRecipesPanel({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
+        <Button
+          size="sm"
           disabled={!selected || busy}
           onClick={() =>
             void act(async () => {
@@ -266,7 +317,7 @@ export default function WorkspaceRecipesPanel({
                   : effectiveMode;
               if (
                 suggested !== mode &&
-                (await confirmRecipeAccess(suggested, mode))
+                (await confirmRecipeAccess(suggested, current, mode))
               ) {
                 // Remember the mode from before the first recipe changed it,
                 // so Disable recipe can put it back.
@@ -284,20 +335,20 @@ export default function WorkspaceRecipesPanel({
               });
             })
           }
-          className="ui-button ui-button--primary ui-button--sm"
+          variant="primary"
         >
           Use in this conversation
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           disabled={!selected || busy}
           onClick={() =>
             void act(async () => {
               const name = (
                 await promptDialog(
-                  "The copy is saved as a custom recipe you can edit.",
+                  "The copy is saved as a custom guided task you can edit.",
                   {
-                    title: "Copy recipe",
+                    title: "Copy guided task",
                     label: "Name for the copy",
                     defaultValue: `${selected!.name} copy`,
                     confirmLabel: "Create copy",
@@ -313,12 +364,11 @@ export default function WorkspaceRecipesPanel({
               setSelectedId(created.id);
             })
           }
-          className="rounded border px-3 py-2 text-ui-label"
         >
           Copy and edit
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           disabled={busy || !snapshot.session.overrides.recipeId}
           onClick={() =>
             void act(async () => {
@@ -329,22 +379,21 @@ export default function WorkspaceRecipesPanel({
               );
             })
           }
-          className="rounded border px-3 py-2 text-ui-label"
         >
-          Disable recipe
-        </button>
+          Turn off guided task
+        </Button>
       </div>
 
       {selected && !selected.builtIn && (
         <details>
           <summary className="cursor-pointer text-ui-label font-semibold">
-            Edit custom recipe
+            Edit custom guided task
           </summary>
           <form
             // Remount per recipe and revision so uncontrolled fields never
             // carry another recipe's values into this save.
             key={`${selected.id}:${selected.revision}`}
-            className="mt-2 space-y-2"
+            className="mt-2 space-y-3"
             onSubmit={(event) => {
               event.preventDefault();
               const data = new FormData(event.currentTarget);
@@ -364,104 +413,99 @@ export default function WorkspaceRecipesPanel({
               });
             }}
           >
-            <input
-              name="name"
-              defaultValue={selected.name}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <textarea
-              name="description"
-              defaultValue={selected.description}
-              rows={2}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <textarea
-              name="instructions"
-              defaultValue={selected.instructions}
-              rows={7}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <textarea
-              name="requiredInputs"
-              defaultValue={selected.requiredInputs.join("\n")}
-              rows={3}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <textarea
-              name="requiredTools"
-              defaultValue={selected.requiredTools.join("\n")}
-              rows={3}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <textarea
-              name="expectedChecks"
-              defaultValue={selected.expectedChecks.join("\n")}
-              rows={4}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            />
-            <select
-              name="mode"
-              defaultValue={selected.suggestedPermissionMode}
-              className="w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
-            >
-              <option value="inspect">Read only</option>
-              <option value="edit">Allow edits</option>
-            </select>
-            <button
-              type="submit"
-              className="rounded border px-3 py-2 text-ui-label"
-            >
-              Save recipe version
-            </button>
+            <Field label="Name">
+              <input
+                name="name"
+                defaultValue={selected.name}
+                className={input}
+              />
+            </Field>
+            <Field label="Description">
+              <textarea
+                name="description"
+                defaultValue={selected.description}
+                rows={2}
+                className={input}
+              />
+            </Field>
+            <Field label="Instructions">
+              <textarea
+                name="instructions"
+                defaultValue={selected.instructions}
+                rows={7}
+                className={input}
+              />
+            </Field>
+            <Field label="Required inputs (one per line)">
+              <textarea
+                name="requiredInputs"
+                defaultValue={selected.requiredInputs.join("\n")}
+                rows={3}
+                className={input}
+              />
+            </Field>
+            <Field label="Required tools (one per line)">
+              <textarea
+                name="requiredTools"
+                defaultValue={selected.requiredTools.join("\n")}
+                rows={3}
+                className={input}
+              />
+            </Field>
+            <Field label="Expected checks (one per line)">
+              <textarea
+                name="expectedChecks"
+                defaultValue={selected.expectedChecks.join("\n")}
+                rows={4}
+                className={input}
+              />
+            </Field>
+            <SuggestedAccessField initial={selected.suggestedPermissionMode} />
+            <Button type="submit" variant="primary">
+              Save guided task
+            </Button>
           </form>
         </details>
       )}
 
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Recipe progress
-        </h3>
+        <h3 className="text-ui-label font-semibold text-ink-muted">Progress</h3>
         <div className="mt-2 space-y-2">
           {runs.map((run) => (
-            <div
-              key={run.id}
-              className="rounded border bg-white p-3 dark:bg-neutral-950"
-            >
+            <div key={run.id} className="rounded border bg-surface p-3">
               <div className="flex items-center gap-2">
                 <span className="font-medium">{run.recipe.name}</span>
                 <span
-                  className={`text-ui-meta ${run.status === "completed" ? "text-success" : run.status === "incomplete" ? "text-warning" : "text-blue-600 dark:text-blue-400"}`}
+                  className={`text-ui-meta ${run.status === "completed" ? "text-success" : run.status === "incomplete" ? "text-warning" : "text-running"}`}
                 >
                   {run.status}
                 </span>
               </div>
-              <p className="mt-1 text-ui-meta text-gray-500">
-                {run.artifacts.length} artifact(s) · {run.checks.length} check
-                record(s) · {run.unresolvedIssues.length} unresolved ·{" "}
+              <p className="mt-1 text-ui-meta text-ink-muted">
+                {countLabel(run.artifacts.length, "output")} ·{" "}
+                {countLabel(run.checks.length, "check")} recorded ·{" "}
+                {run.unresolvedIssues.length} unresolved ·{" "}
                 {run.missingEvidence.length} missing evidence
               </p>
               {run.status === "active" && (
                 <div className="mt-2 space-y-2">
                   {run.recipe.expectedChecks.map((check) => (
-                    <label key={check} className="block text-ui-label">
-                      <input
-                        type="checkbox"
-                        checked={(recordedChecks[run.id] ?? []).includes(check)}
-                        onChange={(event) =>
-                          setRecordedChecks((current) => {
-                            const prior = current[run.id] ?? [];
-                            return {
-                              ...current,
-                              [run.id]: event.target.checked
-                                ? [...prior, check]
-                                : prior.filter((item) => item !== check),
-                            };
-                          })
-                        }
-                        className="mr-2"
-                      />
-                      {check.replaceAll("_", " ")} actually checked
-                    </label>
+                    <Checkbox
+                      key={check}
+                      checked={(recordedChecks[run.id] ?? []).includes(check)}
+                      onChange={(checked) =>
+                        setRecordedChecks((current) => {
+                          const prior = current[run.id] ?? [];
+                          return {
+                            ...current,
+                            [run.id]: checked
+                              ? [...prior, check]
+                              : prior.filter((item) => item !== check),
+                          };
+                        })
+                      }
+                      label={`${check.replaceAll("_", " ")} actually checked`}
+                    />
                   ))}
                   <label className="block text-ui-label">
                     Unresolved issues, one per line
@@ -475,11 +519,11 @@ export default function WorkspaceRecipesPanel({
                         }))
                       }
                       placeholder="Leave empty if nothing is unresolved."
-                      className="mt-1 w-full rounded border bg-white p-2 text-ui-label dark:bg-neutral-950"
+                      className="mt-1 w-full rounded border border-line-control bg-surface p-2 text-ui-label"
                     />
                   </label>
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
                     disabled={busy}
                     onClick={() =>
                       void act(async () => {
@@ -532,10 +576,9 @@ export default function WorkspaceRecipesPanel({
                         );
                       })
                     }
-                    className="rounded border px-2 py-1 text-ui-label"
                   >
                     Record completion
-                  </button>
+                  </Button>
                 </div>
               )}
               {(run.unresolvedIssues.length > 0 ||

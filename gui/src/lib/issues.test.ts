@@ -474,3 +474,21 @@ describe("renderStructuredMarkdown", () => {
     expect(renderStructuredMarkdown("prose")).toBeNull();
   });
 });
+
+it("keeps source passages readable even when no criticism survives", () => {
+  const result = renderSpecialistMarkdown(
+    JSON.stringify({
+      findings: [],
+      sources: [
+        {
+          description: "Incorporated owners",
+          quote: "Age differences were imprecise",
+          url: "https://example.org/working-paper",
+        },
+      ],
+    }),
+  );
+  expect(result).toContain("Source passages");
+  expect(result).toContain("Incorporated owners");
+  expect(result).toContain("Age differences were imprecise");
+});

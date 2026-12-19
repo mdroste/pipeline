@@ -210,7 +210,7 @@ it("keeps a file left out after a look at History", async () => {
     screen.getByRole("checkbox", { name: "Include secrets.csv" }),
   );
   fireEvent.click(screen.getByRole("radio", { name: "History" }));
-  fireEvent.click(await screen.findByRole("radio", { name: /^Changes/ }));
+  fireEvent.click(await screen.findByRole("radio", { name: /^Your changes/ }));
   expect(
     await screen.findByRole("checkbox", { name: "Include secrets.csv" }),
   ).not.toBeChecked();
@@ -984,4 +984,23 @@ it("shows history with what has not been pushed", async () => {
   expect(openExternal).toHaveBeenCalledWith(
     `https://github.com/mdroste/minwage/commit/${"b".repeat(40)}`,
   );
+});
+
+it("says when the remote was last checked in the shared time words", async () => {
+  stub(
+    repository(
+      {},
+      { fetchedAt: new Date(Date.now() - 5 * 60_000).toISOString() },
+    ),
+  );
+  page();
+  expect(await screen.findByText("Checked 5 min ago")).toBeInTheDocument();
+});
+
+it("shows an unfinished merge as a warning notice with Abort", async () => {
+  stub(repository({ operation: "merge" }));
+  page();
+  const notice = await screen.findByText(/All conflicts are resolved/);
+  expect(notice.closest(".ui-notice")).toHaveClass("ui-notice--warning");
+  expect(screen.getByRole("button", { name: "Abort" })).toBeVisible();
 });

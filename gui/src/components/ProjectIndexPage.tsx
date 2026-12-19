@@ -1,29 +1,44 @@
 // Project selection stays compact; conversation browsing loads only on request.
-import { lazy, Suspense, useState } from "react";
+// Projects → Unfiled conversations opens that list on conversations with no
+// project and brings it into view.
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import useConversationIndex from "../hooks/useConversationIndex";
 import ProjectChats, { type ChatFilter } from "./ProjectChats";
 import useProjectIndex from "../hooks/useProjectIndex";
 import {
   loadProjectPins,
-  projectDate,
   saveProjectPins,
   type ProjectIndexItem,
 } from "../lib/projectIndex";
 import type { WorkspaceDestination } from "../lib/workspaceNavigation";
+import { router } from "../lib/router";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { displayPath } from "../lib/displayPath";
-import ProjectFolderAction from "./ProjectFolderAction";
-import { workRoute } from "../lib/homePickUp";
-import { router } from "../lib/router";
+import { useOpenFolder } from "./ProjectFolderAction";
+import WorkspaceMenu from "./WorkspaceMenu";
 import PageHeader from "../ui/PageHeader";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Skeleton from "../ui/Skeleton";
+import Spinner from "../ui/Spinner";
+import { MenuItem } from "../ui/Menu";
+import { dateLabel, dateTimeLabel } from "../lib/time";
 import { Icon } from "../ui/icons";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ProjectMenuItems from "./ProjectMenuItems";
+import { deleteProject, renameProject } from "./projectActions";
+import DeletedProjects from "./DeletedProjects";
 import "./project-surface/ProjectHome.css";
 import "./ProjectIndexPage.css";
 import ReportIssueLink from "./ReportIssueLink";
-
-import { recentWork } from "../lib/project-overview/continuation";
 
 const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
 
@@ -44,9 +59,28 @@ export default function ProjectIndexPage({
   const { projects, loading, error, refresh } = useProjectIndex();
 
   const [search, setSearch] = useState("");
-  const [showChats, setShowChats] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const { route, revision } = useSyncExternalStore(
+    router.subscribe,
+    router.getSnapshot,
+  );
+  const unfiledRoute =
+    route.page === "project-index" && route.conversations === "unfiled";
+  const [showChats, setShowChats] = useState(unfiledRoute);
   const [chatSearch, setChatSearch] = useState("");
-  const [chatFilter, setChatFilter] = useState<ChatFilter>("all");
+  const [chatFilter, setChatFilter] = useState<ChatFilter>(
+    unfiledRoute ? "unfiled" : "all",
+  );
+  const pageRef = useRef<HTMLDivElement>(null);
+  const chatsRef = useRef<HTMLDivElement>(null);
+  // Each visit, including choosing the same place again, starts where it says.
+  useEffect(() => {
+    if (unfiledRoute) {
+      setShowChats(true);
+      setChatFilter("unfiled");
+      chatsRef.current?.scrollIntoView?.({ block: "start" });
+    } else pageRef.current?.scrollIntoView?.({ block: "start" });
+  }, [revision, unfiledRoute]);
   const chats = useConversationIndex({
     enabled: showChats,
     archived: chatFilter === "archived",
@@ -58,18 +92,16 @@ export default function ProjectIndexPage({
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const folder = useOpenFolder({ onOpenProject });
   const openProject = async (
     id: string,
-    destination?: WorkspaceDestination,
-    resume?: ReturnType<typeof recentWork>[number],
+    destination: WorkspaceDestination = "overview",
   ) => {
     if (pending) return;
     setPending(true);
     setActionError(null);
     try {
-      if (resume) await router.navigate(workRoute(id, resume));
-      else if (destination) await onOpenProject(id, destination);
-      else await onOpenProject(id);
+      await onOpenProject(id, destination);
     } catch (cause) {
       setActionError(workbenchErrorMessage(cause));
     } finally {
@@ -84,7 +116,7 @@ export default function ProjectIndexPage({
       saveProjectPins(next);
       setPins(next);
     } catch {
-      setActionError("The project pin could not be saved. Please try again.");
+      setActionError("Couldn't save the project pin.");
     }
   };
   const visible = projects.filter((p) =>
@@ -97,34 +129,33 @@ export default function ProjectIndexPage({
     ["Recently active", visible.filter((p) => !pins.includes(p.id))],
   ];
   return (
-    <div className="project-home project-index-page">
+    <div ref={pageRef} className="project-home project-index-page">
       <div className="ui-page ui-page--index">
         <PageHeader
           title="Projects"
           action={
-            <div className="flex flex-wrap gap-2">
-              <ProjectFolderAction
-                onOpenProject={onOpenProject}
-                refresh={refresh}
-                disabled={pending}
-              />
-              <button
-                type="button"
-                className="ui-button ui-button--primary"
-                onClick={() => {
-                  setCreating(true);
-                }}
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="primary" onClick={() => setCreating(true)}>
                 <Icon name="plus" />
                 New project
-              </button>
+              </Button>
+              <WorkspaceMenu label="More project actions">
+                <MenuItem
+                  disabled={pending || folder.pending}
+                  onSelect={() => void folder.openFolder()}
+                >
+                  Open folder…
+                </MenuItem>
+              </WorkspaceMenu>
             </div>
           }
         />
+        {folder.dialogs}
         <div className="project-picker-toolbar">
           <div className="project-picker-search">
             <Icon name="search" />
             <input
+              ref={searchRef}
               aria-label="Search projects"
               className="ui-input"
               type="search"
@@ -134,52 +165,53 @@ export default function ProjectIndexPage({
             />
           </div>
         </div>
-        {(error || actionError) && (
-          <div role="alert" className="project-home-error">
-            {actionError ?? error}
-            {error && (
-              <button
-                type="button"
-                className="ui-button ui-button--sm"
-                disabled={loading}
-                onClick={() => void refresh()}
-              >
-                Try again
-              </button>
-            )}
+        {(error || actionError || folder.error) && (
+          <Notice
+            tone="error"
+            role="alert"
+            title={
+              actionError || folder.error
+                ? undefined
+                : "Couldn't load projects."
+            }
+            action={
+              error && !actionError && !folder.error ? (
+                <Button
+                  size="sm"
+                  disabled={loading}
+                  onClick={() => void refresh()}
+                >
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          >
+            {actionError ?? folder.error ?? error}
             <ReportIssueLink />
-          </div>
+          </Notice>
         )}
         <section aria-label="Your projects" aria-busy={loading}>
           {loading && !projects.length && (
-            <p role="status" className="project-home-empty">
-              Loading projects…
-            </p>
+            <Skeleton label="Loading projects…" lines={4} />
           )}
           {!loading && !error && !projects.length && (
-            <div className="project-home-empty">
-              <Icon name="folder" className="project-picker-empty-icon" />
-              <h2>Your first project starts here</h2>
-              <p>Create a project for your research.</p>
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() => setCreating(true)}
-              >
-                Create your first project
-              </button>
-            </div>
+            <EmptyState
+              icon={<Icon name="folder" />}
+              title="No projects yet."
+              description="A project keeps a paper's folder, documents, notes, reviews and conversations together."
+              action={
+                <Button onClick={() => setCreating(true)}>New project</Button>
+              }
+            />
           )}
           {!!projects.length && !visible.length && (
-            <div role="status" className="project-home-empty">
-              <p>No projects match “{search}”.</p>
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() => setSearch("")}
-              >
-                Clear search
-              </button>
+            <div role="status">
+              <EmptyState
+                title="No matches."
+                action={
+                  <Button onClick={() => setSearch("")}>Clear search</Button>
+                }
+              />
             </div>
           )}
           {groups.map(
@@ -200,16 +232,6 @@ export default function ProjectIndexPage({
                         : folder || project.brief?.title;
                     const updatedAt =
                       project.activity?.updatedAt ?? project.updatedAt;
-                    const resume =
-                      !project.missingRootAt && !project.interruptedEdits
-                        ? recentWork(project.id).find(
-                            (work) => work.location?.path || work.revisionId,
-                          )
-                        : undefined;
-                    const position = resume?.location;
-                    const action = resume
-                      ? `Reopen · ${resume.title}${position?.line ? `, line ${position.line}` : position?.page ? `, page ${position.page}` : ""}`
-                      : "Open project";
                     return (
                       <article
                         className="project-picker-row"
@@ -224,17 +246,14 @@ export default function ProjectIndexPage({
                           className="project-picker-open"
                           aria-label={project.name}
                           aria-description={[
-                            action,
                             subtitle,
                             folder !== subtitle && folder,
                           ]
                             .filter(Boolean)
                             .join(" · ")}
-                          title={project.root || action}
+                          title={project.root || undefined}
                           disabled={pending}
-                          onClick={() =>
-                            void openProject(project.id, undefined, resume)
-                          }
+                          onClick={() => void openProject(project.id)}
                         >
                           <span className="project-picker-folder">
                             <Icon name="folder" />
@@ -243,48 +262,31 @@ export default function ProjectIndexPage({
                             <span className="project-picker-name">
                               {project.name}
                             </span>
-                            <span className="project-picker-subtitle">
-                              {action}
-                              {subtitle && (
-                                <>
-                                  {" "}
-                                  ·{" "}
-                                  <span
-                                    className={
-                                      project.missingRootAt ||
-                                      project.interruptedEdits
-                                        ? "project-picker-attention"
-                                        : undefined
-                                    }
-                                  >
-                                    {subtitle}
-                                  </span>
-                                </>
-                              )}
-                            </span>
+                            {subtitle && (
+                              <span
+                                className={
+                                  "project-picker-subtitle" +
+                                  (project.missingRootAt ||
+                                  project.interruptedEdits
+                                    ? " project-picker-attention"
+                                    : "")
+                                }
+                              >
+                                {subtitle}
+                              </span>
+                            )}
                           </span>
                           <time
                             className="project-picker-date"
                             dateTime={updatedAt}
-                            title={`Last active ${projectDate(updatedAt)}`}
+                            title={`Last active ${dateTimeLabel(updatedAt)}`}
                           >
-                            {`Active ${new Date(updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`}
+                            {`Active ${dateLabel(updatedAt)}`}
                           </time>
                           <Icon
                             name="chevron-right"
                             className="project-picker-chevron"
                           />
-                        </button>
-                        <button
-                          type="button"
-                          className="project-picker-pin"
-                          aria-label={`Overview of ${project.name}`}
-                          disabled={pending}
-                          onClick={() =>
-                            void openProject(project.id, "overview")
-                          }
-                        >
-                          Overview
                         </button>
                         <button
                           type="button"
@@ -312,6 +314,12 @@ export default function ProjectIndexPage({
                   goTo: (destination) =>
                     void openProject(projectMenu.target!.id, destination),
                   root: projectMenu.target.root,
+                  rename: () => void renameProject(projectMenu.target!.id),
+                  // The row goes away: keep focus in the list's controls.
+                  delete: () =>
+                    void deleteProject(projectMenu.target!.id).then(
+                      (deleted) => deleted && searchRef.current?.focus(),
+                    ),
                   pin: {
                     pinned: pins.includes(projectMenu.target.id),
                     toggle: () => togglePin(projectMenu.target!.id),
@@ -326,7 +334,8 @@ export default function ProjectIndexPage({
             )}
           </ContextMenu>
         </section>
-        <div className="project-picker-chats">
+        <DeletedProjects />
+        <div ref={chatsRef} className="project-picker-chats">
           <button
             type="button"
             className="project-picker-chat-toggle"
@@ -349,26 +358,20 @@ export default function ProjectIndexPage({
                     value={chatSearch}
                     onChange={(e) => setChatSearch(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    className="ui-button"
+                  <Button
                     onClick={onNewConversation}
                     disabled={creatingConversation}
                   >
-                    + New conversation
-                  </button>
+                    <Icon name="plus" />
+                    New conversation
+                  </Button>
                   {chats.error && (
-                    <button
-                      type="button"
-                      className="ui-button"
-                      onClick={chats.refresh}
-                    >
-                      Retry chats
-                    </button>
+                    <Button onClick={chats.refresh}>Retry</Button>
                   )}
                 </div>
                 <ProjectChats
                   loadMore={chats.more ? chats.loadMore : undefined}
+                  loadMoreError={chats.moreError}
                   conversations={chats.conversations}
                   loading={chats.loading}
                   error={chats.error}
@@ -385,7 +388,7 @@ export default function ProjectIndexPage({
         </div>
       </div>
       {creating && (
-        <Suspense fallback={<p role="status">Opening new project…</p>}>
+        <Suspense fallback={<Spinner label="Opening new project…" />}>
           <ProjectDialog
             onClose={() => setCreating(false)}
             onCreated={async (project) => {

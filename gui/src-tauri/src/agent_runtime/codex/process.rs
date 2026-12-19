@@ -19,17 +19,10 @@ pub(crate) fn platform_config() -> &'static str {
     }
 }
 
-pub(crate) const SECRET_ENVIRONMENT_KEYS: &[&str] = &[
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "AZURE_OPENAI_API_KEY",
-    "AZURE_OPENAI_ENDPOINT",
-    "ANTHROPIC_API_KEY",
-    "GOOGLE_API_KEY",
-    "GEMINI_API_KEY",
-    "CODEX_API_KEY",
-    "CODEX_ACCESS_TOKEN",
-];
+pub(crate) use crate::agent_runtime::process::SECRET_ENVIRONMENT_KEYS;
+
+/// How often `OwnedProcess::wait` looks for the App Server's exit.
+const EXIT_POLL: Duration = Duration::from_millis(20);
 
 pub(crate) struct ProcessPipes {
     pub stdin: ChildStdin,
@@ -86,24 +79,67 @@ impl OwnedProcess {
         self.pid
     }
 
+    /// Waits for the App Server to exit, then stops whatever it left running
+    /// in its process group before reaping it. Commands a model started,
+    /// including ones sent to the background, must not outlive the server
+    /// after a clean exit or a crash any more than after a forced stop.
     pub(crate) async fn wait(&self) -> Result<ExitStatus, String> {
-        let status = self
-            .child
-            .lock()
-            .await
+        loop {
+            let mut child = self.child.lock().await;
+            // `terminate` holds the lock while it signals and reaps, so a
+            // cleared flag means nothing here may signal this PID again.
+            if !self.running.load(Ordering::Acquire) {
+                return Self::reap(&mut child).await;
+            }
+            match Self::exited(&mut child, self.pid) {
+                Ok(false) => {}
+                Ok(true) => {
+                    // Unreaped, the exited leader still holds its group ID.
+                    if self.running.swap(false, Ordering::AcqRel) {
+                        crate::process_tree::kill_independent_process(self.pid);
+                        crate::process_tree::unregister_independent_child_pid(self.pid);
+                    }
+                    return Self::reap(&mut child).await;
+                }
+                Err(_) => {
+                    let status = Self::reap(&mut child).await;
+                    self.finish_tracking();
+                    return status;
+                }
+            }
+            drop(child);
+            tokio::time::sleep(EXIT_POLL).await;
+        }
+    }
+
+    fn exited(child: &mut Child, pid: u32) -> std::io::Result<bool> {
+        #[cfg(unix)]
+        {
+            let _ = child;
+            crate::process_tree::exited_unreaped(pid)
+        }
+        #[cfg(windows)]
+        {
+            let _ = pid;
+            child.try_wait().map(|status| status.is_some())
+        }
+    }
+
+    async fn reap(child: &mut Child) -> Result<ExitStatus, String> {
+        child
             .wait()
             .await
-            .map_err(|error| format!("Failed waiting for Codex App Server: {error}"))?;
-        self.finish_tracking();
-        Ok(status)
+            .map_err(|error| format!("Failed waiting for Codex App Server: {error}"))
     }
 
     pub(crate) async fn terminate(&self) {
+        // Keep the child unreaped, and so its PID and group ID ours, while
+        // they are signalled.
+        let mut child = self.child.lock().await;
         if !self.running.swap(false, Ordering::AcqRel) {
             return;
         }
         crate::process_tree::kill_independent_process(self.pid);
-        let mut child = self.child.lock().await;
         let _ = child.kill().await;
         let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
         crate::process_tree::unregister_independent_child_pid(self.pid);
@@ -168,4 +204,70 @@ pub(crate) async fn capture_stderr(mut stderr: ChildStderr) -> Vec<String> {
         }
     }
     tail.into_iter().collect()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::OwnedProcess;
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt as _, BufReader};
+
+    fn process_is_running(pid: u32) -> bool {
+        (unsafe { libc::kill(pid as i32, 0) == 0 })
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+
+    /// Starts a stand-in server that leaves a background command in its
+    /// process group, the way a model's `cmd &` would, then ends with `end`.
+    async fn server_leaving_a_command(end: &str) -> (OwnedProcess, u32) {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", &format!("sleep 30 & printf '%s\\n' \"$!\"; {end}")]);
+        let (process, pipes) = OwnedProcess::spawn(command).unwrap();
+        let mut line = String::new();
+        BufReader::new(pipes.stdout)
+            .read_line(&mut line)
+            .await
+            .unwrap();
+        (process, line.trim().parse().unwrap())
+    }
+
+    async fn assert_stopped(descendant: u32) {
+        for _ in 0..80 {
+            if !process_is_running(descendant) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the server's background command outlived it");
+    }
+
+    #[tokio::test]
+    async fn a_clean_exit_stops_commands_the_server_left_running() {
+        let (process, descendant) = server_leaving_a_command("exit 0").await;
+        let status = process.wait().await.unwrap();
+        assert!(status.success());
+        assert_stopped(descendant).await;
+        // Already reaped and swept: neither call signals the old PID again.
+        process.terminate().await;
+        assert!(process.wait().await.unwrap().success());
+    }
+
+    #[tokio::test]
+    async fn a_crash_stops_commands_the_server_left_running() {
+        let (process, descendant) = server_leaving_a_command("kill -9 $$").await;
+        let status = process.wait().await.unwrap();
+        assert!(!status.success());
+        assert_stopped(descendant).await;
+    }
+
+    #[tokio::test]
+    async fn waiting_does_not_stop_a_server_that_is_still_running() {
+        let (process, descendant) = server_leaving_a_command("wait").await;
+        let waited = tokio::time::timeout(Duration::from_millis(200), process.wait()).await;
+        assert!(waited.is_err());
+        assert!(process_is_running(process.pid()));
+        assert!(process_is_running(descendant));
+        process.terminate().await;
+        assert_stopped(descendant).await;
+    }
 }

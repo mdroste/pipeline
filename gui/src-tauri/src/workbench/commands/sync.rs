@@ -19,9 +19,9 @@ pub async fn workbench_sync_now(
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
     // Files are copied first, alongside other work: the pass holds the
-    // database and every turn, and finds them copied. A failure here is left
-    // to the pass, which checks the same folder, tries each file again and
-    // reports what it can't sync, record by record.
+    // database and every turn, and copies nothing new. A failure here is left
+    // to the pass, which checks the same folder and reports, record by record,
+    // what couldn't be copied; files not copied yet wait for the next pass.
     let timing = crate::workbench::runtime::timing::Timing::start();
     let _ = run_store(|store| sync::export_files(&store)).await;
     timing.mark("sync_pre_export");

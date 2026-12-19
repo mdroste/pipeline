@@ -1,4 +1,6 @@
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
+import Spinner from "../ui/Spinner";
 import { Icon } from "../ui/icons";
 import { Fragment, useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -9,79 +11,52 @@ import useResearchSearch from "../hooks/useResearchSearch";
 import useFullTextSearch from "../hooks/useFullTextSearch";
 import useMessageSearch from "../hooks/useMessageSearch";
 import { searchExcerpt } from "../lib/researchSearch";
-import { router, type AppRoute } from "../lib/router";
 import {
   openDestinations,
   workspaceDestinations,
   workspaceSections,
 } from "../lib/workspaceNavigation";
 import { useNavRailSlot } from "./nav-rail/navRailSlot";
+import {
+  GROUP_ICON,
+  RECENT_GROUPS,
+  SEARCH_CHIPS,
+  SEARCH_PAGES,
+  chipForKind,
+  contentKind,
+  contentTarget,
+  goTo,
+  messageKind,
+  type IndexedEntry,
+  type SearchChip,
+  type SearchEntry,
+} from "./app/searchCatalog";
+import { useSettingsSearch } from "./app/useSettingsSearch";
+import { SECTION_INFO } from "./settings/navigation";
+import { MOD, shortcutLabel } from "./app/shortcuts";
 import "./WorkspaceNavigation.css";
 
 const GROUP_LIMIT = 6;
-
-interface SearchEntry {
-  id: string;
-  label: string;
-  hint: string;
-  group: string;
-  current?: boolean;
-  updated?: number;
-  text?: string;
-  /** Show an excerpt of `text` around the query, computed for shown rows. */
-  excerpt?: boolean;
-  matchedQuery?: string;
-  /** Keeps results in the order their search returned them. */
-  order?: number;
-  projectId?: string | null;
-  run: () => void;
-}
+/** Items listed under Recent while nothing is typed. */
+const RECENT_LIMIT = 8;
 
 /** `localeCompare` with no arguments compares with a default Collator. */
 const collator = new Intl.Collator();
 
-/** An entry with what filtering and ranking read, lowercased once. */
-interface IndexedEntry {
-  entry: SearchEntry;
-  label: string;
-  haystack: string;
-}
-
-const goTo = (route: AppRoute) => () => void router.navigate(route);
-const contentTarget = (route: AppRoute) =>
-  route.page === "workspace"
-    ? JSON.stringify([route.projectId, route.revisionId, route.file])
-    : null;
-
-const PAGES: SearchEntry[] = (
-  [
-    ["Home", { page: "home" }],
-    ["Dashboard", { page: "dashboard" }],
-    ["Projects", { page: "project-index" }],
-    ["New review", { page: "main" }],
-    ["Review history", { page: "history" }],
-    ["Review designer", { page: "pipeline" }],
-    ["All automations", { page: "tasks" }],
-    ["All activity", { page: "activity" }],
-    ["Settings", { page: "settings" }],
-    ["Help", { page: "help" }],
-  ] as const
-).map(([label, route]) => ({
+const PAGES: SearchEntry[] = SEARCH_PAGES.map(([label, route, text]) => ({
   id: `page:${route.page}`,
-  group: "Actions",
+  group: "Go to",
   label,
-  hint:
-    route.page === "main" ? "Set up a new review" : "Navigate · all projects",
-  text:
-    route.page === "project-index"
-      ? "chats conversations"
-      : route.page === "pipeline"
-        ? "workflow profile review design"
-        : "",
+  hint: "Page",
+  text: text ?? "",
   run: goTo(route),
 }));
 
-/** Find any project, conversation, message, review, automation, or project view. */
+/**
+ * Find any project, conversation, message, review, automation, setting, or
+ * project view. Type chips narrow the results and "This project" limits them
+ * to the open project. With nothing typed it lists recent work and pages.
+ */
 export default function AppSearch({
   initialKind = "All types",
   onClose,
@@ -112,9 +87,10 @@ export default function AppSearch({
   } = useSearchSources();
   const [expanded, setExpanded] = useState<string[]>([]);
   const workspace = useNavRailSlot()?.workspace;
-  const [scope, setScope] = useState(workspace?.projectId ? "project" : "all");
-  const [kind, setKind] = useState(initialKind);
-  const scopeId = scope === "project" ? (workspace?.projectId ?? null) : null;
+  const [thisProject, setThisProject] = useState(!!workspace?.projectId);
+  const [chip, setChip] = useState<SearchChip>(() => chipForKind(initialKind));
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const scopeId = thisProject ? (workspace?.projectId ?? null) : null;
   const chats = useConversationIndex({
     query,
     palette: true,
@@ -126,16 +102,20 @@ export default function AppSearch({
     research.scopedProjects,
     research.documents,
     query,
-    kind,
+    contentKind(chip),
     research.contentLoading,
   );
-  const messages = useMessageSearch(query, kind, scopeId);
+  const messages = useMessageSearch(query, messageKind(chip), scopeId);
+  const settingsSearch = useSettingsSearch(
+    query,
+    chip === "all" || chip === "settings",
+  );
   const notices = [
     ...research.notices,
     ...fullText.notices,
     ...taskNotices,
     ...(messages.failed
-      ? ["Conversation messages could not be searched. Retry to search them."]
+      ? ["Couldn't search conversation messages. Retry to search them."]
       : []),
   ];
   const contentCount = `${fullText.documents} ${fullText.documents === 1 ? "document" : "documents"} and ${fullText.files} ${fullText.files === 1 ? "file" : "files"}`;
@@ -161,7 +141,7 @@ export default function AppSearch({
       openDestinations.map((id) => ({
         id: `view:${viewProject}:${id}`,
         label: `${workspaceDestinations[id].label} · ${projectName}`,
-        group: "Project tools",
+        group: "Project views",
         projectId: viewProject,
         current: workspace?.projectId === viewProject,
         hint: `Project view · ${
@@ -298,16 +278,37 @@ export default function AppSearch({
     const needle = query.toLocaleLowerCase().trim();
     const terms = needle.split(/\s+/);
     const order = workspace?.projectId
-      ? ["Project tools", "Conversations", "Projects", "Actions", "Reviews"]
-      : ["Projects", "Conversations", "Actions", "Reviews", "Project tools"];
+      ? ["Project views", "Conversations", "Projects", "Go to", "Reviews"]
+      : ["Projects", "Conversations", "Go to", "Reviews", "Project views"];
+    const kept = SEARCH_CHIPS.find((option) => option.id === chip)?.groups;
+    // The settings index has already matched the query its own way.
+    const settingRows: IndexedEntry[] = settingsSearch.results.map(
+      (setting) => ({
+        entry: {
+          id: `setting:${setting.section}:${setting.target}`,
+          group: "Settings",
+          label: setting.label,
+          hint: `Settings · ${SECTION_INFO[setting.section].title}`,
+          matchedQuery: needle,
+          run: goTo({
+            page: "settings",
+            section: setting.section,
+            targetId: setting.target,
+          }),
+        },
+        label: setting.label.toLocaleLowerCase(),
+        haystack: "",
+      }),
+    );
     // Each match's sort keys, computed once rather than per comparison.
-    const filtered = entries
+    const filtered = [...entries, ...settingRows]
       .filter(
         ({ entry, haystack }) =>
           (!scopeId ||
             entry.projectId === scopeId ||
-            entry.group === "Actions") &&
-          (kind === "All types" || entry.group === kind) &&
+            entry.group === "Go to" ||
+            entry.group === "Settings") &&
+          (!kept || kept.includes(entry.group)) &&
           (entry.matchedQuery === needle ||
             terms.every((term) => haystack.includes(term))),
       )
@@ -334,6 +335,29 @@ export default function AppSearch({
           collator.compare(a.entry.hint, b.entry.hint) ||
           collator.compare(a.entry.id, b.entry.id),
       );
+    if (!needle && chip === "all") {
+      // Nothing typed: the newest work of any kind, the open project's views,
+      // then pages.
+      const recent = filtered
+        .filter(({ entry }) => RECENT_GROUPS.includes(entry.group))
+        .sort(
+          (a, b) =>
+            (b.entry.updated || 0) - (a.entry.updated || 0) || a.rank - b.rank,
+        )
+        .slice(0, RECENT_LIMIT)
+        .map(({ entry }) => ({ ...entry, group: "Recent", kind: entry.group }));
+      const pick = (group: string) =>
+        filtered
+          .filter(({ entry }) => entry.group === group)
+          .map(({ entry }) => entry);
+      return (
+        [
+          ["Recent", recent],
+          ["Project views", workspace?.projectId ? pick("Project views") : []],
+          ["Go to", pick("Go to")],
+        ] as [string, SearchEntry[]][]
+      ).filter(([, items]) => items.length > 0);
+    }
     const byGroup = new Map<string, SearchEntry[]>();
     for (const { entry } of filtered) {
       const items = byGroup.get(entry.group);
@@ -341,7 +365,14 @@ export default function AppSearch({
       else byGroup.set(entry.group, [entry]);
     }
     return [...byGroup];
-  }, [entries, query, scopeId, kind, workspace?.projectId]);
+  }, [
+    entries,
+    query,
+    scopeId,
+    chip,
+    workspace?.projectId,
+    settingsSearch.results,
+  ]);
   const groups = useMemo(
     () =>
       ranked.map(([label, items]) => ({
@@ -373,7 +404,14 @@ export default function AppSearch({
       .filter(([, state]) => state === "error")
       .map(([name]) => name),
     ...(chats.error ? ["Conversations"] : []),
+    ...(settingsSearch.failed ? ["Settings"] : []),
   ];
+  const narrowed = chip !== "all" || !!scopeId;
+  const narrow = (apply: () => void) => {
+    apply();
+    setActive(null);
+    setExpanded([]);
+  };
   const position = active
     ? matches.findIndex((entry) => entry.id === active.id)
     : -1;
@@ -393,6 +431,35 @@ export default function AppSearch({
     onClose();
     entry.run();
   };
+  const coverage = (
+    <>
+      <p>
+        Names, saved notes and findings, conversation messages, current captured
+        document versions, text files in project folders, and settings. Contents
+        match the phrase you type. Messages are searched in the newest
+        conversations first. Archived records, older document versions, binary
+        files, and ignored folders are excluded. File names also use the saved
+        file list.
+        {scopeId && " Pages and settings stay available in This project."}
+        {workspace?.projectId &&
+          ` In a project, ${shortcutLabel([MOD, "P"])} opens files and ${shortcutLabel([MOD, "J"])} opens Ask.`}
+      </p>
+      {fullText.enabled &&
+        fullText.valid &&
+        !fullText.loading &&
+        query.trim() && (
+          <p role="status">{`Contents searched: ${contentCount}.`}</p>
+        )}
+      {messages.enabled &&
+        messages.valid &&
+        !messages.failed &&
+        !messages.loading && (
+          <p role="status">
+            {`Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
+          </p>
+        )}
+    </>
+  );
   return createPortal(
     <div
       className="workspace-picker-backdrop"
@@ -404,178 +471,117 @@ export default function AppSearch({
         ref={root}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={title}
+        aria-label="Search"
         className="workspace-tool-picker ui-overlay-frame"
         tabIndex={-1}
       >
-        <div className="workspace-picker-heading ui-overlay-header">
-          <h2 id={title}>Search</h2>
-          <IconButton label="Close search" onClick={onClose}>
+        <div className="search-input-row">
+          <Icon name="search" className="search-input-icon" />
+          <input
+            className="search-input"
+            data-autofocus
+            type="search"
+            role="combobox"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-label="Search Pipeline"
+            placeholder="Find projects, conversations, documents, reviews, settings…"
+            value={query}
+            aria-controls={`${title}-results`}
+            aria-activedescendant={
+              selected >= 0 ? `${title}-result-${selected}` : undefined
+            }
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(null);
+              setExpanded([]);
+            }}
+            onKeyDown={(event) => {
+              // WebKit reports the Enter that confirms an IME composition with
+              // keyCode 229 and isComposing already false.
+              if (event.nativeEvent.isComposing || event.keyCode === 229)
+                return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                const index = Math.max(
+                  0,
+                  Math.min(
+                    matches.length - 1,
+                    selected + (event.key === "ArrowDown" ? 1 : -1),
+                  ),
+                );
+                if (matches[index]) setActive({ id: matches[index].id, index });
+              }
+              if (event.key === "Enter" && matches[selected]) {
+                event.preventDefault();
+                choose(matches[selected]);
+              }
+            }}
+          />
+          <IconButton label="Close search" size="sm" onClick={onClose}>
             <Icon name="close" />
           </IconButton>
         </div>
-        <input
-          className="ui-input"
-          data-autofocus
-          type="search"
-          role="combobox"
-          aria-expanded="true"
-          aria-autocomplete="list"
-          aria-describedby={`${title}-coverage`}
-          aria-label="Search Pipeline"
-          placeholder="Find documents, findings, notes, files…"
-          value={query}
-          aria-controls={`${title}-results`}
-          aria-activedescendant={
-            selected >= 0 ? `${title}-result-${selected}` : undefined
-          }
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActive(null);
-            setExpanded([]);
-          }}
-          onKeyDown={(event) => {
-            // WebKit reports the Enter that confirms an IME composition with
-            // keyCode 229 and isComposing already false.
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              const index = Math.max(
-                0,
-                Math.min(
-                  matches.length - 1,
-                  selected + (event.key === "ArrowDown" ? 1 : -1),
-                ),
-              );
-              if (matches[index]) setActive({ id: matches[index].id, index });
-            }
-            if (event.key === "Enter" && matches[selected]) {
-              event.preventDefault();
-              choose(matches[selected]);
-            }
-          }}
-        />
-        <div className="search-filters">
-          <label>
-            Scope
-            <select
-              className="ui-input"
-              value={scope}
-              onChange={(event) => {
-                setScope(event.target.value);
-                setActive(null);
-                setExpanded([]);
-              }}
+        <div className="search-chips" role="group" aria-label="Result types">
+          {SEARCH_CHIPS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className="search-chip"
+              aria-pressed={chip === option.id}
+              onClick={() => narrow(() => setChip(option.id))}
             >
-              <option value="all">All projects</option>
-              <option value="project" disabled={!workspace?.projectId}>
-                This project
-                {workspace?.projectName ? ` · ${workspace.projectName}` : ""}
-              </option>
-            </select>
-          </label>
-          <label>
-            Type
-            <select
-              className="ui-input"
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value);
-                setActive(null);
-                setExpanded([]);
-              }}
+              {option.label}
+            </button>
+          ))}
+          {workspace?.projectId && (
+            <button
+              type="button"
+              className="search-chip search-chip--scope"
+              aria-pressed={thisProject}
+              aria-label={`This project · ${workspace.projectName ?? "open project"}`}
+              onClick={() => narrow(() => setThisProject((value) => !value))}
             >
-              {[
-                "All types",
-                "Projects",
-                "Documents",
-                "Findings",
-                "Notes",
-                "Files",
-                "Conversations",
-                "Messages",
-                "Reviews",
-                "Automations",
-                "Project tools",
-                "Actions",
-              ].map((type) => (
-                <option key={type}>{type}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="search-summary" id={`${title}-coverage`}>
-          <span>
-            {scopeId
-              ? (workspace?.projectName ?? "This project")
-              : "Active projects and unfiled work"}
-          </span>
-          <details className="search-scope-details">
-            <summary>Search details</summary>
-            <p>
-              Names, saved notes and findings, conversation messages, current
-              captured document versions, and text files in project folders.
-              Contents match the phrase you type. Messages are searched in the
-              newest conversations first. Archived records, older document
-              versions, binary files, and ignored folders are excluded. File
-              names also use the saved file list.
-              {scopeId && " Actions navigate across the app."}
-              {workspace?.projectId &&
-                " In a project, Ctrl/Cmd+P opens files and Ctrl/Cmd+J opens Ask."}
-            </p>
-            {fullText.enabled &&
-              fullText.valid &&
-              !fullText.loading &&
-              query.trim() && (
-                <p
-                  role="status"
-                  className="px-4 pb-2 text-ui-meta text-ink-muted"
-                >
-                  {`Contents searched: ${contentCount}.`}
-                </p>
-              )}
-            {messages.enabled &&
-              messages.valid &&
-              !messages.failed &&
-              !messages.loading && (
-                <p
-                  role="status"
-                  className="px-4 pb-2 text-ui-meta text-ink-muted"
-                >
-                  {`Messages searched: ${messages.more ? "newest " : ""}${messages.conversations} ${messages.conversations === 1 ? "conversation" : "conversations"}.`}
-                </p>
-              )}
-          </details>
+              This project
+            </button>
+          )}
         </div>
         {fullText.enabled && query.trim() && !fullText.valid && (
-          <p role="status" className="px-4 pb-2 text-ui-meta text-ink-muted">
+          <p role="status" className="search-status">
             Enter at least 2 characters to search contents. Shorten very long
             queries.
           </p>
         )}
         {loading && (
-          <p role="status" className="px-4 pb-2 text-ui-label">
-            {messages.loading
-              ? "Searching messages…"
-              : fullText.loading
-                ? `Searching contents… ${contentCount} searched.`
-                : "Loading saved work…"}
-          </p>
+          <div className="search-status">
+            <Spinner
+              inline
+              label={
+                messages.loading
+                  ? "Searching messages…"
+                  : fullText.loading
+                    ? `Searching contents… ${contentCount} searched.`
+                    : "Loading saved work…"
+              }
+            />
+          </div>
         )}
         {failures.length > 0 && (
-          <div role="status" className="px-4 pb-2 text-ui-label">
+          <div role="status" className="search-status">
             Couldn't load {failures.join(", ")}. Results may be incomplete.{" "}
-            <button
-              className="underline"
+            <Button
+              variant="link"
+              size="sm"
               onClick={() => {
                 retry();
                 chats.refresh();
                 research.retry();
                 fullText.retry();
+                settingsSearch.retry();
               }}
             >
               Retry search
-            </button>
+            </Button>
           </div>
         )}
         {notices.length > 0 && (
@@ -588,8 +594,9 @@ export default function AppSearch({
                 <li key={i}>{notice}</li>
               ))}
             </ul>
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
+            <Button
+              variant="quiet"
+              size="sm"
               onClick={() => {
                 research.retry();
                 fullText.retry();
@@ -598,7 +605,7 @@ export default function AppSearch({
               }}
             >
               Retry content sources
-            </button>
+            </Button>
           </details>
         )}
         <div
@@ -614,13 +621,8 @@ export default function AppSearch({
             return (
               <Fragment key={entry.id}>
                 {matches[row - 1]?.group !== entry.group && (
-                  <div
-                    role="presentation"
-                    className="px-3 pt-3 pb-1 text-ui-label font-semibold"
-                  >
-                    {entry.group === "Actions" && scopeId
-                      ? "App actions"
-                      : entry.group}
+                  <div role="presentation" className="search-group-label">
+                    {entry.group}
                   </div>
                 )}
                 <button
@@ -633,6 +635,10 @@ export default function AppSearch({
                   data-highlighted={row === selected}
                   onClick={() => choose(entry)}
                 >
+                  <Icon
+                    name={GROUP_ICON[entry.kind ?? entry.group] ?? "arrow"}
+                    className="search-result-icon"
+                  />
                   <span className="search-result-label">
                     {entry.label}
                     {preview && preview.trim() !== entry.label.trim() && (
@@ -645,77 +651,123 @@ export default function AppSearch({
             );
           })}
           {!matches.length && !loading && (
-            <p>
+            <div className="search-empty">
               {failures.length ||
               notices.length ||
               moreTasks ||
               research.more ||
               messages.more ||
-              chats.more
-                ? "No matches in the results loaded so far. Some sources could not be searched."
-                : `Nothing matches “${query}” in this scope.`}
-            </p>
+              chats.more ? (
+                <p>
+                  No matches in the results loaded so far. Some sources could
+                  not be searched.
+                </p>
+              ) : chip === "settings" && !hasQuery ? (
+                <p>Type a setting's name or what it changes.</p>
+              ) : (
+                <p>No matches.</p>
+              )}
+              {narrowed && (hasQuery || chip !== "settings") && (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() =>
+                    narrow(() => {
+                      setChip("all");
+                      setThisProject(false);
+                    })
+                  }
+                >
+                  Clear filters
+                </Button>
+              )}
+            </div>
           )}
         </div>
-        <div className="flex flex-wrap gap-2 px-4 py-2">
+        <div className="search-more">
           {moreTasks && (
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
+            <Button
+              variant="quiet"
+              size="sm"
               disabled={states.Automations === "loading"}
               onClick={loadMoreTasks}
             >
               Search older automations
-            </button>
+            </Button>
           )}
           {fullText.more && (
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
+            <Button
+              variant="quiet"
+              size="sm"
               disabled={fullText.loading}
               onClick={fullText.loadMore}
             >
               Load more matching passages
-            </button>
+            </Button>
           )}
           {research.more && (
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
-              onClick={research.loadMore}
-            >
+            <Button variant="quiet" size="sm" onClick={research.loadMore}>
               Search older findings (newest {research.limit} reviews searched)
-            </button>
+            </Button>
           )}
           {chats.more && (
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
+            <Button
+              variant="quiet"
+              size="sm"
               disabled={chats.loading}
               onClick={chats.loadMore}
             >
               Load more conversations
-            </button>
+            </Button>
+          )}
+          {chats.moreError && (
+            <p role="alert" className="basis-full text-ui-label">
+              Couldn't load more conversations. {chats.moreError}
+            </p>
           )}
           {messages.more && (
-            <button
-              className="ui-button ui-button--quiet ui-button--sm"
+            <Button
+              variant="quiet"
+              size="sm"
               disabled={messages.loading}
               onClick={messages.loadMore}
             >
               Search older messages
-            </button>
+            </Button>
           )}
           {groups
             .filter((g) => g.items.length > g.visible.length)
             .map((g) => (
-              <button
+              <Button
                 key={g.label}
+                variant="link"
+                size="sm"
                 aria-controls={`${title}-results`}
-                className="text-ui-label underline"
                 onClick={() => setExpanded((old) => [...old, g.label])}
               >
                 Show all {g.items.length} {g.label.toLowerCase()}
-              </button>
+              </Button>
             ))}
         </div>
-        <footer>↑ ↓ to browse · Enter to open · Esc to close</footer>
+        <div
+          id={`${title}-details`}
+          className="search-details"
+          hidden={!detailsOpen}
+        >
+          {coverage}
+        </div>
+        <footer>
+          <span>↑ ↓ to browse · Enter to open · Esc to close</span>
+          <IconButton
+            label="Search details"
+            size="sm"
+            aria-expanded={detailsOpen}
+            aria-controls={`${title}-details`}
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            <Icon name="help" />
+          </IconButton>
+        </footer>
       </div>
     </div>,
     document.body,

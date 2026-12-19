@@ -14,6 +14,7 @@ fn finish(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     if pages.is_empty() || pages.len() > 10_000 {
         return Err("Invalid report page count".into());
     }
+    let mut navigation = super::navigation::Navigation::collect(&mut pdf, &pages)?;
     let font = pdf.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
         "Encoding" => "WinAnsiEncoding",
@@ -38,9 +39,10 @@ fn finish(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
             .map(|c| if c.is_ascii_digit() { 0.556 } else { 0.278 })
             .sum::<f64>()
             * 8.;
-        let x = (super::native::WIDTH - width) / 2.;
+        let x = super::native::WIDTH - 59.04 - width;
+        let links = navigation.decorate(&mut pdf, page, &name)?;
         let footer = format!(
-            "Q\nq\nBT /{name} 8 Tf 0.48 0.51 0.54 rg 1 0 0 1 {x:.3} 18 Tm ({label}) Tj ET\nQ\n"
+            "Q\nq\n{links}0.81 0.84 0.88 RG 0.5 w 59 38 m 553 38 l S\nBT /{name} 8 Tf 0.32 0.37 0.44 rg 1 0 0 1 {x:.3} 23 Tm ({label}) Tj ET\nQ\n"
         );
         let end = pdf.add_object(Stream::new(Dictionary::new(), footer.into_bytes()));
         let contents: Vec<Object> = std::iter::once(start)

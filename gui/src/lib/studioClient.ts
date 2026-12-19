@@ -18,8 +18,10 @@ import type {
 export type * from "./studioTypes";
 
 export const studioClient = {
-  exportFile: (args: { path: string; content: string }) =>
-    invoke<void>("workbench_studio_export_file", args),
+  /** Opens a save dialog in the app and writes there; resolves to the saved
+   * path, or null when the dialog is cancelled. */
+  exportFile: (args: { suggestedName: string; content: string }) =>
+    invoke<string | null>("workbench_studio_export_file", args),
   mutate: async <A extends StudioAction>(
     workspaceId: string,
     action: A,
@@ -91,6 +93,12 @@ export const studioClient = {
     ),
   reconcile: (workspaceId: string, executionId: string) =>
     invoke<ResearchExecution>("workbench_reconcile_job", {
+      workspaceId,
+      executionId,
+    }),
+  /** Stops an unknown outcome from asking for attention; it stays unknown. */
+  dismiss: (workspaceId: string, executionId: string) =>
+    invoke<ResearchExecution>("workbench_dismiss_job", {
       workspaceId,
       executionId,
     }),

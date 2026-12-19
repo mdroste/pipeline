@@ -145,6 +145,7 @@ fn composite_failure_ids_normalize_to_the_base_step() {
         step_label: "Review (Antigravity)".into(),
         phase: "parallel".into(),
         error: "failed".into(),
+        ..Default::default()
     }];
     let seeds = failed_base_ids(&failures);
     assert_eq!(seeds, ["review".to_string()].into_iter().collect());
@@ -159,11 +160,13 @@ fn resume_starts_at_the_first_missing_step_after_recovery() {
             raw_text: "complete".into(),
             ..Default::default()
         }],
+        stage_usage: Vec::new(),
         failed_steps: vec![crate::models::StepFailure {
             step_id: "__run_cancelled__".into(),
             step_label: "Run cancelled".into(),
             phase: String::new(),
             error: "cancelled".into(),
+            ..Default::default()
         }],
         products: Default::default(),
         quality: Default::default(),
@@ -205,6 +208,7 @@ fn parent_report(step_outputs: Vec<crate::models::StepOutput>) -> PipelineReport
     PipelineReport {
         orientation: serde_json::Value::Null,
         step_outputs,
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: Default::default(),
         quality: Default::default(),

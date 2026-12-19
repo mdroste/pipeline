@@ -3,6 +3,7 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import ReportIssueLink from "../ReportIssueLink";
+import { EmptyState, Notice, Spinner } from "../../ui";
 
 const streams = [
   ["stdout", "Standard output"],
@@ -41,25 +42,23 @@ export default function RunOutput({
   }, [workspaceId, run.id, run.outcome]);
   if (error)
     return (
-      <p role="alert">
-        {error}
+      <Notice tone="error" role="alert">
+        Couldn&rsquo;t load the output. {error}
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
-  if (!output) return <p className="text-gray-500">Loading output…</p>;
+  if (!output) return <Spinner inline label="Loading output…" />;
   const shown = streams.filter(([stream]) => output[stream]);
   const imported = run.validation.importedFrom != null && (
-    <p className="text-warning">
-      Imported from a package. This run didn't happen on this computer.
-    </p>
+    <Notice tone="warning">
+      Imported from a package. This run didn&rsquo;t happen on this computer.
+    </Notice>
   );
   if (shown.length === 0) {
     return (
       <>
         {imported}
-        <pre className="whitespace-pre-wrap rounded bg-gray-100 p-2 dark:bg-neutral-900">
-          No captured output
-        </pre>
+        <EmptyState compact title="No output was captured." />
       </>
     );
   }
@@ -68,17 +67,15 @@ export default function RunOutput({
       {imported}
       {shown.map(([stream, label]) => (
         <div key={stream} className="space-y-1">
-          <p className="font-medium text-gray-600 dark:text-gray-400">
-            {label}
-          </p>
+          <p className="font-medium text-ink-muted">{label}</p>
           <pre
             aria-label={label}
-            className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-gray-100 p-2 dark:bg-neutral-900"
+            className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-sunken p-2"
           >
             {output[stream]}
           </pre>
           {run.validation[`${stream}Truncated`] === true && (
-            <p className="text-gray-500">
+            <p className="text-ink-muted">
               Only the first 4 MiB of this output was saved.
             </p>
           )}

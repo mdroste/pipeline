@@ -250,7 +250,12 @@ pub fn link_review_handoff(
 fn folder_interpretation(path: &std::path::Path) -> &'static str {
     if !path.is_dir() {
         "document"
-    } else if crate::pipeline::extract::find_main_tex(path).is_some() {
+    } else if !matches!(
+        crate::pipeline::extract::select_main_tex(path),
+        crate::pipeline::extract::MainTexSearch::Missing
+    ) {
+        // An ambiguous folder is still one LaTeX document; Review preflight
+        // asks the researcher to choose its main file.
         "latex_project"
     } else {
         "source_tree"
@@ -344,4 +349,18 @@ pub fn project_review_links(
         .map_err(|e| WorkbenchError::storage("Failed to read project Review links", e))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| WorkbenchError::storage("Invalid Review link", e))
+}
+
+/// Resolve a saved handoff without listing every project's documents.
+pub fn review_project(store: &Store, handoff_id: &str) -> WorkbenchResult<Option<String>> {
+    validate_id("handoff id", handoff_id)?;
+    store
+        .connection()?
+        .query_row(
+            "SELECT workspace_id FROM review_handoffs WHERE id=?1",
+            [handoff_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| WorkbenchError::storage("Failed to find the review project", e))
 }

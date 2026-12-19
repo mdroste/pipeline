@@ -156,10 +156,13 @@ describe("ArtifactExplorer", () => {
       await screen.findByRole("heading", { name: "Report", level: 4 }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Context", level: 4 }),
+      screen.getByRole("heading", { name: "Review inputs", level: 4 }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Step outputs", level: 4 }),
+      screen.getByRole("heading", {
+        name: "Combined results by reviewer",
+        level: 4,
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Analysis script" }),
@@ -241,7 +244,10 @@ describe("ArtifactExplorer", () => {
     );
 
     expect(
-      await screen.findByRole("heading", { name: "Agent reports", level: 4 }),
+      await screen.findByRole("heading", {
+        name: "Reviewer responses",
+        level: 4,
+      }),
     ).toBeInTheDocument();
     const stepHeadings = screen.getAllByRole("heading", { level: 5 });
     expect(stepHeadings.map((heading) => heading.textContent)).toEqual([
@@ -361,11 +367,11 @@ describe("ArtifactExplorer", () => {
       runId: manifest.run_id,
       page: 1,
     });
-    await user.click(screen.getByRole("button", { name: "Hide files" }));
+    await user.click(screen.getByRole("button", { name: "Hide file list" }));
     expect(
       screen.queryByRole("textbox", { name: "Page number" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show files" }));
+    await user.click(screen.getByRole("button", { name: "Show file list" }));
     expect(screen.getByRole("textbox", { name: "Page number" })).toBeVisible();
   });
 
@@ -449,7 +455,7 @@ describe("ArtifactExplorer", () => {
     await screen.findByRole("heading", { name: "R" });
     const openFiles = () =>
       screen.queryByRole("tablist", { name: "Open files" });
-    await user.click(screen.getByRole("button", { name: "Open in file tabs" }));
+    await user.click(screen.getByRole("button", { name: "Open in tabs" }));
     await waitFor(() => expect(openFiles()).not.toBeNull());
     await user.type(
       screen.getByRole("textbox", { name: "Page number" }),
@@ -459,7 +465,7 @@ describe("ArtifactExplorer", () => {
     expect(openFiles()).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Technical" }));
-    await user.click(screen.getByRole("button", { name: "Open in file tabs" }));
+    await user.click(screen.getByRole("button", { name: "Open in tabs" }));
     await waitFor(() => expect(openFiles()).not.toBeNull());
     await user.click(screen.getByRole("button", { name: "Report" }));
     expect(await screen.findByRole("heading", { name: "R" })).toBeVisible();
@@ -476,9 +482,11 @@ describe("ArtifactExplorer", () => {
         selectionRequest={{ key: 1, page: 412 }}
       />,
     );
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Page 412 has no saved image.",
-    );
+    expect(
+      (await screen.findByText("Page 412 has no saved image.")).closest(
+        '[role="status"]',
+      ),
+    ).not.toBeNull();
     expect(invoke).not.toHaveBeenCalledWith(
       "read_page_artifact",
       expect.anything(),
@@ -524,7 +532,7 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />,
     );
     await screen.findByRole("heading", { name: "R" });
-    await user.click(screen.getByRole("button", { name: "Open in file tabs" }));
+    await user.click(screen.getByRole("button", { name: "Open in tabs" }));
     await waitFor(() =>
       expect(
         screen.queryByRole("tablist", { name: "Open files" }),
@@ -864,8 +872,14 @@ describe("ArtifactExplorer", () => {
     expect(
       within(visualAssets!).queryByText("Figure 1 image"),
     ).not.toBeInTheDocument();
+    const passageFilters = within(
+      screen.getByRole("radiogroup", { name: "Passage filters" }),
+    );
     expect(
-      screen.getByRole("button", { name: "equation (1)" }),
+      passageFilters.getByRole("radio", { name: "Structural" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(
+      passageFilters.getByRole("radio", { name: "Equation (1)" }),
     ).toBeInTheDocument();
     const equationLabel = screen.getByText("Equation block on page 1");
     expect(screen.getAllByText("Equation block on page 1")).toHaveLength(1);
@@ -877,6 +891,13 @@ describe("ArtifactExplorer", () => {
     expect(
       screen.queryByText(/1200×1600 · image\/jpeg/),
     ).not.toBeInTheDocument();
+    await user.click(
+      passageFilters.getByRole("radio", { name: "Equation (1)" }),
+    );
+    expect(
+      passageFilters.getByRole("radio", { name: "Equation (1)" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Equation block on page 1")).toBeInTheDocument();
   });
 
   it("clears the previous artifact while the next one is loading", async () => {
@@ -1082,7 +1103,7 @@ describe("ArtifactExplorer", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open this artifact in the system viewer: shell plugin unavailable",
+      "Couldn’t open this file in the system viewer. shell plugin unavailable",
     );
   });
 

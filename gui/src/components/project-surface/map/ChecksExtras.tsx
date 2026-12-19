@@ -5,6 +5,9 @@ import type { FileLocation } from "../../../lib/fileLinks";
 import { deckReports } from "../../../lib/project-map/slides";
 import type { MapCheck, ProjectMap } from "../../../lib/project-map/types";
 import type { WatchChange, WatchedCheck } from "../../../lib/project-map/watch";
+import { relativeTime } from "../../../lib/time";
+import Button from "../../../ui/Button";
+import Notice from "../../../ui/Notice";
 import "./ProjectTools.css";
 
 /** Each slide deck's tables and figures against the paper's. */
@@ -96,12 +99,21 @@ export function WatchNotice({
 }) {
   if (!fallen.length) return null;
   return (
-    <section className="watch-notice" role="status">
-      <h2>
-        {fallen.length === 1
-          ? "A check you watch stopped holding"
-          : `${fallen.length} checks you watch stopped holding`}
-      </h2>
+    <Notice
+      tone="warning"
+      role="status"
+      className="watch-notice"
+      title={
+        fallen.length === 1
+          ? "A check you watch stopped holding."
+          : `${fallen.length} checks you watch stopped holding.`
+      }
+      action={
+        <Button size="sm" onClick={onAcknowledge}>
+          Got it
+        </Button>
+      }
+    >
       <ul>
         {fallen.map((item) => (
           <li key={item.id}>
@@ -115,21 +127,11 @@ export function WatchNotice({
             <span>
               {" "}
               {item.change?.detail ?? item.check?.detail}
-              {item.change
-                ? ` (${new Date(item.change.at).toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })})`
-                : ""}
+              {item.change ? ` (${relativeTime(item.change.at)})` : ""}
             </span>
           </li>
         ))}
       </ul>
-      <button type="button" className="ui-button" onClick={onAcknowledge}>
-        Got it
-      </button>
-    </section>
+    </Notice>
   );
 }

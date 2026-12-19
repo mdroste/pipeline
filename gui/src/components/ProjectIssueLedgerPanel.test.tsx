@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
@@ -165,11 +166,12 @@ describe("ProjectIssueLedgerPanel", () => {
       relPath: undefined,
     });
 
-    await user.selectOptions(
+    await chooseOption(
+      userEvent.setup(),
       screen.getByRole("combobox", {
         name: "Lifecycle for Identification assumption is unstated",
       }),
-      "addressed",
+      "Addressed",
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("update_project_issue", {
@@ -177,6 +179,7 @@ describe("ProjectIssueLedgerPanel", () => {
         issueId: "issue-paper",
         status: "addressed",
         note: "",
+        expectedUpdated: "2026-08-02T00:00:00Z",
       }),
     );
   });
@@ -192,20 +195,27 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     await screen.findByText("Identification assumption is unstated");
 
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByRole("combobox", { name: "Finding review design filter" }),
-      "code-review",
+      "Code Review",
     );
     expect(screen.getByText("Retry loop has no bound")).toBeVisible();
     expect(
       screen.queryByText("Identification assumption is unstated"),
     ).not.toBeInTheDocument();
 
-    await user.selectOptions(
+    await chooseOption(
+      user,
       screen.getByRole("combobox", { name: "Finding report filter" }),
-      "run_paper",
+      "Paper review",
     );
-    expect(screen.getByText("No findings match these filters.")).toBeVisible();
+    expect(screen.getByText("No matches.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Retry loop has no bound")).toBeVisible();
+    expect(
+      screen.getByText("Identification assumption is unstated"),
+    ).toBeVisible();
   });
 
   it("shows the merged note on the target and keeps it on the next lifecycle change", async () => {
@@ -255,9 +265,10 @@ describe("ProjectIssueLedgerPanel", () => {
         name: "Review Retry loop has no bound",
       }),
     );
-    await user.selectOptions(
+    await chooseOption(
+      userEvent.setup(),
       screen.getByRole("combobox", { name: "Combine duplicate into" }),
-      "issue-paper",
+      "Identification assumption is unstated",
     );
     const editor = screen.getByLabelText(
       "Collection note or decision rationale",
@@ -281,6 +292,15 @@ describe("ProjectIssueLedgerPanel", () => {
 
     confirm.mockResolvedValueOnce(true);
     await user.click(screen.getByRole("button", { name: "Combine" }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("merge_project_issues", {
+        projectId: project.id,
+        sourceIssueId: "issue-code",
+        targetIssueId: "issue-paper",
+        expectedSourceUpdated: "2026-08-09T00:00:00Z",
+        expectedTargetUpdated: "2026-08-02T00:00:00Z",
+      }),
+    );
 
     const note = await screen.findByRole("textbox", {
       name: "Collection note or decision rationale",
@@ -288,11 +308,12 @@ describe("ProjectIssueLedgerPanel", () => {
     expect(note).toHaveValue(mergedNote);
     expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
 
-    await user.selectOptions(
+    await chooseOption(
+      userEvent.setup(),
       screen.getByRole("combobox", {
         name: "Lifecycle for Identification assumption is unstated",
       }),
-      "addressed",
+      "Addressed",
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("update_project_issue", {
@@ -300,6 +321,7 @@ describe("ProjectIssueLedgerPanel", () => {
         issueId: "issue-paper",
         status: "addressed",
         note: mergedNote,
+        expectedUpdated: "2026-08-02T00:00:00Z",
       }),
     );
   });
@@ -396,7 +418,16 @@ describe("ProjectIssueLedgerPanel", () => {
       />,
     );
     await screen.findByText("Sync failed");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't load the findings.",
+    );
     expect(screen.queryByText(/No structured findings/)).toBeNull();
+    invoke.mockImplementation(() => Promise.resolve(ledger));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(
+      await screen.findByText("Identification assumption is unstated"),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps an unsaved note draft when a report joins the collection", async () => {
@@ -475,17 +506,19 @@ describe("ProjectIssueLedgerPanel", () => {
     invoke.mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve)),
     );
-    await user.selectOptions(
+    await chooseOption(
+      userEvent.setup(),
       paper.getByRole("combobox", {
         name: "Lifecycle for Identification assumption is unstated",
       }),
-      "addressed",
+      "Addressed",
     );
     expect(invoke).toHaveBeenCalledWith("update_project_issue", {
       projectId: project.id,
       issueId: "issue-paper",
       status: "addressed",
       note: "See appendix B.",
+      expectedUpdated: "2026-08-02T00:00:00Z",
     });
     expect(
       code.getByRole("combobox", {
@@ -525,16 +558,60 @@ describe("ProjectIssueLedgerPanel", () => {
       const filter = screen.getByRole("combobox", {
         name: `Finding ${label.toLowerCase()} filter`,
       });
-      expect(filter.closest("label")).toHaveTextContent(label);
+      expect(filter.parentElement).toHaveTextContent(label);
     }
     const severity = () =>
       screen.getByRole("combobox", { name: "Finding severity filter" });
     const search = () => screen.getByLabelText("Search collection findings");
-    await user.selectOptions(severity(), "high");
+    await chooseOption(user, severity(), "high");
     await user.type(search(), "retry");
 
     page.rerender(view("another-collection"));
-    await waitFor(() => expect(severity()).toHaveValue("all"));
+    await waitFor(() => expect(selectValue(severity())).toBe("all"));
     expect(search()).toHaveValue("");
+  });
+
+  it("refuses a stale edit and offers to reload the findings", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation((command: string) => {
+      if (command === "sync_project_issue_ledger")
+        return Promise.resolve(ledger);
+      if (command === "update_project_issue")
+        return Promise.reject(
+          new Error(
+            "This finding changed elsewhere. Reload reviews before editing it again.",
+          ),
+        );
+      return Promise.reject(new Error(`unexpected command: ${command}`));
+    });
+    render(
+      <ProjectIssueLedgerPanel
+        project={project}
+        runs={runs}
+        onOpenRun={() => {}}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Review Identification assumption is unstated",
+      }),
+    );
+    await chooseOption(
+      userEvent.setup(),
+      screen.getByRole("combobox", {
+        name: "Lifecycle for Identification assumption is unstated",
+      }),
+      "Addressed",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "changed elsewhere",
+    );
+    const syncs = () =>
+      invoke.mock.calls.filter(([c]) => c === "sync_project_issue_ledger")
+        .length;
+    const before = syncs();
+    await user.click(screen.getByRole("button", { name: "Reload findings" }));
+    await waitFor(() => expect(syncs()).toBe(before + 1));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

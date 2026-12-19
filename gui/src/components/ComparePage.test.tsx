@@ -7,6 +7,26 @@ import ComparePage from "./ComparePage";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
+/** Export lives in the header's More actions menu. */
+async function exportItem(user = userEvent.setup()) {
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
+  return screen.getByRole("menuitem", { name: "Export diff…" });
+}
+/** The AI comparison starts from a popover on the header's primary action. */
+async function compareWithAi(user = userEvent.setup()) {
+  await user.click(
+    await screen.findByRole("button", { name: /Compare findings with AI/ }),
+  );
+  const start = await screen.findByRole("button", { name: "Compare findings" });
+  await waitFor(() => expect(start).toBeEnabled());
+  await user.click(start);
+}
+async function exportDiff() {
+  await screen.findByRole("heading", { name: "Older report" });
+  const user = userEvent.setup();
+  await user.click(await exportItem(user));
+}
+
 function report(text: string) {
   return {
     orientation: {},
@@ -96,7 +116,6 @@ describe("ComparePage", () => {
     expect(
       screen.getByText(/1 changed · 0 added · 0 removed · 0 unchanged/),
     ).toBeVisible();
-    expect(screen.getByText(/Sends both reports/)).toBeVisible();
     const disclosure = screen.getByRole("button", { name: "Review · Changed" });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
     const panel = document.getElementById(
@@ -109,7 +128,7 @@ describe("ComparePage", () => {
     expect(panel).toBeVisible();
     await user.keyboard(" ");
     expect(panel).not.toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Export diff…" }));
+    await user.click(await exportItem(user));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_text_file", {
         content: expect.stringContaining("Older run: older"),
@@ -159,10 +178,13 @@ describe("ComparePage", () => {
     );
     render(<ComparePage runA="failed" runB="newer" onBack={vi.fn()} />);
     expect(await screen.findByText("report.json is missing")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Export diff…" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't open both reports.",
+    );
     expect(
       screen.getByRole("button", { name: /Compare findings with AI/ }),
     ).toBeDisabled();
+    expect(await exportItem()).toBeDisabled();
     expect(screen.queryByText("Untitled report")).not.toBeInTheDocument();
     expect(screen.queryByText(/0 changed/)).not.toBeInTheDocument();
   });
@@ -171,7 +193,7 @@ describe("ComparePage", () => {
     backend(() => Promise.resolve({ ...report(""), step_outputs: [] }));
     render(<ComparePage runA="older" runB="newer" onBack={vi.fn()} />);
     expect(await screen.findByText(/no difference to/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Export diff…" })).toBeDisabled();
+    expect(await exportItem()).toBeDisabled();
   });
 
   it("keeps a code fence in a step output inside one exported block", async () => {
@@ -181,9 +203,7 @@ describe("ComparePage", () => {
       Promise.resolve(report(output(runId === "older" ? "old" : "new"))),
     );
     render(<ComparePage runA="older" runB="newer" onBack={vi.fn()} />);
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Export diff…" }));
+    await exportDiff();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         "save_text_file",
@@ -213,9 +233,7 @@ describe("ComparePage", () => {
   it("marks every line of an unchanged output in the export", async () => {
     backend(() => Promise.resolve(report("one\ntwo")));
     render(<ComparePage runA="older" runB="newer" onBack={vi.fn()} />);
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Export diff…" }));
+    await exportDiff();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_text_file", {
         content: expect.stringContaining("  one\n  two"),
@@ -261,11 +279,7 @@ describe("ComparePage", () => {
     const view = render(
       <ComparePage runA="older" runB="newer" onBack={vi.fn()} />,
     );
-    await userEvent
-      .setup()
-      .click(
-        await screen.findByRole("button", { name: /Compare findings with AI/ }),
-      );
+    await compareWithAi();
     await waitFor(() =>
       expect(
         view.container.querySelector("div.overflow-x-auto > table"),
@@ -305,16 +319,32 @@ describe("ComparePage", () => {
       if (command === "get_settings") return Promise.resolve({});
       return Promise.resolve("The estimate $x^2$ changed.");
     });
-    const user = userEvent.setup();
     const view = render(
       <ComparePage runA="older" runB="newer" onBack={vi.fn()} />,
     );
-    await user.click(
-      await screen.findByRole("button", { name: /Compare findings with AI/ }),
-    );
+    await compareWithAi();
     await waitFor(() =>
       expect(view.container.querySelector(".katex")).not.toBeNull(),
     );
     expect(screen.queryByText(/\$x\^2\$/)).not.toBeInTheDocument();
+  });
+
+  it("names both reports at a glance and keeps the model choice in the AI action", async () => {
+    backend((runId) => Promise.resolve(report(runId ?? "")));
+    const user = userEvent.setup();
+    render(<ComparePage runA="older" runB="newer" onBack={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Older report" });
+    expect(screen.getAllByText("paper.pdf")).toHaveLength(2);
+    expect(screen.getAllByText(/^Review · \w/)).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", { name: "Reviewer responses, line by line" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Sends both reports/)).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /Compare findings with AI/ }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Compare findings with AI" }),
+    ).toHaveTextContent(/Sends both reports/);
   });
 });

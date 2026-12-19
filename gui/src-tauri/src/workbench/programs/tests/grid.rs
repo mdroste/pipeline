@@ -82,4 +82,15 @@ async fn grid_producer_retains_success_failure_timeout_exclusion_and_does_not_re
     let output = research::jobs::execution_output(&f.store, &f.ws, &listed[0].id).unwrap();
     assert_eq!((output.stdout, output.stderr), (saved.stdout, saved.stderr));
     assert!(research::jobs::execution_output(&f.store, "other", &listed[0].id).is_err());
+    // Following one run reads the same row the list returns, in its project only.
+    let summary = research::project_execution_summary(&f.store, &f.ws, &listed[0].id).unwrap();
+    assert_eq!(
+        serde_json::to_value(summary).unwrap(),
+        serde_json::to_value(&listed[0]).unwrap()
+    );
+    assert!(
+        research::project_execution_summary(&f.store, "other", &listed[0].id)
+            .unwrap()
+            .is_none()
+    );
 }

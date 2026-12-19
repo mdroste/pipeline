@@ -22,8 +22,10 @@ pub(super) enum Shape {
     Path(String),
     /// The folder is set at run time; the end of the path is literal.
     Tail(String),
-    /// The file name itself has a run-time part, written as `*`.
-    Pattern(String),
+    /// The file name itself has a run-time part, written as `*`. The folder
+    /// is kept as written, `""` when there is none; it may have run-time
+    /// parts of its own.
+    Pattern { folder: String, name: String },
 }
 
 #[derive(Debug, Clone)]
@@ -85,7 +87,10 @@ fn shape(template: &str) -> Option<Shape> {
                 c => pattern.push(c),
             }
         }
-        return Some(Shape::Pattern(pattern));
+        return Some(Shape::Pattern {
+            folder: folder.to_owned(),
+            name: pattern,
+        });
     }
     if !folder.contains(WILD) {
         // A drive or a root says nothing about where the file is here.

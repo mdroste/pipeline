@@ -58,7 +58,10 @@ pub(crate) enum Outcome {
     Failed(Value),
 }
 impl Outcome {
+    /// A result found here is adopted as the step's own, under the same size
+    /// limit as one the step returned.
     fn terminal(value: Value) -> Self {
+        let value = super::bounded_output(value);
         if terminal_failure(&value) {
             Self::Failed(value)
         } else {
@@ -66,7 +69,7 @@ impl Outcome {
         }
     }
 }
-fn read(path: &Path, limit: usize) -> Result<Option<Value>> {
+pub(super) fn read(path: &Path, limit: usize) -> Result<Option<Value>> {
     if !path.try_exists().map_err(err)? {
         return Ok(None);
     }

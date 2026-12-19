@@ -119,7 +119,7 @@ export function MarkdownImage({
                         notify(
                           copied
                             ? "Copied image."
-                            : "This image could not be copied. Open it in Pipeline or on your computer instead.",
+                            : "Couldn't copy this image. Open it in Pipeline or on your computer instead.",
                           copied ? "success" : "error",
                         ),
                       );
@@ -143,7 +143,7 @@ export function MarkdownImage({
     );
   return (
     <span className="file-missing-image" title={error}>
-      {alt || "Image"} · {error || "Loading…"}
+      {alt || "Image"} · {error || "Loading image…"}
     </span>
   );
 }

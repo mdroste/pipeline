@@ -208,7 +208,7 @@ export default function Popover({
         opacity: position ? undefined : 0,
         transformOrigin: origin,
       }}
-      className={`fixed z-[90] max-w-[calc(100vw-24px)] animate-ui-pop overflow-y-auto rounded-ui-md border border-line bg-raised text-ui-label text-ink shadow-ui-3 outline-none ${className}`}
+      className={`fixed z-ui-popover max-w-[calc(100vw-24px)] animate-ui-pop overflow-y-auto rounded-ui-md border border-line bg-raised text-ui-label text-ink shadow-ui-3 outline-none ${className}`}
       onPointerDownCapture={() => {
         insidePress.current = true;
       }}

@@ -14,6 +14,7 @@ mod plan_cost;
 mod project_folders;
 mod record_authority;
 mod streaming;
+mod write_window;
 
 fn fixture() -> (tempfile::TempDir, Store, String, PathBuf) {
     let temp = tempfile::tempdir().unwrap();

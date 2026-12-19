@@ -8,6 +8,10 @@ import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { newOperation } from "../lib/workspaceSessionState";
 import ReportIssueLink from "./ReportIssueLink";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Skeleton from "../ui/Skeleton";
 import { MoveConversationDialog } from "./WorkspaceConversationActions";
 import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../ui";
 
@@ -22,6 +26,7 @@ const FILTERS: Array<[ChatFilter, string]> = [
 export default function ProjectChats({
   conversations,
   loadMore,
+  loadMoreError,
   projects,
   loading,
   error,
@@ -33,6 +38,8 @@ export default function ProjectChats({
 }: {
   conversations: IndexedConversation[];
   loadMore?: () => void;
+  /** Why the last "Load more" failed; the rows above remain. */
+  loadMoreError?: string | null;
   projects: ProjectIndexItem[];
   loading: boolean;
   error: string | null;
@@ -110,26 +117,33 @@ export default function ProjectChats({
         options={FILTERS.map(([value, label]) => ({ value, label }))}
       />
       {(error || actionError) && (
-        <p role="alert" className="project-home-error">
+        <Notice role="alert" tone="error">
           {actionError ?? error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {loading && !visible.length && (
-        <p role="status" className="project-home-empty">
-          Loading conversations…
-        </p>
+        <Skeleton label="Loading conversations" lines={3} />
       )}
       {!loading && !error && !visible.length && (
-        <p role="status" className="project-home-empty">
-          {term
-            ? `No conversations match “${search}”.`
-            : filter === "archived"
-              ? "No archived conversations."
-              : filter === "unfiled"
-                ? "No unfiled conversations"
-                : "No conversations yet"}
-        </p>
+        <EmptyState
+          title={
+            term
+              ? "No matches."
+              : filter === "archived"
+                ? "No archived conversations."
+                : filter === "unfiled"
+                  ? "No unfiled conversations."
+                  : "No conversations yet."
+          }
+          action={
+            filter !== "all" && !term ? (
+              <Button size="sm" onClick={() => onFilter("all")}>
+                Show all conversations
+              </Button>
+            ) : undefined
+          }
+        />
       )}
       {visible.map(({ session, projectName }) => (
         <article
@@ -165,15 +179,15 @@ export default function ProjectChats({
             {projectDate(session.updatedAt)}
             {session.archivedAt ? " · Archived" : ""}
           </p>
-          <button
-            type="button"
-            className="ui-button ui-button--sm project-chat-move"
+          <Button
+            size="sm"
+            className="project-chat-move"
             aria-label={`Move ${session.title} to project`}
             disabled={pending}
             onClick={() => startMove(session)}
           >
             {session.workspaceId ? "Change project…" : "Move to project…"}
-          </button>
+          </Button>
         </article>
       ))}
       <ContextMenu
@@ -220,6 +234,11 @@ export default function ProjectChats({
         >
           Load more conversations
         </button>
+      )}
+      {loadMore && loadMoreError && (
+        <Notice role="alert" tone="error">
+          {loadMoreError}
+        </Notice>
       )}
       {moveTarget && (
         <MoveConversationDialog

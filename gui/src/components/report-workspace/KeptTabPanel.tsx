@@ -1,3 +1,4 @@
+import Spinner from "../../ui/Spinner";
 import {
   Suspense,
   useEffect,
@@ -63,13 +64,7 @@ export default function KeptTabPanel({
   return (
     <div ref={ref} {...panelProps} hidden={!active} className="min-h-0 flex-1">
       {children && (
-        <Suspense
-          fallback={
-            <div className="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">
-              Loading workspace…
-            </div>
-          }
-        >
+        <Suspense fallback={<Spinner label="Loading this view…" />}>
           {children}
         </Suspense>
       )}

@@ -11,7 +11,7 @@ import type { DetectedToolchain } from "../../lib/workbench/toolchains";
 import type { BuildConfig } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { Text } from "./shared";
-import { Fold } from "../../ui";
+import { Button, Fold } from "../../ui";
 
 export default function ManuscriptTexTools({
   workspaceId,
@@ -66,7 +66,8 @@ export default function ManuscriptTexTools({
           });
       })
       .catch((error) => {
-        if (live) setStatus(workbenchErrorMessage(error));
+        if (live)
+          setStatus(`Couldn't look for TeX. ${workbenchErrorMessage(error)}`);
       });
     return () => {
       live = false;
@@ -82,15 +83,15 @@ export default function ManuscriptTexTools({
       </p>
       <Fold title="TeX installation">
         {matching.map((tool) => (
-          <button
-            type="button"
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             key={tool.path}
             onClick={() => setConfig((c) => ({ ...c, executable: tool.path }))}
           >
             Use {tool.path}
             {tool.version ? ` (${tool.version})` : ""}
-          </button>
+          </Button>
         ))}
         <Text
           label="TeX executable path (optional)"
@@ -99,13 +100,9 @@ export default function ManuscriptTexTools({
             setConfig((c) => ({ ...c, executable: executable || null }))
           }
         />
-        <button
-          type="button"
-          className="file-action"
-          onClick={() => setAttempt((n) => n + 1)}
-        >
+        <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
           Detect TeX again
-        </button>
+        </Button>
       </Fold>
     </div>
   );

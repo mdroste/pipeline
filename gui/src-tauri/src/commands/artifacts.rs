@@ -25,12 +25,16 @@ pub async fn get_run_manifest(run_id: String) -> Result<crate::runs::RunManifest
     run_artifact_read(move || crate::runs::load_manifest(&run_id)).await
 }
 
+/// `inline: false` returns an image's metadata without its bytes, for a
+/// viewer that streams them. Omitted, images are inline as before.
 #[tauri::command]
 pub async fn read_artifact(
     run_id: String,
     rel_path: String,
+    inline: Option<bool>,
 ) -> Result<crate::runs::ArtifactContent, String> {
-    run_artifact_read(move || crate::runs::read_artifact(&run_id, &rel_path)).await
+    let inline = inline.unwrap_or(true);
+    run_artifact_read(move || crate::runs::read_artifact_with(&run_id, &rel_path, inline)).await
 }
 
 #[tauri::command]
@@ -341,15 +345,25 @@ pub(super) fn collect_rejected_issues(profile_id: &str) -> Vec<String> {
 /// Returns the drafted text plus which step it targets. Guards against a
 /// concurrent run (it makes one LLM call).
 #[tauri::command]
-pub async fn draft_calibration(app: AppHandle) -> Result<serde_json::Value, String> {
+pub async fn draft_calibration(
+    app: AppHandle,
+    profile_id: Option<String>,
+) -> Result<serde_json::Value, String> {
     let settings = crate::settings::load_persisted_required().map_err(|e| {
         format!("Cannot draft calibration because settings could not be loaded safely: {e}")
     })?;
-    let config = pipeline_config::load();
-    let profile_id = settings.active_profile.clone();
+    // The designer can show a design that New review is not using.
+    let profile_id = profile_id
+        .filter(|id| !id.trim().is_empty())
+        .unwrap_or_else(|| settings.active_profile.clone());
+    let config = if profile_id == settings.active_profile {
+        pipeline_config::load()
+    } else {
+        pipeline_config::profile_config(&profile_id)?
+    };
     let rejected = run_artifact_read(move || Ok(collect_rejected_issues(&profile_id))).await?;
     if rejected.is_empty() {
-        return Err("No rejected issues found for this profile yet. Reject some issues in the Issues view first.".into());
+        return Err("This review design has no saved rejections from earlier reports.".into());
     }
     let target = config
         .steps
@@ -551,6 +565,7 @@ mod tests {
         PipelineReport {
             products: crate::findings::build_run_products(&config, &outputs),
             step_outputs: outputs,
+            stage_usage: Vec::new(),
             ..serde_json::from_value(serde_json::json!({
                 "orientation": null,
                 "referee_reports": [],

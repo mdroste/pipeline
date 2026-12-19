@@ -12,6 +12,7 @@ pub(super) fn occurrence(
         run_id: run_id.to_string(),
         issue_id: "stable-finding".to_string(),
         source_key: String::new(),
+        document_hash: String::new(),
         observed_at: format!("2026-08-0{}T00:00:00Z", run_id.len()),
         profile_id: "review".to_string(),
         profile_name: "Review".to_string(),
@@ -51,7 +52,7 @@ fn conservative_matching_is_report_type_neutral_and_preserves_decisions() {
         "project",
         vec![first, second],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(ledger.issues.len(), 1);
     assert_eq!(ledger.issues[0].occurrences.len(), 2);
@@ -69,7 +70,7 @@ fn conservative_matching_is_report_type_neutral_and_preserves_decisions() {
             "folder",
         )],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(refreshed.issues.len(), 1);
     assert_eq!(refreshed.issues[0].status, "dismissed");
@@ -90,7 +91,7 @@ fn decisions_survive_purged_and_unreadable_runs() {
         "project",
         vec![first.clone()],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     ledger.issues[0].status = "dismissed".to_string();
     ledger.issues[0].decision_updated = "2026-08-10T00:00:00Z".to_string();
@@ -102,7 +103,10 @@ fn decisions_survive_purged_and_unreadable_runs() {
         "project",
         Vec::new(),
         Vec::new(),
-        &HashSet::from(["run_1".to_string()]),
+        &Unscanned {
+            runs: HashSet::from(["run_1".to_string()]),
+            ..Unscanned::default()
+        },
     );
     assert_eq!(warned.issues.len(), 1);
     assert!(warned.issues[0].archived);
@@ -110,7 +114,13 @@ fn decisions_survive_purged_and_unreadable_runs() {
 
     // run_1 was purged from the project entirely: the decision, note, and
     // last-known occurrences survive as an archived issue.
-    let purged = sync_ledger(warned, "project", Vec::new(), Vec::new(), &HashSet::new());
+    let purged = sync_ledger(
+        warned,
+        "project",
+        Vec::new(),
+        Vec::new(),
+        &Unscanned::default(),
+    );
     assert_eq!(purged.issues.len(), 1);
     assert!(purged.issues[0].archived);
     assert_eq!(purged.issues[0].status, "dismissed");
@@ -118,9 +128,126 @@ fn decisions_survive_purged_and_unreadable_runs() {
     assert_eq!(purged.issues[0].occurrences.len(), 1);
 
     // A fresh observation of the same occurrence reactivates the issue.
-    let reobserved = sync_ledger(purged, "project", vec![first], Vec::new(), &HashSet::new());
+    let reobserved = sync_ledger(
+        purged,
+        "project",
+        vec![first],
+        Vec::new(),
+        &Unscanned::default(),
+    );
     assert!(!reobserved.issues[0].archived);
     assert_eq!(reobserved.issues[0].status, "dismissed");
+}
+
+fn unscanned(runs: &[&str], trashed: &[&str]) -> Unscanned {
+    let set = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect();
+    Unscanned {
+        runs: set(runs),
+        trashed: set(trashed),
+    }
+}
+
+#[test]
+fn a_finding_whose_reports_are_all_in_trash_stays_active_until_trash_deletes_them() {
+    let first = occurrence(
+        "occ-aaaaaaaa",
+        "run_1",
+        "Unbounded retry loop",
+        "worker.rs",
+        "document",
+    );
+    let mut ledger = sync_ledger(
+        empty_ledger("project"),
+        "project",
+        vec![first.clone()],
+        Vec::new(),
+        &Unscanned::default(),
+    );
+    ledger.issues[0].note = "Check the appendix".to_string();
+    ledger.issues[0].updated = "2026-08-10T00:00:00Z".to_string();
+
+    // Its only report moved to Trash: the finding keeps its place unchanged.
+    let in_trash = sync_ledger(
+        ledger.clone(),
+        "project",
+        Vec::new(),
+        Vec::new(),
+        &unscanned(&["run_1"], &["run_1"]),
+    );
+    assert_eq!(in_trash.issues, ledger.issues);
+    assert!(!in_trash.issues[0].archived);
+
+    // Restoring the report observes it again, and nothing is duplicated.
+    let restored = sync_ledger(
+        in_trash.clone(),
+        "project",
+        vec![first],
+        Vec::new(),
+        &Unscanned::default(),
+    );
+    assert_eq!(restored.issues.len(), 1);
+    assert!(!restored.issues[0].archived);
+    assert_eq!(restored.issues[0].note, "Check the appendix");
+
+    // Once Trash deletes it permanently the finding is archived, as for any
+    // report that can no longer be read, and keeps its note.
+    let deleted = sync_ledger(
+        in_trash,
+        "project",
+        Vec::new(),
+        Vec::new(),
+        &unscanned(&["run_1"], &[]),
+    );
+    assert!(deleted.issues[0].archived);
+    assert_eq!(deleted.issues[0].note, "Check the appendix");
+    assert_eq!(deleted.issues[0].occurrences.len(), 1);
+}
+
+#[test]
+fn one_report_left_in_trash_keeps_a_finding_active() {
+    let older = occurrence(
+        "occ-aaaaaaaa",
+        "run_1",
+        "Unbounded retry loop",
+        "worker.rs",
+        "document",
+    );
+    let newer = occurrence(
+        "occ-bbbbbbbb",
+        "run_22",
+        "Unbounded retry loop",
+        "worker.rs",
+        "document",
+    );
+    let ledger = sync_ledger(
+        empty_ledger("project"),
+        "project",
+        vec![older, newer],
+        Vec::new(),
+        &Unscanned::default(),
+    );
+    assert_eq!(ledger.issues.len(), 1);
+
+    // The older report was deleted permanently; the newer one is in Trash.
+    let refreshed = sync_ledger(
+        ledger.clone(),
+        "project",
+        Vec::new(),
+        Vec::new(),
+        &unscanned(&["run_1", "run_22"], &["run_22"]),
+    );
+    assert!(!refreshed.issues[0].archived);
+    assert_eq!(refreshed.issues[0].occurrences.len(), 2);
+
+    // Once neither report is left, the finding is archived.
+    let deleted = sync_ledger(
+        ledger,
+        "project",
+        Vec::new(),
+        Vec::new(),
+        &unscanned(&["run_1", "run_22"], &[]),
+    );
+    assert!(deleted.issues[0].archived);
 }
 
 #[test]
@@ -134,7 +261,7 @@ fn short_generic_titles_do_not_merge_without_a_stable_source_key() {
         "project",
         vec![first, second],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(ledger.issues.len(), 2);
 }
@@ -162,7 +289,7 @@ fn generated_ordinal_ids_do_not_override_conservative_matching() {
         "project",
         vec![first, second],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(ledger.issues.len(), 2);
 }
@@ -189,7 +316,7 @@ fn run_annotations_can_mark_an_automatic_regression() {
         "project",
         vec![first, second],
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(ledger.issues[0].status, "regressed");
 }
@@ -348,14 +475,14 @@ fn an_unchanged_refresh_produces_an_identical_ledger() {
         "project",
         observed.clone(),
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     let second = sync_ledger(
         first.clone(),
         "project",
         observed,
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     assert_eq!(first.issues, second.issues);
     assert_eq!(first.warnings, second.warnings);
@@ -401,7 +528,7 @@ fn invalid_evidence_is_dropped_instead_of_failing_the_ledger() {
         "project",
         occurrences,
         Vec::new(),
-        &HashSet::new(),
+        &Unscanned::default(),
     );
     validate_ledger(&ledger, "project").unwrap();
 }
@@ -415,12 +542,213 @@ fn oversized_merge_preserves_both_records_and_notes() {
     let a = occurrence("occ-a", "run1", "First problem", "text", "document");
     let mut b = occurrence("occ-b", "run2", "Other problem", "code", "document");
     b.issue_id = "other-finding".into();
-    let mut ledger = sync_ledger(empty_ledger(id), id, vec![a, b], vec![], &HashSet::new());
+    let mut ledger = sync_ledger(
+        empty_ledger(id),
+        id,
+        vec![a, b],
+        vec![],
+        &Unscanned::default(),
+    );
     ledger.issues[0].note = "critical source note".into();
     ledger.issues[1].note = "é".repeat(MAX_NOTE_BYTES / 2);
     write_ledger_to(dir, &ledger).unwrap();
-    let error =
-        merge_project_issues_in(dir, id, &ledger.issues[0].id, &ledger.issues[1].id).unwrap_err();
+    let (source, target) = (&ledger.issues[0].id, &ledger.issues[1].id);
+    let error = merge_project_issues_in(dir, id, source, target, [None, None]).unwrap_err();
     assert!(error.contains("combined note"));
     assert_eq!(load_ledger_from(dir, id).unwrap().issues, ledger.issues);
+}
+
+#[test]
+fn an_explicit_revision_reopens_only_on_a_later_match() {
+    let first = occurrence(
+        "occ-aaaaaaaa",
+        "run_1",
+        "Missing proof",
+        "Theory",
+        "document",
+    );
+    let mut ledger = sync_ledger(
+        empty_ledger("p"),
+        "p",
+        vec![first.clone()],
+        vec![],
+        &Unscanned::default(),
+    );
+    assert!(!ledger.issues[0].planned());
+    ledger.issues[0].decision_updated = "2026-08-06T00:00:00Z".into();
+    assert!(ledger.issues[0].planned());
+    ledger.issues[0].status = "addressed".into();
+    let older = occurrence("occ-bbbbbbbb", "old", "Missing proof", "Theory", "document");
+    let ledger = sync_ledger(
+        ledger,
+        "p",
+        vec![first.clone(), older.clone()],
+        vec![],
+        &Unscanned::default(),
+    );
+    assert_eq!(ledger.issues[0].status, "addressed");
+    let later = occurrence(
+        "occ-cccccccc",
+        "run_333",
+        "Missing proof",
+        "Theory",
+        "document",
+    );
+    let ledger = sync_ledger(
+        ledger,
+        "p",
+        vec![first, older, later],
+        vec![],
+        &Unscanned::default(),
+    );
+    assert_eq!(ledger.issues.len(), 1);
+    assert_eq!(ledger.issues[0].status, "regressed");
+    assert!(ledger.issues[0].planned());
+}
+
+#[test]
+fn rerunning_a_review_of_the_same_document_keeps_a_revision_addressed() {
+    let mut first = occurrence(
+        "occ-aaaaaaaa",
+        "run_1",
+        "Missing proof",
+        "Theory",
+        "document",
+    );
+    first.document_hash = "draft-one".into();
+    let mut ledger = sync_ledger(
+        empty_ledger("p"),
+        "p",
+        vec![first.clone()],
+        vec![],
+        &Unscanned::default(),
+    );
+    ledger.issues[0].status = "addressed".into();
+    ledger.issues[0].decision_updated = "2026-08-06T00:00:00Z".into();
+    // Retry failed steps or Regenerate on draft one: a later run, same content.
+    let mut rerun = occurrence(
+        "occ-bbbbbbbb",
+        "run_333",
+        "Missing proof",
+        "Theory",
+        "document",
+    );
+    rerun.document_hash = "draft-one".into();
+    let ledger = sync_ledger(
+        ledger,
+        "p",
+        vec![first.clone(), rerun.clone()],
+        vec![],
+        &Unscanned::default(),
+    );
+    assert_eq!(ledger.issues[0].occurrences.len(), 2);
+    assert_eq!(ledger.issues[0].status, "addressed");
+    // A later review of different content still reports it again.
+    let mut revised = occurrence(
+        "occ-cccccccc",
+        "run_4444",
+        "Missing proof",
+        "Theory",
+        "document",
+    );
+    revised.document_hash = "draft-two".into();
+    let ledger = sync_ledger(
+        ledger,
+        "p",
+        vec![first, rerun, revised],
+        vec![],
+        &Unscanned::default(),
+    );
+    assert_eq!(ledger.issues[0].status, "regressed");
+}
+
+#[test]
+fn a_stale_edit_never_overwrites_a_newer_decision_or_note() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let project = crate::projects::create_project_in(dir, "Edits", "").unwrap();
+    let id = &project.id;
+    let a = occurrence("occ-a", "run1", "First problem", "text", "document");
+    let mut b = occurrence("occ-b", "run2", "Other problem", "code", "document");
+    b.issue_id = "other-finding".into();
+    let ledger = sync_ledger(
+        empty_ledger(id),
+        id,
+        vec![a, b],
+        vec![],
+        &Unscanned::default(),
+    );
+    write_ledger_to(dir, &ledger).unwrap();
+    let issue = ledger.issues[0].id.clone();
+    let token = ledger.issues[0].updated.clone();
+    let saved = update_project_issue_in(
+        dir,
+        id,
+        &issue,
+        "addressed".into(),
+        "Fixed in section 3".into(),
+        Some(token.clone()),
+    )
+    .unwrap();
+    let error = update_project_issue_in(
+        dir,
+        id,
+        &issue,
+        "dismissed".into(),
+        String::new(),
+        Some(token.clone()),
+    )
+    .unwrap_err();
+    assert!(error.contains("changed elsewhere"));
+    let current = load_ledger_from(dir, id).unwrap();
+    assert_eq!(current.issues, saved.issues);
+    assert_eq!(current.issues[0].note, "Fixed in section 3");
+
+    let other = &current.issues[1];
+    let error = merge_project_issues_in(
+        dir,
+        id,
+        &issue,
+        &other.id,
+        [Some(token), Some(other.updated.clone())],
+    )
+    .unwrap_err();
+    assert!(error.contains("changed elsewhere"));
+    assert_eq!(load_ledger_from(dir, id).unwrap().issues, saved.issues);
+    let fresh = current.issues[0].updated.clone();
+    let merged = merge_project_issues_in(
+        dir,
+        id,
+        &issue,
+        &other.id,
+        [Some(fresh), Some(other.updated.clone())],
+    )
+    .unwrap();
+    assert_eq!(merged.issues.len(), 1);
+}
+
+#[test]
+fn the_overview_row_carries_what_counting_a_shared_finding_once_needs() {
+    let mut issue = issue_with(7, false, "Check table 2", 2);
+    issue.decision_updated = "2026-08-02T00:00:00Z".to_string();
+    let row = serde_json::to_value(OverviewIssue::from_issue(issue)).unwrap();
+    assert_eq!(
+        row,
+        serde_json::json!({
+            "planned": true,
+            "title": "Issue",
+            "status": "open",
+            "severity": "high",
+            "occurrence_keys": ["occ-7x0", "occ-7x1"],
+            "decision_updated": "2026-08-02T00:00:00Z",
+            "has_note": true,
+        })
+    );
+    // The note itself and occurrence histories stay with the ledger.
+    let undecided =
+        serde_json::to_value(OverviewIssue::from_issue(issue_with(8, false, "", 1))).unwrap();
+    assert_eq!(undecided["has_note"], false);
+    assert!(undecided.get("decision_updated").is_none());
+    assert!(undecided.get("note").is_none());
+    assert!(undecided.get("occurrences").is_none());
 }

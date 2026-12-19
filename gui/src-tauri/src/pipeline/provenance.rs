@@ -53,6 +53,7 @@ pub(super) fn call_record(
         effort: effort.trim().to_string(),
         duration_secs,
         input_tokens: usage.input_tokens,
+        peak_input_tokens: usage.peak_input_tokens,
         output_tokens: usage.output_tokens,
         cached_input_tokens: usage.cached_input_tokens,
         cache_write_input_tokens: usage.cache_write_input_tokens,
@@ -75,6 +76,58 @@ pub(super) fn fallback_record(role: &str, fallback: &UsageLimitFallback) -> Step
     )
 }
 
+/// Records for one supervised call made outside a workflow step, such as
+/// review planning or model extraction. A usage-limit fallback keeps its own
+/// record, as it does for steps.
+pub(super) fn stage_call_records(
+    role: &str,
+    provider: &str,
+    resolution: &ResolvedModel,
+    effort: &str,
+    result: &super::call::Result,
+) -> Vec<StepCallRecord> {
+    let reported = result.reported_model.as_deref();
+    match &result.usage_limit_fallback {
+        Some(fallback) => vec![
+            call_record(
+                "usage_limit_primary",
+                provider,
+                provider,
+                resolution,
+                reported,
+                effort,
+                fallback.primary_duration_secs,
+                fallback.primary_usage,
+            ),
+            fallback_record("usage_limit_fallback", fallback),
+        ],
+        None => vec![call_record(
+            role,
+            provider,
+            provider,
+            resolution,
+            reported,
+            effort,
+            result.duration_secs,
+            result.usage,
+        )],
+    }
+}
+
+/// Hold one stage call's records in the run until the run assigns the stage.
+pub(super) fn hold_stage_call(
+    role: &str,
+    provider: &str,
+    resolution: &ResolvedModel,
+    effort: &str,
+    result: &super::call::Result,
+) {
+    let scope = crate::run_scope::current();
+    for record in stage_call_records(role, provider, resolution, effort, result) {
+        scope.record_stage_call(record);
+    }
+}
+
 pub(super) fn call_records_for_output(output: &StepOutput) -> Vec<StepCallRecord> {
     if !output.calls.is_empty() {
         return output.calls.clone();
@@ -94,6 +147,7 @@ pub(super) fn call_records_for_output(output: &StepOutput) -> Vec<StepCallRecord
         effort: String::new(),
         duration_secs: output.duration_secs,
         input_tokens: output.input_tokens,
+        peak_input_tokens: None,
         output_tokens: output.output_tokens,
         cached_input_tokens: output.cached_input_tokens,
         cache_write_input_tokens: output.cache_write_input_tokens,

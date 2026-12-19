@@ -1,39 +1,146 @@
+import { Fragment, useState, type ReactNode } from "react";
+import { chatgptAccountClient } from "../../lib/chatgptAccountClient";
+import { reviewConnectionId } from "../../lib/connections";
 import type { DepsReport } from "../../lib/settingsTypes";
-import { Button } from "../../ui";
-import { connectionRows, connectionSummary, savedApiProviders } from "./guide";
+import { Button, SegmentedControl } from "../../ui";
+import ConnectionPill from "../settings/ConnectionPill";
+import CredentialField from "../settings/CredentialField";
+import { ReviewSaveState } from "../settings/SaveState";
+import ReportIssueLink from "../ReportIssueLink";
+// CredentialField's layout classes; Settings may not have opened yet.
+import "../SettingsPage.css";
+import {
+  API_PROVIDERS,
+  connectionRows,
+  connectionSummary,
+  savedApiProviders,
+  type ApiKeyField,
+  type ConnectionRow,
+} from "./guide";
 import type { GuideStatus } from "./useGuideStatus";
 
-/** Read-only connection overview; every change happens in Settings. */
+/** Renders `code` spans in a row's detail as commands. */
+function withCommands(text: string): ReactNode {
+  return text
+    .split("`")
+    .map((part, index) =>
+      index % 2 ? (
+        <code key={index}>{part}</code>
+      ) : (
+        <Fragment key={index}>{part}</Fragment>
+      ),
+    );
+}
+
+/**
+ * Connects a model in place: the ChatGPT sign-in, a check of the Claude Code
+ * sign-in made in Terminal, and an API key saved with Settings' own field. A
+ * saved key counts as connected only after a live check. Other connection
+ * choices stay in Settings → Models.
+ */
 export default function ConnectionsStep({
   dependencies,
   dependenciesLoading,
   onCheckDependencies,
   onOpenConnections,
-  status: {
-    account,
-    accountError,
-    settings,
-    apiCheck,
-    verifyApiKeys,
-    reload: load,
-  },
+  onOpenExampleReview,
+  status,
   headingId,
 }: {
   dependencies: DepsReport | null;
   dependenciesLoading: boolean;
   onCheckDependencies: () => void;
   onOpenConnections: (target?: string) => void;
+  onOpenExampleReview: () => void;
   status: GuideStatus;
   headingId: string;
 }) {
+  const { chatgpt, settings, apiCheck, keySave } = status;
   const rows = connectionRows({
     dependencies,
     dependenciesLoading,
-    account,
-    accountError,
+    account: status.account,
+    accountError: status.accountError,
     apiCheck,
     settings,
   });
+  const saved = settings ? savedApiProviders(settings) : [];
+  const [addingKey, setAddingKey] = useState(false);
+  const [field, setField] = useState<ApiKeyField>("anthropic_api_key");
+  const provider = API_PROVIDERS.find((item) => item.field === field)!;
+  // Claude and OpenAI reviews keep their subscription until the researcher
+  // chooses the API key connection; a key saved here never changes that.
+  const reviewsUseKey =
+    !settings ||
+    ["anthropic-api", "openai-api", "google-api"].includes(
+      reviewConnectionId(settings, provider.provider),
+    );
+
+  const actions = (row: ConnectionRow): ReactNode => {
+    switch (row.id) {
+      case "chatgpt":
+        if (row.state === "connected") return null;
+        if (status.accountError)
+          return <Button onClick={() => chatgpt.poll()}>Retry</Button>;
+        return chatgpt.status?.pendingLogin ? (
+          <Button
+            disabled={chatgpt.busy}
+            onClick={() =>
+              void chatgpt.act(() =>
+                chatgptAccountClient.loginCancel({
+                  ...chatgpt.status!.pendingLogin,
+                }),
+              )
+            }
+          >
+            Cancel sign-in
+          </Button>
+        ) : (
+          <Button
+            disabled={
+              chatgpt.busy || !chatgpt.status || chatgpt.status.loginInProgress
+            }
+            onClick={() =>
+              void chatgpt.act(() => chatgptAccountClient.loginStart())
+            }
+          >
+            Sign in to ChatGPT
+          </Button>
+        );
+      case "claude":
+        return row.state === "connected" ? null : (
+          <Button disabled={dependenciesLoading} onClick={onCheckDependencies}>
+            {dependenciesLoading ? "Checking…" : "Check again"}
+          </Button>
+        );
+      case "api":
+        return (
+          <>
+            {saved.length > 0 && row.state !== "connected" && (
+              <Button
+                disabled={apiCheck?.checking}
+                onClick={status.verifyApiKeys}
+              >
+                {apiCheck?.checking ? "Checking API keys…" : "Verify API keys"}
+              </Button>
+            )}
+            <Button
+              aria-expanded={addingKey}
+              disabled={!settings}
+              onClick={() => setAddingKey(!addingKey)}
+            >
+              {saved.length ? "Manage keys" : "Add a key"}
+            </Button>
+          </>
+        );
+      case "local":
+        return row.state === "connected" ? null : (
+          <Button variant="link" onClick={() => onOpenConnections(row.target)}>
+            Set up in Settings
+          </Button>
+        );
+    }
+  };
 
   return (
     <section aria-labelledby={headingId} className="space-y-4">
@@ -43,7 +150,7 @@ export default function ConnectionsStep({
           tabIndex={-1}
           className="text-ui-body font-semibold outline-none"
         >
-          Models
+          Connect a model
         </h3>
         <p className="mt-1 text-ui-label text-ink-muted">
           Reviews and conversations run on your own model accounts. Connect one
@@ -56,66 +163,93 @@ export default function ConnectionsStep({
       >
         {connectionSummary(rows)}
       </p>
-      <ul aria-label="Model connections" className="space-y-2">
+      <ul
+        aria-label="Model connections"
+        className="divide-y divide-line rounded-ui-md border border-line"
+      >
         {rows.map((row) => (
-          <li
-            key={row.id}
-            className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-ui-md border border-line px-3 py-2.5"
-          >
-            <div className="min-w-[12rem] flex-1">
-              <p className="text-ui-label font-medium">{row.name}</p>
-              <p className="text-ui-meta text-ink-muted">{row.use}</p>
-              <p className="mt-0.5 text-ui-meta">
-                <span className="font-medium">{row.status}</span>
+          <li key={row.id} className="px-3 py-2.5">
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+              <div className="min-w-[12rem] flex-1">
+                <p className="flex flex-wrap items-center gap-2 text-ui-label font-medium">
+                  {row.name}
+                  {row.state && <ConnectionPill state={row.state} />}
+                </p>
+                <p className="text-ui-meta text-ink-muted">{row.use}</p>
                 {row.detail && (
-                  <span className="text-ink-muted"> · {row.detail}</span>
+                  <p className="mt-0.5 text-ui-meta text-ink-muted">
+                    {withCommands(row.detail)}
+                  </p>
                 )}
-              </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {actions(row)}
+              </div>
             </div>
-            {row.id === "api" &&
-              settings &&
-              savedApiProviders(settings).length > 0 && (
-                <Button disabled={apiCheck?.checking} onClick={verifyApiKeys}>
-                  {apiCheck?.checking
-                    ? "Checking API keys…"
-                    : "Verify API keys"}
-                </Button>
+            {row.id === "chatgpt" &&
+              chatgpt.error &&
+              chatgpt.error !== chatgpt.status?.error &&
+              !status.accountError && (
+                <p role="alert" className="mt-2 text-ui-label text-danger">
+                  {chatgpt.error}
+                  <ReportIssueLink />
+                </p>
               )}
-            <Button
-              aria-label={
-                row.tone === "error"
-                  ? `Retry ${row.name} status`
-                  : `${row.tone === "ok" ? "Manage" : "Connect"} ${row.name} in Settings`
-              }
-              onClick={() => {
-                if (row.tone === "error") {
-                  onCheckDependencies();
-                  load();
-                } else onOpenConnections(row.target);
-              }}
-            >
-              {row.tone === "error"
-                ? "Retry"
-                : row.tone === "ok"
-                  ? "Manage"
-                  : "Connect"}
-            </Button>
+            {row.id === "api" && addingKey && settings && (
+              <div className="mt-3 space-y-2 rounded-ui-md bg-sunken p-3">
+                <SegmentedControl
+                  label="API key provider"
+                  value={field}
+                  options={API_PROVIDERS.map((item) => ({
+                    value: item.field,
+                    label: item.label,
+                  }))}
+                  onChange={setField}
+                />
+                <ReviewSaveState.Provider
+                  value={{
+                    pending: keySave?.pending,
+                    error: keySave?.error,
+                    retry: keySave?.retry,
+                    pendingCredentials: keySave ? [keySave.field] : [],
+                  }}
+                >
+                  <CredentialField
+                    key={field}
+                    label={`${provider.label} API key`}
+                    settingKey={field}
+                    value={settings[field] ?? ""}
+                    onSave={(value) => status.saveApiKey(field, value)}
+                  />
+                </ReviewSaveState.Provider>
+                {keySave?.error && keySave.field === field && (
+                  <p role="alert" className="text-ui-label text-danger">
+                    Couldn’t save the key: {keySave.error}
+                  </p>
+                )}
+                {!reviewsUseKey && settings[field]?.trim() && (
+                  <p className="text-ui-meta text-ink-muted">
+                    Conversations can use this key now. Reviews keep your{" "}
+                    {provider.provider === "claude" ? "Claude" : "ChatGPT"}{" "}
+                    sign-in until you choose the API key connection in Settings
+                    → Models.
+                  </p>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          disabled={dependenciesLoading}
-          onClick={() => {
-            onCheckDependencies();
-            load();
-          }}
-        >
-          {dependenciesLoading ? "Checking…" : "Check again"}
-        </Button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="link" onClick={() => onOpenConnections()}>
-          Open Settings → Models
+          More options in Settings → Models
         </Button>
+        <span className="ml-auto text-ui-label text-ink-muted">
+          Not ready yet?{" "}
+          <Button variant="link" onClick={onOpenExampleReview}>
+            Try an example first
+          </Button>
+        </span>
       </div>
     </section>
   );

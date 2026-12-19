@@ -131,12 +131,18 @@ export function useWorkspaceSessionPersistence({
       await persistDraft(id, draftRef.current);
   }, [persistDraft]);
 
+  /**
+   * Saves the model, thinking and connection. `approvalMode` and `mode` save
+   * the Access choice with them; a null `mode` follows the inherited one.
+   */
   const saveSelection = (
     nextModel: string,
     nextEffort: string,
     nextRuntime = runtime,
     approvalMode?: ChatApprovalMode,
+    mode?: "inspect" | "edit" | null,
   ) => {
+    const access = approvalMode !== undefined || mode !== undefined;
     const selectedSession = sessionRef.current;
     if (!selectedSession) return;
     const pending = sessionWriteRef.current
@@ -144,17 +150,20 @@ export function useWorkspaceSessionPersistence({
       .then(async () => {
         const latest =
           await conversationClient.sessionSnapshot(selectedSession);
+        const overrides: Record<string, unknown> = {
+          ...latest.session.overrides,
+          runtime: nextRuntime,
+          model: nextModel || null,
+          effort: nextEffort || null,
+          ...(approvalMode ? { approvalMode } : {}),
+          ...(mode ? { mode } : {}),
+        };
+        if (mode === null) delete overrides.mode;
         const updated = await conversationClient.updateSession({
           sessionId: latest.session.id,
           expectedRevision: latest.session.revision,
           operationId: newOperation("model-selection"),
-          overrides: {
-            ...latest.session.overrides,
-            runtime: nextRuntime,
-            model: nextModel || null,
-            effort: nextEffort || null,
-            ...(approvalMode ? { approvalMode } : {}),
-          },
+          overrides,
         });
         savedRevision.current.set(selectedSession, updated.record.revision);
         if (sessionRef.current === selectedSession) {
@@ -177,9 +186,9 @@ export function useWorkspaceSessionPersistence({
       if (latest) selectionSaveRef.current = Promise.resolve();
       if (sessionRef.current !== selectedSession) return;
       setError(
-        approvalMode
-          ? `Tool approvals could not be saved: ${workbenchErrorMessage(cause)}. Choose an approval mode again to retry.`
-          : `Model selection could not be saved: ${workbenchErrorMessage(cause)}. Select the model again to retry.`,
+        access
+          ? `Couldn't save the access setting: ${workbenchErrorMessage(cause)}. Choose it again to retry.`
+          : `Couldn't save the model selection: ${workbenchErrorMessage(cause)}. Select the model again to retry.`,
       );
       // Show what is saved, so selecting the same model again counts as a
       // change. A newer selection speaks for itself.

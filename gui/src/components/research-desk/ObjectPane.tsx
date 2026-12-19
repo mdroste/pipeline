@@ -8,8 +8,11 @@ import {
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import ReportViewer from "../ReportViewer";
 import { addContextObject } from "../WorkspaceContextTray";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import ConnectorNotice, { datasetConnector } from "./ConnectorNotice";
-import { button, muted } from "./shared";
+import { muted } from "./shared";
 export default function ObjectPane({
   workspaceId,
   object,
@@ -55,37 +58,37 @@ export default function ObjectPane({
   return (
     <section
       aria-label="Research item"
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded border bg-white dark:bg-neutral-950"
+      className="flex min-h-0 min-w-0 flex-1 flex-col rounded border bg-surface"
     >
       <header className="flex flex-wrap items-center gap-2 border-b p-3">
         <h2 className="min-w-0 flex-1 truncate font-semibold">
           {source?.title ??
-            (failed ? "This item could not be opened" : "Opening source…")}
+            (failed ? "Couldn't open this item" : "Research item")}
         </h2>
         {failed && (
-          <button
-            className={button}
-            onClick={() => setAttempt((count) => count + 1)}
-          >
-            Try again
-          </button>
+          <Button size="sm" onClick={() => setAttempt((count) => count + 1)}>
+            Retry
+          </Button>
         )}
-        <button
-          className={button}
-          onClick={() => addContextObject(workspaceId, object)}
-        >
+        <Button size="sm" onClick={() => addContextObject(workspaceId, object)}>
           Add to conversation
-        </button>
+        </Button>
         {onPin && (
-          <button className={button} onClick={onPin}>
+          <Button size="sm" onClick={onPin}>
             Pin comparison
-          </button>
+          </Button>
         )}
-        <button className={button} onClick={onClose}>
+        <Button size="sm" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
+      {!source && !failed && <Spinner label="Opening source…" />}
+      {failed && (
+        <Notice tone="error" className="m-4">
+          Couldn't open this item. Retry, or close it and choose it again.
+        </Notice>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto p-4" hidden={!source}>
         <p className={muted}>
           {object.kind} · {source?.provenance} · {source?.access} ·{" "}
           {source?.completeness}
@@ -117,9 +120,9 @@ export default function ObjectPane({
           <ReportViewer markdown={source?.text ?? ""} />
         )}{" "}
         {source?.truncated && (
-          <p className="mt-4 text-xs text-warning">
+          <Notice tone="warning" className="mt-4 text-ui-meta">
             Only part of this record is shown.
-          </p>
+          </Notice>
         )}
       </div>
     </section>

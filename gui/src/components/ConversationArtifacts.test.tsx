@@ -13,6 +13,7 @@ import type {
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
 import ConversationArtifacts from "./ConversationArtifacts";
+import { selectValue } from "../test/selectHelpers";
 import { appEvents } from "../lib/appEvents";
 
 const mocks = vi.hoisted(() => ({
@@ -108,7 +109,11 @@ it("opens a script from the private folder even when the assistant never linked 
     />,
   );
   fireEvent.click(await screen.findByRole("treeitem", { name: "estimate.do" }));
-  expect(await screen.findByLabelText("Source language")).toHaveValue("stata");
+  expect(
+    selectValue(
+      await screen.findByRole("combobox", { name: "Source language" }),
+    ),
+  ).toBe("stata");
   expect(mocks.previewConversationFile).toHaveBeenCalledWith(
     "conversation",
     "estimate.do",

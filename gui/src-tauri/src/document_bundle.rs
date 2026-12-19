@@ -260,16 +260,36 @@ fn image_dimensions(path: &Path) -> (Option<u32>, Option<u32>) {
             Some(u32::from_be_bytes(header[20..24].try_into().unwrap())),
         );
     }
-    let mut bytes = header.to_vec();
-    if file
-        .take((1024 * 1024 - header.len()) as u64)
-        .read_to_end(&mut bytes)
-        .is_err()
-    {
+    // Only a JPEG reports dimensions past this point.
+    if !header.starts_with(&[0xff, 0xd8]) {
         return (None, None);
     }
-    jpeg_dimensions(&bytes)
+    // The frame header usually sits in the first few KiB, so read in doubling
+    // chunks up to the same 1 MiB bound instead of reading it all at once.
+    // A prefix that holds a frame header gives the answer the full bound would.
+    let mut bytes = header.to_vec();
+    let mut target = 4 * 1024;
+    loop {
+        let wanted = target.min(JPEG_HEADER_LIMIT) - bytes.len();
+        let before = bytes.len();
+        if (&mut file)
+            .take(wanted as u64)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            return (None, None);
+        }
+        let dimensions = jpeg_dimensions(&bytes);
+        let ended = bytes.len() - before < wanted;
+        if dimensions.0.is_some() || ended || bytes.len() >= JPEG_HEADER_LIMIT {
+            return dimensions;
+        }
+        target *= 2;
+    }
 }
+
+/// The most of a JPEG read to find its frame header.
+const JPEG_HEADER_LIMIT: usize = 1024 * 1024;
 
 fn jpeg_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
     if !bytes.starts_with(&[0xff, 0xd8]) {

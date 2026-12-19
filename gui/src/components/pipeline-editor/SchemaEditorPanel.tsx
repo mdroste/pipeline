@@ -1,6 +1,8 @@
+import Notice from "../../ui/Notice";
+import { reviewModes, reviewMode } from "../../lib/reviewStages";
 import { workflowSchemaClient } from "../../lib/workflowSchemaClient";
 import type { ProviderSchemaPreview } from "../../lib/workflowSchemaClient";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { AutoReviewCatalog } from "../../lib/reviewCatalogTypes";
 import type { StepConfig } from "../../lib/workflowTypes";
 import { AUTO_REVIEW_CONTRACT } from "../../lib/autoReview";
@@ -8,6 +10,8 @@ import { ISSUES_SCHEMA } from "./stepTemplates";
 import { exampleInstance, outputSchemaError } from "./utils";
 import SchemaTreeView from "./SchemaTreeView";
 import ReportIssueLink from "../ReportIssueLink";
+import Button from "../../ui/Button";
+import Select from "../../ui/Select";
 
 const DIALECT_KEYWORDS: [string, string][] = [
   [
@@ -25,7 +29,12 @@ const DIALECT_KEYWORDS: [string, string][] = [
   ["title / description", "documentation shown here and sent to providers"],
   [
     "x-pipeline-schema",
-    "root-only reference to a live host contract (findings-v1, findings-v2, or findings-v2-validation)",
+    "root-only reference to review-comments, checked-findings, ranked-findings, findings-v1, findings-v2, or findings-v2-validation",
+  ],
+  ["x-pipeline-review-mode", "choose how reviewers read or check evidence"],
+  [
+    "x-pipeline-group-size",
+    "target comments per parallel group for checked-findings (1–24)",
   ],
   [
     "x-pipeline-findings-version",
@@ -126,6 +135,8 @@ export default function SchemaEditorPanel({
     string | null
   >(null);
   const [previewingProvider, setPreviewingProvider] = useState(false);
+  const strategyLabel = useId();
+  const groupSizeLabel = useId();
   const [referencedSchema, setReferencedSchema] = useState<Record<
     string,
     unknown
@@ -405,16 +416,16 @@ export default function SchemaEditorPanel({
   if (target.kind === "step" && target.step.kind === "analyzer") {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="border-b border-gray-200 px-5 py-4 dark:border-gray-700">
+        <div className="border-b border-line px-5 py-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+            <h2 className="text-base font-semibold text-ink">
               {target.step.label} result
             </h2>
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+            <span className="rounded-full bg-sunken px-2 py-0.5 text-ui-meta font-medium text-ink-muted">
               Pipeline writes this result
             </span>
           </div>
-          <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+          <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-ink-muted">
             This check uses a fixed output format and does not call a model.
           </p>
         </div>
@@ -424,18 +435,10 @@ export default function SchemaEditorPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-gray-200 px-5 py-4 dark:border-gray-700">
+      <div className="border-b border-line px-5 py-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-            {title}
-          </h2>
-          <span
-            className={`rounded-full px-2 py-0.5 text-ui-meta font-medium ${
-              configuredSchema
-                ? "bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300"
-                : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
-            }`}
-          >
+          <h2 className="text-base font-semibold text-ink">{title}</h2>
+          <span className="rounded-full bg-sunken px-2 py-0.5 text-ui-meta font-medium text-ink-muted">
             {configuredSchema
               ? target.kind === "orientation" && target.autoReview
                 ? "Adaptive contract"
@@ -445,24 +448,28 @@ export default function SchemaEditorPanel({
                 : "Managed Markdown"}
           </span>
           {target.kind === "step" && !target.step.enabled && (
-            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-ui-meta text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+            <span className="rounded-full bg-sunken px-2 py-0.5 text-ui-meta text-ink-muted">
               Step disabled
             </span>
           )}
           {target.kind === "step" && target.publishesFindings && (
-            <span className="rounded-full bg-success-soft px-2 py-0.5 text-ui-meta text-success dark:bg-gray-800 dark:text-gray-300">
+            <span className="rounded-full bg-sunken px-2 py-0.5 text-ui-meta text-ink-muted">
               Published findings
             </span>
           )}
         </div>
-        <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+        <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-ink-muted">
           {isManagedText
             ? "Pipeline constrains the provider response with this envelope, then stores only its content field as the step’s Markdown report."
             : isDefaultOrientation
               ? "Pipeline requires one JSON object. Add a custom schema when the review depends on particular document overview fields."
               : catalogBacked
                 ? "Pipeline validates the saved document overview against this contract. Review planning uses a smaller response format containing only the reviewer candidates supplied for that document."
-                : "Pipeline asks the provider to return this JSON format and checks the response before saving it."}
+                : liveReference === "ranked-findings"
+                  ? "The model orders findings by ID. Pipeline assembles the report from the original checked text and evidence. The preview shows the decisions the model returns."
+                  : liveReference === "checked-findings"
+                    ? "Pipeline checks related comments in parallel. The preview shows the response for one group."
+                    : "Pipeline asks the provider to return this JSON format and checks the response before saving it."}
         </p>
       </div>
 
@@ -471,10 +478,8 @@ export default function SchemaEditorPanel({
           <div className="max-w-3xl space-y-5">
             <div>
               <div className="mb-2 flex items-center justify-between gap-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                  Effective provider schema
-                </h3>
-                <span className="text-ui-meta text-gray-500 dark:text-gray-400">
+                <h3 className="ui-section-label">Effective provider schema</h3>
+                <span className="text-ui-meta text-ink-muted">
                   Managed by Pipeline
                 </span>
               </div>
@@ -484,7 +489,7 @@ export default function SchemaEditorPanel({
                     ? "Effective document overview schema"
                     : `Effective schema for ${target.step.label}`
                 }
-                className="overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-4 font-mono text-xs leading-relaxed text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                className="overflow-x-auto rounded-xl border border-line bg-sunken p-4 font-mono text-xs leading-relaxed text-ink"
               >
                 {schemaText(
                   isManagedText
@@ -494,20 +499,21 @@ export default function SchemaEditorPanel({
               </pre>
             </div>
 
-            <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-              <h3 className="text-sm font-medium text-gray-800 dark:text-gray-200">
+            <div className="rounded-xl border border-line bg-surface p-4">
+              <h3 className="text-sm font-medium text-ink">
                 {isManagedText
                   ? "Need structured JSON instead?"
                   : "Need a more specific survey contract?"}
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 {isManagedText
                   ? "A custom schema saves the step’s result as JSON. Supporting files are saved separately."
                   : "A custom schema can require the exact fields that downstream conditions and prompts rely on."}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="primary"
                   onClick={() =>
                     applyConfiguredSchema(
                       isManagedText
@@ -515,28 +521,25 @@ export default function SchemaEditorPanel({
                         : DEFAULT_ORIENTATION_SCHEMA,
                     )
                   }
-                  className="ui-button ui-button--primary ui-button--sm"
                 >
                   {isManagedText
                     ? "Create custom JSON schema"
                     : "Customize schema"}
-                </button>
+                </Button>
                 {isManagedText && (
                   <>
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
                       onClick={() => void insertFindingsSchema()}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                     >
                       Use findings schema
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      size="sm"
                       onClick={() => applyConfiguredSchema(ISSUES_SCHEMA)}
-                      className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                     >
                       Use legacy issues schema
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
@@ -545,86 +548,147 @@ export default function SchemaEditorPanel({
         ) : (
           <div className="max-w-4xl space-y-4">
             {catalogBacked && (
-              <section className="rounded-xl border border-violet-200 bg-violet-50/60 p-4 dark:border-violet-900 dark:bg-violet-950/20">
+              <section className="rounded-ui-md border border-line bg-sunken p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-medium text-violet-950 dark:text-violet-100">
+                    <h3 className="text-sm font-medium text-ink">
                       Live specialist catalog
                     </h3>
-                    <p className="mt-1 max-w-2xl text-xs leading-relaxed text-violet-800/80 dark:text-violet-200/80">
+                    <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-muted">
                       Pipeline expands catalog references into allowed values
                       for each model call.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {onBrowseCatalog && (
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
                         onClick={() => onBrowseCatalog("subjects")}
-                        className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-ui-label font-medium text-violet-800 hover:bg-violet-50 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
                       >
                         Browse catalog
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
+                      variant="primary"
                       disabled={resolving || !!error}
                       onClick={toggleResolvedSchema}
-                      className="ui-button ui-button--primary ui-button--sm"
                     >
                       {resolving
                         ? "Resolving…"
                         : resolvedSchema
                           ? "Hide resolved schema"
                           : "View resolved provider schema"}
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 {catalog && (
-                  <div className="mt-3 flex flex-wrap gap-2 text-ui-meta text-violet-800 dark:text-violet-200">
-                    <span className="rounded-full bg-white px-2.5 py-1 dark:bg-violet-950/60">
-                      {catalog.subjectCount} subject roles
-                    </span>
-                    <span className="rounded-full bg-white px-2.5 py-1 dark:bg-violet-950/60">
-                      {catalog.methodCount} method roles
-                    </span>
-                    <span className="rounded-full bg-white px-2.5 py-1 dark:bg-violet-950/60">
-                      {catalog.genreCount} document genres
-                    </span>
-                    <span className="rounded-full bg-white px-2.5 py-1 font-mono text-ui-meta dark:bg-violet-950/60">
+                  <p className="mt-3 text-ui-meta text-ink-muted">
+                    {catalog.subjectCount} subject roles · {catalog.methodCount}{" "}
+                    method roles · {catalog.genreCount} document genres ·{" "}
+                    <span className="font-mono">
                       {catalog.revision.slice(0, 19)}…
                     </span>
-                  </div>
+                  </p>
                 )}
                 {resolutionError && (
                   <p role="alert" className="mt-3 text-xs text-danger">
-                    Could not resolve catalog references: {resolutionError}
+                    Couldn't resolve catalog references. {resolutionError}
                     <ReportIssueLink />
                   </p>
                 )}
               </section>
             )}
             {liveReference && (
-              <section className="rounded-xl border border-line bg-sunken p-4 dark:border-gray-700 dark:bg-gray-800/40">
-                <h3 className="text-sm font-medium text-ink dark:text-gray-100">
+              <section className="rounded-xl border border-line bg-sunken p-4">
+                <h3 className="text-sm font-medium text-ink">
                   Live contract reference:{" "}
                   <span className="font-mono">{liveReference}</span>
                 </h3>
-                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-muted dark:text-gray-300">
-                  This step uses Pipeline’s standard output format, updated for
-                  each request. The current format appears below. Replace the
-                  reference with a full schema to customize it.
+                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-muted">
+                  {liveReference === "checked-findings" ||
+                  liveReference === "ranked-findings"
+                    ? "Keep this reference to use the built-in checks and report assembly. Customize the instructions and inputs in the step editor."
+                    : "This step uses Pipeline’s standard output format, updated for each request. The current format appears below. Replace the reference with a full schema to customize it."}
                 </p>
+                {parsedDraft &&
+                  (liveReference === "review-comments" ||
+                    liveReference === "checked-findings") && (
+                    <div className="mt-4 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-ui-label font-medium">
+                        <span id={strategyLabel}>Evidence strategy</span>
+                        <Select
+                          size="sm"
+                          labelledBy={strategyLabel}
+                          value={String(
+                            parsedDraft["x-pipeline-review-mode"] ?? "",
+                          )}
+                          onChange={(mode) => {
+                            const next = { ...parsedDraft };
+                            if (mode) next["x-pipeline-review-mode"] = mode;
+                            else delete next["x-pipeline-review-mode"];
+                            changeDraft(schemaText(next));
+                          }}
+                          options={[
+                            { value: "", label: "Standard" },
+                            ...Object.entries(reviewModes)
+                              .filter(
+                                ([, item]) => item.stage === liveReference,
+                              )
+                              .map(([key, item]) => ({
+                                value: key,
+                                label: item.label,
+                              })),
+                          ]}
+                        />
+                      </div>
+                      <p className="max-w-xl text-xs leading-relaxed text-ink-muted">
+                        {reviewMode(parsedDraft["x-pipeline-review-mode"])
+                          ?.description ??
+                          "Use the selected materials and standard response format."}{" "}
+                        Choose the document and tools in the step’s inputs.
+                      </p>
+                    </div>
+                  )}
+                {liveReference === "checked-findings" && parsedDraft && (
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <div className="flex items-center gap-2 text-ui-label font-medium">
+                      <span id={groupSizeLabel}>Target comments per group</span>
+                      <Select
+                        size="sm"
+                        labelledBy={groupSizeLabel}
+                        value={String(
+                          Number(parsedDraft["x-pipeline-group-size"] ?? 14),
+                        )}
+                        onChange={(size) =>
+                          changeDraft(
+                            schemaText({
+                              ...parsedDraft,
+                              "x-pipeline-group-size": Number(size),
+                            }),
+                          )
+                        }
+                        options={Array.from({ length: 24 }, (_, i) => ({
+                          value: String(i + 1),
+                          label: String(i + 1),
+                        }))}
+                      />
+                    </div>
+                    <p className="max-w-md text-xs leading-relaxed text-ink-muted">
+                      Smaller groups can finish sooner but may repeat more
+                      reads. Your worker limit controls how many groups run at
+                      once.
+                    </p>
+                  </div>
+                )}
               </section>
             )}
             {shownStructure && (
               <div>
                 <div className="mb-2 flex flex-wrap items-baseline gap-x-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                    Structure
-                  </h3>
+                  <h3 className="ui-section-label">Structure</h3>
                   {!structureSchema && (
-                    <span className="text-ui-meta text-gray-500 dark:text-gray-400">
+                    <span className="text-ui-meta text-ink-muted">
                       Showing the last valid version
                     </span>
                   )}
@@ -636,11 +700,11 @@ export default function SchemaEditorPanel({
               <div>
                 <label
                   htmlFor="artifact-schema-editor"
-                  className="text-ui-label font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                  className="text-ui-label font-semibold uppercase tracking-ui-label text-ink-muted"
                 >
                   Portable JSON Schema
                 </label>
-                <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-ui-meta text-ink-muted">
                   Fix the schema errors before saving.
                 </p>
               </div>
@@ -649,7 +713,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => void insertFindingsSchema()}
-                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-ink-muted underline underline-offset-2 hover:text-ink"
                   >
                     Use findings schema
                   </button>
@@ -658,7 +722,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => applyConfiguredSchema(ISSUES_SCHEMA)}
-                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-ink-muted underline underline-offset-2 hover:text-ink"
                   >
                     Use legacy issues schema
                   </button>
@@ -667,7 +731,7 @@ export default function SchemaEditorPanel({
                   <button
                     type="button"
                     onClick={() => applyConfiguredSchema(null)}
-                    className="text-ui-label font-medium text-gray-600 underline underline-offset-2 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    className="text-ui-label font-medium text-ink-muted underline underline-offset-2 hover:text-ink"
                   >
                     {target.kind === "orientation"
                       ? "Use Pipeline default"
@@ -686,7 +750,7 @@ export default function SchemaEditorPanel({
               value={draft}
               onChange={(event) => changeDraft(event.target.value)}
               spellCheck={false}
-              className="min-h-[26rem] w-full resize-y rounded-xl border border-gray-300 bg-white p-4 font-mono text-ui-label leading-relaxed text-gray-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-gray-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+              className="min-h-[26rem] w-full resize-y rounded-xl border border-line-control bg-surface p-4 font-mono text-ui-label leading-relaxed text-ink"
             />
             {error ? (
               <p role="alert" className="mt-2 text-xs text-danger">
@@ -698,58 +762,55 @@ export default function SchemaEditorPanel({
               </p>
             )}
             {resolvedSchema && (
-              <section className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900">
+              <section className="rounded-xl border border-line bg-sunken p-4">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                    Resolved provider schema
-                  </h3>
-                  <span className="text-ui-meta text-gray-500 dark:text-gray-400">
+                  <h3 className="ui-section-label">Resolved provider schema</h3>
+                  <span className="text-ui-meta text-ink-muted">
                     Generated for the current catalog
                   </span>
                 </div>
                 <pre
                   aria-label="Resolved document overview schema"
-                  className="max-h-[32rem] overflow-auto rounded-lg bg-white p-3 font-mono text-xs leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200"
+                  className="max-h-[32rem] overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-ink"
                 >
                   {schemaText(resolvedSchema)}
                 </pre>
               </section>
             )}
             {target.kind === "step" && target.publishesFindings && (
-              <p className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-xs leading-relaxed text-warning">
+              <Notice tone="warning" className="mt-3">
                 This format lets Pipeline save individual findings. Switching to
                 Markdown stops this step from adding findings to the Findings
                 list.
-              </p>
+              </Notice>
             )}
 
-            <section className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
+            <section className="rounded-xl border border-line bg-surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                  <h3 className="text-sm font-medium text-ink">
                     Provider schema
                   </h3>
-                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-muted">
                     References and catalogs are expanded; Pipeline-only keywords
                     are removed.
                   </p>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   disabled={previewingProvider || !!error}
                   onClick={() => void toggleProviderPreview()}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                 >
                   {previewingProvider
                     ? "Previewing…"
                     : providerPreview
                       ? "Hide provider view"
                       : "View provider schema"}
-                </button>
+                </Button>
               </div>
               {providerPreviewError && (
                 <p role="alert" className="mt-3 text-xs text-danger">
-                  Could not build the provider schema: {providerPreviewError}
+                  Couldn't build the provider schema. {providerPreviewError}
                   <ReportIssueLink />
                 </p>
               )}
@@ -767,29 +828,29 @@ export default function SchemaEditorPanel({
                       {Math.round(providerPreview.limit / 1024)} KiB transport
                       budget
                     </span>
-                    <span className="rounded-full bg-gray-100 px-2.5 py-1 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+                    <span className="rounded-full bg-sunken px-2.5 py-1 text-ink">
                       Anthropic / Gemini: native constraint
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-1 ${
                         providerPreview.openaiStrict
-                          ? "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                          ? "bg-sunken text-ink"
                           : "bg-warning-soft text-warning"
                       }`}
-                      title={
-                        providerPreview.openaiStrict
-                          ? "Every declared property is required, so OpenAI decodes against the exact schema."
-                          : "Optional properties keep OpenAI in advisory json_schema mode; Pipeline still validates the returned artifact."
-                      }
                     >
                       {providerPreview.openaiStrict
                         ? "OpenAI: strict decoding"
                         : "OpenAI: advisory + host validation"}
                     </span>
                   </div>
+                  <p className="text-ui-meta leading-relaxed text-ink-muted">
+                    {providerPreview.openaiStrict
+                      ? "Every declared property is required, so OpenAI decodes against the exact schema."
+                      : "Optional properties keep OpenAI in advisory json_schema mode; Pipeline still validates the returned artifact."}
+                  </p>
                   <pre
                     aria-label="Provider schema preview"
-                    className="max-h-[28rem] overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200"
+                    className="max-h-[28rem] overflow-auto rounded-lg bg-sunken p-3 font-mono text-xs leading-relaxed text-ink"
                   >
                     {schemaText(providerPreview.projected)}
                   </pre>
@@ -798,35 +859,35 @@ export default function SchemaEditorPanel({
             </section>
 
             {structureSchema && (
-              <details className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-                <summary className="cursor-pointer text-sm font-medium text-gray-800 dark:text-gray-200">
+              <details className="rounded-xl border border-line bg-surface p-4">
+                <summary className="cursor-pointer text-sm font-medium text-ink">
                   Example response
                 </summary>
-                <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                   An example of the required format. The model supplies the
                   content.
                 </p>
-                <pre className="mt-2 max-h-[20rem] overflow-auto rounded-lg bg-gray-50 p-3 font-mono text-xs leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200">
+                <pre className="mt-2 max-h-[20rem] overflow-auto rounded-lg bg-sunken p-3 font-mono text-xs leading-relaxed text-ink">
                   {JSON.stringify(exampleInstance(structureSchema), null, 2)}
                 </pre>
               </details>
             )}
 
-            <details className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-              <summary className="cursor-pointer text-sm font-medium text-gray-800 dark:text-gray-200">
+            <details className="rounded-xl border border-line bg-surface p-4">
+              <summary className="cursor-pointer text-sm font-medium text-ink">
                 Supported schema keywords
               </summary>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                 Pipeline supports only schema rules it can check across all
                 providers.
               </p>
               <dl className="mt-2 space-y-1.5">
                 {DIALECT_KEYWORDS.map(([keyword, note]) => (
                   <div key={keyword} className="flex flex-wrap gap-x-2 text-xs">
-                    <dt className="font-mono font-medium text-gray-800 dark:text-gray-200">
+                    <dt className="font-mono font-medium text-ink">
                       {keyword}
                     </dt>
-                    <dd className="text-gray-500 dark:text-gray-400">{note}</dd>
+                    <dd className="text-ink-muted">{note}</dd>
                   </div>
                 ))}
               </dl>

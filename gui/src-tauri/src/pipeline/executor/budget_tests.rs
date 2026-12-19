@@ -1,6 +1,6 @@
 use super::*;
 use crate::models::StepCallRecord;
-use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
+use crate::pipeline_config::{ArtifactSelector, Phase, PipelineConfig, StepConfig};
 use crate::settings::ModelSelection;
 
 fn step(id: &str, phase: Phase, agents: &[&str]) -> StepConfig {
@@ -261,6 +261,7 @@ fn priced(provider: &str, _selection: Option<&ModelSelection>) -> ProviderPricin
         model: "model".into(),
         api: provider != "codex",
         price: (provider == "claude").then_some((3.0, 15.0)),
+        cached_input_price: (provider == "claude").then_some(0.3),
     }
 }
 
@@ -377,8 +378,39 @@ fn adaptive_estimate_counts_the_configured_specialists_on_each_provider() {
 }
 
 #[test]
+fn checked_and_ranked_steps_count_one_group_low_and_share_the_comment_cost() {
+    let steps = crate::auto_review::paper_steps()
+        .into_iter()
+        .filter(|step| step.phase == crate::pipeline_config::Phase::Sequential)
+        .collect::<Vec<_>>();
+    let workflow = config(steps);
+    let cost = |tokens| {
+        estimate_usage(
+            &workflow,
+            tokens,
+            &Settings::default(),
+            &priced,
+            RunBudget::default(),
+            None,
+        )
+    };
+    let estimate = cost(1_000);
+    // A real review has comments, so the low end runs one checking group and
+    // the ranking call after orientation.
+    assert_eq!((estimate.calls_low, estimate.calls_high), (3, 10));
+    // Orientation and up to eight groups read the document. Each group can
+    // search the web and re-sends the document on each of up to 40 round
+    // trips. The editor receives checked candidates only, regardless of
+    // document length.
+    assert_eq!(
+        estimate.input_tokens_high - cost(0).input_tokens_high,
+        1_500 + 8 * 40 * 1_000
+    );
+}
+
+#[test]
 fn validation_estimate_allows_one_to_five_calls_for_a_full_report() {
-    let step = crate::auto_review::paper_steps().pop().unwrap();
+    let step = crate::auto_review::legacy_paper_steps().pop().unwrap();
     let workflow = config(vec![step]);
     let estimate = estimate_usage(
         &workflow,
@@ -554,4 +586,87 @@ fn estimates_resolve_orientation_merge_and_distinct_step_models() {
         estimate.unpriced_calls, 1,
         "the distinct merge provider has no price in this fixture"
     );
+}
+
+#[test]
+fn agent_turns_resend_their_input_each_round_and_price_repeats_as_cached() {
+    let settings = Settings {
+        default_orientation_agent: "claude".into(),
+        ..Default::default()
+    };
+    let mut reader = step("reader", Phase::Parallel, &["claude"]);
+    reader
+        .context
+        .include
+        .push(ArtifactSelector::Primary { parts: Vec::new() });
+    let run = |step: StepConfig| {
+        estimate_usage(
+            &config(vec![step]),
+            20_000,
+            &settings,
+            &priced,
+            RunBudget::default(),
+            None,
+        )
+    };
+    let single = run(step("plain", Phase::Parallel, &["claude"]));
+    let agent = run(reader);
+    // The document and prompt plus the agent's own context, eight times.
+    let round = 20_000 + 3_000 + 10_000;
+    assert_eq!(
+        agent.input_tokens_low - single.input_tokens_low,
+        8 * round - 23_000
+    );
+    assert_eq!(agent.cached_input_tokens_low, 7 * round);
+    assert_eq!(single.cached_input_tokens_high, 0);
+    assert!(agent.cached_input_tokens_high * 10 > agent.input_tokens_high * 9);
+    // Orientation is a single pass; the reviewer's repeats use the cached rate.
+    let expected = (23_000.0 * 3.0 + 2_000.0 * 15.0)
+        + (round as f64 * 3.0 + 7.0 * round as f64 * 0.3 + 7_000.0 * 15.0);
+    assert!((agent.api_cost_low.unwrap() - expected / 1_000_000.0).abs() < 1e-9);
+}
+
+#[test]
+fn web_search_and_legacy_read_tools_also_make_agent_turns() {
+    let settings = Settings {
+        default_orientation_agent: "codex".into(),
+        ..Default::default()
+    };
+    let cached = |tools: &[&str]| {
+        let mut reviewer = step("reviewer", Phase::Parallel, &["codex"]);
+        reviewer.tools = tools.iter().map(|tool| tool.to_string()).collect();
+        estimate_usage(
+            &config(vec![reviewer]),
+            1_000,
+            &settings,
+            &priced,
+            RunBudget::default(),
+            None,
+        )
+        .cached_input_tokens_low
+    };
+    assert_eq!(cached(&[]), 0);
+    assert_eq!(cached(&["Read"]), 7 * (1_000 + 3_000 + 10_000));
+    assert_eq!(cached(&["WebSearch"]), 11 * (1_000 + 3_000 + 10_000));
+}
+
+#[test]
+fn paper_review_estimate_covers_reviewers_that_reread_a_long_paper() {
+    // Codex and Claude Code reviews of 90-page papers commonly use 10-40M
+    // input tokens, almost all of it repeated context.
+    let tokens = document_token_estimate("paper.pdf", Some(90));
+    let estimate = estimate_usage(
+        &crate::pipeline_config::stock_paper_review(),
+        tokens,
+        &Settings::default(),
+        &priced,
+        RunBudget::default(),
+        None,
+    );
+    assert!(
+        estimate.input_tokens_low < 10_000_000 && estimate.input_tokens_high > 40_000_000,
+        "{estimate:?}"
+    );
+    assert!(estimate.cached_input_tokens_low * 10 > estimate.input_tokens_low * 8);
+    assert!(estimate.output_tokens_high > 500_000, "{estimate:?}");
 }

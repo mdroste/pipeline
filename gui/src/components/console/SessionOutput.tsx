@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { sessionName, type summarizeLogs } from "../../lib/consolePresentation";
 import ResponseBody from "./ResponseBody";
+import Button from "../../ui/Button";
+import Select from "../../ui/Select";
 import SavedResponses from "./SavedResponses";
 
 type Session = ReturnType<typeof summarizeLogs>["sessions"][number];
@@ -48,16 +50,23 @@ export default function SessionOutput({
     <div className="console-output">
       {runId && !active && (
         <div className="console-output-toolbar">
-          <button
+          <Button
+            size="sm"
+            variant="quiet"
             aria-pressed={!showSaved}
             onClick={() => setSaved(false)}
             disabled={sessions.length === 0}
           >
-            Sessions
-          </button>
-          <button aria-pressed={showSaved} onClick={() => setSaved(true)}>
-            Saved responses
-          </button>
+            Model calls
+          </Button>
+          <Button
+            size="sm"
+            variant="quiet"
+            aria-pressed={showSaved}
+            onClick={() => setSaved(true)}
+          >
+            Saved outputs
+          </Button>
         </div>
       )}
       {showSaved && runId ? (
@@ -65,31 +74,35 @@ export default function SessionOutput({
       ) : (
         <>
           <div className="console-output-toolbar">
-            <select
-              aria-label="Output session"
-              value={session?.id ?? ""}
-              onChange={(e) => onSelect(Number(e.target.value))}
-            >
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {sessionName(s.label, s.request)} ·{" "}
-                  {s.response?.state === "complete"
+            <Select
+              label="Model call"
+              size="sm"
+              className="min-w-0 max-w-full"
+              value={session ? String(session.id) : ""}
+              onChange={(value) => onSelect(Number(value))}
+              options={sessions.map((s) => ({
+                value: String(s.id),
+                label: `${sessionName(s.label, s.request)} · ${
+                  s.response?.state === "complete"
                     ? "Complete"
                     : s.response?.state === "error" || s.hasError
                       ? "Error"
                       : active
                         ? "In progress"
-                        : "Ended"}
-                </option>
-              ))}
-            </select>
-            <button
+                        : "Ended"
+                }`,
+              }))}
+            />
+            <Button
+              size="sm"
+              variant="quiet"
               aria-pressed={source}
               onClick={() => setSource((value) => !value)}
             >
               Source
-            </button>
-            <button
+            </Button>
+            <Button
+              size="sm"
               disabled={!response?.text}
               onClick={async () => {
                 if (response && (await copyText(response.text)))
@@ -97,13 +110,13 @@ export default function SessionOutput({
               }}
             >
               {copied ? "Copied" : "Copy output"}
-            </button>
+            </Button>
           </div>
           {!response ? (
             <p className="console-output-empty">
               {active
-                ? "Waiting for model output. Responses appear here as the provider makes them available; some providers return text only when the session finishes. Activity shows progress in the meantime."
-                : "No response was captured for this session. Check Activity for errors or open Saved responses for retained outputs."}
+                ? "Waiting for model output. Responses appear here as the model service sends them; some send text only when the call finishes. Activity shows progress in the meantime."
+                : "No response was captured for this model call. Check Activity for errors, or open Saved outputs for the outputs the review kept."}
             </p>
           ) : (
             <>
@@ -112,24 +125,26 @@ export default function SessionOutput({
                   {response.state === "complete"
                     ? "Response complete"
                     : response.state === "error"
-                      ? "Session failed"
+                      ? "Model call failed"
                       : active
                         ? "Live output"
-                        : "Partial output · session ended"}
+                        : "Partial output · the call ended"}
                 </span>
                 {response.truncated && (
                   <span>
                     Preview limited to 64 KiB. Full retained output is available
-                    in Saved responses after the review.
+                    in Saved outputs after the review.
                   </span>
                 )}
                 {response.state === "streaming" && active && (
-                  <button
+                  <Button
+                    size="sm"
+                    variant="quiet"
                     aria-pressed={follow}
                     onClick={() => setFollow((value) => !value)}
                   >
                     {follow ? "Following" : "Follow output"}
-                  </button>
+                  </Button>
                 )}
               </div>
               <div
@@ -146,7 +161,7 @@ export default function SessionOutput({
                 <ResponseBody
                   key={session?.id}
                   text={
-                    response.text || "The provider returned an empty response."
+                    response.text || "The model returned an empty response."
                   }
                   source={source}
                   followTail={

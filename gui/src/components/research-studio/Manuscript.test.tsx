@@ -93,6 +93,11 @@ const data = {
   executions: [],
 } as unknown as ProjectHome;
 const editorProps = () => mocks.editorProps[mocks.editorProps.length - 1];
+/** Picks a task copy from the Edit in choice. */
+const chooseCopy = (label: string) => {
+  fireEvent.click(screen.getByRole("combobox", { name: "Edit in" }));
+  fireEvent.click(screen.getByRole("option", { name: label }));
+};
 const filesAdapter: FileAdapter = {
   id: "workspace:ws:working",
   read: async (path) => ({
@@ -256,7 +261,7 @@ it("moves the editor only on explicit source actions, never while typing a line 
     reveal: null,
   });
   await screen.findByRole("button", { name: /^Last build succeeded/ });
-  fireEvent.click(screen.getByRole("button", { name: "Builds" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Builds" }));
   const line = screen.getByLabelText("Source line");
   fireEvent.change(line, { target: { value: "" } });
   expect(screen.getByRole("button", { name: "Go to line" })).toBeDisabled();
@@ -287,7 +292,7 @@ it("opens a found source location in its own file, at that line", async () => {
   );
   await screen.findByLabelText("Manuscript source editor");
   await screen.findByRole("button", { name: /^Last build succeeded/ });
-  fireEvent.click(screen.getByRole("button", { name: "Builds" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Builds" }));
   fireEvent.change(screen.getByLabelText("Source line"), {
     target: { value: "3" },
   });
@@ -333,7 +338,9 @@ it("opens the project's main file and the latest build by itself", async () => {
   expect(
     await screen.findByRole("button", { name: /^Last build succeeded/ }),
   ).toBeInTheDocument();
-  expect(screen.getByRole("group", { name: "Side panel" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("tablist", { name: "Side panel" }),
+  ).toBeInTheDocument();
 });
 
 it("starts on the file menu when the project has no file to open", async () => {
@@ -347,7 +354,7 @@ it("starts on the file menu when the project has no file to open", async () => {
       onDocument={vi.fn()}
     />,
   );
-  expect(await screen.findByText("No manuscript file open")).toBeVisible();
+  expect(await screen.findByText("No manuscript file open.")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -413,7 +420,7 @@ it("stays on Builds when an older build is chosen", async () => {
       onDocument={vi.fn()}
     />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Builds" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Builds" }));
   const list = await screen.findByRole("list", { name: "Builds" });
   fireEvent.click(within(list).getAllByRole("button")[1]);
   expect(within(list).getAllByRole("button")[1]).toHaveAttribute(
@@ -592,7 +599,10 @@ it("reopens an unsaved draft in the task copy it was written in", async () => {
     ),
   );
   expect(mocks.editor).toHaveBeenCalledWith("ws", "main.tex", "checkpoint");
-  expect(screen.getByLabelText("Edit in")).toHaveValue("checkpoint");
+  expect(screen.getByLabelText("Edit in")).toHaveAttribute(
+    "data-value",
+    "checkpoint",
+  );
 });
 
 it("opens the build's copy when a draft's task copy is gone", async () => {
@@ -629,7 +639,7 @@ it("opens the build's copy when a draft's task copy is gone", async () => {
   await screen.findByText(
     "An unsaved draft of main.tex belongs to an edit copy that is no longer available.",
   );
-  expect(screen.getByLabelText("Edit in")).toHaveValue("");
+  expect(screen.getByLabelText("Edit in")).toHaveAttribute("data-value", "");
   expect(screen.getByLabelText("Manuscript source editor")).toHaveValue(
     "Working text",
   );
@@ -646,11 +656,9 @@ it("keeps the original copy selected if opening another copy fails", async () =>
   );
   await screen.findByLabelText("Manuscript source editor");
   mocks.editor.mockRejectedValueOnce(new Error("Copy unavailable"));
-  fireEvent.change(screen.getByLabelText("Edit in"), {
-    target: { value: "checkpoint" },
-  });
+  chooseCopy("Revise the introduction");
   await screen.findByText("Copy unavailable");
-  expect(screen.getByLabelText("Edit in")).toHaveValue("");
+  expect(screen.getByLabelText("Edit in")).toHaveAttribute("data-value", "");
   expect(editorProps().path).toBe("ws/working/main.tex");
 });
 
@@ -670,11 +678,10 @@ it("commits the copy selection with its file and blocks concurrent switching", a
       resolve = r;
     }),
   );
-  fireEvent.change(screen.getByLabelText("Edit in"), {
-    target: { value: "checkpoint" },
-  });
+  chooseCopy("Revise the introduction");
   expect(screen.getByLabelText("Edit in")).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Edit in"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("combobox", { name: "Edit in" }));
+  expect(screen.queryByRole("listbox")).toBeNull();
   await act(async () =>
     resolve({
       path: "main.tex",
@@ -683,7 +690,10 @@ it("commits the copy selection with its file and blocks concurrent switching", a
       checkpointId: "checkpoint",
     }),
   );
-  expect(screen.getByLabelText("Edit in")).toHaveValue("checkpoint");
+  expect(screen.getByLabelText("Edit in")).toHaveAttribute(
+    "data-value",
+    "checkpoint",
+  );
   expect(editorProps().path).toBe("ws/checkpoint/main.tex");
   mocks.mutate.mockResolvedValueOnce({ hash: "saved" });
   fireEvent.change(screen.getByLabelText("Manuscript source editor"), {
@@ -801,9 +811,7 @@ it("keeps the open copy identified when it leaves the list of available edits", 
     ...onDisk("Copy", "copy-hash"),
     checkpointId: "checkpoint",
   });
-  fireEvent.change(screen.getByLabelText("Edit in"), {
-    target: { value: "checkpoint" },
-  });
+  chooseCopy("Revise the introduction");
   await waitFor(() =>
     expect(editorProps().path).toBe("ws/checkpoint/main.tex"),
   );
@@ -815,10 +823,14 @@ it("keeps the open copy identified when it leaves the list of available edits", 
       onDocument={vi.fn()}
     />,
   );
-  expect(screen.getByLabelText("Edit in")).toHaveValue("checkpoint");
+  expect(screen.getByLabelText("Edit in")).toHaveAttribute(
+    "data-value",
+    "checkpoint",
+  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Edit in" }));
   expect(
     screen.getByRole("option", { name: /no longer available/ }),
-  ).toBeDisabled();
+  ).toHaveAttribute("aria-disabled", "true");
 });
 
 const buildSettings = (
@@ -1044,6 +1056,7 @@ it("loads an inventory for a newly attached project before listing manuscript fi
       onDocument={vi.fn()}
     />,
   );
+  fireEvent.click(await screen.findByRole("combobox", { name: "File" }));
   expect(
     await screen.findByRole("option", { name: "sections/intro.tex" }),
   ).toBeInTheDocument();

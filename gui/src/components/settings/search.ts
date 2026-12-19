@@ -52,7 +52,8 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   "default-model": "Choose the default for reviews and new conversations.",
   "review-limits": "Limit review spending, calls, and time.",
   "workflow-extraction": "Choose how Pipeline reads PDF documents.",
-  "dropbox-sync": "Keep your research workspace in sync across computers.",
+  "dropbox-sync":
+    "Keep your projects and conversations in sync across computers.",
   "workspace-research-data": "Back up, restore, or clean up research data.",
 };
 
@@ -109,8 +110,8 @@ export function settingsSearchEntries(
   add(
     "connections",
     "dashboard-connections",
-    "Connections",
-    "Google Calendar, Trello, iCalendar, GitHub issues, private repositories, fine-grained token, sign-in, Dashboard sources",
+    "Dashboard sources",
+    "Google Calendar, Trello, iCalendar, GitHub issues, private repositories, fine-grained token, sign-in, calendars, connections",
     "Manage",
   );
   add(
@@ -275,43 +276,45 @@ export function settingsSearchEntries(
   if (s.codex_access_mode !== "api")
     add(
       "providers",
-      "Reviews Codex backend",
       "Reviews connection",
-      "Codex App Server or legacy Codex CLI, compatibility",
-      s.codex_backend || "app_server",
+      "Reviews connection",
+      "Standard or terminal sign-in, Codex App Server, legacy Codex CLI, compatibility",
+      s.codex_backend === "legacy_cli"
+        ? "Terminal sign-in (older)"
+        : "Standard",
     );
   add(
-    "providers",
+    "workflow",
     "workflow-models",
     "Review models",
-    "Default review model, second opinion, stage exceptions, document bundle preparation orientation, parallel review, combine merge results, sequential steps, provider, thinking, reasoning",
+    "Default review model, second opinion, stage exceptions, reading the document, specialist reviewers, combining reviewer findings, follow-up steps, document bundle preparation, parallel steps, combine results, sequential steps, provider, thinking, reasoning",
     "",
   );
   for (const [label, target, agents, models, efforts] of [
     [
-      "Document bundle preparation",
-      "Document bundle preparation providers",
+      "Reading the document",
+      "Reading the document providers",
       [defaultOrientationAgent(s)],
       s.default_orientation_model_overrides,
       s.default_orientation_effort_overrides,
     ],
     [
-      "Parallel steps",
-      "Parallel steps providers",
+      "Specialist reviewers",
+      "Specialist reviewers providers",
       defaultParallelAgents(s),
       s.default_parallel_model_overrides,
       s.default_parallel_effort_overrides,
     ],
     [
-      "Combine results",
-      "Combine results providers",
+      "Combining reviewer findings",
+      "Combining reviewer findings providers",
       [defaultMergeAgent(s)],
       s.default_merge_model_overrides,
       s.default_merge_effort_overrides,
     ],
     [
-      "Sequential steps",
-      "Sequential steps providers",
+      "Follow-up steps",
+      "Follow-up steps providers",
       [defaultSequentialAgent(s)],
       s.default_sequential_model_overrides,
       s.default_sequential_effort_overrides,
@@ -321,7 +324,7 @@ export function settingsSearchEntries(
       .map((agent) => stageModelSummary(s, agent, models, efforts, {}))
       .join("; ");
     add(
-      "providers",
+      "workflow",
       target,
       label,
       "Review stage provider, model, and thinking level",
@@ -329,7 +332,7 @@ export function settingsSearchEntries(
     );
   }
   add(
-    "providers",
+    "workflow",
     "usage-limit-fallback",
     "Continue after an account usage limit",
     "Backup provider, fallback, subscription window, API quota, credits",
@@ -387,14 +390,14 @@ export function settingsSearchEntries(
     "workflow",
     "review-reader",
     "Document read limits",
-    "Advanced reader settings, validation, pages, equations, images",
+    "Advanced reader settings, checking findings, validation, pages, equations, images",
     `${s.review_max_reads ?? 128} per call · ${s.review_validation_max_reads ?? 256} for validation`,
   );
   add(
     "workflow",
     "workflow-extraction",
     "PDF extraction",
-    "OCR, document reading, extraction method, PaddleOCR, pdftotext",
+    "OCR, document reading, extraction method, Full Parser, PaddleOCR, pdftotext",
     s.pdf_extractor,
   );
   add(
@@ -433,21 +436,21 @@ export function settingsSearchEntries(
     "",
   );
   add(
-    "storage",
+    "workflow",
     "Maximum saved reports",
     "Maximum saved reports",
     "Report history retention, cleanup, Trash",
     s.max_saved_runs || "Unlimited",
   );
   add(
-    "storage",
+    "workflow",
     "Review history size limit in GB",
     "Report history size limit",
     "Retention, disk usage, cleanup",
     s.max_saved_run_bytes ? `${s.max_saved_run_bytes / 1e9} GB` : "Unlimited",
   );
   add(
-    "storage",
+    "workflow",
     "storage-cache",
     "Reuse earlier PDF extractions",
     "Extraction cache, temporary PDF data, avoid repeating extraction",
@@ -496,7 +499,7 @@ export function settingsSearchEntries(
     s.verbose_logging,
   );
   add(
-    "advanced",
+    "pipeline",
     "app-version",
     "Version & updates",
     "About Pipeline, check for update, automatic updates, download, release notes",
@@ -517,34 +520,18 @@ export function settingsSearchEntries(
     "",
   );
   const parser = [
-    [
-      "PaddleOCR-VL concurrent pages",
-      "Concurrent pages",
-      "paddle_page_concurrency",
-    ],
-    [
-      "PaddleOCR-VL image batch size",
-      "Image batch size",
-      "paddle_mtmd_batch_tokens",
-    ],
-    [
-      "PaddleOCR-VL maximum page output",
-      "Maximum page output",
-      "paddle_max_output_tokens",
-    ],
-    ["PaddleOCR-VL page retries", "Page retries", "paddle_page_retries"],
-    [
-      "PaddleOCR-VL Flash Attention",
-      "Flash Attention",
-      "paddle_flash_attention",
-    ],
+    ["Concurrent pages", "Concurrent pages", "paddle_page_concurrency"],
+    ["Image batch size", "Image batch size", "paddle_mtmd_batch_tokens"],
+    ["Maximum page output", "Maximum page output", "paddle_max_output_tokens"],
+    ["Page retries", "Page retries", "paddle_page_retries"],
+    ["Flash Attention", "Flash Attention", "paddle_flash_attention"],
     [
       "Layout detection and reading order",
       "Layout detection and reading order",
       "paddle_full_layout_detection",
     ],
     [
-      "PaddleOCR-VL layout confidence threshold",
+      "Layout confidence threshold",
       "Layout confidence threshold",
       "paddle_full_layout_threshold",
     ],
@@ -554,7 +541,7 @@ export function settingsSearchEntries(
       "paddle_full_layout_nms",
     ],
     [
-      "PaddleOCR-VL overlapping layout boxes",
+      "Overlapping layout boxes",
       "Overlapping layout boxes",
       "paddle_full_layout_merge_bboxes_mode",
     ],
@@ -595,7 +582,7 @@ export function settingsSearchEntries(
     paddle_full_show_formula_numbers: ", formula numbers",
   };
   const describe = (terms = "") =>
-    `Advanced PDF extraction, PaddleOCR parser${terms}`;
+    `Full Parser tuning, advanced PDF extraction, PaddleOCR${terms}`;
   for (const [target, label, key] of parser)
     add("workflow", target, label, describe(parserTerms[key]), s[key]);
   if (controls.graphicsCard)
@@ -609,7 +596,7 @@ export function settingsSearchEntries(
   if (controls.processorCores)
     add(
       "workflow",
-      "PaddleOCR-VL processor cores",
+      "Processor cores",
       "Processor cores",
       describe(),
       s.paddle_cpu_threads,

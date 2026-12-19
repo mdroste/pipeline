@@ -7,6 +7,11 @@ import { readAppPreferences } from "../../lib/appPreferences";
 import { THEME_STORAGE_KEY } from "../../lib/theme";
 import { settingsSearchEntries } from "./search";
 import { makeSettings } from "../../test/settingsFixtures";
+import {
+  chooseOption,
+  selectOptionLabels,
+  selectValue,
+} from "../../test/selectHelpers";
 
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setTheme: vi.fn().mockResolvedValue(undefined) }),
@@ -55,13 +60,12 @@ it.each(["system", "light", "dark"] as const)(
     const select = screen.getByRole("combobox", {
       name: "Custom color scheme",
     });
-    expect(select).toHaveValue(mode);
-    expect(
-      within(select)
-        .getAllByRole("option")
-        .slice(0, 3)
-        .map((option) => option.textContent),
-    ).toEqual(["System", "Light", "Dark"]);
+    expect(selectValue(select)).toBe(mode);
+    expect((await selectOptionLabels(user, select)).slice(0, 3)).toEqual([
+      "System",
+      "Light",
+      "Dark",
+    ]);
     expect(document.documentElement.className).toBe(before);
     expect(document.documentElement.dataset.colorTheme).toBe("default");
     expect(write).not.toHaveBeenCalled();
@@ -73,13 +77,13 @@ it("applies a selected palette and reopens Custom with the current choice", asyn
   const first = render(<Appearance />);
   await user.click(screen.getByRole("radio", { name: "Custom" }));
   const select = screen.getByRole("combobox", { name: "Custom color scheme" });
-  expect(select).toHaveValue("system");
-  expect(within(select).getAllByRole("option")).toHaveLength(15);
-  await user.selectOptions(select, "harbor-dark");
+  expect(selectValue(select)).toBe("system");
+  expect(await selectOptionLabels(user, select)).toHaveLength(15);
+  await chooseOption(user, select, "Harbor Dark");
   expect(document.documentElement).toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("harbor");
   expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("harbor-dark");
-  await user.selectOptions(select, "parchment-light");
+  await chooseOption(user, select, "Parchment Light");
   expect(document.documentElement).not.toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("parchment");
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -87,8 +91,8 @@ it("applies a selected palette and reopens Custom with the current choice", asyn
   render(<Appearance />);
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   expect(
-    screen.getByRole("combobox", { name: "Custom color scheme" }),
-  ).toHaveValue("parchment-light");
+    selectValue(screen.getByRole("combobox", { name: "Custom color scheme" })),
+  ).toBe("parchment-light");
   expect(document.documentElement.dataset.colorTheme).toBe("parchment");
   await user.click(screen.getByRole("radio", { name: "Dark" }));
   expect(document.documentElement).toHaveClass("dark");
@@ -98,8 +102,8 @@ it("applies a selected palette and reopens Custom with the current choice", asyn
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Custom" }));
   expect(
-    screen.getByRole("combobox", { name: "Custom color scheme" }),
-  ).toHaveValue("dark");
+    selectValue(screen.getByRole("combobox", { name: "Custom color scheme" })),
+  ).toBe("dark");
   expect(document.documentElement).toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("default");
 });
@@ -112,15 +116,18 @@ it("keeps the selected mode and palette when persistence fails", async () => {
   });
   await user.click(screen.getByRole("radio", { name: "Custom" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  await user.selectOptions(
+  await chooseOption(
+    user,
     screen.getByRole("combobox", { name: "Custom color scheme" }),
-    "iris-dark",
+    "Iris Dark",
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("Could not save theme");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn’t save the theme",
+  );
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   expect(
-    screen.getByRole("combobox", { name: "Custom color scheme" }),
-  ).toHaveValue("system");
+    selectValue(screen.getByRole("combobox", { name: "Custom color scheme" })),
+  ).toBe("system");
   expect(document.documentElement).not.toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("default");
 });
@@ -136,8 +143,8 @@ it("supports arrow keys and initially opens Custom in the current appearance", a
   await user.keyboard("{ArrowRight}");
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
   expect(
-    screen.getByRole("combobox", { name: "Custom color scheme" }),
-  ).toHaveValue("dark");
+    selectValue(screen.getByRole("combobox", { name: "Custom color scheme" })),
+  ).toBe("dark");
   expect(document.documentElement).toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("default");
 });
@@ -147,14 +154,14 @@ it("keeps defaults available in Custom until a standard appearance button is cho
   const user = userEvent.setup();
   render(<Appearance />);
   const select = screen.getByRole("combobox", { name: "Custom color scheme" });
-  expect(select).toHaveValue("grove-dark");
-  await user.selectOptions(select, "light");
+  expect(selectValue(select)).toBe("grove-dark");
+  await chooseOption(user, select, "Light");
   expect(document.documentElement).not.toHaveClass("dark");
   expect(document.documentElement.dataset.colorTheme).toBe("default");
   expect(screen.getByRole("radio", { name: "Custom" })).toBeChecked();
-  expect(select).toHaveValue("light");
-  await user.selectOptions(select, "system");
-  expect(select).toHaveValue("system");
+  expect(selectValue(select)).toBe("light");
+  await chooseOption(user, select, "System");
+  expect(selectValue(select)).toBe("system");
   await user.click(screen.getByRole("radio", { name: "System" }));
   expect(
     screen.queryByRole("combobox", { name: "Custom color scheme" }),

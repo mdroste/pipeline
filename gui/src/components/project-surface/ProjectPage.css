@@ -16,10 +16,29 @@
   color: var(--ui-text);
 }
 .project-page-hint {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--ui-space-2);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
+}
+/* The page's one header: what the view is for, then its primary action. */
+.project-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  margin-bottom: var(--ui-space-3);
+}
+.project-page-head > .project-page-hint {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+}
+.project-page-action {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--ui-space-2);
+  margin-left: auto;
 }
 .project-section {
   min-width: 0;
@@ -35,7 +54,7 @@ details.project-section {
 details.project-section > summary {
   cursor: pointer;
   font-size: var(--ui-text-label);
-  font-weight: 550;
+  font-weight: 500;
 }
 details.project-section > summary::marker {
   color: var(--ui-muted);
@@ -47,11 +66,14 @@ details.project-section > summary::marker {
 }
 .project-section h3 {
   font-size: var(--ui-text-body);
-  font-weight: 550;
+  font-weight: 600;
 }
 .project-page-hint + .project-section,
 .project-page-hint + div > .project-section:first-child,
-.project-page-hint + div > :first-child > .project-section:first-child {
+.project-page-hint + div > :first-child > .project-section:first-child,
+.project-page-head + .project-section,
+.project-page-head + div > .project-section:first-child,
+.project-page-head + div > :first-child > .project-section:first-child {
   border-top: 0;
 }
 .project-section .project-section {
@@ -61,12 +83,12 @@ details.project-section > summary::marker {
 }
 .project-jobs {
   flex-shrink: 0;
-  padding: 0.4375rem 0.875rem;
+  padding: var(--ui-space-1-5) var(--ui-space-3);
   border-bottom: 1px solid var(--ui-border);
   font-size: var(--ui-text-meta);
 }
 .project-jobs > * + * {
-  margin-top: 0.5rem;
+  margin-top: var(--ui-space-2);
 }
 .project-panel {
   display: flex;
@@ -74,22 +96,6 @@ details.project-section > summary::marker {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-}
-/* Back to the script whose run setup or output is open. */
-.project-run-back {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: var(--ui-space-1);
-  margin: var(--ui-space-2) var(--ui-page-gutter) 0;
-  padding: var(--ui-space-1) var(--ui-space-2);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.project-run-back:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
 }
 .project-panel .workspace-research-content {
   width: 100%;
@@ -107,4 +113,121 @@ details.project-section > summary::marker {
   .project-page-body {
     padding-inline: var(--ui-space-4);
   }
+}
+/* Past reviews: a quiet table of hairline rows (title, review type, date,
+   status). Status is plain text; only a review that needs a look is colored. */
+.project-review-rows {
+  border-top: 1px solid var(--ui-border);
+}
+.project-review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) auto 6rem;
+  gap: var(--ui-space-4);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--ui-space-2) var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: var(--ui-text-label);
+  text-align: left;
+}
+.project-review-row:hover {
+  background: var(--ui-sunken);
+}
+.project-review-row > :last-child {
+  text-align: right;
+}
+@container project-page (max-width: 36rem) {
+  .project-review-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .project-review-row > :nth-child(2),
+  .project-review-row > :nth-child(3) {
+    display: none;
+  }
+}
+/* The Overview's host pane: bounded summaries use the whole project pane,
+   with a scrolling fallback for zoom and small windows. */
+.project-overview-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ui-surface);
+  container: overview-host / inline-size;
+}
+/* The manuscript beside its reviews. */
+.project-writing-workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.project-writing-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.project-writing-reviews {
+  width: 38%;
+  min-width: 18rem;
+  overflow: auto;
+  padding: var(--ui-space-3);
+  border-left: 1px solid var(--ui-border);
+}
+@media (max-width: 900px) {
+  .project-writing-workspace {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .project-writing-reviews {
+    width: 100%;
+    min-width: 0;
+    min-height: 14rem;
+    border-left: 0;
+    border-top: 1px solid var(--ui-border);
+  }
+  .project-writing-main {
+    min-height: 26rem;
+  }
+}
+/* Card and row primitives shared by the Overview, its panels, the map pages
+   and Notes: a hairline card, its heading row, a row of actions, muted meta. */
+.overview-card-heading,
+.overview-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+.overview-meta {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-snug);
+}
+.overview-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.overview-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--ui-border);
+}
+.overview-card-heading {
+  min-height: 1.5rem;
+  margin-bottom: var(--ui-space-1);
+}
+/* Notes: the actions under the list and an open note's details. */
+.overview-notes > .overview-actions {
+  flex-wrap: nowrap;
+  align-items: flex-end;
+}
+.overview-note-detail {
+  margin-top: var(--ui-space-3);
+}
+.overview-note-detail > div + div {
+  margin-top: var(--ui-space-3);
 }

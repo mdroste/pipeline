@@ -8,10 +8,15 @@ import {
 } from "react";
 import {
   Button,
+  Checkbox,
   ContextMenu,
+  EmptyState,
+  IconButton,
   Menu,
   MenuGroups,
   MenuItem,
+  Notice,
+  TextField,
   useContextMenu,
 } from "../../ui";
 import { Icon } from "../../ui/icons";
@@ -136,11 +141,12 @@ function FileActions({
   const button = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
+      <IconButton
         ref={button}
-        type="button"
+        size="sm"
         className="vc-row-more"
-        aria-label={`More actions for ${file.path}`}
+        label={`More actions for ${file.path}`}
+        tooltip="More actions"
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
@@ -150,7 +156,7 @@ function FileActions({
         }}
       >
         <Icon name="more" className="h-4 w-4" />
-      </button>
+      </IconButton>
       <Menu
         open={open}
         onClose={() => setOpen(false)}
@@ -213,18 +219,16 @@ function IdentityForm({
       <p>
         Commits record who made them. Add your name and email for this project.
       </p>
-      <input
-        className="vc-input"
-        aria-label="Your name"
-        placeholder="Your name"
+      <TextField
+        label="Your name"
+        autoComplete="name"
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <input
-        className="vc-input"
-        aria-label="Your email"
-        placeholder="Your email"
+      <TextField
+        label="Your email"
         type="email"
+        autoComplete="email"
         value={email}
         onChange={(event) => setEmail(event.target.value)}
       />
@@ -243,7 +247,7 @@ const includeHeld = (held: string[]) =>
   !held.length ||
   confirmDialog(
     `You unchecked ${held.join(", ")}. Git lists a new folder as one item, so including the folder commits what you unchecked too.`,
-    { title: "Include this folder", confirmLabel: "Include" },
+    { title: "Include this folder?", confirmLabel: "Include folder" },
   );
 
 /** The changed files. Kept apart from the commit box, so typing a summary
@@ -302,11 +306,11 @@ const FileList = memo(function FileList({
             onContextMenu={menu.onContextMenu(file)}
           >
             {!merging && (
-              <input
-                type="checkbox"
+              <Checkbox
+                label={`Include ${file.path}`}
+                hideLabel
                 checked={!leftOut(file) && !file.nestedRepository}
                 disabled={file.nestedRepository}
-                aria-label={`Include ${file.path}`}
                 onChange={() => onToggle(file)}
               />
             )}
@@ -425,11 +429,19 @@ export default function ChangesPane({
           : file.status === "deleted"
             ? `Bring ${file.path} back from its last commit?`
             : `Discard your changes to ${file.path}? Your current copy goes to the Trash, and the file returns to its last commit.`,
-        {
-          title: "Discard changes",
-          confirmLabel: "Discard",
-          destructive: true,
-        },
+        isNew
+          ? {
+              title: "Move to Trash?",
+              confirmLabel: "Move to Trash",
+              destructive: true,
+            }
+          : file.status === "deleted"
+            ? { title: "Restore this file?", confirmLabel: "Restore file" }
+            : {
+                title: "Discard changes?",
+                confirmLabel: "Discard changes",
+                destructive: true,
+              },
       );
       if (confirmed) await onAct({ kind: "discard", paths: [file.path] });
     },
@@ -466,8 +478,9 @@ export default function ChangesPane({
         const confirmed = await confirmDialog(
           `Keep ${version} of ${path}? Your current copy goes to the Trash, with any edits you made to it.`,
           {
-            title: "Keep one version",
-            confirmLabel: "Keep",
+            title: "Keep one version?",
+            confirmLabel:
+              choice === "ours" ? "Keep this version" : "Keep incoming version",
             destructive: true,
           },
         );
@@ -486,7 +499,13 @@ export default function ChangesPane({
     return (
       <>
         <aside className="vc-list" aria-label="Changed files">
-          <p className="vc-list-empty">No changes to commit.</p>
+          <div className="vc-list-empty">
+            <EmptyState
+              compact
+              title="No changes to commit."
+              description="Edits to files in this folder appear here."
+            />
+          </div>
         </aside>
         <div className="vc-detail" />
       </>
@@ -500,12 +519,12 @@ export default function ChangesPane({
     <>
       <aside className="vc-list" aria-label="Changed files">
         {operation === "rebase" && (
-          <p className="vc-banner">
+          <Notice tone="warning" className="vc-notice">
             A rebase is unfinished. Finish it from a terminal, or abort it here.
-          </p>
+          </Notice>
         )}
         {(view.largeFiles.length > 0 || view.largeFilesCutShort) && (
-          <div className="vc-banner" role="status">
+          <Notice tone="warning" role="status" className="vc-notice vc-held">
             {view.largeFiles.length > 0 && (
               <>
                 <p>
@@ -538,14 +557,14 @@ export default function ChangesPane({
                 over GitHub&rsquo;s 100 MB limit.
               </p>
             )}
-          </div>
+          </Notice>
         )}
-        <label className="vc-list-head">
+        <div className="vc-list-head">
           {!merging && (
-            <input
-              type="checkbox"
+            <Checkbox
+              label="Include all files"
+              hideLabel
               checked={allIncluded}
-              aria-label="Include all files"
               onChange={() => void toggleAll()}
             />
           )}
@@ -554,7 +573,7 @@ export default function ChangesPane({
             {view.filesTruncated ? "+" : ""} changed{" "}
             {files.length === 1 ? "file" : "files"}
           </span>
-        </label>
+        </div>
         <FileList
           files={files}
           merging={merging}
@@ -578,18 +597,19 @@ export default function ChangesPane({
         <div className="vc-commit">
           {view.identity ? (
             <>
-              <input
-                className="vc-input"
-                aria-label="Commit summary"
+              <TextField
+                label="Commit summary"
+                hideLabel
                 placeholder="Summary of this change"
                 value={summary}
                 onChange={(event) =>
                   onMessage({ summary: event.target.value, description })
                 }
               />
-              <textarea
-                className="vc-input"
-                aria-label="Commit description"
+              <TextField
+                multiline
+                label="Commit description"
+                hideLabel
                 placeholder="Description (optional)"
                 rows={2}
                 value={description}
@@ -654,7 +674,11 @@ export default function ChangesPane({
               />
             )}
             {!merging && heldInCurrent.length > 0 && (
-              <div className="vc-banner" role="status">
+              <Notice
+                tone="warning"
+                role="status"
+                className="vc-notice vc-held"
+              >
                 <p>
                   Git lists this new folder as one item, so it stays out of the
                   commit while it holds a file you unchecked. To commit the
@@ -674,7 +698,7 @@ export default function ChangesPane({
                     </li>
                   ))}
                 </ul>
-              </div>
+              </Notice>
             )}
             {current.nestedRepository ? (
               <p className="vc-diff-message">

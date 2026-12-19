@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { createRef, type ComponentProps } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceConversationView from "./WorkspaceConversationView";
@@ -138,7 +144,7 @@ const view = (
 };
 beforeEach(() => vi.clearAllMocks());
 
-it("offers a second opinion on the latest answer only, named for no provider", () => {
+it("offers a second opinion on the latest answer only, named for no provider", async () => {
   const model = second();
   render(
     view({
@@ -154,8 +160,8 @@ it("offers a second opinion on the latest answer only, named for no provider", (
   expect(buttons).toHaveLength(1);
   const newest = screen.getByText("Two-way there.").closest("article")!;
   expect(newest).toContainElement(buttons[0]);
-  expect(buttons[0]).toHaveAttribute(
-    "title",
+  fireEvent.mouseEnter(buttons[0]);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
     "Ask Claude to check this answer",
   );
   fireEvent.click(buttons[0]);
@@ -221,7 +227,9 @@ it("shows a second opinion as a message with its own author line and next steps"
     within(message).getByRole("button", { name: "Have ChatGPT respond" }),
   );
   expect(model.respond).toHaveBeenCalledOnce();
-  fireEvent.click(within(message).getByRole("button", { name: "Reply" }));
+  fireEvent.click(
+    within(message).getByRole("button", { name: "Reply to Claude" }),
+  );
   expect(model.setRecipient).toHaveBeenCalledExactlyOnceWith("second");
   expect(messageRef.current).toHaveFocus();
 });
@@ -302,7 +310,7 @@ it("shows who the message is for and returns to the first model on request", () 
     name: "Message",
   }) as HTMLTextAreaElement;
   expect(screen.getByText("To Claude")).toBeVisible();
-  expect(field.placeholder).toMatch(/^Ask Claude… /);
+  expect(field.placeholder).toBe("Ask Claude…");
   fireEvent.click(screen.getByRole("button", { name: "Send to ChatGPT only" }));
   expect(model.setRecipient).toHaveBeenLastCalledWith(null);
   // Backspace at the very start removes it too, like a token.
@@ -443,7 +451,16 @@ it("asks for a second opinion on a passage selected in an answer", async () => {
     screen.getAllByRole("button", { name: "Second opinion" }),
   ).toHaveLength(1);
   select(screen.getByText("Yes, by firm."));
-  const floating = await screen.findByTitle(
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole("button", { name: "Second opinion" }),
+    ).toHaveLength(2),
+  );
+  const floating = document.querySelector<HTMLElement>(
+    ".workspace-passage-opinion button",
+  )!;
+  fireEvent.mouseEnter(floating);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(
     "Ask Claude to check the selected passage",
   );
   fireEvent.click(floating);
@@ -453,9 +470,7 @@ it("asks for a second opinion on a passage selected in an answer", async () => {
   );
   // Asking ends the selection and the button with it.
   expect(document.getSelection()!.isCollapsed).toBe(true);
-  expect(
-    screen.queryByTitle("Ask Claude to check the selected passage"),
-  ).toBeNull();
+  expect(document.querySelector(".workspace-passage-opinion")).toBeNull();
 });
 
 beforeAll(preloadTranscript);

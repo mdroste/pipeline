@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import Button from "../ui/Button";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../ui/Menu";
 import { Icon } from "../ui/icons";
 import {
@@ -29,22 +30,22 @@ export default function ViewMenu({
     try {
       action();
     } catch {
-      notify("Could not save the view preference.");
+      notify("Couldn't save the view preference.");
     }
   };
   return (
     <>
-      <button
+      <Button
         ref={anchor}
-        type="button"
-        className="ui-button ui-button--quiet ui-button--sm"
+        variant="quiet"
+        size="sm"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         {label}
         <Icon name="chevron-down" className="h-3.5 w-3.5" />
-      </button>
+      </Button>
       <Menu
         open={open}
         onClose={() => setOpen(false)}

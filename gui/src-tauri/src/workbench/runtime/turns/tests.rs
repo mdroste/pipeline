@@ -116,7 +116,7 @@ async fn an_app_hold_waits_for_every_turn_and_keeps_every_turn_out() {
     );
     drop(project);
     let app = hold_turns(TurnScope::App).unwrap();
-    assert_eq!(admit_turn("app-turn").err(), Some(Busy::Hold));
+    assert_eq!(admit_turn("app-turn").err(), Some(Busy::Maintenance));
     assert!(hold_turns(TurnScope::Project("app-project".into())).is_none());
     assert!(hold_turns(TurnScope::Conversation("app-turn".into())).is_none());
     drop(app);
@@ -172,4 +172,36 @@ async fn setup_is_tracked_for_each_conversation() {
     assert!(conversation_available("setup-a"));
     assert!(!conversation_available("setup-b"));
     turns().release("setup-b");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tool_waits_for_its_own_turn_setup_and_gives_up_after_the_limit() {
+    let _gate = exclusive_turn_state().await;
+    // Nothing in setup on this thread: no wait.
+    wait_for_thread_setup("wait-free-thread").await.unwrap();
+    let admission = admit_turn("wait-a").unwrap();
+    begin_turn_setup("wait-a".into(), TurnOrigin::Composer, admission);
+    with_turn("wait-a", |state| {
+        state.thread_id = Some("wait-a-thread".into())
+    });
+    // Setup that finishes while the tool waits lets the tool run.
+    let waiting = tokio::spawn(wait_for_thread_setup("wait-a-thread"));
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(!waiting.is_finished());
+    with_turn("wait-a", |state| state.turn_id = Some("wait-a-turn".into()));
+    turns().finish_setup("wait-a", false);
+    waiting.await.unwrap().unwrap();
+    turns().release("wait-a");
+    // Setup that never finishes refuses the tool after the limit.
+    let admission = admit_turn("wait-b").unwrap();
+    begin_turn_setup("wait-b".into(), TurnOrigin::Composer, admission);
+    with_turn("wait-b", |state| {
+        state.thread_id = Some("wait-b-thread".into())
+    });
+    let error = wait_for_thread_setup("wait-b-thread").await.unwrap_err();
+    assert_eq!(
+        error.message,
+        "Conversation setup has not finished; this tool did not run"
+    );
+    turns().finish_setup("wait-b", true);
 }

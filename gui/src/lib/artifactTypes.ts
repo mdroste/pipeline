@@ -17,6 +17,7 @@ export interface PageArtifactIndex {
 }
 
 export interface RunManifest {
+  input_identity?: { review_handoff_id?: string | null };
   author_note?: string | null;
   artifact_schema_version?: number;
   run_id: string;
@@ -128,6 +129,10 @@ export interface ArtifactExplorerProps {
   preload?: ArtifactExplorerPreload | null;
   /** External navigation request, for example from an evidence-linked issue. */
   selectionRequest?: ArtifactSelectionRequest | null;
+  /** A narrow pane beside the findings: no file list and no file tabs. */
+  compact?: boolean;
+  /** A way back to where the request came from, such as a finding. */
+  returnTo?: SourceReturn | null;
 }
 
 export interface ArtifactSelectionRequest {
@@ -136,6 +141,14 @@ export interface ArtifactSelectionRequest {
   relPath?: string;
   line?: number;
   fragment?: string;
+  /** The cited quotation, marked in text and shown above a page image. */
+  quote?: string;
+}
+
+/** A link in the source toolbar back to the finding that opened it. */
+export interface SourceReturn {
+  label: string;
+  onReturn: () => void;
 }
 
 export type ArtifactSelectionTarget = Omit<ArtifactSelectionRequest, "key">;

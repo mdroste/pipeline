@@ -112,9 +112,10 @@ it("selects talks across filters, keeps existing locks and retries the entire ba
     const dialog = within(
       await screen.findByRole("dialog", { name: "Lock multiple outputs" }),
     );
-    fireEvent.change(dialog.getByLabelText("Filter by output type"), {
-      target: { value: "slides" },
-    });
+    fireEvent.click(
+      dialog.getByRole("combobox", { name: "Filter by output type" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Slides" }));
     expect(dialog.getByLabelText("Lock " + talks[0].path)).toBeDisabled();
     fireEvent.click(
       dialog.getByRole("checkbox", {

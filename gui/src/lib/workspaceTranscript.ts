@@ -10,10 +10,13 @@ import type {
 } from "./workbench/sessionTypes";
 
 /**
- * Messages on screen at once. Opening a conversation costs time in proportion
- * to this, mostly rendering math, so older messages wait for "Show earlier".
+ * Messages mounted when a conversation opens, and the step the window grows
+ * by as the reader scrolls toward either end. Opening costs time in
+ * proportion to this, mostly rendering math.
  */
 export const TRANSCRIPT_WINDOW = 50;
+/** The most messages mounted at once; the far end is trimmed past it. */
+export const TRANSCRIPT_LIMIT = TRANSCRIPT_WINDOW * 3;
 
 export function payloadText(item: TranscriptItem): string {
   const payload = item.payload;
@@ -54,6 +57,7 @@ export function fromResearcher(item: TranscriptItem) {
  * The messages a transcript shows. A request for a second opinion is a button
  * press, and an independent answer repeats a message already on screen, so
  * neither turn's saved request is shown as something the researcher wrote.
+ * Tool steps are not messages; workspaceActivity folds them into each answer.
  */
 export function shownMessages(
   items: readonly TranscriptItem[],

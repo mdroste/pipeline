@@ -1,4 +1,5 @@
 import TasksPage from "../TasksPage";
+import { choose } from "../tasks/selectTesting";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import Builder from "./Builder";
@@ -9,7 +10,15 @@ import {
   type DiscoveryRun,
   type Candidate,
 } from "../../lib/discoveryClient";
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), open: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  open: vi.fn(),
+  confirm: vi.fn(),
+}));
+vi.mock("../DialogService", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../DialogService")>()),
+  confirmDialog: mocks.confirm,
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({
@@ -306,19 +315,17 @@ it("starts prompt-only unsupervised research once with the exact name and defaul
     target: { value: "Study source transmission in medieval archives" },
   });
   expect(
-    screen.getByRole("button", { name: "Preview automation →" }),
+    screen.getByRole("button", { name: "Review automation →" }),
   ).toBeDisabled();
   fireEvent.click(
     screen.getByRole("button", { name: "Choose project folder…" }),
   );
   await screen.findByText("/research/discovery");
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research discovery" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await waitFor(() => expect(started).toHaveBeenCalledOnce());
   const starts = mocks.invoke.mock.calls.filter(
     (c) => c[0] === "discovery_start",
@@ -342,15 +349,20 @@ it("starts prompt-only unsupervised research once with the exact name and defaul
 });
 it("submits the customized setup from the unified automation builder", async () => {
   render(<TasksPage />);
-  fireEvent.click(screen.getByRole("button", { name: "+ New automation" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   fireEvent.click(
     screen.getByRole("button", { name: "Discover research projects" }),
   );
-  await screen.findByRole("option", { name: /Source materials/ });
   const change = (name: string, value: string) =>
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  await screen.findByLabelText("Research topics and questions");
   change("Research topics and questions", "Study source transmission");
-  change("Project context", "source");
+  await choose(
+    await screen.findByLabelText("Project conversation"),
+    /Source materials/,
+  );
   fireEvent.click(screen.getByRole("radio", { name: /Let Pipeline choose/ }));
   fireEvent.click(screen.getByText("Sources & tools"));
   expect(
@@ -372,19 +384,20 @@ it("submits the customized setup from the unified automation builder", async () 
   fireEvent.click(screen.getByText("Models & ranking"));
   change("Reviewer model", "reviewer-override");
   change("Ranking priorities", "Strength of primary evidence.");
-  fireEvent.click(screen.getByText("Resource limits"));
+  // Resource limits sit in setup's Limits section.
+  expect(screen.getByRole("region", { name: "Limits" })).toContainElement(
+    screen.getByLabelText("Minutes per action"),
+  );
   change("Maximum time spent running (hours)", "3");
   change("Minutes per action", "12");
   expect(screen.getByLabelText("Research topics and questions")).toHaveValue(
     "Study source transmission",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research discovery" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("discovery_start", {
       request: {
@@ -437,22 +450,18 @@ it("retains the operation identity when a Start response is uncertain", async ()
     screen.getByRole("button", { name: "Choose project folder…" }),
   );
   await screen.findByText("/research/discovery");
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research discovery" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await screen.findByRole("alert");
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Start research discovery" }),
+      screen.getByRole("button", { name: "Start automation" }),
     ).toBeEnabled(),
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research discovery" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await waitFor(() =>
     expect(
       mocks.invoke.mock.calls.filter((c) => c[0] === "discovery_start"),
@@ -513,7 +522,7 @@ it("offers Retry on a run that needs attention and labels the state", async () =
     name === "discovery_control" ? { ...attention, state: "running" } : [],
   );
   render(<Detail run={attention} onUpdated={updated} onClose={vi.fn()} />);
-  expect(screen.getByRole("status")).toHaveTextContent("Needs attention");
+  expect(screen.getByRole("status")).toHaveTextContent("Needs you");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenCalledWith("discovery_control", {
@@ -574,7 +583,9 @@ it("offers no Retry after a run has stopped for review", () => {
       onClose={vi.fn()}
     />,
   );
-  expect(screen.getByRole("status")).toHaveTextContent("Stopped: needs review");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Stopped · Needs review",
+  );
   expect(
     screen.queryByRole("button", { name: "Retry" }),
   ).not.toBeInTheDocument();
@@ -600,13 +611,11 @@ it("keeps blank lines while typing input files and drops them at Start", async (
     fireEvent.change(files, { target: { value } });
     expect(files).toHaveValue(value);
   }
-  fireEvent.click(screen.getByRole("button", { name: "Preview automation →" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "discovery_start"),
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research discovery" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await waitFor(() =>
     expect(
       mocks.invoke.mock.calls.find((c) => c[0] === "discovery_start")?.[1]
@@ -623,7 +632,7 @@ it("says why Start is unavailable", () => {
     />,
   );
   const start = screen.getByRole("button", {
-    name: "Preview automation →",
+    name: "Review automation →",
   });
   expect(start).toBeDisabled();
   expect(start).toHaveAccessibleDescription(
@@ -776,5 +785,69 @@ it("keeps delivery separate from evidence and accepts only the displayed paper v
       candidateId: 2,
       subjectVersion: "paper-hash",
     }),
+  );
+});
+
+it("saves no discovery draft until the form is edited and ignores an untouched earlier one", async () => {
+  const key = "pipeline.automation.discovery.draft.v1";
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      definition: { ...newDiscovery("supervised"), acquireLiterature: false },
+      session: "source",
+      projectRoot: null,
+      operation: "earlier",
+    }),
+  );
+  const dirty = vi.fn();
+  render(
+    <Builder
+      onClose={vi.fn()}
+      initialMode="supervised"
+      initialSessionId="source"
+      onStarted={vi.fn()}
+      onDirtyChange={dirty}
+    />,
+  );
+  await screen.findByText("Source materials · History");
+  expect(screen.queryByText(/Draft restored/)).toBeNull();
+  expect(localStorage.getItem(key)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Research topics and questions"), {
+    target: { value: "Manuscript transmission" },
+  });
+  expect(JSON.parse(localStorage.getItem(key)!).definition.prompt).toBe(
+    "Manuscript transmission",
+  );
+  expect(screen.getByText("Draft saved on this device.")).toBeVisible();
+  expect(dirty).not.toHaveBeenCalledWith(true);
+});
+
+it("asks before Stop and stops only when confirmed", async () => {
+  const running: DiscoveryRun = { ...run, state: "running" };
+  mocks.invoke.mockImplementation(async (name: string) =>
+    name === "discovery_control" ? { ...running, state: "stopped" } : [],
+  );
+  render(<Detail run={running} onUpdated={vi.fn()} onClose={vi.fn()} />);
+  mocks.confirm.mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() =>
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("can't be resumed"),
+      expect.objectContaining({
+        title: "Stop this discovery?",
+        confirmLabel: "Stop automation",
+      }),
+    ),
+  );
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "discovery_control"),
+  ).toBe(false);
+  mocks.confirm.mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "discovery_control",
+      expect.objectContaining({ action: "stop" }),
+    ),
   );
 });

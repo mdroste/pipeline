@@ -1,5 +1,10 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  withPlainDetails,
+  withPlainReason,
+  withPlainReasons,
+} from "./workbenchError";
 import type { Json, TaskEvent } from "./taskTypes";
 
 export type DiscoveryMode = "supervised" | "unsupervised";
@@ -12,22 +17,21 @@ export interface DiscoveryBudgetPreview {
   reachable: boolean;
 }
 export const discoveryNames: Record<DiscoveryMode, string> = {
-  supervised: "Research discovery — choose projects yourself",
-  unsupervised: "Research discovery — let Pipeline choose projects",
+  supervised: "Discovery — choose projects yourself",
+  unsupervised: "Discovery — let Pipeline choose projects",
 };
-export const discoveryStatus = (state: string) =>
+/** A discovery's short name: the first line of its topic, up to 80
+ * characters. Lists and the detail heading use it instead of the full topic. */
+export function discoveryTitle(prompt: string) {
+  const line = (prompt.trim().split(/\r?\n/)[0] ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!line) return "Research discovery";
+  return line.length > 80 ? line.slice(0, 79).trimEnd() + "…" : line;
+}
+/** A developed project's stage. Run states use the shared workStatus. */
+export const discoveryPaperState = (state: string) =>
   ({
-    awaitingSelection: "Awaiting your selection",
-    running: "Running",
-    paused: "Paused",
-    stopping: "Stopping",
-    completed: "Completed",
-    partial: "Partially completed",
-    exhausted: "Resource limit reached",
-    attention: "Needs attention",
-    blocked: "Stopped: needs review",
-    failed: "Failed",
-    cancelled: "Stopped",
     complete: "Complete draft",
     incomplete: "Incomplete draft",
     researching: "Researching",
@@ -263,8 +267,11 @@ export const discoveryClient = {
       },
     }),
   list: (offset = 0, workspaceId: string | null = null) =>
-    invoke<DiscoverySummary[]>("discovery_list", { offset, workspaceId }),
-  get: (id: string) => invoke<DiscoveryRun>("discovery_get", { id }),
+    invoke<DiscoverySummary[]>("discovery_list", { offset, workspaceId }).then(
+      withPlainReasons,
+    ),
+  get: (id: string) =>
+    invoke<DiscoveryRun>("discovery_get", { id }).then(withPlainReason),
   accept: (run: DiscoveryRun, candidateId: number, subjectVersion: string) =>
     invoke<DiscoveryRun>("discovery_accept_assessment", {
       id: run.id,
@@ -299,7 +306,9 @@ export const discoveryClient = {
   export: (id: string, format: "markdown" | "zip") =>
     invoke<string | null>("discovery_export", { id, format }),
   events: (id: string, after = 0) =>
-    invoke<TaskEvent[]>("discovery_events", { id, after }),
+    invoke<TaskEvent[]>("discovery_events", { id, after }).then(
+      withPlainDetails,
+    ),
 };
 export function discoveryError(d: DiscoveryDefinition): string | null {
   if (!d.prompt.trim()) return "Describe the topics or questions to research.";

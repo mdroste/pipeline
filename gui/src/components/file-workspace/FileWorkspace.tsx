@@ -22,10 +22,13 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Button,
   ContextMenu,
-  EmptyState,
   IconButton,
   MenuItem,
+  Notice,
+  Spinner,
+  Tooltip,
   useContextMenu,
 } from "../../ui";
 import { Icon } from "../../ui/icons";
@@ -39,7 +42,7 @@ import { FileNavigationScope } from "./FileNavigation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileBrowser from "./FileBrowser";
 import FileMenuItems from "./FileMenuItems";
-import FileWorkspaceLayout from "./FileWorkspaceLayout";
+import FileWorkspaceLayout, { NoFileOpen } from "./FileWorkspaceLayout";
 import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
 import { isDirty, unsavedDraftPaths, useFileBuffers } from "./useFileBuffers";
@@ -165,6 +168,9 @@ export default function FileWorkspace({
   } = explorer;
   const search = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+  /** Reports a failure as "Couldn't <what>. <reason>". */
+  const couldNot = (what: string) => (cause: unknown) =>
+    setError(`Couldn't ${what}. ${workbenchErrorMessage(cause)}`);
   const [passage, setPassage] = useState<FilePassage | null>(null);
   const [modes, setModes] = useState<Record<string, FileMode>>({});
   const setMode = useCallback(
@@ -219,7 +225,7 @@ export default function FileWorkspace({
     if (!buffer?.stale || buffer.missing) return revert();
     void load(path, "discard").catch((e) => {
       revert();
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't reload ${path}. ${workbenchErrorMessage(e)}`);
     });
   };
   const alive = useRef(true);
@@ -240,7 +246,7 @@ export default function FileWorkspace({
   /** A file that is gone loses its tab; its retained draft stays in storage. */
   const loadFailed = useCallback(
     (path: string, cause: unknown) => {
-      setError(workbenchErrorMessage(cause));
+      setError(`Couldn't open ${path}. ${workbenchErrorMessage(cause)}`);
       if (latest.current[path]) return;
       if (
         (cause as { code?: unknown } | null)?.code === "file_missing" &&
@@ -361,7 +367,7 @@ export default function FileWorkspace({
         ...(pane?.querySelectorAll<HTMLElement>("[id]") ?? []),
       ].find((e) => e.dataset.sourceAnchor === fragment || e.id === fragment);
       if (target) target.scrollIntoView({ block: "start" });
-      else setError(`Heading unavailable: ${fragment}`);
+      else setError(`Couldn't find the heading “${fragment}” in this file.`);
     });
     return () => cancelAnimationFrame(frame);
   }, [active, focus, headingReady]);
@@ -534,9 +540,7 @@ export default function FileWorkspace({
       for (const path of moved) {
         const buffer = latest.current[path];
         if (buffer && !isDirty(buffer))
-          void load(path, true).catch((e) =>
-            setError(workbenchErrorMessage(e)),
-          );
+          void load(path, true).catch(couldNot(`reopen ${path}`));
       }
     });
   };
@@ -616,8 +620,8 @@ export default function FileWorkspace({
           addToDocuments:
             onAddToDocuments &&
             (() =>
-              void onAddToDocuments(path).catch((e) =>
-                setError(workbenchErrorMessage(e)),
+              void onAddToDocuments(path).catch(
+                couldNot(`add ${path} to Documents`),
               )),
           run:
             onRunFile && scriptAdapter(path)
@@ -646,12 +650,12 @@ export default function FileWorkspace({
   const renderPane = (location: FileLocation, group: number) => {
     const buffer = buffers[location.path];
     if (!buffer)
-      return (
-        <p className="file-status">
-          {failed.has(location.path)
-            ? `${location.path} could not be opened.`
-            : `Opening ${location.path}…`}
-        </p>
+      return failed.has(location.path) ? (
+        <Notice tone="error" className="file-pane-notice">
+          {`Couldn't open ${location.path}.`}
+        </Notice>
+      ) : (
+        <Spinner label={`Opening ${location.path}…`} />
       );
     const file = buffer.file;
     return (
@@ -662,7 +666,7 @@ export default function FileWorkspace({
           root: file.scopeRoot ?? undefined,
         }}
       >
-        <Suspense fallback={<p className="file-status">Loading file…</p>}>
+        <Suspense fallback={<Spinner label="Opening file…" />}>
           <FilePane
             // Text from Load more belongs to one version of one file. A file
             // that can be edited keeps its editor across a save.
@@ -685,14 +689,14 @@ export default function FileWorkspace({
             onSave={() => void save(location.path)}
             onCompare={() => void compareWithCurrent(location.path)}
             onReload={() =>
-              void load(location.path, "discard").catch((e) =>
-                setError(workbenchErrorMessage(e)),
+              void load(location.path, "discard").catch(
+                couldNot(`reload ${location.path}`),
               )
             }
             onExternal={() =>
               void adapter
                 .external?.(file.path)
-                .catch((e) => setError(workbenchErrorMessage(e)))
+                .catch(couldNot(`open ${file.path}`))
             }
             onOpenInFiles={
               onOpenInFiles
@@ -702,7 +706,7 @@ export default function FileWorkspace({
             onReveal={() =>
               void adapter
                 .reveal?.(file.path)
-                .catch((e) => setError(workbenchErrorMessage(e)))
+                .catch(couldNot(`show ${file.path}`))
             }
             onPassage={setPassage}
           />
@@ -800,44 +804,48 @@ export default function FileWorkspace({
                   role="presentation"
                   data-active={shownFile?.path === path}
                 >
-                  <button
-                    {...props}
-                    className="file-tab-name"
-                    title={`${path} · Drag to reorder or split · Delete to close`}
-                    aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown Delete"
-                    onPointerDown={(event) =>
-                      reorder.onPointerDown(path, event)
-                    }
-                    onContextMenu={tabMenu.onContextMenu({
-                      path,
-                      group: index,
-                    })}
-                    onKeyDown={(event) => {
-                      if (tabMenu.onMenuKey({ path, group: index }, event))
-                        return;
-                      const step =
-                        (event.ctrlKey || event.metaKey) && event.shiftKey
-                          ? { PageUp: -1, PageDown: 1 }[event.key]
-                          : undefined;
-                      if (event.key === "Delete") {
-                        event.preventDefault();
-                        closeTabs([path], index);
-                      } else if (step) {
-                        // The same keys as moving a browser or editor tab.
-                        event.preventDefault();
-                        setFiles((old) =>
-                          moveTab(old, path, index, index, position + step),
-                        );
-                        requestAnimationFrame(() => tabList.focus(path));
-                      } else props.onKeyDown(event);
-                    }}
+                  <Tooltip
+                    label={`${path} · Drag to reorder or split · Delete to close`}
+                    side="bottom"
                   >
-                    <FileIcon name={name} />
-                    <span className="file-tab-label">
-                      {name}
-                      {buffers[path] && isDirty(buffers[path]) ? " •" : ""}
-                    </span>
-                  </button>
+                    <button
+                      {...props}
+                      className="file-tab-name"
+                      aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown Delete"
+                      onPointerDown={(event) =>
+                        reorder.onPointerDown(path, event)
+                      }
+                      onContextMenu={tabMenu.onContextMenu({
+                        path,
+                        group: index,
+                      })}
+                      onKeyDown={(event) => {
+                        if (tabMenu.onMenuKey({ path, group: index }, event))
+                          return;
+                        const step =
+                          (event.ctrlKey || event.metaKey) && event.shiftKey
+                            ? { PageUp: -1, PageDown: 1 }[event.key]
+                            : undefined;
+                        if (event.key === "Delete") {
+                          event.preventDefault();
+                          closeTabs([path], index);
+                        } else if (step) {
+                          // The same keys as moving a browser or editor tab.
+                          event.preventDefault();
+                          setFiles((old) =>
+                            moveTab(old, path, index, index, position + step),
+                          );
+                          requestAnimationFrame(() => tabList.focus(path));
+                        } else props.onKeyDown(event);
+                      }}
+                    >
+                      <FileIcon name={name} />
+                      <span className="file-tab-label">
+                        {name}
+                        {buffers[path] && isDirty(buffers[path]) ? " •" : ""}
+                      </span>
+                    </button>
+                  </Tooltip>
                   <button
                     type="button"
                     className="file-tab-close"
@@ -845,7 +853,7 @@ export default function FileWorkspace({
                     aria-label={`Close ${path}`}
                     onClick={() => closeTabs([path], index)}
                   >
-                    <Icon name="close" className="h-3 w-3" />
+                    <Icon name="close" className="h-3.5 w-3.5" />
                   </button>
                 </div>
               );
@@ -863,12 +871,13 @@ export default function FileWorkspace({
                   !!buffers[shownFile.path] && isDirty(buffers[shownFile.path]),
               })}
             {passage && onAsk && index === focus && (
-              <button
-                className="file-action primary"
+              <Button
+                size="sm"
+                variant="primary"
                 onClick={() => onAsk(passage)}
               >
                 Ask about selection
-              </button>
+              </Button>
             )}
             {allowSplit && !split && (
               <IconButton
@@ -905,10 +914,15 @@ export default function FileWorkspace({
           </div>
         </div>
         {error && index === focus && (
-          <p role="alert" className="file-error">
+          <Notice
+            tone="error"
+            role="alert"
+            className="file-pane-notice"
+            onDismiss={() => setError("")}
+          >
             {error}
             <ReportIssueLink />
-          </p>
+          </Notice>
         )}
         {group.tabs
           .filter((path) => path !== shownFile?.path)
@@ -924,29 +938,10 @@ export default function FileWorkspace({
               {renderPane(shownFile, index)}
             </div>
           ) : (
-            <div className="file-empty">
-              <EmptyState
-                icon={<Icon name="file" className="h-8 w-8" />}
-                title="No file open"
-                description={
-                  hasBrowser && browserOpen
-                    ? "Choose a file from the list."
-                    : undefined
-                }
-                action={
-                  hasBrowser &&
-                  !browserOpen && (
-                    <button
-                      type="button"
-                      className="ui-button"
-                      onClick={showFileList}
-                    >
-                      Show file list
-                    </button>
-                  )
-                }
-              />
-            </div>
+            <NoFileOpen
+              listShown={hasBrowser ? browserOpen : undefined}
+              onShowList={showFileList}
+            />
           )}
           {hint && hint !== "strip" && (
             <div className="file-drop-hint" data-zone={hint} />

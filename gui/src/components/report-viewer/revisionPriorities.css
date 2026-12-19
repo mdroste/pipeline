@@ -1,0 +1,42 @@
+@media screen {
+  .review-reader .reader-priorities {
+    margin: 0 0 2.2em;
+    padding: 0.95em 1.15em 0.5em;
+    border: 1px solid var(--ui-border);
+    border-radius: 0.7em;
+    font: 500 0.92em/1.45 var(--ui-font-sans);
+    background: var(--ui-ground);
+  }
+  .reader-priorities-title {
+    margin-bottom: 0.6em;
+    color: var(--ui-muted);
+    font-size: 0.89em;
+    font-weight: 600;
+  }
+  .review-reader .reader-priorities a {
+    display: grid;
+    grid-template-columns: 1.25em minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.45em;
+    border-top: 1px solid var(--ui-border);
+    padding-block: 0.65em;
+    text-decoration: none;
+    color: var(--ui-text);
+    overflow-wrap: anywhere;
+  }
+  .reader-priorities-number,
+  .reader-priorities svg {
+    color: var(--ui-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .review-reader .reader-priorities a:is(:hover, :focus-visible) {
+    color: var(--ui-text);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+}
+@media print {
+  .reader-priorities {
+    display: none;
+  }
+}

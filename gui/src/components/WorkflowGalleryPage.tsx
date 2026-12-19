@@ -3,26 +3,35 @@ import { workflowProfileClient } from "../lib/workflowProfileClient";
 import { workflowSchemaClient } from "../lib/workflowSchemaClient";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
 import { router } from "../lib/router";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 import {
   cloneGalleryConfig,
   WORKFLOW_GALLERY,
   type WorkflowGalleryItem,
 } from "../lib/workflowGallery";
 import PageHeader from "../ui/PageHeader";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
 import { MenuItem } from "../ui/Menu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import ReportIssueLink from "./ReportIssueLink";
 import { uniqueProfileName } from "../lib/profileNames";
+import { requestDesign } from "./pipeline-editor/designRequest";
 
 interface Props {
+  /** Called when a design becomes the one New review uses. */
   onInstalled: (config: PipelineConfig) => void;
 }
 
+/** Ready-made review designs. Adding one copies it into your designs and
+ * leaves New review's design alone; "Use for a new review" then opens New
+ * review with the copy selected. */
 export default function WorkflowGalleryPage({ onInstalled }: Props) {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [category, setCategory] = useState("All");
   const [installing, setInstalling] = useState<string | null>(null);
-  const [installed, setInstalled] = useState<string | null>(null);
+  const [installed, setInstalled] = useState<ProfileSummary | null>(null);
+  const [using, setUsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menu = useContextMenu<WorkflowGalleryItem>();
   const previouslyInstalled = (item: WorkflowGalleryItem) =>
@@ -32,17 +41,13 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
     );
   const target = menu.target;
   const addLabel = (item: WorkflowGalleryItem) =>
-    previouslyInstalled(item)
-      ? "Add and use another copy"
-      : "Add and use design";
+    previouslyInstalled(item) ? "Add another copy" : "Add design";
 
   useEffect(() => {
     workflowProfileClient
       .profiles()
       .then(setProfiles)
-      .catch((caught) =>
-        setError(caught instanceof Error ? caught.message : String(caught)),
-      );
+      .catch((caught) => setError(workbenchErrorMessage(caught)));
   }, []);
 
   const categories = useMemo(
@@ -75,53 +80,78 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
         config.orientation_schema = defaults.schema;
       }
       await workflowProfileClient.save({ config, profileId: created.id });
-      const activeConfig = await workflowProfileClient.switch({
-        id: created.id,
-      });
       setProfiles((current) => [...current, created!]);
-      setInstalled(item.id);
-      onInstalled(activeConfig);
+      setInstalled(created);
     } catch (caught) {
       if (created) {
         await workflowProfileClient
           .remove({ id: created.id })
           .catch(() => undefined);
       }
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(`Couldn't add the design. ${workbenchErrorMessage(caught)}`);
     } finally {
       setInstalling(null);
+    }
+  };
+
+  const chooseForReview = async (profile: ProfileSummary) => {
+    setUsing(true);
+    setError(null);
+    try {
+      const config = await workflowProfileClient.switch({ id: profile.id });
+      onInstalled(config);
+      await router.navigate({ page: "main" });
+    } catch (caught) {
+      setError(
+        `Couldn't use the design for a new review. ${workbenchErrorMessage(caught)}`,
+      );
+    } finally {
+      setUsing(false);
     }
   };
 
   return (
     <div className="ui-page ui-page--index">
       <PageHeader
-        title="Review design gallery"
-        description="Adding a design makes it the active design for new reviews."
+        title="Design gallery"
+        description="Ready-made review designs. Add one to your designs, then use it for a new review or change it in the designer."
       />
 
       {error && (
-        <div role="alert" className="mb-6 ui-notice ui-notice--error">
-          Review design installation failed: {error}
+        <Notice tone="error" role="alert" className="mb-6">
+          {error}
           <ReportIssueLink />
-        </div>
+        </Notice>
       )}
       {installed && (
-        <div
+        <Notice
           role="status"
-          className="mb-6 flex items-center gap-3 rounded-lg border border-success bg-success-soft p-3 text-sm text-success"
+          className="mb-6"
+          action={
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={using}
+                onClick={() => void chooseForReview(installed)}
+              >
+                {using ? "Opening New review…" : "Use for a new review"}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  requestDesign(installed.id);
+                  void router.navigate({ page: "pipeline" });
+                }}
+              >
+                Open in designer
+              </Button>
+            </>
+          }
+          onDismiss={() => setInstalled(null)}
         >
-          <span className="min-w-0 flex-1">
-            Installed and activated as your current review design.
-          </span>
-          <button
-            type="button"
-            onClick={() => void router.navigate({ page: "pipeline" })}
-            className="shrink-0 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-ui-label font-medium hover:bg-sunken dark:bg-transparent text-success border-success hover:bg-success-soft"
-          >
-            Open in the designer
-          </button>
-        </div>
+          Added “{installed.name}” to your review designs.
+        </Notice>
       )}
 
       <div className="ui-page-toolbar">
@@ -150,55 +180,41 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               aria-labelledby={`gallery-${item.id}-name`}
               onContextMenu={menu.onContextMenu(item)}
               onKeyDown={(event) => menu.onMenuKey(item, event)}
-              className="ui-page-card flex min-h-72 flex-col outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+              className="ui-page-card flex min-h-72 flex-col"
             >
-              <div className="flex items-start gap-4">
-                <div className="min-w-0 flex-1">
-                  <span className="text-ui-meta font-semibold uppercase tracking-[0.1em] text-ink-muted">
-                    {item.category}
-                  </span>
-                  <h2
-                    id={`gallery-${item.id}-name`}
-                    className="mt-1 text-lg font-semibold"
-                  >
-                    {item.name}
-                  </h2>
-                </div>
-                <span className="rounded-full bg-gray-100 px-2 py-1 text-ui-meta font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-                  {item.config.steps.length} steps
-                </span>
-              </div>
-              <p className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-400">
-                {item.description}
-              </p>
-              <dl className="mt-5 space-y-3 text-xs">
+              <p className="text-ui-meta text-ink-muted">{item.category}</p>
+              <h2
+                id={`gallery-${item.id}-name`}
+                className="mt-1 text-ui-title font-semibold"
+              >
+                {item.name}
+              </h2>
+              <dl className="mt-3 space-y-3 text-ui-label">
                 <div>
-                  <dt className="font-medium text-gray-900 dark:text-gray-200">
-                    Inputs
-                  </dt>
+                  <dt className="font-medium text-ink">Inputs</dt>
                   <dd className="mt-0.5 text-ink-muted">{item.inputs}</dd>
                 </div>
                 <div>
-                  <dt className="font-medium text-gray-900 dark:text-gray-200">
-                    Produces
-                  </dt>
+                  <dt className="font-medium text-ink">Produces</dt>
                   <dd className="mt-0.5 text-ink-muted">{item.outcome}</dd>
                 </div>
               </dl>
+              <p className="mt-3 text-ui-label leading-6 text-ink-muted">
+                {item.description}
+              </p>
               <div className="mt-auto flex items-center gap-3 pt-6">
                 {previouslyInstalled(item) && (
                   <span className="text-ui-meta text-ink-muted">
-                    Installed locally
+                    In your designs
                   </span>
                 )}
-                <button
-                  type="button"
+                <Button
                   disabled={installing !== null}
                   onClick={() => void install(item)}
-                  className="ui-page-button primary ml-auto"
+                  className="ml-auto"
                 >
                   {installing === item.id ? "Adding…" : addLabel(item)}
-                </button>
+                </Button>
               </div>
             </article>
           );

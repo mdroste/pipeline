@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { Spinner } from "../../ui";
+import { Notice, Spinner } from "../../ui";
 import {
   conflictRows,
   newFileRows,
@@ -106,11 +106,16 @@ export default memo(function DiffView({
     };
   }, [workspaceId, key, stamp]);
   const rows = useMemo(() => (diff ? rowsFor(diff) : []), [diff]);
-  if (error) return <p className="vc-diff-message">{error}</p>;
+  if (error)
+    return (
+      <Notice tone="error" role="alert" className="vc-notice">
+        Couldn&rsquo;t show this change. {error}
+      </Notice>
+    );
   if (!diff)
     return (
       <div className="vc-diff-message">
-        <Spinner label="Loading" />
+        <Spinner label="Loading changes…" />
       </div>
     );
   const message = MESSAGES[diff.kind];

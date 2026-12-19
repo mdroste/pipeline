@@ -64,8 +64,8 @@ pub use recipes::{
 };
 pub(crate) use review_handoff::validate_handoff_inputs;
 pub use review_handoff::{
-    link_review_handoff, prepare_review_handoff, project_review_links, LinkReviewHandoffRequest,
-    PrepareReviewHandoffRequest, ProjectReviewLink, ReviewHandoff,
+    link_review_handoff, prepare_review_handoff, project_review_links, review_project,
+    LinkReviewHandoffRequest, PrepareReviewHandoffRequest, ProjectReviewLink, ReviewHandoff,
 };
 
 mod archive;
@@ -73,6 +73,7 @@ mod exchange;
 mod retention;
 mod workflow_draft;
 pub(crate) use archive::transcript_role;
+pub(in crate::workbench) use archive::FoldedPaths;
 pub use archive::{
     export_archive, export_archive_without, import_archive, inspect_archive, missing_backup_files,
     refresh_retained_blobs, ArchiveInspection, ArchiveReport, ExportArchiveRequest,

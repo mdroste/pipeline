@@ -1,8 +1,16 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import ProjectIndexPage from "./ProjectIndexPage";
+import DialogService from "./DialogService";
+import { rememberWork } from "../lib/project-overview/continuation";
 import type { ProjectIndexItem } from "../lib/projectIndex";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -49,6 +57,231 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+async function projectActions(
+  running: {
+    turns?: { sessionId: string; workspaceId: string }[];
+    jobs?: { state: string }[];
+    schedules?: {
+      id: string;
+      revision: number;
+      name: string;
+      enabled: boolean;
+      scope: { workspaceId: string | null };
+    }[];
+  } = {},
+) {
+  const user = userEvent.setup();
+  const update = vi.fn();
+  const pause = vi.fn();
+  let record = { ...project, revision: 7, archivedAt: null as string | null };
+  invoke.mockImplementation(async (command, args) => {
+    switch (command) {
+      case "workbench_project_index":
+        return record.archivedAt ? [] : [record];
+      case "workbench_list_workspaces":
+        return { workspaces: [record] };
+      case "workbench_get_workspace":
+        return record;
+      case "workbench_active_turns":
+        return running.turns ?? [];
+      case "workbench_list_jobs":
+        return running.jobs ?? [];
+      case "task_schedules":
+        return running.schedules ?? [];
+      case "task_update_schedule":
+        pause(args);
+        return {};
+      case "workbench_update_workspace": {
+        const { request } = args;
+        update(request);
+        record = {
+          ...record,
+          name: request.name ?? record.name,
+          archivedAt: request.archived ? "today" : null,
+          revision: record.revision + 1,
+        };
+        return { record };
+      }
+      default:
+        throw new Error(command);
+    }
+  });
+  const { container } = render(
+    <DialogService>
+      <ProjectIndexPage
+        onOpenProject={vi.fn()}
+        onNewConversation={vi.fn()}
+        onResumeConversation={vi.fn()}
+      />
+    </DialogService>,
+  );
+  // jsdom does not implement the native dialog methods.
+  const dialog = container.querySelector("dialog")!;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  const row = await screen.findByRole("button", { name: project.name });
+  const choose = async (name: string) => {
+    fireEvent.contextMenu(row);
+    await user.click(screen.getByRole("menuitem", { name }));
+    return screen.findByRole("dialog");
+  };
+  return { user, update, pause, choose, row };
+}
+
+it("renames from the menu using the revision shown in the dialog", async () => {
+  const { user, update, choose } = await projectActions();
+  expect(screen.queryByRole("button", { name: /Rename/ })).toBeNull();
+  const dialog = await choose("Rename project…");
+  const field = within(dialog).getByRole("textbox", { name: "Project name" });
+  expect(field).toHaveValue(project.name);
+  await user.clear(field);
+  await user.type(field, "  Trade networks  {Enter}");
+  expect(update).toHaveBeenCalledExactlyOnceWith({
+    workspaceId: project.id,
+    expectedRevision: 7,
+    operationId: expect.any(String),
+    name: "Trade networks",
+  });
+  expect(
+    await screen.findByRole("button", { name: "Trade networks" }),
+  ).toBeVisible();
+});
+
+it("leaves the current name intact on blank input or a failed save", async () => {
+  const { user, update, choose, row } = await projectActions();
+  await choose("Rename project…");
+  await user.keyboard("  {Enter}");
+  await screen.findByText("Enter a project name.");
+  expect(update).not.toHaveBeenCalled();
+  await choose("Rename project…");
+  update.mockImplementationOnce(() => {
+    throw { message: "Project changed" };
+  });
+  await user.keyboard("New name{Enter}");
+  await screen.findByText(/Couldn’t rename the project. Project changed/);
+  expect(row).toBeVisible();
+});
+
+it("confirms deletion and restores the same project even without a folder", async () => {
+  const { user, update, choose, row } = await projectActions();
+  const dialog = await choose("Delete project…");
+  expect(dialog).toHaveAccessibleName(`Delete “${project.name}”?`);
+  expect(dialog).toHaveTextContent(/Files on disk stay where they are/);
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(update).not.toHaveBeenCalled();
+  await choose("Delete project…");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Delete project" }),
+  );
+  expect(update).toHaveBeenCalledExactlyOnceWith({
+    workspaceId: project.id,
+    expectedRevision: 7,
+    operationId: expect.any(String),
+    archived: true,
+  });
+  expect(row).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Deleted projects" }));
+  await user.click(
+    await screen.findByRole("button", { name: `Restore ${project.name}` }),
+  );
+  expect(update).toHaveBeenLastCalledWith({
+    workspaceId: project.id,
+    expectedRevision: 8,
+    operationId: expect.any(String),
+    archived: false,
+  });
+  expect(
+    await screen.findByRole("button", { name: project.name }),
+  ).toBeVisible();
+  await screen.findByText("No deleted projects.");
+});
+
+it("asks to stop running responses and local jobs before deleting", async () => {
+  const { user, update, choose } = await projectActions({
+    turns: [
+      { sessionId: "s1", workspaceId: project.id },
+      { sessionId: "s2", workspaceId: "elsewhere" },
+    ],
+    jobs: [{ state: "running" }, { state: "succeeded" }],
+  });
+  const dialog = await choose("Delete project…");
+  expect(dialog).toHaveAccessibleName(`“${project.name}” is in use`);
+  expect(dialog).toHaveTextContent(
+    "Stop the response and the local job running in this project before deleting it.",
+  );
+  expect(
+    within(dialog).queryByRole("button", { name: "Delete project" }),
+  ).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "OK" }));
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("lists the project's scheduled automations and pauses them on delete", async () => {
+  const schedule = {
+    id: "weekly",
+    revision: 3,
+    name: "Weekly literature check",
+    enabled: true,
+    scope: { workspaceId: project.id },
+  };
+  const { user, update, pause, choose, row } = await projectActions({
+    schedules: [
+      schedule,
+      { ...schedule, id: "paused", name: "Paused check", enabled: false },
+      {
+        ...schedule,
+        id: "other",
+        name: "Other project",
+        scope: { workspaceId: "x" },
+      },
+    ],
+  });
+  const dialog = await choose("Delete project…");
+  expect(dialog).toHaveTextContent(
+    /These scheduled automations will be paused/,
+  );
+  expect(dialog).toHaveTextContent("• Weekly literature check");
+  expect(dialog).not.toHaveTextContent(/Paused check|Other project/);
+  expect(pause).not.toHaveBeenCalled();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Delete project" }),
+  );
+  expect(update).toHaveBeenCalledOnce();
+  expect(pause).toHaveBeenCalledExactlyOnceWith({
+    id: "weekly",
+    revision: 3,
+    enabled: false,
+    trigger: null,
+    refresh: false,
+  });
+  expect(row).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("searchbox", { name: "Search projects" }),
+  ).toHaveFocus();
+});
+
+it("returns focus to Deleted projects after a restore", async () => {
+  const { user, choose } = await projectActions();
+  const dialog = await choose("Delete project…");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Delete project" }),
+  );
+  const toggle = screen.getByRole("button", { name: "Deleted projects" });
+  expect(toggle).toHaveAttribute("aria-controls", "deleted-projects");
+  expect(document.getElementById("deleted-projects")).not.toBeVisible();
+  await user.click(toggle);
+  expect(document.getElementById("deleted-projects")).toBeVisible();
+  await user.click(
+    await screen.findByRole("button", { name: `Restore ${project.name}` }),
+  );
+  await screen.findByText("No deleted projects.");
+  expect(toggle).toHaveFocus();
+});
+
 it("opens the selected project with research details and chats out of the picker", async () => {
   const onOpenProject = vi.fn().mockResolvedValue(undefined);
   const onResumeConversation = vi.fn().mockResolvedValue(true);
@@ -77,7 +310,7 @@ it("opens the selected project with research details and chats out of the picker
     screen.queryByRole("button", { name: /Resume conversation/ }),
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Production networks" }));
-  expect(onOpenProject).toHaveBeenCalledWith("networks");
+  expect(onOpenProject).toHaveBeenCalledWith("networks", "overview");
 });
 
 it("searches research questions and persists pins independently from project data", async () => {
@@ -124,7 +357,10 @@ it("reports load and open failures with retry and retains the project list", asy
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Store unavailable",
   );
-  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn't load projects.",
+  );
+  await user.click(screen.getByRole("button", { name: "Retry" }));
   await user.click(
     await screen.findByRole("button", { name: "Production networks" }),
   );
@@ -147,7 +383,9 @@ it("offers project creation from the empty state", async () => {
     />,
   );
   await user.click(
-    await screen.findByRole("button", { name: "Create your first project" }),
+    await within(
+      await screen.findByRole("region", { name: "Your projects" }),
+    ).findByRole("button", { name: "New project" }),
   );
   expect(await screen.findByRole("dialog")).toBeVisible();
   expect(screen.getByRole("button", { name: "Create project" })).toBeDisabled();
@@ -167,14 +405,20 @@ it("clears an unmatched project search", async () => {
     screen.getByRole("searchbox", { name: "Search projects" }),
     "missing",
   );
-  expect(screen.getByRole("status")).toHaveTextContent("No projects match");
+  expect(screen.getByRole("status")).toHaveTextContent("No matches.");
   await user.click(screen.getByRole("button", { name: "Clear search" }));
   expect(
     screen.getByRole("button", { name: "Production networks" }),
   ).toBeVisible();
 });
 
-it("offers an explicit overview", async () => {
+it("opens Overview even when a recent file has a saved position", async () => {
+  rememberWork(project.id, {
+    id: "file",
+    title: "Draft",
+    tab: "files",
+    location: { path: "draft.tex", line: 10 },
+  });
   invoke.mockResolvedValue([project]);
   const onOpenProject = vi.fn(),
     user = userEvent.setup();
@@ -186,9 +430,7 @@ it("offers an explicit overview", async () => {
     />,
   );
   await screen.findByRole("button", { name: project.name });
-  await user.click(
-    screen.getByRole("button", { name: `Overview of ${project.name}` }),
-  );
+  await user.click(screen.getByRole("button", { name: project.name }));
   expect(onOpenProject).toHaveBeenCalledWith(project.id, "overview");
   expect(
     invoke.mock.calls.every(([name]) => name === "workbench_project_index"),
@@ -210,9 +452,13 @@ it("opens the registered project by folder without creating a record", async () 
       onResumeConversation={vi.fn()}
     />,
   );
-  await userEvent
-    .setup()
-    .click(await screen.findByRole("button", { name: "Open folder" }));
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "More project actions" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Open folder…" }),
+  );
   expect(onOpenProject).toHaveBeenCalledWith(project.id, "files");
   expect(screen.queryByRole("dialog")).toBeNull();
 });

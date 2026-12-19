@@ -251,3 +251,59 @@ fn a_replayed_start_leaves_an_ended_turn_ended() {
     store.project_codex_event(&binding.id, &replay).unwrap();
     assert_eq!(read(&store), ended);
 }
+
+fn models(store: &Store, session: &str) -> Vec<Option<String>> {
+    store
+        .transcript_page(session, None)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| item.payload["model"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_chatgpt_answer_names_the_model_its_turn_was_sent_with() {
+    let (_directory, store) = store();
+    let id = session(&store, "model");
+    let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
+    // An answer that finished before the turn was recorded gets the model too.
+    store
+        .project_codex_event(
+            &binding.id,
+            &item(&binding, "turn-1", "early", "Early", true),
+        )
+        .unwrap();
+    store
+        .record_turn_submission(&binding.id, "submission-1", "turn-1")
+        .unwrap();
+    store
+        .record_turn_model(&binding.id, "turn-1", "gpt-5.5")
+        .unwrap();
+    store
+        .project_codex_event(&binding.id, &item(&binding, "turn-1", "late", "Late", true))
+        .unwrap();
+    // Another turn without a recorded model stays unnamed.
+    store
+        .project_codex_event(
+            &binding.id,
+            &item(&binding, "turn-2", "other", "Other", true),
+        )
+        .unwrap();
+    assert_eq!(
+        models(&store, &id),
+        [Some("gpt-5.5".into()), Some("gpt-5.5".into()), None]
+    );
+}
+
+#[test]
+fn a_turn_model_must_be_a_plain_name() {
+    let (_directory, store) = store();
+    let id = session(&store, "bad model");
+    let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
+    for model in ["", "   ", "gpt\n5", &"x".repeat(201)] {
+        assert!(store
+            .record_turn_model(&binding.id, "turn-1", model)
+            .is_err());
+    }
+}

@@ -49,7 +49,9 @@ fn print_html_is_self_contained_and_waits_for_fonts() {
     assert!(html.contains("counter(page) \" / \" counter(pages)"));
     assert!(html.contains("padding: 0.72in 0.82in 0.7in"));
     assert!(html.contains("box-decoration-break: clone"));
-    assert!(html.contains(".report-body p { text-align: justify; hyphens: auto; }"));
+    assert!(html.contains("<html lang=\"en\">"));
+    assert!(html.contains(".report-body > p, .finding p {\n    text-align: justify;"));
+    assert!(html.contains("hyphens: auto;"));
     assert!(html.contains("Remote figure"));
     assert!(!html.contains("https://example.invalid/pixel.png"));
     assert!(!html.contains("url(fonts/"));

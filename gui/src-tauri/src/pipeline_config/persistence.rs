@@ -161,6 +161,17 @@ pub fn save_profile(id: &str, profile: &ProfileData) -> Result<(), String> {
 // ── Public API ──────────────────────────────────────────────────────
 
 /// Load the active profile as a PipelineConfig.
+/// A saved profile's configuration, opened without making it active, so the
+/// designer can show a design without changing the one New review uses. A
+/// profile that fails validation comes back as saved so it can be repaired.
+pub fn profile_config(id: &str) -> Result<PipelineConfig, String> {
+    let _ = ensure_migrated();
+    match load_profile(id) {
+        Ok(profile) => Ok(profile.into()),
+        Err(error) => read_profile(id).map(Into::into).map_err(|_| error),
+    }
+}
+
 pub fn load() -> PipelineConfig {
     let _ = ensure_migrated();
     let settings = crate::settings::load_persisted();

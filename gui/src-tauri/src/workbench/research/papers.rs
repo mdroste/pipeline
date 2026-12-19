@@ -101,7 +101,9 @@ fn ensure_safe_regular_file(path: &Path) -> WorkbenchResult<u64> {
 
 pub(super) fn hash_file(path: &Path) -> WorkbenchResult<(String, u64)> {
     let size = ensure_safe_regular_file(path)?;
-    let mut file = fs::File::open(path)
+    // Opened without following a link or blocking on a FIFO swapped in since
+    // the check above.
+    let mut file = crate::safety::open_regular_file(path)
         .map_err(|error| WorkbenchError::storage("Failed to open paper input", error))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -139,12 +141,16 @@ pub(super) fn copy_immutable(
     copy_immutable_within(source, destination, expected_hash, MAX_IMPORT_BYTES)
 }
 
-/// A staged copy that is removed unless it was published. Staged names keep
-/// their `.pending` suffix, which storage cleanup reports as staging.
-struct Staged(Option<PathBuf>);
+/// A staged copy or folder that is removed unless it was published. Staged
+/// copies keep their `.pending` suffix, which storage cleanup reports as staging.
+pub(super) struct Staged(Option<PathBuf>);
 
 impl Staged {
-    fn published(mut self) {
+    pub(super) fn new(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    pub(super) fn published(mut self) {
         self.0 = None;
     }
 }
@@ -184,7 +190,9 @@ pub(super) fn copy_immutable_within(
         return Ok(());
     }
     let pending = destination.with_extension(format!("{}.pending", new_id("capture")?));
-    let mut input = fs::File::open(source)
+    // The caller checked the source; it is reopened without following a link
+    // or blocking on a FIFO swapped in since, and its hash is checked below.
+    let mut input = crate::safety::open_regular_file(source)
         .map_err(|error| WorkbenchError::storage("Failed to open snapshot source", error))?;
     // Declared before the file, so the handle is closed before any removal.
     let staged = Staged(Some(pending.clone()));
@@ -793,7 +801,7 @@ pub(crate) fn paper_by_id(
 
 pub fn list_papers(store: &Store, workspace_id: &str) -> WorkbenchResult<Vec<PaperWithRevision>> {
     validate_id("workspace id", workspace_id)?;
-    list_papers_on(&open_connection(store)?, workspace_id)
+    list_papers_on(&*open_connection(store)?, workspace_id)
 }
 
 pub(crate) fn list_papers_on(
@@ -831,6 +839,17 @@ fn revision_text(
     workspace_id: &str,
     revision_id: &str,
 ) -> WorkbenchResult<(PaperRevision, String)> {
+    let (revision, path) = revision_text_path(store, workspace_id, revision_id)?;
+    let text = read_stored_text(&path, "paper")?;
+    Ok((revision, text))
+}
+
+/// The scoped revision and its checked immutable text blob, not yet read.
+fn revision_text_path(
+    store: &Store,
+    workspace_id: &str,
+    revision_id: &str,
+) -> WorkbenchResult<(PaperRevision, PathBuf)> {
     validate_id("revision id", revision_id)?;
     let connection = open_connection(store)?;
     let revision = connection.query_row("SELECT pr.id, pr.paper_id, pr.input_kind, pr.entrypoint, pr.dependency_manifest_json, pr.content_hash, pr.text_reference, pr.compiled_artifact_id, pr.extraction_json, pr.capture_complete, pr.captured_at FROM paper_revisions pr JOIN papers p ON p.id = pr.paper_id WHERE pr.id = ?1 AND p.workspace_id = ?2", params![revision_id, workspace_id], revision_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read scoped paper revision", error))?.ok_or_else(|| WorkbenchError::invalid("Paper revision was not found in this workspace"))?;
@@ -849,8 +868,7 @@ fn revision_text(
             "Paper text reference escaped Workspace storage",
         ));
     }
-    let text = read_stored_text(&path, "paper")?;
-    Ok((revision, text))
+    Ok((revision, path))
 }
 
 /// Reads a stored text blob without following a link and without reading
@@ -876,28 +894,92 @@ pub(super) fn read_stored_text(path: &Path, what: &str) -> WorkbenchResult<Strin
     })
 }
 
-pub fn paper_read(store: &Store, request: PaperReadRequest) -> WorkbenchResult<PaperReadResult> {
-    validate_id("workspace id", &request.workspace_id)?;
-    let (revision, text) = revision_text(store, &request.workspace_id, &request.revision_id)?;
-    let start = request.start.unwrap_or(0).min(text.len());
-    if !text.is_char_boundary(start) {
-        return Err(WorkbenchError::invalid(
-            "Paper read start must be a UTF-8 boundary",
-        ));
+/// One window of a stored text blob, read without loading the rest.
+pub(super) struct StoredTextSpan {
+    pub start: usize,
+    pub end: usize,
+    pub text: String,
+}
+
+/// Read at most `requested` bytes of a stored text blob from `start`, clamped
+/// to its length. The blob is opened without following a link and refused
+/// above the text limit, like [`read_stored_text`]. `start` must be a UTF-8
+/// boundary (otherwise `boundary_error`); the end moves back to one. Only the
+/// window is checked as UTF-8: Pipeline writes these blobs from strings.
+pub(super) fn read_stored_text_span(
+    path: &Path,
+    what: &str,
+    start: usize,
+    requested: usize,
+    boundary_error: &str,
+) -> WorkbenchResult<StoredTextSpan> {
+    use std::io::{Seek as _, SeekFrom};
+    let read_error = |error: std::io::Error| {
+        WorkbenchError::storage(&format!("Failed to read stored {what} text"), error)
+    };
+    let mut file = crate::safety::open_regular_file(path).map_err(|error| {
+        WorkbenchError::storage(&format!("Failed to open stored {what} text"), error)
+    })?;
+    let total = file.metadata().map_err(read_error)?.len();
+    if total > MAX_TEXT_BYTES as u64 {
+        return Err(WorkbenchError::invalid(format!(
+            "Stored {what} text exceeds the read limit"
+        )));
     }
-    let requested = request.length.unwrap_or(32 * 1024).min(64 * 1024);
-    let mut end = start.saturating_add(requested).min(text.len());
-    while end > start && !text.is_char_boundary(end) {
+    let total = total as usize;
+    let start = start.min(total);
+    let wanted = requested.min(total - start);
+    // One byte past the window says whether its end is a character boundary.
+    let lookahead = usize::from(start + wanted < total);
+    let mut bytes = Vec::with_capacity(wanted + lookahead);
+    file.seek(SeekFrom::Start(start as u64))
+        .map_err(read_error)?;
+    file.take((wanted + lookahead) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(read_error)?;
+    if bytes.len() < wanted + lookahead {
+        return Err(read_error(std::io::ErrorKind::UnexpectedEof.into()));
+    }
+    let continues_char = |index: usize| bytes.get(index).is_some_and(|byte| (byte & 0xc0) == 0x80);
+    if continues_char(0) {
+        return Err(WorkbenchError::invalid(boundary_error));
+    }
+    let mut end = wanted;
+    while end > 0 && continues_char(end) {
         end -= 1;
     }
+    bytes.truncate(end);
+    let text = String::from_utf8(bytes).map_err(|error| {
+        WorkbenchError::storage(&format!("Stored {what} text is not UTF-8"), error)
+    })?;
+    Ok(StoredTextSpan {
+        start,
+        end: start + end,
+        text,
+    })
+}
+
+pub fn paper_read(store: &Store, request: PaperReadRequest) -> WorkbenchResult<PaperReadResult> {
+    validate_id("workspace id", &request.workspace_id)?;
+    let (revision, path) = revision_text_path(store, &request.workspace_id, &request.revision_id)?;
+    let span = read_stored_text_span(
+        &path,
+        "paper",
+        request.start.unwrap_or(0),
+        request.length.unwrap_or(32 * 1024).min(64 * 1024),
+        "Paper read start must be a UTF-8 boundary",
+    )?;
     Ok(PaperReadResult {
         revision_id: revision.id,
         content_hash: revision.content_hash,
-        start,
-        end,
-        text: text[start..end].to_string(),
+        start: span.start,
+        end: span.end,
+        text: span.text,
     })
 }
+
+#[cfg(test)]
+mod span_tests;
 
 /// Upper bound on the excerpt bytes one search call returns.
 const MAX_SEARCH_EXCERPT_BYTES: usize = 64 * 1024;

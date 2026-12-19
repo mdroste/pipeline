@@ -3,13 +3,16 @@
 //! Jobs in one project run one at a time, in the order they were queued, so two
 //! commands never race on its files. Nothing else in the project waits for them:
 //! a write is refused only if it touches a queued or running job's declared
-//! inputs, outputs, or working copy, and the refusal names the job.
+//! inputs, outputs, or working copy, and the refusal names the job. A Files
+//! interpreter session counts only while it runs a command: an idle session
+//! claims no files and holds nothing, though whole-project changes still wait.
 //!
 //! A job is owned by its turn (it stops with the turn) or detached (stopped from
 //! the job view). Each job records the process instance that started it. A queued
 //! or running job whose instance has ended becomes `outcome_unknown` and never
 //! restarts. Reconciling applies a completed finalization journal only after
-//! re-hashing every adopted blob. Shutdown cancels jobs and waits long enough for
+//! re-hashing every adopted blob. Dismissing an unknown job records only that
+//! the researcher has seen it (`validation.dismissedAt`); its outcome stays unknown. Shutdown cancels jobs and waits long enough for
 //! a Stata launcher's 30-second cooperative stop.
 //!
 //! Pipeline can be open twice on one store, so another instance's job may be
@@ -158,7 +161,8 @@ fn resolved(path: &Path) -> PathBuf {
 fn folded(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().to_lowercase())
 }
-fn jobs_in(ws: &str) -> Vec<ActiveJob> {
+/// The jobs and Artifacts scripts queued or running in `ws`.
+fn queued_or_running(ws: &str) -> Vec<ActiveJob> {
     let mut jobs: Vec<_> = active()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -166,15 +170,6 @@ fn jobs_in(ws: &str) -> Vec<ActiveJob> {
         .filter(|job| job.workspace_id == ws)
         .cloned()
         .collect();
-    if let Some((folder, busy)) = console::project_use(ws) {
-        let cwd = folded(&folder);
-        jobs.push(ActiveJob {
-            workspace_id: ws.into(),
-            name: "Files interpreter session".into(),
-            declared: if busy { vec![cwd.clone()] } else { vec![] },
-            cwd,
-        });
-    }
     if let Some((folder, name)) = super::artifact_runs::active_in_project(ws) {
         let cwd = folded(&folder);
         jobs.push(ActiveJob {
@@ -185,6 +180,24 @@ fn jobs_in(ws: &str) -> Vec<ActiveJob> {
         });
     }
     jobs
+}
+/// Everything working in `ws`, including a Files interpreter session. An idle
+/// session runs nothing, so it claims no files.
+fn jobs_in(ws: &str) -> Vec<ActiveJob> {
+    let mut jobs = queued_or_running(ws);
+    if let Some((folder, busy)) = console::project_use(ws) {
+        let cwd = folded(&folder);
+        jobs.push(ActiveJob {
+            workspace_id: ws.into(),
+            name: "Files interpreter session".into(),
+            declared: if busy { vec![cwd.clone()] } else { vec![] },
+            cwd,
+        });
+    }
+    jobs
+}
+fn console_busy(ws: &str) -> bool {
+    console::project_use(ws).is_some_and(|(_, busy)| busy)
 }
 /// Lists a job working in `cwd` until the returned guard drops, without
 /// running anything, for tests of what a running job holds back.
@@ -308,6 +321,41 @@ pub(crate) fn execution_active(id: &str) -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .contains_key(id)
 }
+/// Whether anything runs or waits to run in the project. An idle Files
+/// interpreter session runs nothing and claims no files, so it does not count:
+/// conversations, assistant edits, file locks and builds go ahead beside it.
+pub(crate) fn workspace_busy(ws: &str) -> bool {
+    !queued_or_running(ws).is_empty() || console_busy(ws)
+}
+/// Refuses while the project is busy, naming what keeps it busy. `before`
+/// ends the sentence, as in "before deleting this project".
+pub(crate) fn ensure_project_idle(ws: &str, before: &str) -> WorkbenchResult<()> {
+    let message = if let Some(job) = queued_or_running(ws).first() {
+        format!(
+            "The local job \"{}\" in this project has not finished. Wait for it to finish or stop it before {before}.",
+            job.name
+        )
+    } else if console_busy(ws) {
+        format!("The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, before {before}.")
+    } else {
+        return Ok(());
+    };
+    let mut error = WorkbenchError::conflict(message);
+    // The refusal clears on its own; the record-editing advice would mislead.
+    error.recovery = None;
+    Err(error)
+}
+/// Refuses a Files interpreter command while a job or Artifacts script is
+/// queued or running in the project. Between commands the session holds
+/// nothing, so a job can start then.
+pub(crate) fn ensure_free_for_console(ws: &str) -> WorkbenchResult<()> {
+    match queued_or_running(ws).first() {
+        Some(job) => Err(in_use(job, "this project's files")),
+        None => Ok(()),
+    }
+}
+/// Tests wait on this until the queue lets go of a project.
+#[cfg(test)]
 pub(crate) fn workspace_active(ws: &str) -> bool {
     !jobs_in(ws).is_empty()
 }
@@ -557,18 +605,28 @@ pub(crate) fn launch_pending() {
                     start_execution(&store, &start_id)
                 })
                 .await?;
-                let (p, output) = tokio::task::spawn_blocking(move || {
+                // Re-hashing inputs and probing the runtime hold no store gate
+                // or worker; copying outputs holds only the gate.
+                let (p, output, observed) = tokio::task::spawn_blocking(move || {
                     p.record_output_times();
                     let output = wait_execution(&p);
-                    (p, output)
+                    let observed = observe_execution(&p, &output);
+                    (p, output, observed)
                 })
                 .await
                 .map_err(|e| {
                     WorkbenchError::worker(format!("Job worker ended unexpectedly: {e}"), false)
                 })?;
-                super::super::runtime::run_store_owned(finalize_store, move |store| {
-                    finalize_execution(&store, p, output)
-                })
+                super::super::runtime::run_gated_files_then_store(
+                    finalize_store,
+                    move |store| {
+                        let staged = stage_outputs(store, &p, &output);
+                        Ok((p, output, observed, staged))
+                    },
+                    |store, (p, output, observed, staged)| {
+                        record_execution(store, p, output, observed, staged)
+                    },
+                )
                 .await
             }
             .await;
@@ -864,6 +922,30 @@ pub fn reconcile_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<Resea
         }
     }
     super::execution_finalization::apply(store, id, &v)?;
+    get_execution(store, id)
+}
+/// The researcher's acknowledgement that an unknown outcome stays unknown. The
+/// receipt keeps its outcome and evidence; only the activity list stops asking
+/// about it. Reconciling stays possible afterwards.
+pub fn dismiss_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<ResearchExecution> {
+    let current = get_execution(store, id)?;
+    if current.workspace_id != ws
+        || current.outcome != "outcome_unknown"
+        || active()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(id)
+    {
+        return Err(WorkbenchError::invalid(
+            "Only an inactive job with an unknown outcome in this project can be dismissed",
+        ));
+    }
+    open_connection(store)?
+        .execute(
+            "UPDATE research_executions SET validation_json=json_set(validation_json,'$.dismissedAt',?3) WHERE id=?1 AND workspace_id=?2 AND outcome='outcome_unknown' AND json_extract(validation_json,'$.dismissedAt') IS NULL",
+            params![id, ws, now()],
+        )
+        .map_err(|e| WorkbenchError::storage("Failed to dismiss the job", e))?;
     get_execution(store, id)
 }
 pub async fn shutdown() {

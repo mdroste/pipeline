@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import RunPreview from "./RunPreview";
@@ -80,11 +80,10 @@ describe("RunPreview", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("dialog", { name: "Ready to start" }),
-    ).toBeVisible();
-    expect(screen.getByText(/2 documents · document/)).toBeVisible();
-    expect(screen.getByText("4–16 model calls")).toBeVisible();
+    expect(screen.getByText("2 documents").parentElement).toHaveTextContent(
+      "2 documents · Document",
+    );
+    expect(screen.getByText("About 4–16 model calls")).toBeVisible();
     expect(screen.getByText(/^Claude, Gemini, Local/)).toBeVisible();
     expect(screen.queryByText(/default provider/i)).not.toBeInTheDocument();
 
@@ -95,8 +94,8 @@ describe("RunPreview", () => {
     expect(
       screen.getByText("Reads: Document text, visuals · Document overview"),
     ).toBeVisible();
-    expect(screen.getByText("Tools: WebSearch")).toBeVisible();
-    expect(screen.getByText("Document bundle preparation")).toBeVisible();
+    expect(screen.getByText("Tools: Web search")).toBeVisible();
+    expect(screen.getByText("Planning the review")).toBeVisible();
   });
 
   it("names the providers that handle orientation and specialists", () => {
@@ -122,10 +121,8 @@ describe("RunPreview", () => {
 
     const row = (label: string) =>
       screen.getByText(label).parentElement as HTMLElement;
-    expect(row("Document bundle preparation")).toHaveTextContent(
-      "ChatGPT · 1–3 calls",
-    );
-    expect(row("Adaptive agents")).toHaveTextContent(
+    expect(row("Planning the review")).toHaveTextContent("ChatGPT · 1–3 calls");
+    expect(row("Subject and method specialists")).toHaveTextContent(
       "Claude, Gemini · 4–12 calls",
     );
     expect(screen.queryByText(/default provider/i)).not.toBeInTheDocument();
@@ -224,9 +221,9 @@ describe("RunPreview", () => {
         onRun={onRun}
       />,
     );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Back" })).toHaveFocus(),
-    );
+    expect(
+      screen.queryByRole("button", { name: "Close" }),
+    ).not.toBeInTheDocument();
     expect(
       fireEvent.keyDown(screen.getByRole("button", { name: "Start review" }), {
         key: "Enter",
@@ -237,6 +234,81 @@ describe("RunPreview", () => {
     await user.click(screen.getByRole("button", { name: "Start review" }));
     expect(onRun).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("offers Close in the tutorial's stand-in for the sheet", async () => {
+    const onCancel = vi.fn();
+    render(
+      <RunPreview
+        embedded
+        config={{ ...config, steps: [] }}
+        inputPath="/papers/draft.pdf"
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+        }}
+        onCancel={onCancel}
+        onRun={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("region", { name: "Review details" }),
+    ).toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Close" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("explains in the details why a start needs confirming", () => {
+    render(
+      <RunPreview
+        config={{ ...config, steps: [] }}
+        inputPath="/papers/draft.pdf"
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+        }}
+        confirmReasons={["This estimate may exceed your limit."]}
+        queued
+        onCancel={() => {}}
+        onRun={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText("Check before starting.").closest('[role="status"]'),
+    ).toHaveTextContent("This estimate may exceed your limit.");
+    expect(screen.getByRole("button", { name: "Add to queue" })).toBeEnabled();
+  });
+
+  it("lists every step as a plain numbered list, marking conditional ones", () => {
+    render(
+      <RunPreview
+        config={config}
+        inputPath="/papers/draft.pdf"
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+        }}
+        busy
+        onCancel={() => {}}
+        onRun={() => {}}
+      />,
+    );
+    const steps = screen.getByRole("list", { name: "Review steps" });
+    expect(
+      within(steps)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Analysis", "Synthesis"]);
+    expect(screen.queryByText(/Parallel|Sequential/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
   });
 
   it("counts conditional steps in the maximum but not the minimum work estimate", () => {
@@ -270,8 +342,8 @@ describe("RunPreview", () => {
       />,
     );
     // The required orientation call contributes the fixed unit.
-    expect(screen.getByText("1–2 model calls")).toBeVisible();
-    expect(screen.getByText("0 steps + 1 conditional")).toBeVisible();
+    expect(screen.getByText("About 1–2 model calls")).toBeVisible();
+    expect(screen.getByText("Conditional (only when needed)")).toBeVisible();
   });
 
   it("shows bounded runtime-assembled specialists for Auto Review", () => {
@@ -365,10 +437,20 @@ describe("RunPreview", () => {
       />,
     );
     expect(
-      screen.getByText("4 steps + 2–6 specialists chosen for each document"),
+      screen.getByText(
+        "Pipeline selects 2–6 subject and method specialists for each document.",
+      ),
     ).toBeVisible();
-    expect(screen.getByText("7–13 model calls")).toBeVisible();
-    expect(screen.getByText("Adaptive agents")).toBeInTheDocument();
+    const outline = screen.getByRole("list", { name: "Review steps" });
+    expect(
+      within(outline)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Reading the document", "Independent reviewers", "Consolidate"]);
+    expect(screen.getByText("About 7–13 model calls")).toBeVisible();
+    expect(
+      screen.getByText("Subject and method specialists"),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Specialist results \(2–6\)/)).toBeInTheDocument();
     expect(
       screen.getByText(/Exposition & Architecture results/),
@@ -433,9 +515,11 @@ describe("RunPreview", () => {
     );
 
     expect(
-      screen.getByText("3 steps + 2–4 specialists chosen for each document"),
+      screen.getByText(
+        "Pipeline selects 2–4 subject and method specialists for each document.",
+      ),
     ).toBeVisible();
-    expect(screen.getByText("6–10 model calls")).toBeVisible();
+    expect(screen.getByText("About 6–10 model calls")).toBeVisible();
     expect(screen.getByText(/2–4 calls/)).toBeInTheDocument();
   });
 });

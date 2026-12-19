@@ -1,3 +1,5 @@
+import Button from "../../ui/Button";
+
 export default function RecoveredManuscriptDraft({
   text,
   onUse,
@@ -20,12 +22,10 @@ export default function RecoveredManuscriptDraft({
         readOnly
         value={text}
       />
-      <button className="ui-button" onClick={onUse}>
-        Use this text as the shared draft
-      </button>
-      <button className="ui-button" onClick={onKeep}>
-        Keep the shared draft
-      </button>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button onClick={onUse}>Use this text as the shared draft</Button>
+        <Button onClick={onKeep}>Keep the shared draft</Button>
+      </div>
     </details>
   );
 }

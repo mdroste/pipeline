@@ -94,7 +94,7 @@ pub(crate) fn read(store: &Store, session: &str, submission: &str) -> WorkbenchR
     else {
         return Ok(Snapshot::default());
     };
-    let c = store.connection()?;
+    let c = store.pooled_connection()?;
     let latest: String = c.query_row(
         "SELECT MAX(updated_at,COALESCE((SELECT MAX(updated_at) FROM transcript_items WHERE turn_id=turns.id),updated_at)) FROM turns WHERE id=?1",
         [&turn], |r| r.get(0),

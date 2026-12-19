@@ -201,6 +201,132 @@ fn abrupt_auto_review_recovery_does_not_publish_a_specialist_checkpoint() {
     assert!(report.products.findings.is_none());
 }
 
+/// The saved snapshot predates the reviewers the plan adds. Recovery must add
+/// them back, or their comments cannot be matched to the checked report.
+#[test]
+fn recovered_paper_review_matches_the_comments_of_planned_reviewers() {
+    use serde_json::json;
+    let config = crate::pipeline_config::stock_paper_review();
+    let workflow = crate::pipeline_config::WorkflowDocument::from_profile_data(
+        crate::pipeline_config::ProfileData {
+            name: "Paper Review".into(),
+            steps: config.steps.clone(),
+            merge: config.merge.clone(),
+            outputs: config.outputs.clone(),
+            context_cache: config.context_cache.clone(),
+            use_orientation: true,
+            orientation_prompt: config.orientation_prompt.clone(),
+            orientation_schema: config.orientation_schema.clone(),
+            extraction: config.extraction.clone(),
+            parallel_context_template: config.parallel_context_template.clone(),
+            variables: config.variables.clone(),
+        },
+    )
+    .unwrap();
+    let orientation = json!({
+        "metadata": {"title": "A paper", "authors": [], "date": "", "paper_type": "theory",
+            "page_count": 0, "has_appendix": false, "has_online_appendix": false},
+        "review_plan": {
+            "primary_domain": "mathematics", "subject": "partial differential equations",
+            "paper_forms": ["formal_theory"], "methods": ["proof"],
+            "subject_specialist_ids": ["subject_mathematics_pde"],
+            "method_specialist_ids": ["formal_proofs"],
+            "genre": "research_article",
+            "selection_notes": [
+                {"id": "subject_mathematics_pde", "reason": "The main result concerns a nonlinear PDE."},
+                {"id": "formal_proofs", "reason": "The theorem and proof carry the contribution."}
+            ],
+            "routing_uncertainty": []
+        },
+        "sections": [], "formal_results": [], "tables_figures": [], "notation": [],
+        "stated_contribution": "A contribution.", "key_references": [],
+        "extraction_quality_notes": []
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(temp.path(), "planned_reviewers").unwrap();
+    writer
+        .add_text(DOCUMENT_TEXT_PATH, "Readable document", "document", "paper")
+        .unwrap();
+    writer
+        .add_text(
+            "context/workflow.json",
+            "Workflow snapshot",
+            "context",
+            &workflow.canonical_json,
+        )
+        .unwrap();
+    writer
+        .add_text(
+            "context/orientation.json",
+            "Document overview",
+            "context",
+            &orientation.to_string(),
+        )
+        .unwrap();
+    let run_dir = writer.dir().to_path_buf();
+    let checkpoint_dir = run_dir.join("artifacts/checkpoints");
+    fs::create_dir_all(&checkpoint_dir).unwrap();
+    let evidence = json!([{"evidence_type":"document","page":2,"description":"Proof","verification_status":"unverified"}]);
+    let finding = json!({"id":"gap","rank":1,"title":"Proof gap","severity":"high","confidence":"high",
+        "verification_status":"unverified","reviewer_ids":["formal_proofs"],"problem":"A step is missing.",
+        "consequence":"The theorem is unproven.","recommended_action":"Supply the step.","evidence":evidence});
+    let output = |id: &str, phase: &str, raw: serde_json::Value| crate::models::StepOutput {
+        step_id: id.into(),
+        step_label: id.into(),
+        phase: phase.into(),
+        structured_json: true,
+        raw_text: raw.to_string(),
+        ..Default::default()
+    };
+    let outputs = vec![
+        output(
+            "formal_proofs",
+            "parallel",
+            json!({"findings":[{"title":"Proof gap","in_the_paper":"Theorem 1",
+            "problem":"A step is missing.","consequence":"The theorem is unproven.","what_would_help":"Supply the step.",
+            "evidence":evidence}]}),
+        ),
+        output(
+            "auto_synthesis",
+            "sequential",
+            json!({"schema_version":2,"findings":[finding],
+            "comment_dispositions":[{"comment_id":"formal_proofs:1","disposition":"included",
+                "finding_ids":["gap"],"reason":"Checked against the proof."}]}),
+        ),
+        output(
+            "auto_validate",
+            "sequential",
+            json!({"schema_version":2,"findings":[finding],
+            "topic_index":[{"finding_id":"gap","topic":"Proofs","short_title":"Proof gap"}],
+            "priorities":["gap"],
+            "validation_dispositions":[{"finding_id":"gap","disposition":"selected","reason":"Selected as finding 1."}]}),
+        ),
+    ];
+    fs::write(
+        checkpoint_dir.join("wave_0000.json"),
+        serde_json::to_vec(&json!({"checkpointVersion":1,
+            "steps":["formal_proofs","auto_synthesis","auto_validate"],"outputs":outputs}))
+        .unwrap(),
+    )
+    .unwrap();
+    std::mem::forget(writer);
+
+    let mut manifest: RunManifest =
+        serde_json::from_str(&fs::read_to_string(run_dir.join("manifest.json")).unwrap()).unwrap();
+    assert!(recover_resumable_run_dir(&run_dir, &mut manifest).unwrap());
+    let report: crate::models::PipelineReport =
+        serde_json::from_str(&fs::read_to_string(run_dir.join("report.json")).unwrap()).unwrap();
+    let findings = report.products.findings.expect("recovered findings");
+    let comments = findings
+        .paper_review
+        .expect("paper review index")
+        .comments
+        .expect("matched reviewer comments");
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].reviewer, "formal_proofs");
+    assert_eq!(findings.findings[0].sources, ["formal_proofs"]);
+}
+
 #[test]
 fn cancelled_run_becomes_resumable_from_its_last_checkpoint() {
     let temp = tempfile::tempdir().unwrap();
@@ -312,6 +438,7 @@ fn empty_report() -> crate::models::PipelineReport {
     crate::models::PipelineReport {
         orientation: serde_json::Value::Null,
         step_outputs: Vec::new(),
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: Default::default(),
         quality: Default::default(),
@@ -402,6 +529,7 @@ fn recovery_preserves_checkpointed_failure_identity() {
                 step_label: "Empirical [Antigravity]".to_string(),
                 phase: "parallel".to_string(),
                 error: "provider failed".to_string(),
+                ..Default::default()
             }
         }))
         .unwrap(),

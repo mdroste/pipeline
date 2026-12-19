@@ -313,6 +313,19 @@ pub async fn workflow_codex_reconcile_attempt(
     reconcile(&c, &id).await
 }
 
+/// Shows a saved attempt receipt in the file manager. It takes the attempt's
+/// identity, not a path, and needs no live connection.
+#[tauri::command]
+pub async fn workflow_codex_reveal_attempt(id: String) -> Result<(), String> {
+    let attempts = workflows_root()?.join("attempts");
+    tokio::task::spawn_blocking(move || {
+        let path = super::journal::record_path(&attempts, &id)?;
+        crate::file_viewer::reveal(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Read the attempt's turn back from its thread (never a new turn). A turn
 /// that finished, however it ended, settles the receipt and leaves the
 /// recovery list; one still running stays for another check.

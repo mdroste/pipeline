@@ -31,6 +31,15 @@ static FULL_PATH: RwLock<Option<String>> = RwLock::new(None);
 /// single-flights the probe itself: it is held across `resolve_base_path`.
 static PROBE_FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const PROBE_RETRY_INTERVAL: Duration = Duration::from_secs(300);
+/// The last successful login-shell probe: when it finished, the shell, and
+/// the PATH it printed. A setup recheck shortly after one reuses it, because
+/// each probe starts an interactive login shell that can take seconds, and
+/// the startup warm-up and the first readiness check would otherwise run two
+/// back to back. The check that waited for the warm-up sees its result here.
+#[cfg(not(windows))]
+static LAST_SHELL_PROBE: Mutex<Option<(Instant, String, String)>> = Mutex::new(None);
+#[cfg(not(windows))]
+const SHELL_PROBE_REUSE: Duration = Duration::from_secs(30);
 static BUNDLED_POPPLER_DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// Record the directory where bundled poppler binaries live for this build.
@@ -144,6 +153,7 @@ pub fn full_path() -> String {
 
 /// Re-read the user's environment for an explicit dependency check. Ordinary
 /// provider launches continue to use the cache rather than probing a shell.
+/// A login-shell probe that finished within `SHELL_PROBE_REUSE` is reused.
 pub fn refresh_path() {
     let mut failed_at = PROBE_FAILED_AT.lock().unwrap_or_else(|e| e.into_inner());
     let inherited = std::env::var("PATH").unwrap_or_default();
@@ -152,7 +162,13 @@ pub fn refresh_path() {
     #[cfg(not(windows))]
     let refreshed = {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        probe_login_shell_path(&shell).map(|path| merge_paths(&path, &inherited))
+        let recent = LAST_SHELL_PROBE
+            .lock()
+            .ok()
+            .and_then(|last| reusable_probe(last.as_ref(), &shell, Instant::now()));
+        recent
+            .or_else(|| probe_login_shell_path(&shell))
+            .map(|path| merge_paths(&path, &inherited))
     };
     let mut cache = FULL_PATH.write().unwrap_or_else(|e| e.into_inner());
     apply_refresh(&mut cache, &mut failed_at, refreshed);
@@ -274,7 +290,25 @@ fn probe_login_shell_path(shell: &str) -> Option<String> {
     if !output.status.success() || output.stdout_truncated || output.stderr_truncated {
         return None;
     }
-    parse_probe_stdout(&String::from_utf8_lossy(&output.stdout))
+    let path = parse_probe_stdout(&String::from_utf8_lossy(&output.stdout))?;
+    #[cfg(not(windows))]
+    if let Ok(mut last) = LAST_SHELL_PROBE.lock() {
+        *last = Some((Instant::now(), shell.to_string(), path.clone()));
+    }
+    Some(path)
+}
+
+/// The PATH from a probe of the same shell that finished recently enough to
+/// reuse, if any.
+#[cfg(not(windows))]
+fn reusable_probe(
+    last: Option<&(Instant, String, String)>,
+    shell: &str,
+    now: Instant,
+) -> Option<String> {
+    let (at, probed_shell, path) = last?;
+    (probed_shell == shell && now.saturating_duration_since(*at) < SHELL_PROBE_REUSE)
+        .then(|| path.clone())
 }
 
 /// Extract the PATH from login-shell probe output. Interactive rc files may
@@ -312,6 +346,28 @@ fn merge_paths(primary: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_recent_probe_of_the_same_shell_is_reused() {
+        let start = Instant::now();
+        let last = (
+            start,
+            "/bin/zsh".to_string(),
+            "/opt/homebrew/bin:/usr/bin".to_string(),
+        );
+        let soon = start + Duration::from_secs(5);
+        assert_eq!(
+            reusable_probe(Some(&last), "/bin/zsh", soon).as_deref(),
+            Some("/opt/homebrew/bin:/usr/bin")
+        );
+        assert_eq!(reusable_probe(Some(&last), "/bin/bash", soon), None);
+        assert_eq!(
+            reusable_probe(Some(&last), "/bin/zsh", start + SHELL_PROBE_REUSE),
+            None
+        );
+        assert_eq!(reusable_probe(None, "/bin/zsh", soon), None);
+    }
 
     #[test]
     fn a_failed_refresh_keeps_the_cached_path() {

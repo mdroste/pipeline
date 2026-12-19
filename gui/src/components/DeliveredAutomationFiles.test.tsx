@@ -32,9 +32,9 @@ it("saves a conversation-owned file without opening the automation run", async (
       : null,
   );
   render(<DeliveredAutomationFiles sessionId="chat" onClose={() => {}} />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Save paper.md…" }),
-  );
+  const save = await screen.findByRole("button", { name: "Save as…" });
+  expect(save).toHaveAccessibleDescription(/^paper\.md · /);
+  fireEvent.click(save);
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("task_save_delivered_file", {
       sessionId: "chat",

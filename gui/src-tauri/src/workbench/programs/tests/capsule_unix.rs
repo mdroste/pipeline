@@ -292,6 +292,77 @@ fn captured_plan_recovery_certifies_plan_and_not_live_profile() {
     );
 }
 
+#[test]
+fn a_captured_run_that_cannot_start_leaves_no_run_folder() {
+    let f = fixture(true);
+    let p = profile(
+        &f,
+        "import json\njson.dump({'estimate':1.25},open('results.json','w'))\n",
+        30,
+    );
+    let plan = capture(&f, &p);
+    research::execution_plan::authorize(&f.store, &f.ws, &plan.id, &plan.content_hash).unwrap();
+    let jobs = f.store.root_path().join("jobs");
+    let run_folders = || {
+        fs::read_dir(&jobs)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("captured-"))
+                    .count()
+            })
+            .unwrap_or(0)
+    };
+    let run = |profile_id: &str, operation: &str| {
+        research::run_execution(
+            &f.store,
+            research::RunExecutionRequest {
+                plan_id: Some(plan.id.clone()),
+                profile_id: profile_id.into(),
+                session_id: None,
+                test_only: true,
+                operation_id: operation.into(),
+            },
+        )
+    };
+    // Run under another profile, the plan is refused before anything is copied.
+    let other = research::save_execution_profile(
+        &f.store,
+        research::SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: f.ws.clone(),
+            name: "Another calculation".into(),
+            adapter: "command".into(),
+            argv: vec![python(), "analysis.py".into()],
+            cwd: f.root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec!["analysis.py".into()],
+            timeout_seconds: 30,
+            outputs: vec!["results.json".into()],
+            expected_revision: None,
+            operation_id: "other-profile".into(),
+        },
+    )
+    .unwrap();
+    let refused = run(&other.id, "other-profile").unwrap_err();
+    assert!(refused.message.contains("another profile"), "{refused:?}");
+    assert_eq!(run_folders(), 0);
+    // A saved input that no longer matches is found after copying starts, and
+    // the partly filled folder goes with the refusal.
+    let hash = plan.body["capturedFiles"][0]["hash"].as_str().unwrap();
+    fs::write(
+        f.store
+            .root_path()
+            .join("blobs")
+            .join(format!("{hash}.capture")),
+        "changed bytes",
+    )
+    .unwrap();
+    let refused = run(&p.id, "changed-input").unwrap_err();
+    assert!(refused.message.contains("integrity"), "{refused:?}");
+    assert_eq!(run_folders(), 0);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_family_cancel_never_launches_a_later_attempt() {
     let f = fixture(true);

@@ -1,6 +1,9 @@
 import { Icon } from "../ui/icons";
-// Manifest-driven Workflow artifact surface. Reads stay behind the run-owned client.
-import { lazy, Suspense, useCallback, useMemo } from "react";
+// Manifest-driven Workflow artifact surface, shown to researchers as the
+// review's saved outputs. Reads stay behind the run-owned client.
+// A compact explorer is the source pane beside the findings: it shows only the
+// requested file, never the file list or file tabs.
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import type { ArtifactExplorerProps } from "../lib/artifactTypes";
 export type {
   ArtifactContent,
@@ -8,6 +11,7 @@ export type {
   ArtifactSelectionRequest,
   ArtifactSelectionTarget,
   RunManifest,
+  SourceReturn,
 } from "../lib/artifactTypes";
 import { artifactFileAdapter } from "../lib/fileWorkspaceClient";
 import RunMarkdown from "./file-workspace/RunMarkdown";
@@ -17,6 +21,8 @@ import { Viewer } from "./artifact-explorer/ArtifactViewer";
 import useArtifactSelection from "./artifact-explorer/useArtifactSelection";
 import { PAGE_SELECTION_PREFIX } from "./artifact-explorer/navigation";
 import ReportIssueLink from "./ReportIssueLink";
+import { Button, Notice, Spinner } from "../ui";
+import { QuoteBar, ReturnToFinding } from "./artifact-explorer/SourceBars";
 const FileWorkspace = lazy(() => import("./file-workspace/FileWorkspace"));
 
 export default function ArtifactExplorer({
@@ -25,6 +31,8 @@ export default function ArtifactExplorer({
   deferInitialArtifact = false,
   preload = null,
   selectionRequest = null,
+  compact = false,
+  returnTo = null,
 }: ArtifactExplorerProps) {
   const {
     fileTab,
@@ -43,12 +51,24 @@ export default function ArtifactExplorer({
     selectArtifact,
     goBack,
     entry,
+    quote,
   } = useArtifactSelection({
     runId,
     deferInitialArtifact,
     preload,
     selectionRequest,
+    compact,
   });
+  // Whether the text on screen contains the quotation; null until a text
+  // view has looked, and for views that cannot mark it.
+  const [quoteFound, setQuoteFound] = useState<{
+    key: number;
+    found: boolean;
+  } | null>(null);
+  const onQuoteResult = useCallback(
+    (found: boolean) => quote && setQuoteFound({ key: quote.key, found }),
+    [quote],
+  );
   const fileAdapter = useMemo(
     () =>
       artifactFileAdapter(
@@ -71,24 +91,23 @@ export default function ArtifactExplorer({
   if (manifestError) {
     return (
       <div className="h-full overflow-y-auto">
-        <div
+        <Notice
+          tone="error"
           role="alert"
-          className="m-4 rounded-lg border border-danger bg-danger-soft p-3 text-sm text-danger"
+          className="m-4"
+          title="Couldn’t load this review’s saved outputs."
+          action={
+            <Button size="sm" onClick={retryManifest}>
+              Retry
+            </Button>
+          }
         >
-          <p className="font-medium">Could not load this review’s file list.</p>
-          <p className="mt-1 text-xs">{manifestError}</p>
-          <button
-            type="button"
-            onClick={retryManifest}
-            className="mt-2 rounded border border-danger px-2 py-1 text-ui-label hover:bg-danger-soft"
-          >
-            Retry
-          </button>
+          <p>{manifestError}</p>
           <ReportIssueLink />
-        </div>
+        </Notice>
         {fallbackMarkdown && (
           <section aria-label="Saved report text">
-            <p className="mx-4 text-xs text-gray-500">
+            <p className="mx-4 text-xs text-ink-muted">
               Showing the fallback report.
             </p>
             <ReportViewer markdown={fallbackMarkdown} />
@@ -97,47 +116,74 @@ export default function ArtifactExplorer({
       </div>
     );
   }
-  if (!manifest) {
-    return (
-      <div className="flex items-center justify-center h-full text-gray-400">
-        <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 rounded-full" />
-      </div>
-    );
-  }
+  if (!manifest) return <Spinner label="Loading saved outputs…" />;
+  // Back steps through this explorer's own history of figures and pages.
+  const showHistory =
+    !fileTab &&
+    !compact &&
+    !!content &&
+    (content.kind === "image" || content.kind === "pdf");
+  const showFileTabsToggle =
+    !compact &&
+    (!!fileTab || (!!selected && !selected.startsWith(PAGE_SELECTION_PREFIX)));
 
   return (
     <div className="flex h-full min-h-0">
-      <ArtifactTree
-        navigationOpen={navigationOpen}
-        setNavigationOpen={setNavigationOpen}
-        manifest={manifest}
-        artifactsByGroup={artifactsByGroup}
-        selected={selected}
-        selectArtifact={showArtifact}
-      />
+      {!compact && (
+        <ArtifactTree
+          navigationOpen={navigationOpen}
+          setNavigationOpen={setNavigationOpen}
+          manifest={manifest}
+          artifactsByGroup={artifactsByGroup}
+          selected={selected}
+          selectArtifact={showArtifact}
+        />
+      )}
       {/* Viewer */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {selectionNotice && (
-          <p
-            role="status"
-            className="shrink-0 border-b border-line bg-[var(--ui-warning-soft)] px-4 py-2 text-ui-label text-[var(--ui-warning)]"
-          >
-            {selectionNotice}
-          </p>
-        )}
-        {(fileTab ||
-          (selected && !selected.startsWith(PAGE_SELECTION_PREFIX))) && (
-          <div className="file-toolbar">
-            <button
-              onClick={() => setFileTab(fileTab ? null : { path: selected })}
-            >
-              {fileTab ? "Return to file preview" : "Open in file tabs"}
-            </button>
+        {(returnTo || showHistory || showFileTabsToggle) && (
+          <div className="file-toolbar bg-surface">
+            {returnTo && <ReturnToFinding returnTo={returnTo} />}
+            {showHistory && (
+              <>
+                <button
+                  type="button"
+                  onClick={goBack}
+                  disabled={selectionHistory.length === 0}
+                  className="inline-flex items-center gap-1.5 font-medium"
+                >
+                  <Icon name="chevron-left" className="h-3.5 w-3.5" />
+                  Back
+                </button>
+                <span className="min-w-0 truncate text-ui-meta text-ink-muted">
+                  {entry?.label ?? "Figure"}
+                </span>
+              </>
+            )}
+            {showFileTabsToggle && (
+              <button
+                className={showHistory ? "ml-auto" : undefined}
+                onClick={() => setFileTab(fileTab ? null : { path: selected })}
+              >
+                {fileTab ? "Return to file preview" : "Open in tabs"}
+              </button>
+            )}
           </div>
+        )}
+        {selectionNotice && (
+          <Notice tone="warning" role="status" className="mx-4 my-2 shrink-0">
+            {selectionNotice}
+          </Notice>
+        )}
+        {quote && (
+          <QuoteBar
+            quote={quote.quote}
+            found={quoteFound?.key === quote.key ? quoteFound.found : null}
+          />
         )}
         {fileTab && (
           <div className="min-h-0 flex-1">
-            <Suspense fallback={<p>Loading files…</p>}>
+            <Suspense fallback={<Spinner label="Loading files…" />}>
               <FileWorkspace
                 key={runId}
                 adapter={fileAdapter}
@@ -148,29 +194,13 @@ export default function ArtifactExplorer({
           </div>
         )}
         <div className={fileTab ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-          {content && (content.kind === "image" || content.kind === "pdf") && (
-            <div className="file-toolbar bg-surface">
-              <button
-                type="button"
-                onClick={goBack}
-                disabled={selectionHistory.length === 0}
-                className="inline-flex items-center gap-1.5 font-medium"
-              >
-                <Icon name="chevron-left" className="h-3.5 w-3.5" />
-                Back
-              </button>
-              <span className="min-w-0 truncate text-ui-meta text-ink-muted">
-                {entry?.label ?? "Figure"}
-              </span>
-            </div>
-          )}
           <div className="min-h-0 flex-1 overflow-auto">
             {loadError ? (
-              <div className="p-6 text-sm text-gray-500 dark:text-gray-400">
-                Could not read this file: {loadError}
-              </div>
+              <Notice tone="error" className="m-6">
+                Couldn’t read this file. {loadError}
+              </Notice>
             ) : !selected ? (
-              <div className="flex h-full items-center justify-center p-8 text-center text-sm text-gray-500 dark:text-gray-400">
+              <div className="flex h-full items-center justify-center p-8 text-center text-sm text-ink-muted">
                 Select a file to preview it.
               </div>
             ) : content ? (
@@ -186,12 +216,12 @@ export default function ArtifactExplorer({
                   artifacts={manifest.artifacts}
                   pageArtifacts={manifest.page_artifacts}
                   onSelectArtifact={showArtifact}
+                  highlightQuote={quote}
+                  onQuoteResult={onQuoteResult}
                 />
               </RunMarkdown>
             ) : (
-              <div className="flex items-center justify-center h-full text-gray-400">
-                <div className="animate-spin w-5 h-5 border-2 border-gray-300 border-t-gray-600 rounded-full" />
-              </div>
+              <Spinner label={`Loading ${entry?.label ?? "file"}…`} />
             )}
           </div>
         </div>

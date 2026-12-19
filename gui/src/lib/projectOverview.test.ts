@@ -318,6 +318,95 @@ describe("state of the draft", () => {
     expect(findings?.attention).toBe(true);
   });
 
+  // The shape sync_project_issue_ledger returns with `overview: true`.
+  const overviewRow = (
+    title: string,
+    status: ProjectIssue["status"],
+    keys: string[],
+    decided = "",
+  ) => ({
+    planned: status === "regressed" || Boolean(decided),
+    title,
+    status,
+    severity: "low",
+    occurrence_keys: keys,
+    ...(decided ? { decision_updated: decided } : {}),
+    has_note: false,
+  });
+
+  it("counts a finding kept in two lists once", () => {
+    const block = draftBlock(
+      withManuscript(),
+      signals({
+        ledgers: [
+          {
+            project_id: "folder",
+            warnings: [],
+            issues: [overviewRow("Issue a", "open", ["k1"], "2026-09-01")],
+          },
+          {
+            project_id: "paper",
+            warnings: [],
+            issues: [
+              overviewRow("Issue a", "open", ["k1", "k2"], "2026-09-01"),
+              overviewRow("Issue b", "open", ["k3"], "2026-09-01"),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(row(block, "findings")?.text).toBe("2 review findings outstanding");
+  });
+
+  it("counts a shared finding with its most recent decision, as the Revision list shows it", () => {
+    const block = draftBlock(
+      withManuscript(),
+      signals({
+        ledgers: [
+          {
+            project_id: "folder",
+            warnings: [],
+            issues: [overviewRow("Issue a", "open", ["k1"], "2026-09-01")],
+          },
+          {
+            project_id: "paper",
+            warnings: [],
+            issues: [
+              overviewRow("Issue a", "addressed", ["k1"], "2026-09-10"),
+              overviewRow("Issue b", "open", ["k2"], "2026-09-01"),
+            ],
+          },
+        ],
+      }),
+    );
+    const findings = row(block, "findings");
+    expect(findings?.text).toBe("1 review finding outstanding");
+    expect(findings?.detail).toContain("1 addressed");
+    expect(findings?.detail).toContain("most pressing: Issue b");
+  });
+
+  it("names only a finding on the revision list as most pressing", () => {
+    const block = draftBlock(
+      withManuscript(),
+      signals({
+        ledgers: [
+          {
+            project_id: "list",
+            warnings: [],
+            issues: [
+              { ...issue("new", "open", "high"), planned: false },
+              { ...issue("chosen", "open", "low"), planned: true },
+            ],
+          },
+        ],
+      }),
+    );
+    const findings = row(block, "findings");
+    expect(findings?.text).toBe("1 review finding outstanding");
+    expect(findings?.detail).toContain("most pressing: Issue chosen");
+    expect(findings?.detail).not.toContain("Issue new");
+  });
+
   it("offers the assistant a failed build with its diagnostics", () => {
     const block = draftBlock(
       withManuscript(),
@@ -560,7 +649,7 @@ describe("finished reviews", () => {
     expect(rows("done")[0].attention).toBe(false);
     expect(rows("degraded")[0]).toMatchObject({
       attention: false,
-      detail: "Paper review · done",
+      detail: "Paper review · Finished",
     });
     expect(rows("partial")[0].attention).toBe(true);
   });

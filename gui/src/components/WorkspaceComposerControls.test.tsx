@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import WorkspaceComposerControls, {
   claudeUsageLine,
@@ -33,11 +34,25 @@ const models: WorkspaceModel[] = [
 ];
 const open = () =>
   fireEvent.click(screen.getByRole("button", { name: /^Model and thinking/ }));
+const access = (
+  over: Partial<
+    ComponentProps<typeof WorkspaceComposerControls>["access"]
+  > = {},
+) => ({
+  assistant: "ChatGPT",
+  approvals: true,
+  approvalMode: "ask" as const,
+  savedMode: null,
+  inProject: true,
+  scope: "conversation",
+  onAccessChange: vi.fn(),
+  ...over,
+});
 
 it.each(["codex", "claude"] as const)(
-  "offers Auto approval for %s",
+  "offers automatic review for %s in the combined menu",
   (runtime) => {
-    const change = vi.fn();
+    const onAccessChange = vi.fn();
     const view = render(
       <WorkspaceComposerControls
         layout="combined"
@@ -47,16 +62,13 @@ it.each(["codex", "claude"] as const)(
         disabled={false}
         onChange={vi.fn()}
         runtime={runtime}
-        approvalMode="ask"
-        onApprovalModeChange={change}
+        access={access({ onAccessChange })}
       />,
     );
     open();
-    const approvals = within(
-      screen.getByRole("radiogroup", { name: "Tool approvals" }),
-    );
-    fireEvent.click(approvals.getByRole("radio", { name: "Auto" }));
-    expect(change).toHaveBeenCalledWith("auto");
+    const levels = within(screen.getByRole("listbox", { name: "Access" }));
+    fireEvent.click(levels.getByRole("option", { name: /^Automatic review/ }));
+    expect(onAccessChange).toHaveBeenCalledWith("review");
     view.rerender(
       <WorkspaceComposerControls
         layout="combined"
@@ -66,13 +78,15 @@ it.each(["codex", "claude"] as const)(
         disabled={false}
         onChange={vi.fn()}
         runtime="openai-api"
-        approvalMode="auto"
-        onApprovalModeChange={change}
+        access={access({ approvals: false, onAccessChange })}
       />,
     );
+    // API connections never prompt, so they only choose reading or editing.
     expect(
-      screen.queryByRole("radiogroup", { name: "Tool approvals" }),
-    ).toBeNull();
+      within(screen.getByRole("listbox", { name: "Access" }))
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("data-label")),
+    ).toEqual(["Read only", "Work freely"]);
   },
 );
 
@@ -266,11 +280,9 @@ it("offers Claude subscription mode and hides ChatGPT account information", asyn
   );
   open();
   expect(
-    screen.getByRole("combobox", { name: "Conversation provider" }),
+    screen.getByRole("combobox", { name: "Connection" }),
   ).toHaveTextContent("Claude Code");
-  fireEvent.click(
-    screen.getByRole("combobox", { name: "Conversation provider" }),
-  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Connection" }));
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("option", { name: "ChatGPT" }));
   expect(change).toHaveBeenCalledWith("codex");
@@ -437,9 +449,7 @@ it("offers API and custom connections with an editable model ID", () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: /Model and thinking/ }));
-  fireEvent.click(
-    screen.getByRole("combobox", { name: "Conversation provider" }),
-  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Connection" }));
   for (const name of [
     "OpenAI API",
     "Anthropic API",
@@ -559,9 +569,9 @@ it("closes only the thinking menu on Escape and restores its focus", () => {
 });
 
 describe("separate selectors", () => {
-  it("offers model, thinking and approvals as their own selectors by default", () => {
+  it("holds thinking inside the model selector and access in its own", () => {
     const change = vi.fn();
-    const approval = vi.fn();
+    const onAccessChange = vi.fn();
     const view = render(
       <WorkspaceComposerControls
         models={models}
@@ -569,25 +579,22 @@ describe("separate selectors", () => {
         effort=""
         disabled={false}
         onChange={change}
-        approvalMode="ask"
-        onApprovalModeChange={approval}
+        access={access({ onAccessChange })}
       />,
     );
     expect(
       screen.queryByRole("button", { name: /^Model and thinking/ }),
     ).toBeNull();
+    expect(screen.queryByRole("button", { name: /thinking$/ })).toBeNull();
     const model = screen.getByRole("button", { name: "Model: ChatGPT · Auto" });
     fireEvent.click(model);
-    const dialog = screen.getByRole("dialog", { name: "Model" });
-    expect(within(dialog).queryByText("Tool approvals")).toBeNull();
+    const dialog = screen.getByRole("dialog", { name: "Model and thinking" });
+    expect(within(dialog).queryByText("Access")).toBeNull();
     expect(
-      within(dialog).queryByRole("combobox", { name: "Thinking" }),
-    ).toBeNull();
+      within(dialog).getByRole("combobox", { name: "Thinking" }),
+    ).toBeDisabled();
     fireEvent.click(screen.getByRole("option", { name: /Example/ }));
     expect(change).toHaveBeenLastCalledWith("example", "");
-    // A choice closes the menu and hands focus back to its selector.
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(model).toHaveFocus();
 
     view.rerender(
       <WorkspaceComposerControls
@@ -596,98 +603,137 @@ describe("separate selectors", () => {
         effort=""
         disabled={false}
         onChange={change}
-        approvalMode="ask"
-        onApprovalModeChange={approval}
+        access={access({ onAccessChange })}
       />,
     );
-    const thinking = screen.getByRole("button", { name: "Medium thinking" });
+    // The chip names the model and its thinking together.
+    expect(
+      screen.getByRole("button", { name: "Model: Example · Medium" }),
+    ).toBeInTheDocument();
+    const thinking = screen.getByRole("combobox", { name: "Thinking" });
+    expect(thinking).toHaveTextContent("Default · Medium");
     fireEvent.click(thinking);
-    const levels = screen.getByRole("listbox", { name: "Thinking" });
+    fireEvent.click(screen.getByRole("option", { name: /^High/ }));
+    expect(change).toHaveBeenLastCalledWith("example", "high");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+    const chip = screen.getByRole("button", {
+      name: "Access: Ask before changes",
+    });
+    fireEvent.click(chip);
+    const levels = screen.getByRole("listbox", { name: "Access" });
     expect(
       within(levels)
         .getAllByRole("option")
         .map((option) => option.getAttribute("data-label")),
-    ).toEqual(["Default · Medium", "Medium", "High"]);
-    expect(within(levels).getByText("Balanced speed and depth")).toBeVisible();
+    ).toEqual([
+      "Read only",
+      "Ask before changes",
+      "Automatic review",
+      "Work freely",
+    ]);
     expect(
-      within(screen.getByRole("dialog", { name: "Thinking" })).getByText(
-        "Example",
-      ),
-    ).toBeInTheDocument();
-    fireEvent.click(within(levels).getByRole("option", { name: /^High/ }));
-    expect(change).toHaveBeenLastCalledWith("example", "high");
-    expect(thinking).toHaveFocus();
-
-    const approvals = screen.getByRole("button", {
-      name: "Tool approvals: Ask first",
-    });
-    fireEvent.click(approvals);
-    const modes = screen.getByRole("listbox", { name: "Tool approvals" });
-    expect(
-      within(modes).getByText(
-        "Runs allowed commands in the sandbox without approval prompts.",
+      within(levels).getByText(
+        "Edits files and runs allowed commands without asking.",
       ),
     ).toBeVisible();
     fireEvent.click(
-      within(modes).getByRole("option", { name: /Sandbox only/ }),
+      within(levels).getByRole("option", { name: /Work freely/ }),
     );
-    expect(approval).toHaveBeenCalledWith("sandbox");
-    expect(approvals).toHaveFocus();
+    expect(onAccessChange).toHaveBeenCalledWith("free");
+    expect(chip).toHaveFocus();
   });
 
-  it("explains why thinking cannot be set while the model is automatic", () => {
-    const change = vi.fn();
+  it("names the level a saved access mode sets and offers the project's again", () => {
+    const onAccessChange = vi.fn();
     render(
       <WorkspaceComposerControls
         models={models}
         model=""
         effort=""
         disabled={false}
-        onChange={change}
+        onChange={vi.fn()}
+        runtime="claude"
+        access={access({
+          assistant: "Claude",
+          approvalMode: "sandbox",
+          savedMode: "inspect",
+          onAccessChange,
+        })}
       />,
     );
-    const thinking = screen.getByRole("button", { name: "Default thinking" });
-    expect(thinking).toHaveAttribute(
-      "title",
-      "Uses your connection's default. Choose a model to set a level.",
+    fireEvent.click(screen.getByRole("button", { name: "Access: Read only" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the project’s access" }),
     );
-    fireEvent.click(thinking);
-    expect(
-      within(screen.getByRole("listbox", { name: "Thinking" })).getAllByRole(
-        "option",
-      ),
-    ).toHaveLength(1);
-    expect(screen.getByRole("dialog", { name: "Thinking" })).toHaveTextContent(
-      "Choose a model to set a level.",
-    );
-    fireEvent.click(screen.getByRole("option", { name: "Default" }));
-    expect(change).not.toHaveBeenCalled();
+    expect(onAccessChange).toHaveBeenCalledWith("inherit");
   });
 
-  it("flags a saved level the model no longer offers and lets Default clear it", () => {
-    const change = vi.fn();
+  it("reads an inherited access mode only when the menu opens", async () => {
+    const loadInheritedMode = vi.fn().mockResolvedValue("inspect");
+    render(
+      <WorkspaceComposerControls
+        models={models}
+        model=""
+        effort=""
+        disabled={false}
+        onChange={vi.fn()}
+        access={access({ loadInheritedMode })}
+      />,
+    );
+    const chip = screen.getByRole("button", {
+      name: "Access: Ask before changes",
+    });
+    expect(loadInheritedMode).not.toHaveBeenCalled();
+    fireEvent.click(chip);
+    expect(
+      await screen.findByRole("button", { name: "Access: Read only" }),
+    ).toBe(chip);
+    expect(loadInheritedMode).toHaveBeenCalledOnce();
+    expect(screen.getByRole("option", { name: /^Read only/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("explains why thinking cannot be set while the model is automatic", () => {
+    render(
+      <WorkspaceComposerControls
+        models={models}
+        model=""
+        effort=""
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(
+      screen.getByRole("dialog", { name: "Model and thinking" }),
+    ).toHaveTextContent("Choose a model to set a level.");
+    expect(screen.getByRole("combobox", { name: "Thinking" })).toBeDisabled();
+  });
+
+  it("flags a saved level the model no longer offers", () => {
     render(
       <WorkspaceComposerControls
         models={models}
         model="example"
         effort="ultra"
         disabled={false}
-        onChange={change}
+        onChange={vi.fn()}
       />,
     );
-    const thinking = screen.getByRole("button", { name: "Ultra thinking" });
-    expect(thinking).toHaveAttribute("data-warning", "true");
-    fireEvent.click(thinking);
+    const chip = screen.getByRole("button", { name: "Model: Example · Ultra" });
+    expect(chip).toHaveAttribute("data-warning", "true");
+    fireEvent.click(chip);
     expect(
-      screen.getByRole("option", { name: "Ultra · unavailable" }),
-    ).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("option", { name: "Default · Medium" }));
-    expect(change).toHaveBeenCalledWith("example", "");
+      screen.getByRole("combobox", { name: "Thinking" }),
+    ).toHaveTextContent("Ultra · unavailable");
   });
 
   it("locks every selector's choices while the assistant works", () => {
     const change = vi.fn();
-    const approval = vi.fn();
+    const onAccessChange = vi.fn();
     render(
       <WorkspaceComposerControls
         models={models}
@@ -696,31 +742,35 @@ describe("separate selectors", () => {
         disabled
         onChange={change}
         runtime="claude"
-        approvalMode="sandbox"
-        onApprovalModeChange={approval}
+        access={access({
+          assistant: "Claude",
+          approvalMode: "sandbox",
+          onAccessChange,
+        })}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("option", { name: /Automatic/ }));
-    expect(screen.getByRole("dialog", { name: "Model" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /thinking$/ }));
+    expect(
+      screen.getByRole("dialog", { name: "Model and thinking" }),
+    ).toBeVisible();
     expect(screen.getByRole("note")).toHaveTextContent(
       "Wait for the response to finish before changing these settings.",
     );
-    fireEvent.click(screen.getByRole("option", { name: /^High/ }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     fireEvent.click(
-      screen.getByRole("button", { name: "Tool approvals: Sandbox only" }),
+      screen.getByRole("button", { name: "Access: Work freely" }),
     );
-    expect(screen.getByRole("option", { name: /^Ask/ })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: /^Read only/ })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
-    fireEvent.click(screen.getByRole("option", { name: /^Ask/ }));
+    fireEvent.click(screen.getByRole("option", { name: /^Read only/ }));
     expect(change).not.toHaveBeenCalled();
-    expect(approval).not.toHaveBeenCalled();
+    expect(onAccessChange).not.toHaveBeenCalled();
   });
 
-  it("clears saved approvals from the approvals selector and hides it for API connections", async () => {
+  it("clears saved approvals from Access and keeps reading and editing for API connections", async () => {
     const clear = vi.fn().mockResolvedValue(undefined);
     const view = render(
       <WorkspaceComposerControls
@@ -730,16 +780,14 @@ describe("separate selectors", () => {
         disabled={false}
         onChange={vi.fn()}
         runtime="claude"
-        approvalMode="ask"
-        onApprovalModeChange={vi.fn()}
-        onClearApprovals={clear}
+        access={access({ assistant: "Claude", onClearApprovals: clear })}
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Tool approvals: Ask first" }),
+      screen.getByRole("button", { name: "Access: Ask before changes" }),
     );
     expect(
-      screen.getByText("Asks before running a sandboxed shell command."),
+      screen.getByText("Asks before editing files or running commands."),
     ).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Clear saved approvals" }),
@@ -756,13 +804,12 @@ describe("separate selectors", () => {
         disabled={false}
         onChange={vi.fn()}
         runtime="anthropic-api"
-        approvalMode="ask"
-        onApprovalModeChange={vi.fn()}
+        access={access({ assistant: "Claude", approvals: false })}
       />,
     );
     expect(
-      screen.queryByRole("button", { name: /^Tool approvals/ }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "Access: Work freely" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Model: Anthropic API · Auto" }),
     ).toBeInTheDocument();
@@ -779,9 +826,10 @@ describe("separate selectors", () => {
         onChange={vi.fn()}
         runtime="claude"
         loadClaudeUsage={usage}
+        access={access({ assistant: "Claude" })}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /thinking$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Access:/ }));
     expect(usage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     await screen.findByText(/Usage will appear after Claude’s next reply/);

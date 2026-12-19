@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { choose } from "./selectTesting";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import Builder from "./Builder";
-import { describeCondition, describeStep } from "./language";
+import { describeCondition, describeStep, STEP_KIND_LABELS } from "./language";
 import { modelFromCondition, modelToCondition } from "./ConditionEditor";
 import { template } from "../../lib/taskTemplates";
 import { type Chain, type Step } from "../../lib/taskTypes";
@@ -32,7 +33,19 @@ beforeEach(() => {
         case "task_prepare": {
           const request = args.request as { chain: Chain };
           prepared = request.chain;
-          return { id: "run", chain: request.chain };
+          return {
+            id: "run",
+            chain: request.chain,
+            inputs: {},
+            dueAt: null,
+            scope: {
+              sessionId: "session",
+              workspaceId: null,
+              runtimeRoot: null,
+              profiles: {},
+              checks: {},
+            },
+          };
         }
         default:
           throw new Error(`Unexpected command ${command}`);
@@ -77,55 +90,51 @@ it("composes the draft→review→revise loop from an empty outline and prepares
   render(
     <Builder
       initialSessionId="session"
-      onPrepared={() => {}}
+      onStarted={() => {}}
       onClose={() => {}}
     />,
   );
-  await screen.findByRole("button", { name: "Start empty" });
-  await user.click(screen.getByRole("button", { name: "Start empty" }));
+  await screen.findByRole("button", { name: "Custom steps" });
+  await user.click(screen.getByRole("button", { name: "Custom steps" }));
 
   const outline = () => screen.getByRole("list", { name: "Automation steps" });
-  const add = (kind: string, listName = "Automation steps") => {
+  const add = async (kind: Step["kind"], listName = "Automation steps") => {
     const list = screen.getByRole("list", { name: listName });
-    fireEvent.change(
+    await choose(
       within(list).getByRole("combobox", { name: `Add to ${listName}` }),
-      {
-        target: { value: kind },
-      },
+      STEP_KIND_LABELS[kind],
     );
   };
 
-  add("workspace");
+  await add("workspace");
   await screen.findByRole("textbox", { name: "Prompt" });
   fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), {
     target: { value: "Draft a paper about minimum wage spillovers." },
   });
-  add("snapshot");
+  await add("snapshot");
   // The new snapshot editor is open; point it at the assistant reply.
   const saveThis = screen.getByRole("combobox", {
     name: /Save this for Save a version/,
   });
-  fireEvent.change(saveThis, {
-    target: { value: "output:workspace1:/answer" },
-  });
-  add("repeat");
-  add("review", "Steps inside Repeat until…");
+  await choose(saveThis, "Ask the assistant — assistant reply text");
+  await add("repeat");
+  await add("review", "Steps inside Repeat until…");
   const reviewList = screen.getByRole("list", {
     name: "Steps inside Repeat until…",
   });
-  fireEvent.change(
+  await choose(
     within(reviewList).getByRole("combobox", {
       name: /Review design/,
     }),
-    { target: { value: "auto" } },
+    "Automatic Paper Review",
   );
-  add("deliver");
+  await add("deliver");
 
   expect(within(outline()).getAllByRole("listitem").length).toBeGreaterThan(4);
   // No internal kind ids leak into the outline copy.
   expect(outline().textContent).not.toMatch(/\bworkspace\b|\bsnapshot\b/);
 
-  await user.click(screen.getByRole("button", { name: /Preview automation/ }));
+  await user.click(screen.getByRole("button", { name: /Review automation/ }));
   expect(prepared).not.toBeNull();
   const kinds = prepared!.steps.map((step) => step.kind);
   expect(kinds).toEqual(["workspace", "snapshot", "repeat", "deliver"]);
@@ -148,20 +157,19 @@ it("keeps the review template editable and validates the edited chain", async ()
   render(
     <Builder
       initialSessionId="session"
-      onPrepared={() => {}}
+      onStarted={() => {}}
       onClose={() => {}}
     />,
   );
-  await screen.findByRole("combobox", { name: /Review design/ });
+  await screen.findByText("Automatic Paper Review");
   fireEvent.change(screen.getByLabelText(/Idea or instructions/), {
     target: { value: "Minimum wage employment effects" },
   });
   // Structural edit: remove the final deliver step; the chain stays valid.
-  await user.click(screen.getByRole("tab", { name: "Steps & limits" }));
   await user.click(
     screen.getByRole("button", { name: /Remove Return the reviewed paper/ }),
   );
-  await user.click(screen.getByRole("button", { name: /Preview automation/ }));
+  await user.click(screen.getByRole("button", { name: /Review automation/ }));
   expect(prepared).not.toBeNull();
   expect(prepared!.steps.some((step) => step.kind === "deliver")).toBe(false);
   expect(prepared!.steps.some((step) => step.kind === "repeat")).toBe(true);

@@ -19,31 +19,31 @@
 .split-view-toolbar[hidden] {
   display: none;
 }
-.split-view-toolbar label {
+.split-view-field {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: var(--ui-space-1-5);
 }
-.split-view-toolbar button {
+.split-view-toolbar > button {
   min-height: var(--ui-control-height-sm);
   border: 1px solid var(--ui-border-strong);
   border-radius: var(--ui-radius-sm);
   padding: var(--ui-space-1) var(--ui-space-2);
 }
-.split-view-toolbar button[aria-pressed="true"] {
+.split-view-toolbar > button[aria-pressed="true"] {
   background: var(--ui-sunken);
 }
 .split-view-body {
   display: flex;
   flex: 1;
-  gap: 0.75rem;
+  gap: var(--ui-space-3);
   min-width: 0;
   min-height: 0;
-  padding: 0 0.25rem;
+  padding: 0 var(--ui-space-1);
 }
 .split-view-vertical {
   flex-direction: column;
-  padding: 0.25rem 0;
+  padding: var(--ui-space-1) 0;
 }
 .split-view-pane {
   position: relative;

@@ -2,9 +2,18 @@ import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import useModalDialog from "../../hooks/useModalDialog";
-import WorkspaceIcon from "../WorkspaceIcon";
+import IconButton from "../../ui/IconButton";
+import Notice from "../../ui/Notice";
+import { Icon } from "../../ui/icons";
+import "./OverviewDialog.css";
 
-/** Keep local drafts when a context panel closes; hidden panels never trap focus. */
+/**
+ * An Overview context panel. It draws the shared ui/Dialog frame (the
+ * .ui-dialog-* classes on the dialog layer) but, unlike ui/Dialog, stays in
+ * the page while closed so local drafts survive; a closed panel is hidden and
+ * never traps focus. Inside the project tutorial the panel is a plain group,
+ * because the tutorial owns focus and background isolation.
+ */
 export default function OverviewDialog({
   title,
   open,
@@ -41,45 +50,43 @@ export default function OverviewDialog({
   const modal = open && !embeddedDialogs;
   const content = (
     <div
-      ref={dialog}
       hidden={!open}
-      role={embeddedDialogs ? "group" : open ? "dialog" : undefined}
-      aria-modal={modal ? true : undefined}
-      aria-labelledby={heading}
-      tabIndex={-1}
-      className="overview-dialog-backdrop"
+      role="presentation"
+      className={`ui-dialog-backdrop ${open ? "" : "hidden"}`}
     >
-      <div className="overview-dialog ui-overlay-frame">
-        <header className="overview-dialog-heading">
-          <h2 id={heading}>{title}</h2>
-          <button
-            type="button"
-            className="ui-button"
-            aria-label="Close panel"
-            onClick={onClose}
-          >
-            <WorkspaceIcon name="close" />
-          </button>
+      <div
+        ref={dialog}
+        role={embeddedDialogs ? "group" : open ? "dialog" : undefined}
+        aria-modal={modal ? true : undefined}
+        aria-labelledby={heading}
+        tabIndex={-1}
+        className="ui-overlay-frame ui-dialog ui-dialog--lg overview-dialog animate-ui-pop"
+      >
+        <header className="ui-dialog-header ui-dialog-header--closable">
+          <h2 id={heading} className="ui-dialog-title">
+            {title}
+          </h2>
         </header>
         {error && (
-          <div role="alert" className="overview-dialog-error">
-            <span>{error}</span>
-            {onDismissError && (
-              <button
-                type="button"
-                className="ui-button"
-                onClick={onDismissError}
-              >
-                Dismiss
-              </button>
-            )}
+          <div className="shrink-0 px-4 pt-3">
+            <Notice tone="error" role="alert" onDismiss={onDismissError}>
+              {error}
+            </Notice>
           </div>
         )}
-        <div className="overview-dialog-body">
+        <div className="ui-dialog-body overview-dialog-body">
           <fieldset disabled={busy} aria-busy={busy} className="min-w-0">
             {children}
           </fieldset>
         </div>
+        <IconButton
+          label="Close panel"
+          tooltip={null}
+          onClick={onClose}
+          className="ui-dialog-close"
+        >
+          <Icon name="close" className="h-4 w-4" />
+        </IconButton>
       </div>
     </div>
   );

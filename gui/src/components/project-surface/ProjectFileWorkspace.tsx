@@ -4,7 +4,7 @@ import type {
   ConversationSnapshot,
   SessionSnapshot,
 } from "../../lib/workbench/sessionTypes";
-import { Sheet } from "../../ui";
+import { Sheet, Spinner } from "../../ui";
 import ScriptWorkbench from "./ScriptWorkbench";
 import ProjectRunDock from "./ProjectRunDock";
 
@@ -57,7 +57,7 @@ export default function ProjectFileWorkspace({
         showProfile={!!output}
       >
         <div className="min-h-0 flex-1">
-          <Suspense fallback={<p>Loading files…</p>}>
+          <Suspense fallback={<Spinner label="Loading files…" />}>
             <ProjectFiles
               {...files}
               root={workspace?.root}
@@ -84,7 +84,7 @@ export default function ProjectFileWorkspace({
         title={`Run configuration · ${setup?.path ?? ""}`}
         width={520}
       >
-        <Suspense fallback={<p>Loading run configuration…</p>}>
+        <Suspense fallback={<Spinner label="Loading run configuration…" />}>
           <ResearchPanel
             embedded
             workspace={workspace}

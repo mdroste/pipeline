@@ -86,18 +86,36 @@ fn sort_json(value: &mut Value) {
     }
 }
 /// A stable per-store namespace so two machines never share an ID namespace.
+///
+/// The first writer wins: creation is serialized in this process and the file
+/// is published whole by an atomic rename, so a crash or a concurrent first use
+/// never leaves a partial ID that would later change the namespace. Only a file
+/// that does not hold a valid ID is replaced.
 pub fn instance_id(store: &Store) -> WorkbenchResult<String> {
+    static CREATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let path = store.root_path().join("instance.id");
-    if let Ok(existing) = fs::read_to_string(&path) {
+    let read = || {
+        let existing = fs::read_to_string(&path).ok()?;
         let trimmed = existing.trim();
-        if trimmed.len() == 32 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(trimmed.to_string());
-        }
+        (trimmed.len() == 32 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| trimmed.to_string())
+    };
+    if let Some(id) = read() {
+        return Ok(id);
+    }
+    let _creating = CREATING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(id) = read() {
+        return Ok(id);
     }
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(err)?;
     let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    fs::write(&path, &id).map_err(err)?;
+    let mut file = tempfile::NamedTempFile::new_in(store.root_path()).map_err(err)?;
+    std::io::Write::write_all(&mut file, id.as_bytes()).map_err(err)?;
+    crate::safety::sync_file(file.as_file()).map_err(err)?;
+    crate::safety::persist_file(file, &path).map_err(|e| err(e.error))?;
     Ok(id)
 }
 fn validate_path(path: &str, extension: &str) -> WorkbenchResult<PathBuf> {

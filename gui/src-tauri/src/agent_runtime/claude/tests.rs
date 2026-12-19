@@ -71,6 +71,9 @@ fn strips_alternative_credentials_and_disables_settings_helpers() {
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CONFIG_DIR",
         "CLAUDE_CODE_SIMPLE",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "CODEX_ACCESS_TOKEN",
     ] {
         cmd.env(key, "must-not-reach-child");
     }
@@ -80,6 +83,15 @@ fn strips_alternative_credentials_and_disables_settings_helpers() {
         .filter(|(k, _)| k.to_string_lossy().starts_with("ANTHROPIC_")
             || k.to_string_lossy().starts_with("CLAUDE_"))
         .all(|(_, v)| v.is_none()));
+    // Other providers' keys never reach Claude Code or its Bash either.
+    for key in crate::agent_runtime::process::SECRET_ENVIRONMENT_KEYS {
+        assert!(cmd
+            .get_envs()
+            .all(|(k, v)| k.to_string_lossy() != *key || v.is_none()));
+    }
+    assert!(cmd
+        .get_envs()
+        .any(|(k, v)| k == "OPENAI_API_KEY" && v.is_none()));
     let args = sandbox_auth_args(AuthMode::Subscription, None, &["-p".into()]);
     assert_eq!(args[1], "");
     let settings: Value = serde_json::from_str(&args[3]).unwrap();

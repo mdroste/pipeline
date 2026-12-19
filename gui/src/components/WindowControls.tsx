@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import Tooltip from "../ui/Tooltip";
 
 // The Windows caption buttons, drawn by the app because the window is
 // undecorated. Close goes through the same close-requested path as a native
@@ -7,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 // Sits above dialogs, as native caption buttons would.
 
 const BUTTON_CLASS =
-  "inline-flex h-8 w-[46px] items-center justify-center text-ink-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ui-focus)]";
+  "inline-flex h-8 w-[46px] items-center justify-center text-ink-muted transition-colors focus-visible:-outline-offset-2";
 const NEUTRAL_HOVER =
   "hover:bg-black/5 active:bg-black/10 dark:hover:bg-white/10 dark:active:bg-white/15";
 const CLOSE_HOVER =
@@ -41,19 +42,20 @@ function CaptionButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={`${BUTTON_CLASS} ${className}`}
-      onClick={() => {
-        onClick().catch((error) =>
-          console.warn(`Unable to ${label.toLowerCase()} window:`, error),
-        );
-      }}
-    >
-      {children}
-    </button>
+    <Tooltip label={label} side="bottom">
+      <button
+        type="button"
+        aria-label={label}
+        className={`${BUTTON_CLASS} ${className}`}
+        onClick={() => {
+          onClick().catch((error) =>
+            console.warn(`Unable to ${label.toLowerCase()} window:`, error),
+          );
+        }}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -93,7 +95,7 @@ export default function WindowControls() {
       role="group"
       aria-label="Window controls"
       data-window-chrome
-      className="fixed right-0 top-0 z-[130] flex"
+      className="fixed right-0 top-0 z-ui-window flex"
     >
       <CaptionButton
         label="Minimize"

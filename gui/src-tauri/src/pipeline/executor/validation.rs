@@ -162,7 +162,7 @@ pub(super) fn handle_exhaustion(
     prior: &[StepOutput],
     failure: StepCallFailure,
 ) -> Result<StepCallResult, String> {
-    let (Some(schema), Some(expected)) = (schema, expected) else {
+    let Some(schema) = schema else {
         return Err(failure.error);
     };
     if !crate::pipeline::api_common::is_validation(Some(schema))
@@ -172,6 +172,40 @@ pub(super) fn handle_exhaustion(
     {
         return Err(failure.error);
     }
+    if crate::findings::paper::is_consolidation(schema) {
+        let mut rows = Vec::new();
+        for output in prior.iter().filter(|o| !o.skipped) {
+            let doc: Value = serde_json::from_str(&output.raw_text).map_err(|e| e.to_string())?;
+            for (index, comment) in doc["findings"]
+                .as_array()
+                .ok_or("Missing input comments")?
+                .iter()
+                .enumerate()
+            {
+                let id = crate::findings::paper::comment_id(&output.step_id, index);
+                rows.push(
+                    json!({"comment_id":id, "disposition":"deferred", "finding_ids":[],
+                    "reason":manual_check_reason(comment,&id)}),
+                );
+            }
+        }
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "The checker reached its tool limit. {} comments need manual review.",
+                rows.len()
+            ),
+        );
+        let product = json!({"schema_version":crate::findings::FINDING_SCHEMA_VERSION,"findings":[],"comment_dispositions":rows});
+        let text = crate::pipeline::structured::canonicalize(schema, &product.to_string())?;
+        return Ok(StepCallResult {
+            text,
+            ..failure.spent
+        });
+    }
+    let Some(expected) = expected else {
+        return Err(failure.error);
+    };
     let source = schema[PRESERVE_FINDINGS_KEY].as_str().unwrap_or_default();
     let original = prior
         .iter()
@@ -179,23 +213,23 @@ pub(super) fn handle_exhaustion(
         .find(|o| !o.skipped && super::schedule::base_id(&o.step_id) == source)
         .and_then(|o| serde_json::from_str::<Value>(&o.raw_text).ok());
     let mut product = empty_product(schema);
-    product["validation_dispositions"] = Value::Array(expected.iter().enumerate().map(|(index,item)| {
-        let finding = original.as_ref().map(|doc| &doc["findings"][index])
-            .filter(|f| f["id"] == item.id).unwrap_or(&Value::Null);
-        let title: String = finding["title"].as_str().unwrap_or(&item.id).chars().take(250).collect();
-        let pages = finding["evidence"].as_array().into_iter().flatten()
-            .filter_map(|e| e["page"].as_u64()).collect::<std::collections::BTreeSet<_>>()
-            .into_iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        let location = match pages.as_slice() {
-            [] => "the cited evidence".into(),
-            [page] => format!("page {page}"),
-            _ => format!("pages {}",pages.join(", ")),
-        };
-        json!({
-            "finding_id": item.id, "disposition":"deferred_manual_review",
-            "reason":format!("Check “{title}” against {location}. The validator reached its tool limit before returning a decision.")
-        })
-    }).collect());
+    product["validation_dispositions"] = Value::Array(
+        expected
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let finding = original
+                    .as_ref()
+                    .map(|doc| &doc["findings"][index])
+                    .filter(|f| f["id"] == item.id)
+                    .unwrap_or(&Value::Null);
+                json!({
+                    "finding_id": item.id, "disposition":"deferred_manual_review",
+                    "reason":manual_check_reason(finding,&item.id)
+                })
+            })
+            .collect(),
+    );
     let text = validate_preserved_output(schema, expected, &product.to_string())?;
     crate::pipeline::logging::emit(
         app,
@@ -208,6 +242,30 @@ pub(super) fn handle_exhaustion(
         text,
         ..failure.spent
     })
+}
+
+fn manual_check_reason(finding: &Value, id: &str) -> String {
+    let title: String = finding["title"]
+        .as_str()
+        .unwrap_or(id)
+        .chars()
+        .take(250)
+        .collect();
+    let pages = finding["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["page"].as_u64())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>();
+    let location = match pages.as_slice() {
+        [] => "the cited evidence".into(),
+        [page] => format!("page {page}"),
+        _ => format!("pages {}", pages.join(", ")),
+    };
+    format!("Check “{title}” against {location}. The validator reached its tool limit before returning a decision.")
 }
 
 #[cfg(test)]

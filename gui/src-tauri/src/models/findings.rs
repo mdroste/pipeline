@@ -109,6 +109,8 @@ pub struct FindingSet {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PaperReviewIndex {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub priorities: Vec<String>,
     pub topics: Vec<PaperTopic>,
     /// None if an incomplete run cannot reconstruct its input decisions.
     pub comments: Option<Vec<ReviewerComment>>,

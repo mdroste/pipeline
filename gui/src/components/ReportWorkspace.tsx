@@ -1,4 +1,7 @@
-import { Icon } from "../ui/icons";
+// One saved Review: a header with its location, status, revisions and export,
+// then Report, Findings, Sources, Details and the activity log as tabs. Findings
+// is present whenever the review produced a structured list, even an empty
+// one, so "no findings" never looks like "findings missing".
 import ReportNotices from "./report-workspace/ReportNotices";
 import {
   reportTitle,
@@ -13,6 +16,8 @@ import ProvenancePanel from "./report-workspace/ProvenancePanel";
 import LocalSources, { hasPageHeadings } from "./report-workspace/LocalSources";
 import ReportHeader from "./report-workspace/ReportHeader";
 import KeptTabPanel from "./report-workspace/KeptTabPanel";
+import FindingsWithSource from "./report-workspace/FindingsWithSource";
+import useEvidenceReturn from "./report-workspace/useEvidenceReturn";
 import useReportResources from "./report-workspace/useReportResources";
 import {
   RUN_LOG_PATH,
@@ -33,10 +38,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { detectReportIssues, type IssueEvidence } from "../lib/issues";
+import { detectReportIssues } from "../lib/issues";
 import { reportExportClient } from "../lib/reportExportClient";
 import { buildRunProvenance, formatRunDuration } from "../lib/runProvenance";
 import { isPaperOrientation } from "../lib/reviewOrientation";
@@ -46,9 +52,23 @@ import type {
   ArtifactSelectionRequest,
   ArtifactSelectionTarget,
 } from "../lib/artifactTypes";
-import ReportIssueLink from "./ReportIssueLink";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
-import ProjectBreadcrumb from "./ProjectBreadcrumb";
+import {
+  ReportRevisionNotice,
+  ReportRevisions,
+} from "./report-workspace/ReportRevisions";
+import {
+  MissingReport,
+  ReadingNotice,
+} from "./report-workspace/ReportReadingPanel";
+import { ArtifactLabelsContext } from "./report-viewer/artifactLabels";
+import type { QuoteFilter } from "./report-workspace/quoteStatus";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
+import Tooltip from "../ui/Tooltip";
+import { dateLabel } from "../lib/time";
 
 const loadArtifactExplorer = () => import("./ArtifactExplorer");
 const ArtifactExplorer = lazy(loadArtifactExplorer);
@@ -97,7 +117,7 @@ function TabButton({
       {label}
       {count !== undefined && (
         <span
-          className={`ml-1.5 rounded bg-sunken px-1.5 text-xs tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
+          className={`ml-1.5 rounded bg-sunken px-1.5 text-ui-meta tabular-nums ${active ? "text-ink" : "text-ink-muted"}`}
         >
           {count}
         </span>
@@ -174,6 +194,26 @@ export default function ReportWorkspace({
   useEffect(() => {
     if (findingId && issues?.length) setTab("issues");
   }, [findingId, location.revision, issues, setTab]);
+  // The header's quote chip opens Findings at the quotes to check.
+  const [quoteRequest, setQuoteRequest] = useState<{
+    key: number;
+    filter: QuoteFilter;
+  } | null>(null);
+  const showQuotesToCheck = useCallback(() => {
+    setQuoteRequest({ key: Date.now(), filter: "needs" });
+    setTab("issues");
+  }, [setTab]);
+  // Evidence names a saved file by the label the run's file list gives it.
+  const artifactLabels = useMemo(
+    () =>
+      new Map(
+        (runManifest?.artifacts ?? []).map((artifact) => [
+          artifact.rel_path,
+          artifact.label,
+        ]),
+      ),
+    [runManifest],
+  );
   const canOpenEvidence = !!runId || hasPageHeadings(extractedText);
   // Without saved page images a page citation has nothing to open. An unloaded
   // manifest proves nothing, so its chips stay live and Sources explains.
@@ -181,20 +221,22 @@ export default function ReportWorkspace({
     !!runManifest &&
     !runManifest.page_artifacts &&
     !runManifest.artifacts.some((artifact) => artifact.group === "pages");
-  const openEvidence = useCallback(
-    (evidence: IssueEvidence) => {
-      if (!evidence.page && !evidence.artifactPath) return;
-      setSourceRequest({
-        key: Date.now(),
-        page: evidence.page,
-        relPath: evidence.artifactPath,
-        line: evidence.lineStart,
-      });
-      setTab("sources");
-    },
-    [setTab],
-  );
   const set = report?.products?.findings;
+  const paperOrder = !!set?.paper_review;
+  const {
+    findingNumbers,
+    findingFocus,
+    openSource,
+    openEvidence,
+    returnTo,
+    clearReturn,
+  } = useEvidenceReturn({
+    issues,
+    paperOrder,
+    tab,
+    setTab,
+    setSourceRequest,
+  });
   const review = useMemo(() => {
     if (!issues || !set || outputView !== "clean") return;
     const source = set.source_step_id?.split("/")[0];
@@ -280,7 +322,7 @@ export default function ReportWorkspace({
   const hasRunLog = (liveLog?.logs.length ?? 0) > 0 || (!!runId && savedLog);
   const availableTabs: WorkspaceTab[] = [
     "report",
-    ...(issues && issues.length > 0 ? ["issues" as const] : []),
+    ...(issues ? ["issues" as const] : []),
     "sources",
     ...(provenance ? ["provenance" as const] : []),
     ...(hasRunLog ? ["runlog" as const] : []),
@@ -292,6 +334,7 @@ export default function ReportWorkspace({
     if (first) {
       setSourceRequest({ key: Date.now(), relPath: first.rel_path });
     }
+    clearReturn();
     setTab("sources");
   };
   const noticeNotes = Array.from(
@@ -317,14 +360,8 @@ export default function ReportWorkspace({
     ? [
         provenance.model_summary,
         formatRunDuration(provenance.duration_secs),
-        provenance.started
-          ? new Date(provenance.started).toLocaleDateString(undefined, {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            })
-          : "",
-      ].filter((fact) => fact && fact !== "—" && fact !== "Invalid Date")
+        provenance.started ? dateLabel(provenance.started) : "",
+      ].filter((fact) => fact && fact !== "—")
     : [];
   const tabList = useTabList(availableTabs, tab, setTab);
   const activeTab = availableTabs.includes(tab) ? tab : "report";
@@ -347,32 +384,95 @@ export default function ReportWorkspace({
     setPanels({ ...panels, visited: [...panels.visited, activeTab] });
   }
 
+  // Memoized so the reader, which is memoized too, skips unrelated renders.
+  const loadRemainingRef = useRef(loadRemaining);
+  loadRemainingRef.current = loadRemaining;
+  const readingNotice = useMemo(
+    () => (
+      <ReadingNotice
+        outputView={outputView}
+        setOutputView={setOutputView}
+        preamble={!!presentation.preamble}
+        truncated={markdownTruncated}
+        fullLoading={fullLoading}
+        fullError={fullError}
+        loadRemaining={() => void loadRemainingRef.current()}
+      />
+    ),
+    [
+      outputView,
+      presentation.preamble,
+      markdownTruncated,
+      fullLoading,
+      fullError,
+    ],
+  );
   const reportViewer = (
     <ReaderSettingsContext.Provider value={readerSettings}>
       <ReportViewer
         markdown={visibleMarkdown}
         review={review}
         hideLeadingTitle={outputView === "clean"}
+        notice={readingNotice}
       />
     </ReaderSettingsContext.Provider>
   );
+
   // Find and the reading settings sit in the tab row, so they appear only
   // while a report is on screen to apply them to.
   const readableReport = !reportProblem && !!markdown.trim();
+  // The Sources tab, or the compact pane beside the findings.
+  const sourcesView = (
+    request: ArtifactSelectionRequest | null,
+    compact: boolean,
+  ) =>
+    runId ? (
+      <ArtifactExplorer
+        runId={runId}
+        fallbackMarkdown={markdown}
+        deferInitialArtifact
+        selectionRequest={request}
+        compact={compact}
+        returnTo={compact ? null : returnTo}
+      />
+    ) : report ? (
+      <LocalSources
+        ReportViewer={ReportViewer}
+        extractedText={extractedText ?? ""}
+        report={report}
+        selectionRequest={request}
+        compact={compact}
+        returnTo={compact ? null : returnTo}
+      />
+    ) : (
+      <EmptyState
+        title="No source material."
+        description="This report has no saved document or responses to show."
+      />
+    );
   const panelContent = (id: WorkspaceTab) => {
     if (id === "issues")
       return (
         issues && (
-          <div className="h-full overflow-auto">
-            <IssuesTable
-              initialFindingId={findingId}
-              exportEnabled={exportEnabled}
-              issues={issues}
-              runId={runId ?? null}
-              onOpenEvidence={canOpenEvidence ? openEvidence : undefined}
-              pagesUnavailable={pagesUnavailable}
-            />
-          </div>
+          <FindingsWithSource
+            openInSources={openEvidence}
+            findingNumber={(issue) => findingNumbers.get(issue.id)}
+            renderSource={(request) => sourcesView(request, true)}
+            table={(onOpenEvidence) => (
+              <IssuesTable
+                quoteRequest={quoteRequest}
+                documentPath={runManifest?.input_path}
+                initialFindingId={findingId}
+                exportEnabled={exportEnabled}
+                issues={issues}
+                runId={runId ?? null}
+                onOpenEvidence={canOpenEvidence ? onOpenEvidence : undefined}
+                pagesUnavailable={pagesUnavailable}
+                paperOrder={paperOrder}
+                focusRequest={findingFocus}
+              />
+            )}
+          />
         )
       );
     if (id === "provenance")
@@ -399,308 +499,214 @@ export default function ReportWorkspace({
             provenance={provenance}
             report={report}
             runManifest={runManifest}
-            onOpenSource={(relPath) => {
-              setSourceRequest({ key: Date.now(), relPath });
-              setTab("sources");
-            }}
+            onOpenSource={(relPath) => openSource({ key: Date.now(), relPath })}
           />
         </div>
       );
     if (id === "sources")
-      return (
-        <div className="h-full">
-          {runId ? (
-            <ArtifactExplorer
-              runId={runId}
-              fallbackMarkdown={markdown}
-              deferInitialArtifact
-              selectionRequest={sourceRequest}
-            />
-          ) : report ? (
-            <LocalSources
-              ReportViewer={ReportViewer}
-              extractedText={extractedText ?? ""}
-              report={report}
-              selectionRequest={sourceRequest}
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center p-8 text-sm text-gray-500 dark:text-gray-400">
-              No local source material is available.
-            </div>
-          )}
-        </div>
-      );
+      return <div className="h-full">{sourcesView(sourceRequest, false)}</div>;
     return (
-      <div className="h-full overflow-hidden">
-        <div className="flex h-full min-h-0 flex-col">
-          {(presentation.preamble || markdownTruncated || fullError) && (
-            <div
-              role="toolbar"
-              aria-label="Report reading options"
-              className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-[var(--ui-page-gutter)] py-2 text-ui-meta"
+      <div
+        className="h-full min-h-0 overflow-hidden"
+        data-review-view={outputView}
+      >
+        {reportProblem ? (
+          <MissingReport
+            alert
+            title="No final report was produced."
+            description={canonicalProblemMessage(reportProblem)}
+            onSources={openAgentReports}
+          />
+        ) : markdown.trim() ? (
+          runId ? (
+            <RunMarkdown
+              runId={runId}
+              onOpen={(location) =>
+                openSource({
+                  key: Date.now(),
+                  relPath: location.path,
+                  ...location,
+                })
+              }
             >
-              {presentation.preamble && (
-                <button
-                  className="ui-button ui-button--sm"
-                  onClick={() =>
-                    setOutputView(outputView === "raw" ? "clean" : "raw")
-                  }
-                >
-                  {outputView === "raw" ? "Clean view" : "Raw output"}
-                </button>
-              )}
-              {markdownTruncated && (
-                <>
-                  <span className="text-ink-muted">
-                    The first part of this report is loaded.
-                  </span>
-                  <button
-                    className="ui-button ui-button--sm"
-                    disabled={fullLoading}
-                    onClick={() => void loadRemaining()}
-                  >
-                    {fullLoading ? "Loading full report…" : "Load full report"}
-                  </button>
-                </>
-              )}
-              {fullError && (
-                <p role="alert" className="basis-full text-danger">
-                  Couldn't load the full report. {fullError} Try again with Load
-                  full report.
-                </p>
-              )}
-            </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-hidden">
-            {reportProblem ? (
-              <div className="flex h-full items-center justify-center p-8 text-center">
-                <div role="alert" className="max-w-lg">
-                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-warning-soft text-warning">
-                    <Icon name="warning" className="h-5 w-5" />
-                  </div>
-                  <p className="mt-3 font-medium text-gray-800 dark:text-gray-100">
-                    No final report was produced.
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-                    {canonicalProblemMessage(reportProblem)}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={openAgentReports}
-                    className="mt-4 rounded border border-gray-300 px-3 py-1.5 text-ui-label font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-                  >
-                    Inspect preserved outputs
-                  </button>
-                  <ReportIssueLink />
-                </div>
-              </div>
-            ) : markdown.trim() ? (
-              runId ? (
-                <RunMarkdown
-                  runId={runId}
-                  onOpen={(location) => {
-                    setSourceRequest({
-                      key: Date.now(),
-                      relPath: location.path,
-                      ...location,
-                    });
-                    setTab("sources");
-                  }}
-                >
-                  {reportViewer}
-                </RunMarkdown>
-              ) : (
-                reportViewer
-              )
-            ) : (
-              <div className="flex h-full items-center justify-center p-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                <div>
-                  <p className="font-medium text-gray-700 dark:text-gray-200">
-                    The final report is unavailable.
-                  </p>
-                  <p className="mt-1 max-w-md text-xs">
-                    Open Agent reports to read all saved responses, including
-                    attempts that failed checks.
-                  </p>
-                  {runId && (
-                    <button
-                      type="button"
-                      onClick={openAgentReports}
-                      className="mt-3 rounded border border-gray-300 px-3 py-1.5 text-ui-label font-medium hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-                    >
-                      View agent reports
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+              {reportViewer}
+            </RunMarkdown>
+          ) : (
+            reportViewer
+          )
+        ) : (
+          <MissingReport
+            title="The final report is unavailable."
+            description="Open the saved outputs to read every response, including attempts that failed checks."
+            onSources={runId ? openAgentReports : undefined}
+          />
+        )}
       </div>
     );
   };
 
   if (loading) {
     return (
-      <div className="ui-layout-workspace flex h-full flex-col text-sm text-ink-muted">
-        {origin?.projectId && (
-          <ProjectBreadcrumb
-            projectId={origin.projectId}
-            location={findingId ? "Reviews / Finding" : "Reviews"}
-          />
-        )}
-        <div role="status" className="flex flex-1 items-center justify-center">
-          Loading report…
-        </div>
+      <div className="ui-layout-workspace flex h-full flex-col">
+        <Spinner label="Loading report…" />
       </div>
     );
   }
 
   if (!runId && (!report || !provenance)) {
     return (
-      <div className="flex h-full items-center justify-center p-8">
-        <div
-          role="alert"
-          className="max-w-md rounded-xl border border-danger bg-danger-soft p-4 text-sm text-danger"
-        >
-          <p className="font-medium">Could not open this report.</p>
-          <p className="mt-1 text-xs">The structured report is unavailable.</p>
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              className="mt-3 font-medium underline"
-            >
-              Back to history
-            </button>
-          )}
-          <ReportIssueLink />
-        </div>
+      <div role="alert" className="flex h-full items-center justify-center p-8">
+        <EmptyState
+          title="Couldn't open this report."
+          description="The structured report is unavailable."
+          action={
+            onBack && (
+              <Button size="sm" onClick={onBack}>
+                Back to Review history
+              </Button>
+            )
+          }
+        />
       </div>
     );
   }
 
+  const revisionRunId =
+    issues?.length &&
+    (origin?.projectId ||
+      summary?.input_identity?.review_handoff_id ||
+      runManifest?.input_identity?.review_handoff_id)
+      ? (runId ?? undefined)
+      : undefined;
   return (
-    <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface text-ink">
-      {origin?.projectId && (
-        <ProjectBreadcrumb
-          projectId={origin.projectId}
-          location={findingId ? "Reviews / Finding" : "Reviews"}
-        />
-      )}
-      {findingId &&
-        !loading &&
-        report &&
-        !issues?.some((issue) => issue.id === findingId) && (
-          <p role="status" className="ui-notice ui-notice--warning">
-            This finding is no longer available in the saved report.
-          </p>
-        )}
-      {notice?.(activeTab)}
-      <ReportHeader
-        notices={incomplete ? null : headerNotices}
-        exportEnabled={exportEnabled}
-        onBack={onBack}
-        status={status}
-        title={title}
-        provenance={provenance}
-        report={report}
-        runManifest={runManifest}
-        runId={runId}
-        markdown={markdown}
-        pdfMarkdown={pdfMarkdown}
-        loadFullReport={loadFullReport}
-        extractedText={extractedText}
-      />
+    <ArtifactLabelsContext.Provider value={artifactLabels}>
+      <ReportRevisions projectId={origin?.projectId} runId={revisionRunId}>
+        <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface text-ink">
+          {findingId &&
+            !loading &&
+            report &&
+            !issues?.some((issue) => issue.id === findingId) && (
+              <Notice
+                tone="warning"
+                role="status"
+                className="rounded-none border-x-0 border-t-0"
+              >
+                This finding is no longer in the saved report.
+              </Notice>
+            )}
+          {notice?.(activeTab)}
+          <ReportHeader
+            projectId={origin?.projectId}
+            onQuotes={issues?.length ? showQuotesToCheck : undefined}
+            findings={issues ? { issues, paperOrder } : null}
+            notices={incomplete ? null : headerNotices}
+            exportEnabled={exportEnabled}
+            onBack={onBack}
+            status={status}
+            title={title}
+            provenance={provenance}
+            report={report}
+            runManifest={runManifest}
+            runId={runId}
+            markdown={markdown}
+            pdfMarkdown={pdfMarkdown}
+            loadFullReport={loadFullReport}
+            extractedText={extractedText}
+          />
 
-      {incomplete && (
-        <ReportNotices
-          key={runId ?? title}
-          notes={noticeNotes}
-          reportKey={runId ?? title}
-          critical
-          onSources={runId ? openAgentReports : undefined}
-        />
-      )}
-      <div className="report-tab-row flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
-        <div
-          role="tablist"
-          aria-label="Report workspace"
-          data-review-tour="report-tabs"
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
-        >
-          <TabButton
-            active={tab === "report"}
-            tabProps={tabList.tabProps("report")}
-            label={TAB_LABELS.report}
-          />
-          {issues && issues.length > 0 && (
-            <TabButton
-              active={tab === "issues"}
-              count={issues.length}
-              tabProps={
-                {
-                  ...tabList.tabProps("issues"),
-                  "data-review-tour": "report-issues",
-                } as React.ComponentPropsWithRef<"button">
-              }
-              label={TAB_LABELS.issues}
+          {incomplete && (
+            <ReportNotices
+              key={runId ?? title}
+              notes={noticeNotes}
+              reportKey={runId ?? title}
+              critical
+              onSources={runId ? openAgentReports : undefined}
             />
           )}
-          <TabButton
-            active={tab === "sources"}
-            tabProps={tabList.tabProps("sources")}
-            label={TAB_LABELS.sources}
-          />
-          {provenance && (
-            <TabButton
-              active={tab === "provenance"}
-              tabProps={tabList.tabProps("provenance")}
-              label={TAB_LABELS.provenance}
-            />
-          )}
-          {hasRunLog && (
-            <TabButton
-              active={tab === "runlog"}
-              tabProps={tabList.tabProps("runlog")}
-              label={TAB_LABELS.runlog}
-            />
-          )}
-          <span
-            className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted"
-            title={
-              provenance
-                ? [
+          <div className="report-tab-row flex min-h-10 shrink-0 items-center gap-1 border-b border-line bg-surface pl-[calc(var(--ui-page-gutter)-0.625rem)] pr-[var(--ui-page-gutter)]">
+            <div
+              role="tablist"
+              aria-label="Report workspace"
+              data-review-tour="report-tabs"
+              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+            >
+              <TabButton
+                active={tab === "report"}
+                tabProps={tabList.tabProps("report")}
+                label={TAB_LABELS.report}
+              />
+              {issues && (
+                <TabButton
+                  active={tab === "issues"}
+                  count={issues.length}
+                  tabProps={
+                    {
+                      ...tabList.tabProps("issues"),
+                      "data-review-tour": "report-issues",
+                    } as React.ComponentPropsWithRef<"button">
+                  }
+                  label={TAB_LABELS.issues}
+                />
+              )}
+              <TabButton
+                active={tab === "sources"}
+                tabProps={tabList.tabProps("sources")}
+                label={TAB_LABELS.sources}
+              />
+              {provenance && (
+                <TabButton
+                  active={tab === "provenance"}
+                  tabProps={tabList.tabProps("provenance")}
+                  label={TAB_LABELS.provenance}
+                />
+              )}
+              {hasRunLog && (
+                <TabButton
+                  active={tab === "runlog"}
+                  tabProps={tabList.tabProps("runlog")}
+                  label={TAB_LABELS.runlog}
+                />
+              )}
+              {provenance ? (
+                <Tooltip
+                  label={[
                     provenance.workflow,
                     provenance.provider_summary,
                     provenance.model_summary,
-                  ].join(" · ")
-                : undefined
-            }
-          >
-            {provenance
-              ? runFacts.join(" · ")
-              : "Report details unavailable · saved outputs are still accessible"}
-          </span>
-        </div>
-        {activeTab === "report" && readableReport && (
-          <div className="flex shrink-0 items-center gap-1">
-            <ReaderSettingsButtons settings={readerSettings} />
+                  ].join(" · ")}
+                >
+                  <span className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted">
+                    {runFacts.join(" · ")}
+                  </span>
+                </Tooltip>
+              ) : (
+                <span className="ml-auto min-w-0 truncate pl-2 text-ui-meta text-ink-muted">
+                  Report details unavailable · saved outputs are still
+                  accessible
+                </span>
+              )}
+            </div>
+            {activeTab === "report" && readableReport && (
+              <div className="flex shrink-0 items-center gap-1">
+                <ReaderSettingsButtons settings={readerSettings} />
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      <Fragment key={panels.generation}>
-        {availableTabs.map((id) => (
-          <KeptTabPanel
-            key={id}
-            active={id === activeTab}
-            panelProps={tabList.panelProps(id)}
-          >
-            {panels.visited.includes(id) && panelContent(id)}
-          </KeptTabPanel>
-        ))}
-      </Fragment>
-    </div>
+          <ReportRevisionNotice tab={activeTab} />
+          <Fragment key={panels.generation}>
+            {availableTabs.map((id) => (
+              <KeptTabPanel
+                key={id}
+                active={id === activeTab}
+                panelProps={tabList.panelProps(id)}
+              >
+                {panels.visited.includes(id) && panelContent(id)}
+              </KeptTabPanel>
+            ))}
+          </Fragment>
+        </div>
+      </ReportRevisions>
+    </ArtifactLabelsContext.Provider>
   );
 }

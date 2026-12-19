@@ -1,4 +1,6 @@
 import { displayPath } from "../../lib/displayPath";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { taskClient } from "../../lib/taskClient";
@@ -91,6 +93,7 @@ export default function PaperInput({
     <div className="task-paper-input">
       <div className="task-actions">
         <button
+          className="ui-button ui-button--sm"
           type="button"
           disabled={!sessionId}
           aria-expanded={browsing}
@@ -99,6 +102,7 @@ export default function PaperInput({
           Choose from project files
         </button>
         <button
+          className="ui-button ui-button--sm"
           type="button"
           disabled={!sessionId}
           onClick={() => void browse()}
@@ -106,7 +110,11 @@ export default function PaperInput({
           Browse…
         </button>
         {value && (
-          <button type="button" onClick={() => onChange("")}>
+          <button
+            className="ui-button ui-button--sm"
+            type="button"
+            onClick={() => onChange("")}
+          >
             Clear file
           </button>
         )}
@@ -121,6 +129,7 @@ export default function PaperInput({
           <p>{directory || "Conversation folder"}</p>
           {directory && (
             <button
+              className="ui-button ui-button--sm"
               type="button"
               onClick={() =>
                 setDirectory(directory.split("/").slice(0, -1).join("/"))
@@ -129,7 +138,7 @@ export default function PaperInput({
               Up one folder
             </button>
           )}
-          {!listing && !listError && <p role="status">Loading files…</p>}
+          {!listing && !listError && <Spinner inline label="Loading files…" />}
           {listing && (
             <ul>
               {listing.entries
@@ -139,6 +148,7 @@ export default function PaperInput({
                 .map((entry) => (
                   <li key={entry.path}>
                     <button
+                      className="ui-button ui-button--sm"
                       type="button"
                       onClick={() => {
                         if (entry.kind === "folder") setDirectory(entry.path);
@@ -161,7 +171,11 @@ export default function PaperInput({
           {listError && (
             <p role="alert">
               {listError}{" "}
-              <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+              <button
+                className="ui-button ui-button--sm"
+                type="button"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
                 Retry files
               </button>
             </p>
@@ -179,18 +193,28 @@ export default function PaperInput({
       )}
       {value && !file && !error && <p role="status">Checking file…</p>}
       {error && (
-        <p className="task-error" role="alert">
-          {error}{" "}
-          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-            Check again
-          </button>
-        </p>
+        <Notice
+          tone="error"
+          role="alert"
+          action={
+            <button
+              className="ui-button ui-button--sm"
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              Retry
+            </button>
+          }
+        >
+          {error}
+        </Notice>
       )}
-      <details>
+      <details className="task-disclosure">
         <summary>Enter a path (advanced)</summary>
-        <label>
+        <label className="task-field">
           File within the conversation’s folder
           <input
+            className="ui-input"
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder="papers/draft.pdf"

@@ -5,10 +5,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
 import { EditorView } from "@codemirror/view";
 import { createRef } from "react";
 import SourceEditor, { type SourceEditorHandle } from "./SourceEditor";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 import tauriConfig from "../../../src-tauri/tauri.conf.json";
 import {
   fileLanguage,
@@ -48,12 +50,10 @@ it("keeps highlighting, edits, navigation and read-only behavior in the same edi
     />,
   );
   expect(view.state.readOnly).toBe(true);
-  fireEvent.change(screen.getByLabelText("Source language"), {
-    target: { value: "python" },
-  });
-  await waitFor(() =>
-    expect(screen.getByLabelText("Source language")).toHaveValue("python"),
-  );
+  const language = () =>
+    screen.getByRole("combobox", { name: "Source language" });
+  await chooseOption(userEvent.setup(), language(), "Python");
+  await waitFor(() => expect(selectValue(language())).toBe("python"));
 });
 it("uses explicit academic language grammars and project citation/label completions", () => {
   for (const [path, language] of [

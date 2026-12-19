@@ -84,13 +84,6 @@ fn has_custom_functions(request: &GoogleRequest) -> bool {
         .any(|tool| tool.get("functionDeclarations").is_some())
 }
 
-fn remove_hosted_search(request: &mut GoogleRequest) {
-    request
-        .tools
-        .retain(|tool| tool.get("googleSearch").is_none());
-    request.tool_config = None;
-}
-
 fn generation_config(
     model: &str,
     effort: &str,
@@ -302,7 +295,6 @@ pub async fn call_google_api(
         }
     }
 
-    let mut fallback_request = request.clone();
     let hosted_search_enabled = has_hosted_search(&request);
     let result = google_tool_loop(
         GoogleToolLoopContext {
@@ -318,35 +310,16 @@ pub async fn call_google_api(
         request,
     )
     .await;
-    let (text, mut usage) = match result {
-        Err(error) if hosted_search_enabled && hosted_search_capability_error(&error) => {
-            if !clock.has_time_for_request() {
-                return Err(error);
-            }
-            log(
-                app,
-                format!(
-                    "WARNING: {label}: Google rejected hosted web search for this model or tool combination; retrying once without hosted search"
-                ),
-            );
-            remove_hosted_search(&mut fallback_request);
-            google_tool_loop(
-                GoogleToolLoopContext {
-                    app,
-                    client,
-                    api_key: crate::connections::ApiProvider::Google.key(settings)?,
-                    model: &model,
-                    clock,
-                    label,
-                    access: &access,
-                    accept_output_cap: false,
-                },
-                fallback_request,
-            )
-            .await?
+    // The step asked for search; a review must never read as searched when it
+    // was not, for example on a model that cannot combine search with the
+    // Read functions.
+    let (text, mut usage) = result.map_err(|error| {
+        if hosted_search_enabled && hosted_search_capability_error(&error) {
+            web_search_refused("Google", &error)
+        } else {
+            error
         }
-        result => result?,
-    };
+    })?;
     usage.merge(warm_usage);
 
     let elapsed = start.elapsed().as_secs();
@@ -467,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn hosted_search_fallback_is_narrow_and_removes_only_google_tool() {
+    fn hosted_search_refusal_is_narrow_and_stops_the_step() {
         assert!(hosted_search_capability_error(
             "Google API error (HTTP 400): googleSearch is unsupported with function declarations"
         ));
@@ -481,7 +454,7 @@ mod tests {
             "Google API error (HTTP 403): access to googleSearch is not enabled"
         ));
 
-        let mut request = GoogleRequest {
+        let request = GoogleRequest {
             contents: Vec::new(),
             system_instruction: None,
             tools: build_tools(&["Read", "WebSearch"]),
@@ -492,9 +465,12 @@ mod tests {
         };
         assert!(has_hosted_search(&request));
         assert!(has_custom_functions(&request));
-        remove_hosted_search(&mut request);
-        assert!(!has_hosted_search(&request));
-        assert!(request.tool_config.is_none());
-        assert!(request.tools[0]["functionDeclarations"].is_array());
+        // A refused search never becomes a plain, unsearched success.
+        let error = web_search_refused(
+            "Google",
+            "Google API error (HTTP 400): googleSearch is unsupported with function declarations",
+        );
+        assert!(error.contains("turn off Web search"), "{error}");
+        assert!(crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries());
     }
 }

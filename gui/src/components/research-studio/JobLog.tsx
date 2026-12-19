@@ -2,9 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { studioClient, type JobStatus } from "../../lib/studioClient";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button } from "./shared";
+import Button from "../../ui/Button";
 
 export const ACTIVE_JOB_STATES = ["queued", "running", "cancelling"];
+/** Why a run that exited normally still failed Pipeline's own checks. Its
+ * output streams say nothing about these. */
+export function failureReasons(execution: ResearchExecution): string[] {
+  const reasons = execution.validation.failureReasons;
+  return Array.isArray(reasons) ? reasons.map(String) : [];
+}
 /** Characters kept on screen. The saved log can be longer. */
 const DISPLAY_LIMIT = 200_000;
 /** Bytes the backend saves for each output stream. */
@@ -145,14 +151,14 @@ export default function JobLog({
     <>
       <div className="flex gap-2">
         {STREAMS.map(([s, label]) => (
-          <button
-            className={button}
+          <Button
+            size="sm"
             key={s}
             aria-pressed={stream === s}
             onClick={() => setStream(s)}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
       <pre
@@ -164,7 +170,7 @@ export default function JobLog({
             element.scrollHeight - element.scrollTop - element.clientHeight <=
             FOLLOW_SLACK;
         }}
-        className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-950 p-3 text-xs text-neutral-100"
+        className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded border border-line bg-sunken p-3 font-mono text-xs text-ink"
       >
         {shown.text || (shown.complete ? "No output." : "No output yet.")}
       </pre>

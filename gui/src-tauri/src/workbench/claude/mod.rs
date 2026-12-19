@@ -94,12 +94,19 @@ impl Turn {
         kind: &str,
         text: &str,
     ) -> Result<(), String> {
+        self.emit(app, self.item_event(suffix, kind, text)).await
+    }
+
+    fn item_event(&self, suffix: &str, kind: &str, text: &str) -> NormalizedEvent {
         let item_id = format!("{}-{suffix}", self.id);
-        self.emit(app, NormalizedEvent::ItemCompleted {
-            epoch: self.epoch, thread_id: self.thread.clone(), turn_id: self.id.clone(),
-            item_id: item_id.clone(), item_kind: kind.into(),
+        NormalizedEvent::ItemCompleted {
+            epoch: self.epoch,
+            thread_id: self.thread.clone(),
+            turn_id: self.id.clone(),
+            item_id: item_id.clone(),
+            item_kind: kind.into(),
             item: json!({"id":item_id,"type":kind,"text":text,"runtime":self.auth_mode.runtime(),"model":self.model}),
-        }).await
+        }
     }
 
     /// Keeps reply text a stopped or failed turn had streamed: on screen, and
@@ -220,42 +227,41 @@ pub(crate) async fn submit(
         })
         .map(|b| b.provider_thread_id)
         .unwrap_or(format!("claude-{}", protocol::identity()?));
-    let thread_copy = thread.clone();
-    let submission = request.client_submission_id.clone();
     let id = format!("claude-turn-{}", protocol::identity()?);
-    let turn_id = id.clone();
-    let config = prepared.config_snapshot_id;
-    let context = prepared.context_snapshot_id;
-    let (bound, lease) = run_store(move |store| {
-        let lease = super::submission::session_lease(&store, &session)?.ok_or_else(|| {
-            WorkbenchError::conflict("Another Pipeline instance owns this conversation's turn")
-        })?;
-        let bound = store.bind_session(&session, NAMESPACE, &thread_copy)?;
-        store.set_binding_harness(
-            &bound.id,
-            &fingerprint,
-            &["Claude Code default and Pipeline conversation profile".into()],
-        )?;
-        store.record_turn_submission(&bound.id, &submission, &turn_id)?;
-        store.attach_turn_snapshots(&bound.id, &submission, &config, &context)?;
-        Ok((bound, lease))
-    })
-    .await?;
-    let turn = Turn {
+    let mut turn = Turn {
         epoch,
         thread: thread.clone(),
         id: id.clone(),
-        binding: bound.id,
-        model: request.model,
+        binding: String::new(),
+        model: request.model.clone(),
         auth_mode,
         approval_root,
         unsaved: UnsavedText::default(),
     };
     // The draft is cleared on acknowledgement, and Stop or a store failure can
-    // end the worker before it writes anything. Save the transcript copy first.
-    turn.item(&app, "user", "userMessage", &request.text)
-        .await
-        .map_err(error)?;
+    // end the worker before it writes anything. The message is saved with the
+    // turn's bookkeeping, before the worker starts.
+    let user_item = turn.item_event("user", "userMessage", &request.text);
+    let lease = super::runtime::local_submission::turn_lease(&session).await?;
+    let submission = super::runtime::local_submission::LocalSubmission {
+        session,
+        namespace: NAMESPACE,
+        thread: thread.clone(),
+        turn: id.clone(),
+        client_submission: request.client_submission_id.clone(),
+        fingerprint,
+        instruction_source: "Claude Code default and Pipeline conversation profile".into(),
+        config_snapshot: prepared.config_snapshot_id,
+        context_snapshot: prepared.context_snapshot_id,
+        user_item: user_item.clone(),
+    };
+    let bound = run_store(move |store| {
+        super::runtime::local_submission::record_local_submission(&store, &submission)
+    })
+    .await?;
+    turn.binding = bound.id;
+    // Saved already; a page that misses this event reloads it from the store.
+    let _ = app.publish(&user_item);
     super::runtime::accept_local_turn(&request.session_id, epoch, &thread, &id);
     let (cancel, receiver) = watch::channel(false);
     running()

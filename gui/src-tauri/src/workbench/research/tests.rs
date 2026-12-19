@@ -82,6 +82,26 @@ fn select_preset(fixture: &Fixture, preset: &str, mode: &str) {
         .unwrap();
 }
 
+/// Records a running turn on the binding with the conversation's current
+/// settings, as submitting a message does.
+fn start_turn(fixture: &Fixture, binding_id: &str, turn: &str) {
+    let prepared = prepare_turn(&fixture.store, &fixture.session_id).unwrap();
+    let submission = format!("submission-{turn}");
+    fixture
+        .store
+        .record_turn_submission(binding_id, &submission, turn)
+        .unwrap();
+    fixture
+        .store
+        .attach_turn_snapshots(
+            binding_id,
+            &submission,
+            &prepared.config_snapshot_id,
+            &prepared.context_snapshot_id,
+        )
+        .unwrap();
+}
+
 #[test]
 fn harness_is_inherited_snapshotted_and_capability_gated() {
     let fixture = fixture();
@@ -222,10 +242,11 @@ fn paper_revisions_preserve_locators_and_stale_prior_evidence() {
 fn dynamic_tools_are_scoped_and_exactly_once() {
     let first_fixture = fixture();
     select_preset(&first_fixture, "research", "inspect");
-    first_fixture
+    let binding = first_fixture
         .store
         .bind_session(&first_fixture.session_id, "runtime-one", "thread-one")
         .unwrap();
+    start_turn(&first_fixture, &binding.id, "turn-one");
     let call = json!({"threadId":"thread-one","turnId":"turn-one","callId":"call-one","tool":"workbench_note_propose","arguments":{"kind":"question","body":"Can this be identified?"}});
     let first = handle_dynamic_tool_call(&first_fixture.store, &call).unwrap();
     let repeated = handle_dynamic_tool_call(&first_fixture.store, &call).unwrap();
@@ -257,6 +278,77 @@ fn dynamic_tools_are_scoped_and_exactly_once() {
     let foreign = json!({"threadId":"thread-one","turnId":"turn-one","callId":"call-two","tool":"workbench_paper_read","arguments":{"revisionId":paper.revision.unwrap().id}});
     let denied = handle_dynamic_tool_call(&first_fixture.store, &foreign).unwrap();
     assert!(!denied["success"].as_bool().unwrap());
+}
+
+#[test]
+fn dynamic_tools_run_only_inside_a_recorded_running_turn() {
+    let f = fixture();
+    select_preset(&f, "research", "inspect");
+    let binding = f
+        .store
+        .bind_session(&f.session_id, "runtime", "thread-turn-check")
+        .unwrap();
+    let call = |id: &str| json!({"threadId":"thread-turn-check","turnId":"turn","callId":id,"tool":"workbench_note_propose","arguments":{"kind":"question","body":"Is this identified?"}});
+    let notes = || list_notes(&f.store, &f.workspace_id, true).unwrap().len();
+    // Without its turn, the call can't tell which settings apply.
+    let early = handle_dynamic_tool_call(&f.store, &call("early")).unwrap_err();
+    assert!(
+        early.message.contains("active conversation turn"),
+        "{early:?}"
+    );
+
+    start_turn(&f, &binding.id, "turn");
+    let connection = f.store.connection().unwrap();
+    let snapshot: String = connection
+        .query_row(
+            "SELECT config_snapshot_id FROM turns WHERE provider_turn_id='turn'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let saved: String = connection
+        .query_row(
+            "SELECT body_json FROM config_snapshots WHERE id=?1",
+            [&snapshot],
+            |row| row.get(0),
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE config_snapshots SET body_json='\"unreadable\"' WHERE id=?1",
+            [&snapshot],
+        )
+        .unwrap();
+    let unreadable = handle_dynamic_tool_call(&f.store, &call("unreadable")).unwrap_err();
+    assert!(
+        unreadable.message.contains("can't be read"),
+        "{unreadable:?}"
+    );
+    connection
+        .execute(
+            "UPDATE config_snapshots SET body_json=?2 WHERE id=?1",
+            params![snapshot, saved],
+        )
+        .unwrap();
+    assert_eq!(notes(), 0);
+
+    let admitted = handle_dynamic_tool_call(&f.store, &call("admitted")).unwrap();
+    assert_eq!(admitted["success"], true, "{admitted}");
+    assert_eq!(notes(), 1);
+
+    // A late call for a turn that ended is refused too.
+    connection
+        .execute(
+            "UPDATE turns SET terminal_at='2026-12-16T00:00:00Z' WHERE provider_turn_id='turn'",
+            [],
+        )
+        .unwrap();
+    let late = handle_dynamic_tool_call(&f.store, &call("late")).unwrap_err();
+    assert!(
+        late.message.contains("active conversation turn"),
+        "{late:?}"
+    );
+    assert_eq!(notes(), 1);
 }
 
 #[test]
@@ -913,9 +1005,11 @@ fn retry_readopts_a_cursor_moved_by_a_steering_message() {
 fn excluded_sources_are_blocked_before_new_reads_and_receipt_replay() {
     let f = fixture();
     select_preset(&f, "research", "inspect");
-    f.store
+    let binding = f
+        .store
         .bind_session(&f.session_id, "runtime", "thread")
         .unwrap();
+    start_turn(&f, &binding.id, "turn");
     let path = f.root.join("source.txt");
     fs::write(&path, "Retained research text").unwrap();
     let source = import_source(

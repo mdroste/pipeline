@@ -9,6 +9,7 @@ import type { FileLocation } from "../../lib/fileLinks";
 import { notify } from "../DialogService";
 import { appEvents } from "../../lib/appEvents";
 import ScriptRunControls from "../project-surface/ScriptRunControls";
+import { Button, Tooltip } from "../../ui";
 export default function ProjectFiles({
   workspaceId,
   root,
@@ -82,7 +83,7 @@ export default function ProjectFiles({
           folder={false}
           onClose={() => setImportPath(null)}
           onImported={async (document) => {
-            notify(`Added ${document.paper.title} to Documents`, "success");
+            notify(`Added ${document.paper.title} to Documents.`, "success");
             onSaved?.();
           }}
         />
@@ -99,23 +100,32 @@ export default function ProjectFiles({
           onRunFile && onShowRun
             ? ({ path, dirty, beamer, save }) =>
                 beamer ? (
-                  <button
-                    className="file-action"
-                    disabled={dirty}
-                    title={
-                      dirty
-                        ? "Save the deck before creating a variant"
-                        : "Choose and order frames"
-                    }
-                    onClick={() => {
-                      void studioClient
-                        .editor(workspaceId, path, null)
-                        .then(setDeck)
-                        .catch((e) => notify(workbenchErrorMessage(e)));
-                    }}
-                  >
-                    Talk variant…
-                  </button>
+                  <Tooltip label="Choose and order frames">
+                    <Button
+                      size="sm"
+                      variant="quiet"
+                      disabled={dirty}
+                      // A disabled control shows no themed tooltip; the
+                      // native one still says why.
+                      title={
+                        dirty
+                          ? "Save the deck before creating a variant"
+                          : undefined
+                      }
+                      onClick={() => {
+                        void studioClient
+                          .editor(workspaceId, path, null)
+                          .then(setDeck)
+                          .catch((e) =>
+                            notify(
+                              `Couldn't open the deck. ${workbenchErrorMessage(e)}`,
+                            ),
+                          );
+                      }}
+                    >
+                      Talk variant…
+                    </Button>
+                  </Tooltip>
                 ) : (
                   <ScriptRunControls
                     key={path}
@@ -138,7 +148,7 @@ export default function ProjectFiles({
           const file = await adapter.read(path);
           if (file.streamToken) adapter.release?.(file.streamToken);
           if (!file.externalPath)
-            throw new Error("This file has no local copy");
+            throw new Error("This file has no local copy.");
           setImportPath(file.externalPath);
         }}
       />

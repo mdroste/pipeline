@@ -29,7 +29,9 @@ it("allows retrying a failed availability check", async () => {
     .mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValueOnce({ available: true, reason: null });
   render(<ShellSetup disabled={false} />);
-  await screen.findByRole("alert");
-  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't check the commands.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Commands ready. Included with Pipeline.");
 });

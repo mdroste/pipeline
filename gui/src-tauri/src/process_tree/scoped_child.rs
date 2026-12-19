@@ -1,4 +1,6 @@
-//! A registration is a process lifetime, not a reusable numeric PID.
+//! A registration is a process lifetime, not a reusable numeric PID. Review
+//! provider CLIs start through `spawn_scoped`, which on Windows assigns the
+//! kill-on-close job before the process runs its first instruction.
 use std::sync::{Arc, Mutex};
 
 pub(crate) struct ScopedChild {
@@ -63,6 +65,15 @@ impl ScopedChild {
             super::kill_untracked_process(self.pid);
         }
     }
+    /// Whether this process joined its kill-on-close job.
+    #[cfg(windows)]
+    fn has_job(&self) -> bool {
+        self.live
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|owned| owned.job.is_some())
+    }
     pub(crate) fn finish(&self) {
         let owned = self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
         #[cfg(windows)]
@@ -102,6 +113,45 @@ impl ChildRegistration {
     pub(crate) fn finish(&self) {
         self.scope.release_child(&self.child, false);
     }
+    /// Let a process created suspended run, now that it is registered. A
+    /// process stopped by a cancellation during registration stays stopped;
+    /// one that could not join its job never runs.
+    #[cfg(windows)]
+    fn resume_owned(&self) -> std::io::Result<()> {
+        if !self.scope.has_child(self.child.pid) {
+            return Ok(());
+        }
+        if !self.child.has_job() {
+            return Err(std::io::Error::other(
+                "the process could not join its cleanup job",
+            ));
+        }
+        super::windows_spawn::resume(self.child.pid)
+    }
+}
+
+/// Start a provider CLI owned by the current run scope. On Windows the
+/// process is created suspended, joins its kill-on-close job when it is
+/// registered, and only then runs, so a child it starts at once (an npm
+/// `.cmd` shim starting Node) cannot escape cancellation. Without a job the
+/// process is stopped rather than resumed. Elsewhere this is a plain spawn
+/// followed by registration of the new process group.
+pub(crate) fn spawn_scoped(
+    command: &mut tokio::process::Command,
+) -> std::io::Result<(tokio::process::Child, ChildRegistration)> {
+    #[cfg(windows)]
+    command.creation_flags(0x08000000 | 0x00000004); // NO_WINDOW | SUSPENDED
+    let child = command.spawn()?;
+    let registration = ChildRegistration::new(child.id().unwrap_or(0));
+    #[cfg(windows)]
+    if let Err(error) = registration.resume_owned() {
+        registration.terminate();
+        return Err(std::io::Error::new(
+            error.kind(),
+            format!("Could not establish Windows process cleanup: {error}"),
+        ));
+    }
+    Ok((child, registration))
 }
 impl Drop for ChildRegistration {
     fn drop(&mut self) {
@@ -134,6 +184,24 @@ mod tests {
         assert!(!scope.has_child(pid));
         scope.kill_children();
         assert_eq!(child.terminations.load(Ordering::SeqCst), 1);
+    }
+
+    /// Created suspended, a provider CLI cannot run (or start a child of its
+    /// own) before it joins its job. A process that exits at once would
+    /// otherwise often finish before the job could be assigned.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_scoped_provider_process_joins_its_job_before_it_runs() {
+        let run = crate::run_scope::ActiveScope::begin("suspended-provider-spawn");
+        crate::run_scope::scoped(run.scope().clone(), async {
+            let mut command = tokio::process::Command::new("cmd.exe");
+            command.args(["/d", "/c", "exit 0"]).kill_on_drop(true);
+            let (mut child, registration) = spawn_scoped(&mut command).unwrap();
+            assert!(registration.child.has_job());
+            assert!(child.wait().await.unwrap().success());
+            registration.finish();
+        })
+        .await;
     }
 
     #[test]

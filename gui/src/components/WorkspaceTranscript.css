@@ -16,17 +16,29 @@
 .workspace-chat-heading h1 {
   font-size: var(--ui-text-title);
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--ui-tracking-title);
 }
 .workspace-chat-heading p {
-  margin-top: 0.125rem;
+  margin-top: var(--ui-space-0-5);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
 
+/* One column for the messages and the message box, so their edges line up. */
+.workspace-transcript,
+.workspace-composer-dock {
+  --conversation-column: 47.5rem;
+  --conversation-gutter: 1.5rem;
+}
+@container conversation (max-width: 540px) {
+  .workspace-transcript,
+  .workspace-composer-dock {
+    --conversation-gutter: 1rem;
+  }
+}
 .workspace-transcript {
-  padding: 1.75rem 2.5rem 1.5rem;
-  scrollbar-gutter: stable;
+  padding: 1.75rem var(--conversation-gutter) 1.5rem;
+  scrollbar-gutter: stable both-edges;
 }
 .workspace-transcript[hidden] {
   display: none !important;
@@ -34,17 +46,36 @@
 .workspace-transcript-content {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  max-width: 47.5rem;
+  gap: var(--ui-space-6);
+  max-width: var(--conversation-column);
   margin: 0 auto;
 }
-/* Separate from the selectable transcript and the queued-message controls. */
+/* Jump to latest floats, centered, just above the message box. It sits in
+   the transcript's slot but outside the scrolling, selectable messages. */
 .workspace-latest-control {
-  display: flex;
-  justify-content: flex-end;
-  flex: none;
-  padding-inline: var(--ui-space-4);
-  border-top: 1px solid var(--ui-border);
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+}
+.workspace-latest-control .workspace-latest-button {
+  position: relative;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-2);
+  color: var(--ui-text);
+}
+.workspace-latest-dot {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1.5px solid var(--ui-raised);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-text);
 }
 .workspace-message {
   min-width: 0;
@@ -55,25 +86,25 @@
   width: fit-content;
   max-width: 86%;
   margin-left: auto;
-  padding: 0.75rem 1rem;
+  padding: var(--ui-space-3) var(--ui-space-4);
   border-radius: var(--ui-radius-md);
   background: var(--ui-sunken);
 }
 .workspace-message--assistant {
   width: 100%;
-  padding: 0.25rem 0;
+  padding: var(--ui-space-1) 0;
 }
 .workspace-message-author {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.625rem;
+  gap: var(--ui-space-2);
+  margin-bottom: var(--ui-space-2-5);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
   font-weight: 600;
 }
 .workspace-message--user .workspace-message-author {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--ui-space-2);
 }
 /* What follows the author: who a message is for, or what a second model's is. */
 .workspace-message-note {
@@ -81,7 +112,7 @@
 }
 /* A second model's message is an ordinary message set off by a rule. */
 .workspace-message--assistant[data-second] {
-  padding-left: 0.875rem;
+  padding-left: var(--ui-space-3);
   border-left: 2px solid var(--ui-border-strong);
   border-radius: 0;
 }
@@ -89,11 +120,11 @@
    stay a little darker, so the two sides remain easy to distinguish. */
 .workspace-transcript-content[data-answer-bubbles="true"]
   .workspace-message--assistant {
-  padding: 1rem 1.125rem;
+  padding: var(--ui-space-4) var(--ui-space-4);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-lg) var(--ui-radius-lg) var(--ui-radius-lg)
     var(--ui-radius-sm);
-  background: color-mix(in srgb, var(--ui-sunken) 50%, var(--ui-surface));
+  background: var(--ui-ground);
 }
 .workspace-transcript-content[data-answer-bubbles="true"]
   .workspace-message--assistant[data-second] {
@@ -112,7 +143,7 @@
 
 .workspace-message-body {
   font-size: 0.9375rem;
-  line-height: 1.7;
+  line-height: var(--ui-leading-relaxed);
   overflow-wrap: anywhere;
 }
 .workspace-message-body > :first-child {
@@ -129,7 +160,7 @@
 .workspace-message-body h3,
 .workspace-message-body h4 {
   margin: 1.5em 0 0.65em;
-  line-height: 1.35;
+  line-height: var(--ui-leading-snug);
   font-weight: 600;
   letter-spacing: -0.025em;
 }
@@ -177,11 +208,11 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   background: var(--ui-sunken);
-  font-size: 0.8125rem;
-  line-height: 1.65;
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-relaxed);
 }
 .workspace-message-body :not(pre) > code {
-  border-radius: 0.25rem;
+  border-radius: var(--ui-radius-xs);
   padding: 0.15em 0.35em;
   background: var(--ui-sunken);
   font-size: 0.87em;
@@ -198,14 +229,41 @@
   margin: 1.5em 0;
   border-color: var(--ui-border);
 }
+/* Plain tables: ruled cells, a quiet header row, no stripes. A table wider
+   than the column scrolls on its own instead of widening the message. */
+.workspace-message-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1em 0;
+  border-collapse: collapse;
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-normal);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+.workspace-message-body th,
+.workspace-message-body td {
+  border: 1px solid var(--ui-border);
+  padding: 0.375rem 0.625rem;
+  text-align: left;
+  vertical-align: top;
+}
+.workspace-message-body th {
+  background: var(--ui-sunken);
+  font-weight: 600;
+}
+.workspace-message--user th {
+  background: var(--ui-surface);
+}
 
 .workspace-copy-actions {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.125rem;
-  margin-top: 0.5rem;
+  gap: var(--ui-space-0-5);
+  margin-top: var(--ui-space-2);
   margin-left: -0.375rem;
 }
 /* Quiet, always discoverable actions. Only hover and focus add a surface. */
@@ -213,9 +271,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.375rem;
+  gap: var(--ui-space-1-5);
   min-height: 1.75rem;
-  padding: 0.25rem 0.5rem;
+  padding: var(--ui-space-1) var(--ui-space-2);
   border: 0;
   border-radius: var(--ui-radius-sm);
   background: transparent;
@@ -243,10 +301,10 @@
 .workspace-decision-status {
   flex-basis: 100%;
   order: 1;
-  margin: 0.5rem 0 0 0.375rem;
+  margin: var(--ui-space-2) 0 0 var(--ui-space-1-5);
 }
 .workspace-decision-form {
-  padding: 0.75rem;
+  padding: var(--ui-space-3);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   background: var(--ui-surface);
@@ -262,9 +320,9 @@
   color: var(--ui-muted);
 }
 .workspace-chat-empty h2 {
-  margin: 1rem 0 0.5rem;
+  margin: var(--ui-space-4) 0 var(--ui-space-2);
   color: var(--ui-text);
-  font-size: 1.5rem;
+  font-size: var(--ui-text-page);
   font-weight: 500;
   letter-spacing: -0.04em;
 }
@@ -272,25 +330,29 @@
   max-width: 22.5rem;
   margin: 0 auto;
   font-size: var(--ui-text-body);
-  line-height: 1.7;
+  line-height: var(--ui-leading-relaxed);
 }
 .workspace-chat-empty .ui-page-button {
-  margin-top: 1.25rem;
+  margin-top: var(--ui-space-5);
 }
 
+/* Notices between the transcript and the message box. Approvals are in the
+   transcript, so this strip only holds short messages. */
 .workspace-conversation-notices {
-  max-height: max(4rem, 38%);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  max-height: max(4rem, 30%);
   overflow: auto;
 }
-.workspace-conversation-notices:not(:empty) {
-  min-height: clamp(4rem, 25cqh, 6rem);
-}
-.workspace-conversation-notices:has(> div) {
-  padding: var(--ui-space-2) var(--ui-space-4);
+.workspace-conversation-notices:has(> *) {
+  padding: var(--ui-space-2) var(--ui-space-4) 0;
 }
 
-/* The transcript can be much shorter than its dock when a request is open. */
+/* The transcript can be much shorter than its dock in a short window. */
 .conversation-transcript-slot {
+  position: relative;
   container: transcript / size;
 }
 @container transcript (height < 18rem) {
@@ -298,7 +360,7 @@
     padding-block: 0;
   }
   .workspace-chat-empty {
-    padding: 0.25rem;
+    padding: var(--ui-space-1);
   }
   .workspace-chat-empty .ui-page-button {
     margin-top: 0;
@@ -306,7 +368,7 @@
 }
 @container transcript (height < 11rem) {
   .workspace-transcript {
-    padding-block: 0.25rem;
+    padding-block: var(--ui-space-1);
   }
   .workspace-chat-empty:has(button) > :not(button) {
     display: none;
@@ -326,27 +388,27 @@
 }
 @container (max-width: 540px) {
   .workspace-transcript {
-    padding: 1.25rem 1rem;
+    padding-block: var(--ui-space-5);
   }
 }
 @container (max-width: 460px) {
   .workspace-transcript {
-    padding: 1rem;
+    padding-block: var(--ui-space-4);
   }
   .workspace-message-body {
-    font-size: 0.875rem;
-    line-height: 1.7;
+    font-size: var(--ui-text-body);
+    line-height: var(--ui-leading-relaxed);
   }
   .workspace-transcript-content[data-answer-bubbles="true"]
     .workspace-message--assistant {
-    padding: 0.875rem;
+    padding: var(--ui-space-3);
   }
 }
 /* Second opinion on a passage: floats beside the selected text. */
 .workspace-passage-opinion {
   position: fixed;
-  z-index: 40;
-  padding: 0.125rem;
+  z-index: var(--ui-z-pane-overlay);
+  padding: var(--ui-space-0-5);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   background: var(--ui-raised);

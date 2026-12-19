@@ -1,4 +1,5 @@
 import { Icon } from "../../ui/icons";
+import Tooltip from "../../ui/Tooltip";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ArtifactEntry, PageArtifactIndex } from "../../lib/artifactTypes";
 import {
@@ -106,22 +107,19 @@ export const PageBrowser = memo(function PageBrowser({
   };
 
   return (
-    <div
-      className="flex items-center overflow-hidden rounded-md border border-gray-200 bg-white
-                 dark:border-gray-700 dark:bg-gray-900"
-    >
-      <button
-        type="button"
-        onClick={() => move(-1)}
-        disabled={!hasPrevious}
-        aria-label="Previous page"
-        title="Previous page"
-        className="shrink-0 border-r border-gray-200 px-1.5 py-1.5 text-gray-500 transition-colors
-                   enabled:hover:bg-gray-100 enabled:hover:text-gray-800 disabled:opacity-30
-                   dark:border-gray-700 dark:text-gray-400 dark:enabled:hover:bg-gray-800 dark:enabled:hover:text-gray-100"
-      >
-        <Icon name="chevron-left" className="h-3 w-3" />
-      </button>
+    <div className="flex items-center overflow-hidden rounded-md border border-line bg-surface">
+      <Tooltip label="Previous page">
+        <button
+          type="button"
+          onClick={() => move(-1)}
+          disabled={!hasPrevious}
+          aria-label="Previous page"
+          className="shrink-0 border-r border-line px-1.5 py-1.5 text-ink-muted transition-colors
+                     enabled:hover:bg-sunken enabled:hover:text-ink disabled:opacity-30"
+        >
+          <Icon name="chevron-left" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
       <form
         className="flex min-w-0 flex-1 items-center"
         onSubmit={(event) => {
@@ -129,52 +127,55 @@ export const PageBrowser = memo(function PageBrowser({
           commitDraft();
         }}
       >
-        <input
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          value={draftPage}
-          onChange={(event) => setDraftPage(event.target.value)}
-          onBlur={() => {
-            if (cancelDraft.current) {
-              cancelDraft.current = false;
-              return;
-            }
-            commitDraft();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              cancelDraft.current = true;
-              setDraftPage(selectedNumber?.toString() ?? "");
-              event.currentTarget.blur();
-            }
-          }}
-          aria-label="Page number"
-          placeholder="Page"
-          title={
+        <Tooltip
+          label={
             lastPage > 0
               ? `Enter a page from 1 to ${lastPage}`
               : "No pages available"
           }
-          className="min-w-0 flex-1 bg-transparent px-2 py-1 text-right text-ui-label tabular-nums text-gray-700
-                     outline-none placeholder:text-gray-400 dark:text-gray-200 dark:placeholder:text-gray-600"
-        />
-        <span className="shrink-0 pr-2 text-ui-meta tabular-nums text-gray-400 dark:text-gray-500">
+        >
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={draftPage}
+            onChange={(event) => setDraftPage(event.target.value)}
+            onBlur={() => {
+              if (cancelDraft.current) {
+                cancelDraft.current = false;
+                return;
+              }
+              commitDraft();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                cancelDraft.current = true;
+                setDraftPage(selectedNumber?.toString() ?? "");
+                event.currentTarget.blur();
+              }
+            }}
+            aria-label="Page number"
+            placeholder="Page"
+            className="min-w-0 flex-1 bg-transparent px-2 py-1 text-right text-ui-label tabular-nums text-ink
+                     placeholder:text-ink-muted"
+          />
+        </Tooltip>
+        <span className="shrink-0 pr-2 text-ui-meta tabular-nums text-ink-muted">
           / {lastPage}
         </span>
       </form>
-      <button
-        type="button"
-        onClick={() => move(1)}
-        disabled={!hasNext}
-        aria-label="Next page"
-        title="Next page"
-        className="shrink-0 border-l border-gray-200 px-1.5 py-1.5 text-gray-500 transition-colors
-                   enabled:hover:bg-gray-100 enabled:hover:text-gray-800 disabled:opacity-30
-                   dark:border-gray-700 dark:text-gray-400 dark:enabled:hover:bg-gray-800 dark:enabled:hover:text-gray-100"
-      >
-        <Icon name="chevron-right" className="h-3 w-3" />
-      </button>
+      <Tooltip label="Next page">
+        <button
+          type="button"
+          onClick={() => move(1)}
+          disabled={!hasNext}
+          aria-label="Next page"
+          className="shrink-0 border-l border-line px-1.5 py-1.5 text-ink-muted transition-colors
+                     enabled:hover:bg-sunken enabled:hover:text-ink disabled:opacity-30"
+        >
+          <Icon name="chevron-right" className="h-3.5 w-3.5" />
+        </button>
+      </Tooltip>
     </div>
   );
 });

@@ -1,3 +1,5 @@
+import { providerFamilies } from "../../lib/connections";
+import { fmtTokens } from "../../lib/consolePresentation";
 import type { RunSummary } from "../../lib/reviewTypes";
 
 export function fmtBytes(n: number): string {
@@ -11,6 +13,19 @@ export function hasReportedUsage(run: RunSummary): boolean {
   return run.input_tokens + run.output_tokens > 0;
 }
 
+/** Whether a run reported tokens or model calls. */
+export function hasUsage(run: RunSummary): boolean {
+  return hasReportedUsage(run) || (run.model_round_trips ?? 0) > 0;
+}
+
+/** The Usage column: "50k in · 2k out", or the model calls alone. */
+export function usageSummary(run: RunSummary): string {
+  if (hasReportedUsage(run))
+    return `${fmtTokens(run.input_tokens)} in · ${fmtTokens(run.output_tokens)} out`;
+  const calls = run.model_round_trips ?? 0;
+  return calls > 0 ? `${calls} model ${calls === 1 ? "call" : "calls"}` : "—";
+}
+
 export function fmtDuration(secs: number): string {
   if (secs <= 0) return "—";
   const m = Math.floor(secs / 60);
@@ -18,17 +33,18 @@ export function fmtDuration(secs: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-export function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const MODEL_FAMILIES = new Map<string, string>(
+  providerFamilies.map(({ id, label }) => [id, label]),
+);
+
+/** The model service a run used, by its family name ("ChatGPT", "Claude"). */
+export function modelServiceLabel(provider: string): string {
+  return MODEL_FAMILIES.get(provider) ?? provider;
 }
+
+/** A review's name in lists: its title, else its document's name. */
+export const runName = (run: { title: string; input_name: string }) =>
+  run.title || run.input_name;
 
 export const isRunning = (run: RunSummary) => run.status === "running";
 export const RUNNING_TITLE =

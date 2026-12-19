@@ -12,6 +12,15 @@ export const ADAPTIVE_AGENT_COUNT_KEY = "x-pipeline-adaptive-agent-count";
 export const MIN_ADAPTIVE_AGENTS = 2;
 export const MAX_ADAPTIVE_AGENTS = 6;
 
+/** Preview and progress use the same names without renaming saved or custom steps. */
+export function reviewStepLabel(id: string, label: string): string {
+  if (id === "auto_synthesis" && label === "Check Related Comments")
+    return "Validate reviewer feedback";
+  if (id === "auto_validate" && label === "Rank Findings")
+    return "Produce final review";
+  return label;
+}
+
 export interface AdaptiveAgentRange {
   subjectMin: number;
   subjectMax: number;

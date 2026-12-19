@@ -6,6 +6,8 @@
  * recommended model on an API connection, or the shared default model from
  * Settings. Recorded runs use the same names.
  */
+import { reviewStepLabel } from "./autoReview";
+import { preparationLabel } from "./stageLabels";
 import {
   connectionDescription,
   providerFamilies,
@@ -277,6 +279,15 @@ export function rosterModelSummary(
   );
 }
 
+/** A single model can cover several steps in the preview. */
+export function rosterStepLabel(entry: RosterEntry): string {
+  return entry.step_labels.length
+    ? entry.step_labels
+        .map((label, index) => reviewStepLabel(entry.step_ids[index], label))
+        .join(", ")
+    : preparationLabel(entry.label);
+}
+
 /** Where a roster line's model comes from, for a short tag. */
 export function rosterSourceLabel(entry: RosterEntry): string {
   switch (entry.source) {
@@ -285,7 +296,7 @@ export function rosterSourceLabel(entry: RosterEntry): string {
     case "default":
       return "Default model";
     case "workflow":
-      return "Workflow";
+      return "Review design";
     default:
       return entry.stage === "fallback" ? "Settings" : "Settings exception";
   }

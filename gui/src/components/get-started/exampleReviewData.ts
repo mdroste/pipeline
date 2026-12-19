@@ -17,12 +17,13 @@ import {
 } from "./exampleReviewPaper";
 import {
   EXAMPLE_FINDINGS,
-  EXAMPLE_SECTIONS,
   findingBody,
+  findingParts,
 } from "./exampleReviewFindings";
 
 const PROVIDER = "Example provider";
 const MODEL = "Example model";
+const EFFORT = "high";
 const RUN_ID = "example";
 const REVIEWED = "2026-03-16";
 
@@ -30,9 +31,9 @@ const REVIEWED = "2026-03-16";
 const escapeDollars = (text: string) => text.replace(/\$/g, "\\$");
 
 const REVIEWERS = [
-  ["auto_contribution", "Contribution & Literature", 41, 118_400, 1_920],
   ["auto_consistency", "Claims & Consistency", 58, 121_300, 2_640],
-  ["auto_exposition", "Exposition & Architecture", 26, 96_700, 1_180],
+  ["independent_read", "Independent Challenge", 26, 96_700, 1_180],
+  ["auto_contribution", "Contribution & Literature", 41, 118_400, 1_920],
   [
     "subject_economics_labor",
     "Economics — Labor Economics",
@@ -75,6 +76,7 @@ function step(
     output_tokens: outputTokens,
     cached_input_tokens: Math.round(inputTokens * 0.7),
     cache_write_input_tokens: 0,
+    structured_json: true,
   };
 }
 
@@ -88,20 +90,102 @@ function reviewerOutput(id: string): string {
       problem: escapeDollars(finding.problem),
       consequence: escapeDollars(finding.consequence),
       what_would_help: escapeDollars(finding.whatWouldHelp),
+      counterevidence: escapeDollars(finding.counterevidence),
+      ...(finding.arithmetic ? { arithmetic: finding.arithmetic } : {}),
+      remaining_check: "",
       evidence: finding.evidence,
     })),
   });
 }
 
-const COMMENTS = EXAMPLE_SECTIONS.map((section) => {
-  const comments = EXAMPLE_FINDINGS.filter(
-    (finding) => finding.category === section,
-  ).map(
-    (finding) =>
-      `**#${EXAMPLE_FINDINGS.indexOf(finding) + 1}. ${escapeDollars(finding.title)}**\n\n${escapeDollars(findingBody(finding))}`,
-  );
-  return `## ${section}\n\n${comments.join("\n\n")}`;
-}).join("\n\n");
+const COMMENTS = EXAMPLE_FINDINGS.map(
+  (finding, i) =>
+    `**#${i + 1}. ${escapeDollars(finding.title)}**\n\n${escapeDollars(findingBody(finding))}`,
+).join("\n\n");
+
+const FINDINGS: Finding[] = EXAMPLE_FINDINGS.map((finding, index) => ({
+  rank: index + 1,
+  id: finding.id,
+  sources: finding.reviewers,
+  reviewer_ids: finding.reviewers,
+  title: finding.title,
+  category: finding.category,
+  priority: finding.priority,
+  ...findingParts(finding),
+  body: findingBody(finding),
+  evidence: finding.evidence,
+}));
+
+const SHORT_TITLES = [
+  "Recalculate the return to transit spending",
+  "Reconcile the two sample sizes",
+  "Check employment trends before routes were chosen",
+  "Cluster by treatment area",
+  "Compare phases at the same event time",
+  "Account for movers",
+  "Quantify the commuting channel",
+  "Reconsider the income control",
+  "Qualify the novelty claim",
+  "Specify the model prediction",
+];
+const TOPICS = FINDINGS.map((finding, index) => ({
+  finding_id: finding.id,
+  topic: finding.category ?? "",
+  short_title: SHORT_TITLES[index],
+}));
+const PRIORITIES = FINDINGS.slice(0, 3).map((finding) => finding.id);
+
+/** Every reviewer comment, with the note the checking step left on it. */
+const COMMENT_DECISIONS = REVIEWERS.flatMap(([reviewer]) =>
+  EXAMPLE_FINDINGS.filter((finding) =>
+    finding.reviewers.includes(reviewer),
+  ).map((finding, index) => ({
+    reviewer,
+    comment_id: `${reviewer}:${index + 1}`,
+    title: finding.title,
+    disposition: "included" as const,
+    reason: finding.checkNote,
+    finding_ids: [finding.id],
+  })),
+);
+/** Pipeline writes these reasons itself for each selected finding. */
+const VALIDATION_DISPOSITIONS = FINDINGS.map((finding) => ({
+  finding_id: finding.id,
+  disposition: "selected",
+  reason: `Selected as finding ${finding.rank}.`,
+}));
+
+/** A finding as the checking and ranking steps publish it. */
+const publishedFinding = (finding: Finding) => ({
+  id: finding.id,
+  rank: finding.rank,
+  title: escapeDollars(finding.title),
+  severity: finding.priority,
+  problem: escapeDollars(finding.problem ?? ""),
+  consequence: escapeDollars(finding.consequence ?? ""),
+  recommended_action: escapeDollars(finding.recommended_action ?? ""),
+  reviewer_ids: finding.reviewer_ids,
+  evidence: finding.evidence,
+});
+const CHECKED_OUTPUT = JSON.stringify({
+  schema_version: 2,
+  comment_dispositions: COMMENT_DECISIONS.map(
+    ({ comment_id, disposition, finding_ids, reason }) => ({
+      comment_id,
+      disposition,
+      finding_ids,
+      reason: escapeDollars(reason),
+    }),
+  ),
+  findings: FINDINGS.map(publishedFinding),
+});
+const RANKED_OUTPUT = JSON.stringify({
+  schema_version: 2,
+  findings: FINDINGS.map(publishedFinding),
+  priorities: PRIORITIES,
+  topic_index: TOPICS,
+  validation_dispositions: VALIDATION_DISPOSITIONS,
+});
 
 const STEP_OUTPUTS = [
   ...REVIEWERS.map(([id, label, seconds, input, output]) =>
@@ -109,21 +193,21 @@ const STEP_OUTPUTS = [
   ),
   step(
     "auto_synthesis",
-    "Consolidate Feedback",
+    "Check Related Comments",
     "sequential",
     66,
-    29_800,
+    142_600,
     4_930,
-    COMMENTS,
+    CHECKED_OUTPUT,
   ),
   step(
     "auto_validate",
-    "Validate Feedback",
+    "Rank Findings",
     "sequential",
     47,
-    142_600,
+    29_800,
     3_600,
-    COMMENTS,
+    RANKED_OUTPUT,
   ),
 ];
 
@@ -139,7 +223,7 @@ const partialEvidence = countEvidence("partially_verified");
 const unverifiedEvidence = countEvidence("not_found");
 const notCheckableEvidence = countEvidence("not_checkable");
 
-const reviewerIds = STEP_OUTPUTS.map((output) => output.step_id);
+const completedSteps = STEP_OUTPUTS.map((output) => output.step_id);
 
 const QUALITY: PipelineReport["quality"] = {
   schema_version: 1,
@@ -151,9 +235,12 @@ const QUALITY: PipelineReport["quality"] = {
   recovered_pages: EXAMPLE_PAPER_PAGES.length,
   recovered_blocks: 38,
   recovered_assets: 2,
-  completed_steps: reviewerIds,
+  completed_steps: completedSteps,
   failed_steps: [],
   skipped_steps: [],
+  // Contribution & Literature and Check Related Comments may search the web.
+  requested_capabilities: ["WebSearch"],
+  observed_capabilities: ["Read", "WebSearch"],
   schema_retry_events: 0,
   verified_evidence: verifiedEvidence,
   partially_verified_evidence: partialEvidence,
@@ -172,17 +259,32 @@ const durationSecs = STEP_OUTPUTS.reduce(
   0,
 );
 
-const FINDINGS: Finding[] = EXAMPLE_FINDINGS.map((finding, index) => ({
-  rank: index + 1,
-  id: finding.id,
-  sources: finding.reviewers,
-  reviewer_ids: finding.reviewers,
-  title: finding.title,
-  category: finding.category,
-  priority: finding.priority,
-  body: findingBody(finding),
-  evidence: finding.evidence,
-}));
+/** The reviewers preparation chose for the paper, with its reasons. */
+export const EXAMPLE_REVIEW_PLAN = {
+  primary_domain: "Economics",
+  subject: "Labor economics",
+  paper_forms: ["causal_empirical"],
+  methods: ["difference_in_differences"],
+  subject_specialist_ids: ["subject_economics_labor"],
+  method_specialist_ids: ["causal_identification", "statistical_validity"],
+  genre: "research_article",
+  selection_notes: [
+    {
+      id: "subject_economics_labor",
+      reason: "The main outcome is women's employment.",
+    },
+    {
+      id: "causal_identification",
+      reason:
+        "The paper makes causal claims from a staggered difference-in-differences design.",
+    },
+    {
+      id: "statistical_validity",
+      reason: "The paper relies on clustered inference and an event study.",
+    },
+  ],
+  routing_uncertainty: [],
+};
 
 export const EXAMPLE_REPORT: PipelineReport = {
   orientation: {
@@ -227,31 +329,7 @@ export const EXAMPLE_REPORT: PipelineReport = {
       "Estimates the effect of a bus rapid transit line on women's employment using its phased opening.",
     key_references: ["Lee and Ortiz (2017)", "Marsh, Tovar, and Dean (2022)"],
     extraction_quality_notes: [],
-    review_plan: {
-      primary_domain: "Economics",
-      subject: "Labor economics",
-      paper_forms: ["causal_empirical"],
-      methods: ["difference_in_differences"],
-      subject_specialist_ids: ["subject_economics_labor"],
-      method_specialist_ids: ["causal_identification", "statistical_validity"],
-      genre: "research_article",
-      selection_notes: [
-        {
-          id: "subject_economics_labor",
-          reason: "The main outcome is women's employment.",
-        },
-        {
-          id: "causal_identification",
-          reason:
-            "The paper makes causal claims from a staggered difference-in-differences design.",
-        },
-        {
-          id: "statistical_validity",
-          reason: "The paper relies on clustered inference and an event study.",
-        },
-      ],
-      routing_uncertainty: [],
-    },
+    review_plan: EXAMPLE_REVIEW_PLAN,
   },
   step_outputs: STEP_OUTPUTS,
   failed_steps: [],
@@ -261,9 +339,15 @@ export const EXAMPLE_REPORT: PipelineReport = {
     findings: {
       schema_version: 1,
       source_step_id: "auto_validate",
-      source_step_label: "Validate Feedback",
+      source_step_label: "Rank Findings",
       findings: FINDINGS,
+      paper_review: {
+        priorities: PRIORITIES,
+        topics: TOPICS,
+        comments: COMMENT_DECISIONS,
+      },
     },
+    validation_dispositions: VALIDATION_DISPOSITIONS,
   },
   quality: QUALITY,
   report_date: REVIEWED,
@@ -276,8 +360,8 @@ export const EXAMPLE_SUMMARY: RunSummary = {
   input_name: "port-harlan-brt.pdf",
   input_path: "",
   input_mode: "document",
-  profile_id: "auto_paper_review",
-  profile_name: "Automatic Paper Review",
+  profile_id: "auto-paper-review",
+  profile_name: "Paper Review",
   provider: PROVIDER,
   status: "degraded",
   duration_secs: durationSecs,
@@ -303,26 +387,31 @@ function runSummaryRow(output: StepOutput): string {
 
 const minutes = `${Math.floor(durationSecs / 60)}m ${durationSecs % 60}s`;
 
+/** The ledger lines output/render.rs writes for a run with this quality
+ *  record. No run took place, so there is no reproducibility hash to show. */
+const QUALITY_LINES = [
+  "**Final status:** Completed",
+  `**Extraction coverage:** ${QUALITY.input_bytes} input bytes via ${QUALITY.extraction_method}; ${QUALITY.recovered_pages} pages, ${QUALITY.recovered_blocks} blocks, and ${QUALITY.recovered_assets} assets recovered.`,
+  `**Document reading coverage:** ${QUALITY.orientation_included_bytes} bytes included; ${QUALITY.orientation_omitted_bytes} omitted.`,
+  `**Reviewer coverage:** ${completedSteps.length} completed, 0 failed or blocked, 0 skipped.`,
+  `**Evidence:** ${verifiedEvidence} verified, ${partialEvidence} partially verified, ${unverifiedEvidence} unverified, ${notCheckableEvidence} not checkable; ${QUALITY.manual_review_items} manual-review item(s).`,
+  `**Schema retries:** ${QUALITY.schema_retry_events}.`,
+  `**Declared capabilities:** ${QUALITY.requested_capabilities?.join(", ")}.`,
+  `**Observed tool classes:** ${QUALITY.observed_capabilities?.join(", ")}.`,
+];
+
 export const EXAMPLE_REPORT_MARKDOWN = `# Referee Report
 
 <!-- PIPELINE RUN DETAILS START -->
-**Review subject**: ${EXAMPLE_PAPER.title}
-**Authors**: ${EXAMPLE_PAPER.authors.join(", ")}
-**Type**: empirical · **Reviewed**: ${REVIEWED}
-**LLM**: ${PROVIDER} · **Model**: ${MODEL} · **Generated in**: ${minutes}
+**Review subject**: ${EXAMPLE_PAPER.title}  
+**Authors**: ${EXAMPLE_PAPER.authors.join(", ")}  
+**Type**: empirical · **Reviewed**: ${REVIEWED} · \`${RUN_ID}\`  
+**LLM**: ${PROVIDER} · **Model**: ${MODEL} · **Effort**: ${EFFORT} · **Generated in**: ${minutes}  
 *Report generated by Pipeline*
 
 <!-- PIPELINE RUN DETAILS END -->
 
 > **Status:** Completed. ${partialEvidence + unverifiedEvidence} quotes need checking. Coverage and limitations are reported below.
-
-## Review team
-
-**Core reviewers:** ${EXAMPLE_CORE_REVIEWERS.map(([, label]) => label).join("; ")}.
-
-**Tailored adaptive reviewers:** ${EXAMPLE_ADAPTIVE_REVIEWERS.map(([, label]) => label).join("; ")}.
-
-The tailored reviewers were selected for this paper’s subject and methods. Their findings are included below, and each reviewer’s full output is available in Sources.
 
 ---
 
@@ -332,10 +421,7 @@ ${COMMENTS}
 
 ## Quality and limitations
 
-**Final status:** Completed
-**Extraction coverage:** ${EXAMPLE_PAPER_PAGES.length} pages recovered.
-**Reviewer coverage:** ${REVIEWERS.length} completed (${EXAMPLE_CORE_REVIEWERS.length} core and ${EXAMPLE_ADAPTIVE_REVIEWERS.length} tailored adaptive reviewers), 0 failed or blocked, 0 skipped. Consolidation and validation also completed.
-**Evidence:** ${verifiedEvidence} verified, ${partialEvidence} partially verified, ${unverifiedEvidence} unverified, ${notCheckableEvidence} not checkable.
+${QUALITY_LINES.join("  \n")}
 
 ### Recorded limitations
 

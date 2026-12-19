@@ -2,6 +2,21 @@
 
 use tokio::process::Command;
 
+/// Other providers' credentials and endpoints. Workspace removes them from
+/// every provider CLI it starts, Codex App Server and Claude Code alike, so
+/// neither the CLI nor a command it runs can read a key it was not given.
+pub(crate) const SECRET_ENVIRONMENT_KEYS: &[&str] = &[
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "AZURE_OPENAI_API_KEY",
+    "AZURE_OPENAI_ENDPOINT",
+    "ANTHROPIC_API_KEY",
+    "GOOGLE_API_KEY",
+    "GEMINI_API_KEY",
+    "CODEX_API_KEY",
+    "CODEX_ACCESS_TOKEN",
+];
+
 /// Build a tokio Command with the full user PATH and platform-specific flags.
 ///
 /// `cwd` sets the subprocess working directory. When `None`, defaults to the

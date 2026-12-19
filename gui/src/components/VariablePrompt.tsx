@@ -2,7 +2,10 @@ import { useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import ReviewInputs from "./review-setup/ReviewInputs";
 import type { VarSpec, InputSlot } from "../lib/workflowTypes";
-import useModalDialog from "../hooks/useModalDialog";
+import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
 import ReportIssueLink from "./ReportIssueLink";
 
 interface Props {
@@ -70,9 +73,6 @@ export default function VariablePrompt({
   onCancel,
 }: Props) {
   const idPrefix = useId();
-  const titleId = `${idPrefix}-title`;
-  const descriptionId = `${idPrefix}-description`;
-  const dialogRef = useModalDialog<HTMLDivElement>(onCancel);
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       variables.map((v) => [v.key, initialValues?.[v.key] ?? initialValue(v)]),
@@ -96,7 +96,7 @@ export default function VariablePrompt({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setPickerError(
-        `Could not open the file picker for “${variable.label || variable.key}”: ${message}`,
+        `Couldn't open the file picker for “${variable.label || variable.key}”: ${message}`,
       );
     }
   };
@@ -112,151 +112,118 @@ export default function VariablePrompt({
   const invalid = Object.values(errors).some(Boolean);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        tabIndex={-1}
-        className="ui-overlay-frame flex max-h-[90vh] w-full max-w-lg flex-col p-5"
-      >
-        <h3
-          id={titleId}
-          className="shrink-0 text-base font-semibold text-gray-900 dark:text-gray-100 mb-1"
-        >
-          Report options
-        </h3>
-        <p
-          id={descriptionId}
-          className="shrink-0 text-xs text-gray-500 dark:text-gray-400 mb-4"
-        >
-          This review asks for a few values before it starts.
-        </p>
-        {launchError && (
-          <p
-            role="alert"
-            className="mb-3 break-words rounded border border-danger bg-danger-soft p-2 text-xs text-danger"
-          >
-            {launchError}
-            <ReportIssueLink />
-          </p>
-        )}
-        {pickerError && (
-          <p
-            role="alert"
-            className="mb-3 rounded border border-danger bg-danger-soft p-2 text-xs text-danger"
-          >
-            {pickerError}
-            <ReportIssueLink />
-          </p>
-        )}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto -mr-4 pr-4">
-          {variables.map((v) => {
-            const error = errors[v.key];
-            const errorId = `${idPrefix}-variable-${v.key}-error`;
-            const errorProps = {
-              "aria-invalid": error ? true : undefined,
-              "aria-describedby": error ? errorId : undefined,
-            };
-            return (
-              <div key={v.key}>
-                <label
-                  htmlFor={`${idPrefix}-variable-${v.key}`}
-                  className="block text-ui-label font-medium text-gray-700 dark:text-gray-300 mb-1"
-                >
-                  {v.label || v.key}
-                  {v.required && <span className="text-danger"> *</span>}
-                </label>
-                {isChoice(v) && v.choices ? (
-                  <select
-                    id={`${idPrefix}-variable-${v.key}`}
-                    value={values[v.key] ?? ""}
-                    onChange={(e) => set(v.key, e.target.value)}
-                    {...errorProps}
-                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                  >
-                    {!v.choices.includes(values[v.key] ?? "") && (
-                      <option value="" disabled>
-                        Choose…
-                      </option>
-                    )}
-                    {v.choices.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                ) : v.kind === "file" ? (
-                  <div className="flex gap-2">
-                    <input
-                      id={`${idPrefix}-variable-${v.key}`}
-                      value={values[v.key] ?? ""}
-                      onChange={(e) => set(v.key, e.target.value)}
-                      {...errorProps}
-                      placeholder="path to a file"
-                      className="flex-1 py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => pickFile(v)}
-                      className="px-3 py-2 text-sm rounded-ui-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-                    >
-                      Browse…
-                    </button>
-                  </div>
-                ) : (
-                  <input
-                    id={`${idPrefix}-variable-${v.key}`}
-                    type={v.secret ? "password" : "text"}
-                    aria-required={v.required || undefined}
-                    value={values[v.key] ?? ""}
-                    onChange={(e) => set(v.key, e.target.value)}
-                    {...errorProps}
-                    className="w-full py-2 px-3 border border-gray-300 dark:border-gray-600 rounded-ui-sm text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-200"
-                  />
-                )}
-                {error && (
-                  <p id={errorId} className="mt-1 text-xs text-danger">
-                    {error}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-
-          {inputSlots.length > 0 && (
-            <ReviewInputs
-              inputSlots={inputSlots}
-              inputs={inputs}
-              setInput={setInput}
-            />
-          )}
-        </div>
-        <div className="flex shrink-0 justify-end gap-2 mt-5">
-          <button
-            type="button"
+    <Dialog
+      open
+      onClose={onCancel}
+      title="Report options"
+      description="This review asks for a few values before it starts."
+      bodyClassName="space-y-3"
+      footer={
+        <>
+          <Button
             onClick={onCancel}
             data-autofocus={
               variables.length === 0 && inputSlots.length === 0
                 ? true
                 : undefined
             }
-            className="px-4 py-2 text-sm rounded-ui-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
           >
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
             onClick={() => onSubmit(values, inputs)}
             disabled={missingRequired || invalid}
-            className="ui-button ui-button--primary"
           >
             Continue
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      {launchError && (
+        <Notice tone="error" role="alert" className="break-words">
+          {launchError}
+          <ReportIssueLink />
+        </Notice>
+      )}
+      {pickerError && (
+        <Notice tone="error" role="alert">
+          {pickerError}
+          <ReportIssueLink />
+        </Notice>
+      )}
+      {variables.map((v) => {
+        const error = errors[v.key];
+        const errorId = `${idPrefix}-variable-${v.key}-error`;
+        const errorProps = {
+          "aria-invalid": error ? true : undefined,
+          "aria-describedby": error ? errorId : undefined,
+        };
+        return (
+          <div key={v.key}>
+            <label
+              id={`${idPrefix}-variable-${v.key}-label`}
+              htmlFor={`${idPrefix}-variable-${v.key}`}
+              className="ui-field-label mb-1"
+            >
+              {v.label || v.key}
+              {v.required && <span className="text-danger"> *</span>}
+            </label>
+            {isChoice(v) && v.choices ? (
+              <Select
+                id={`${idPrefix}-variable-${v.key}`}
+                labelledBy={`${idPrefix}-variable-${v.key}-label`}
+                describedBy={error ? errorId : undefined}
+                value={
+                  v.choices.includes(values[v.key] ?? "")
+                    ? (values[v.key] ?? "")
+                    : ""
+                }
+                options={v.choices.map((c) => ({ value: c, label: c }))}
+                onChange={(next) => set(v.key, next)}
+                className="w-full"
+              />
+            ) : v.kind === "file" ? (
+              <div className="flex gap-2">
+                <input
+                  id={`${idPrefix}-variable-${v.key}`}
+                  value={values[v.key] ?? ""}
+                  onChange={(e) => set(v.key, e.target.value)}
+                  {...errorProps}
+                  placeholder="path to a file"
+                  className="ui-input min-w-0 flex-1"
+                />
+                <Button onClick={() => pickFile(v)} className="shrink-0">
+                  Browse…
+                </Button>
+              </div>
+            ) : (
+              <input
+                id={`${idPrefix}-variable-${v.key}`}
+                type={v.secret ? "password" : "text"}
+                aria-required={v.required || undefined}
+                value={values[v.key] ?? ""}
+                onChange={(e) => set(v.key, e.target.value)}
+                {...errorProps}
+                className="ui-input w-full"
+              />
+            )}
+            {error && (
+              <p id={errorId} className="ui-field-error">
+                {error}
+              </p>
+            )}
+          </div>
+        );
+      })}
+
+      {inputSlots.length > 0 && (
+        <ReviewInputs
+          inputSlots={inputSlots}
+          inputs={inputs}
+          setInput={setInput}
+        />
+      )}
+    </Dialog>
   );
 }

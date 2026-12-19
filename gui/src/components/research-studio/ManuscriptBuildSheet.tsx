@@ -2,7 +2,7 @@
 // lead with the run step, because a build is run far more often than set up.
 import ManuscriptTexTools from "./ManuscriptTexTools";
 import type { Dispatch, SetStateAction } from "react";
-import { Fold } from "../../ui";
+import { Button, Checkbox, Fold, TextField } from "../../ui";
 import {
   studioClient,
   type BuildConfig,
@@ -11,7 +11,7 @@ import {
 import { parseArgvText } from "../../lib/argvText";
 import type { ProjectRecord } from "../../lib/projectClient";
 import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
-import { button, input, Field, Select, Text, lines } from "./shared";
+import { Select, Text, lines } from "./shared";
 import ManuscriptBuildReview from "./ManuscriptBuildReview";
 
 export const initialBuild: BuildConfig = {
@@ -129,19 +129,13 @@ export default function ManuscriptBuildSheet({
             setConfig={setConfig}
             saved={Boolean(chosen)}
           />
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={config.automaticDependencies ?? false}
-              onChange={(e) =>
-                setConfig((c) => ({
-                  ...c,
-                  automaticDependencies: e.target.checked,
-                }))
-              }
-            />
-            Track dependencies automatically
-          </label>
+          <Checkbox
+            label="Track dependencies automatically"
+            checked={config.automaticDependencies ?? false}
+            onChange={(checked) =>
+              setConfig((c) => ({ ...c, automaticDependencies: checked }))
+            }
+          />
         </>
       )}
       <p className="text-xs text-ink-muted">
@@ -214,21 +208,19 @@ export default function ManuscriptBuildSheet({
             }
           />
         </div>
-        <Field label="Timeout (seconds)">
-          <input
-            className={input}
-            type="number"
-            min={1}
-            max={7200}
-            value={config.timeoutSeconds}
-            onChange={(e) =>
-              setConfig((c) => ({
-                ...c,
-                timeoutSeconds: Number(e.target.value),
-              }))
-            }
-          />
-        </Field>
+        <TextField
+          label="Timeout (seconds)"
+          type="number"
+          min={1}
+          max={7200}
+          value={config.timeoutSeconds}
+          onChange={(e) =>
+            setConfig((c) => ({
+              ...c,
+              timeoutSeconds: Number(e.target.value),
+            }))
+          }
+        />
         <Text
           label="Command arguments as JSON (optional)"
           multiline
@@ -236,8 +228,7 @@ export default function ManuscriptBuildSheet({
           onChange={setAdvanced}
         />
       </Fold>
-      <button
-        className={button}
+      <Button
         disabled={busy}
         onClick={() =>
           void run(async () => {
@@ -264,7 +255,7 @@ export default function ManuscriptBuildSheet({
         }
       >
         Save build settings
-      </button>
+      </Button>
     </>
   );
   return (

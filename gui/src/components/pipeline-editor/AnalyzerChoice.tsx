@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import Checkbox from "../../ui/Checkbox";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import { listAnalyzers, type AnalyzerInfo } from "../../lib/analyzers";
 import ReportIssueLink from "../ReportIssueLink";
 
@@ -20,23 +23,14 @@ export function NetworkDisclosure({
   if (info.networkServices.length === 0) return null;
   const services = info.networkServices.join(" and ");
   return (
-    <div className="rounded-lg border border-warning bg-warning-soft p-3">
-      <label className="flex items-start gap-2 text-ui-label text-warning">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(event) => onChange(event.target.checked)}
-          className="mt-0.5"
-        />
-        <span>
-          <span className="font-medium">Look up at {services}</span>
-          <span className="mt-0.5 block text-ui-meta leading-relaxed text-warning">
-            Sends: {info.networkPayload} Without lookups, the check runs only
-            local tests on this computer.
-          </span>
-        </span>
-      </label>
-    </div>
+    <Notice tone="warning">
+      <Checkbox
+        label={`Look up at ${services}`}
+        description={`Sends: ${info.networkPayload} Without lookups, the check runs only local tests on this computer.`}
+        checked={enabled}
+        onChange={onChange}
+      />
+    </Notice>
   );
 }
 
@@ -67,18 +61,18 @@ export default function AnalyzerChoice({
 
   if (error) {
     return (
-      <p role="alert" className="text-xs text-danger">
-        Could not load Pipeline checks: {error}
+      <Notice tone="error" role="alert">
+        Couldn't load Pipeline checks. {error}
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
   }
   if (!analyzers) {
-    return <p className="text-xs text-gray-500">Loading checks…</p>;
+    return <Spinner label="Loading checks…" />;
   }
   return (
     <div className="space-y-3">
-      <p className="text-xs leading-5 text-gray-600 dark:text-gray-400">
+      <p className="text-xs leading-5 text-ink-muted">
         Pipeline checks run on this computer and make no model call. Their
         results can feed later steps or serve as this Review&apos;s findings.
       </p>
@@ -91,8 +85,8 @@ export default function AnalyzerChoice({
               key={`${info.id}@${info.version}`}
               className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 ${
                 checked
-                  ? "border-gray-700 bg-gray-50 dark:border-gray-300 dark:bg-gray-800"
-                  : "border-gray-200 hover:border-gray-400 dark:border-gray-700"
+                  ? "border-ink bg-sunken"
+                  : "border-line hover:border-line-strong"
               }`}
             >
               <input
@@ -105,13 +99,13 @@ export default function AnalyzerChoice({
                 className="mt-0.5"
               />
               <span>
-                <span className="block text-xs font-medium text-gray-800 dark:text-gray-200">
+                <span className="block text-xs font-medium text-ink">
                   {info.label}
                 </span>
-                <span className="mt-0.5 block text-ui-meta leading-relaxed text-gray-500 dark:text-gray-400">
+                <span className="mt-0.5 block text-ui-meta leading-relaxed text-ink-muted">
                   {info.description}
                 </span>
-                <span className="mt-1 block text-ui-meta text-gray-500 dark:text-gray-400">
+                <span className="mt-1 block text-ui-meta text-ink-muted">
                   Reads: {info.reads.join("; ")}
                 </span>
               </span>

@@ -1,14 +1,18 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import WorkflowGalleryPage from "./WorkflowGalleryPage";
+import { requestedDesign } from "./pipeline-editor/designRequest";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const navigate = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../lib/router", () => ({ router: { navigate } }));
 
 describe("WorkflowGalleryPage", () => {
   beforeEach(() => {
     invoke.mockReset();
+    navigate.mockClear();
     invoke.mockImplementation(
       (command: string, args?: Record<string, unknown>) => {
         if (command === "list_profiles") return Promise.resolve([]);
@@ -44,7 +48,7 @@ describe("WorkflowGalleryPage", () => {
     render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Review design gallery" }),
+      screen.getByRole("heading", { level: 1, name: "Design gallery" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Teaching" }));
     expect(screen.getByRole("button", { name: "Teaching" })).toHaveAttribute(
@@ -56,7 +60,7 @@ describe("WorkflowGalleryPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("installs a gallery item as an editable local profile and activates it", async () => {
+  it("adds a gallery item as an editable design without changing New review's", async () => {
     const user = userEvent.setup();
     const onInstalled = vi.fn();
     render(<WorkflowGalleryPage onInstalled={onInstalled} />);
@@ -64,7 +68,10 @@ describe("WorkflowGalleryPage", () => {
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
     ).closest("article")!;
-    await user.click(card.querySelector("button")!);
+    expect(card).not.toHaveTextContent(/\d+ steps/);
+    const add = within(card).getByRole("button", { name: "Add design" });
+    expect(add).not.toHaveClass("ui-button--primary");
+    await user.click(add);
 
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("save_pipeline_config", {
@@ -75,13 +82,46 @@ describe("WorkflowGalleryPage", () => {
         }),
       }),
     );
-    expect(invoke).toHaveBeenCalledWith("switch_profile", {
-      id: "revision-response-check",
-    });
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent(
+      "Added “Revision Response Check” to your review designs.",
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "switch_profile",
+      expect.anything(),
+    );
+    expect(onInstalled).not.toHaveBeenCalled();
+
+    await user.click(
+      within(notice).getByRole("button", { name: "Use for a new review" }),
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("switch_profile", {
+        id: "revision-response-check",
+      }),
+    );
     expect(onInstalled).toHaveBeenCalledWith(
       expect.objectContaining({ steps: expect.any(Array) }),
     );
-    expect(await screen.findByText(/Installed and activated/)).toBeVisible();
+    expect(navigate).toHaveBeenCalledWith({ page: "main" });
+  });
+
+  it("opens an added design in the designer without making it New review's", async () => {
+    const user = userEvent.setup();
+    render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
+    const card = (
+      await screen.findByRole("heading", { name: "Revision Response Check" })
+    ).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: "Add design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Open in designer" }),
+    );
+    expect(navigate).toHaveBeenCalledWith({ page: "pipeline" });
+    expect(requestedDesign()).toBe("revision-response-check");
+    expect(invoke).not.toHaveBeenCalledWith(
+      "switch_profile",
+      expect.anything(),
+    );
   });
 
   it("avoids an existing profile id even when its display name differs", async () => {

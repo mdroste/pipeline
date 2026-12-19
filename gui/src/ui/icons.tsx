@@ -1,5 +1,6 @@
-// The app's one icon set (18px stroke icons). NavRail, Home, and new
-// surfaces draw from here; do not redraw these paths locally.
+// The app's one icon set (stroke icons drawn for 18px; see ICON_SIZE for
+// the three sizes). NavRail, Home, and new surfaces draw from here; do not
+// redraw these paths locally.
 import type { CSSProperties } from "react";
 export type IconName =
   | "home"
@@ -32,6 +33,7 @@ export type IconName =
   | "import"
   | "stop"
   | "play"
+  | "pause"
   | "arrow-up"
   | "warning"
   | "sidebar"
@@ -56,17 +58,32 @@ export type IconName =
   | "grip"
   | "lock";
 
+/** The icon sizes: 14px for dense metadata, 16px in buttons and rows, 18px
+ * (the default without a className) for navigation. Nothing smaller: the
+ * strokes are drawn for 18px and blur below 14px. */
+export const ICON_SIZE = {
+  sm: "h-3.5 w-3.5",
+  md: "h-4 w-4",
+  lg: "h-[18px] w-[18px]",
+} as const;
+
 export function Icon({
   name,
-  className = "h-[18px] w-[18px]",
+  size,
+  className,
   style,
 }: {
   name: IconName;
+  /** One of ICON_SIZE; combines with className (layout, color). */
+  size?: keyof typeof ICON_SIZE;
+  /** Without size, this sets the size too (h-4 w-4). */
   className?: string;
   style?: CSSProperties;
 }) {
   const common = {
-    className,
+    className: size
+      ? `${ICON_SIZE[size]}${className ? ` ${className}` : ""}`
+      : (className ?? ICON_SIZE.lg),
     style,
     fill: "none",
     viewBox: "0 0 24 24",
@@ -439,6 +456,29 @@ export function Icon({
         <svg {...common}>
           <path
             d="M8 5.6v12.8a1 1 0 0 0 1.52.85l10.24-6.4a1 1 0 0 0 0-1.7L9.52 4.75A1 1 0 0 0 8 5.6Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      );
+    case "pause":
+      return (
+        <svg {...common}>
+          <rect
+            x="7"
+            y="6"
+            width="3.5"
+            height="12"
+            rx="1"
+            fill="currentColor"
+            stroke="none"
+          />
+          <rect
+            x="13.5"
+            y="6"
+            width="3.5"
+            height="12"
+            rx="1"
             fill="currentColor"
             stroke="none"
           />

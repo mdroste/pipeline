@@ -5,14 +5,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { open as openExternal } from "@tauri-apps/plugin-shell";
 import {
   Button,
+  IconButton,
   Menu,
   MenuItem,
   MenuLabel,
   MenuSeparator,
+  Notice,
+  PaneToolbar,
   SegmentedControl,
   Sheet,
   Spinner,
 } from "../../ui";
+import { relativeTime } from "../../lib/time";
 import { Icon } from "../../ui/icons";
 import { appEvents } from "../../lib/appEvents";
 import {
@@ -148,13 +152,8 @@ function BranchMenu({
 
 function checkedLabel(fetchedAt: string | null) {
   if (!fetchedAt) return "Not checked yet";
-  const minutes = Math.round((Date.now() - Date.parse(fetchedAt)) / 60_000);
-  if (!Number.isFinite(minutes)) return "";
-  if (minutes < 1) return "Checked just now";
-  if (minutes < 60) return `Checked ${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Checked ${hours} hr ago`;
-  return `Checked ${Math.round(hours / 24)} d ago`;
+  const when = relativeTime(fetchedAt);
+  return when ? `Checked ${when}` : "";
 }
 
 function MoreMenu({
@@ -180,17 +179,17 @@ function MoreMenu({
   };
   return (
     <>
-      <button
+      <IconButton
         ref={button}
-        type="button"
-        className="vc-icon-button"
-        aria-label="More version control actions"
+        size="sm"
+        label="More version control actions"
+        tooltipSide="bottom"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <Icon name="more" className="h-4 w-4" />
-      </button>
+      </IconButton>
       <Menu
         open={open}
         onClose={() => setOpen(false)}
@@ -316,8 +315,16 @@ function OperationBanner({
     if (confirmed) await onAct({ kind: "abortOperation" });
   };
   return (
-    <div className="vc-operation" role="status">
-      <Icon name="warning" className="h-4 w-4 shrink-0" />
+    <Notice
+      tone="warning"
+      role="status"
+      className="vc-notice"
+      action={
+        <Button size="sm" disabled={busy} onClick={() => void abort()}>
+          Abort
+        </Button>
+      }
+    >
       <p>
         {view.outsideConflicts
           ? `${view.outsideConflicts} conflicted ${view.outsideConflicts === 1 ? "file is" : "files are"} outside this project's folder. Resolve ${view.outsideConflicts === 1 ? "it" : "them"} from a terminal, then commit here.`
@@ -325,10 +332,7 @@ function OperationBanner({
             ? `${conflicts} ${conflicts === 1 ? "file needs" : "files need"} a decision: choose which version to keep. Then commit to finish.`
             : `All conflicts are resolved. Commit to finish the ${view.operation}.`}
       </p>
-      <Button disabled={busy} onClick={() => void abort()}>
-        Abort
-      </Button>
-    </div>
+    </Notice>
   );
 }
 
@@ -427,7 +431,7 @@ export default function VersionControl({
         drafts.length &&
         !(await confirmDialog(
           `Git will use the saved files. Your unsaved drafts of ${drafts.join(", ")} will stay in Files or Write.`,
-          { title: "Unsaved draft", confirmLabel: "Continue" },
+          { title: "Use the saved files?", confirmLabel: "Use saved files" },
         ))
       )
         return false;
@@ -486,13 +490,13 @@ export default function VersionControl({
     return (
       <div className="vc-page">
         {error ? (
-          <p className="vc-error" role="alert">
+          <Notice tone="error" role="alert" className="vc-notice">
             {error}
             <ReportIssueLink />
-          </p>
+          </Notice>
         ) : (
           <div className="vc-diff-message">
-            <Spinner label="Loading" />
+            <Spinner label="Loading changes…" />
           </div>
         )}
       </div>
@@ -502,10 +506,10 @@ export default function VersionControl({
     return (
       <div className="vc-page">
         {error && (
-          <p className="vc-error" role="alert">
+          <Notice tone="error" role="alert" className="vc-notice">
             {error}
             <ReportIssueLink />
-          </p>
+          </Notice>
         )}
         <RepositorySetup
           onCancel={() => void versionControlClient.cancel(workspaceId)}
@@ -536,7 +540,7 @@ export default function VersionControl({
       : null;
   return (
     <div className="vc-page">
-      <div className="vc-bar">
+      <PaneToolbar>
         <BranchMenu view={state} busy={busy} onAct={act} />
         {remote && (
           <span
@@ -552,7 +556,9 @@ export default function VersionControl({
         )}
         <span className="flex-1" />
         {remote && status.upstream && !running && (
-          <span className="vc-checked">{checkedLabel(status.fetchedAt)}</span>
+          <span className="vc-checked vc-fetched">
+            {checkedLabel(status.fetchedAt)}
+          </span>
         )}
         {pullRequest && (
           <Button onClick={() => void openExternal(pullRequest)}>
@@ -573,12 +579,12 @@ export default function VersionControl({
           onAct={act}
           onRemote={() => setConnecting(true)}
         />
-      </div>
+      </PaneToolbar>
       {error && (
-        <p className="vc-error" role="alert">
+        <Notice tone="error" role="alert" className="vc-notice">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {state.operation && (
         <OperationBanner view={state} busy={busy} onAct={act} />
@@ -601,16 +607,18 @@ export default function VersionControl({
         />
       )}
       {(!controlledView || state.folderPrefix) && (
-        <div className="vc-tabs">
+        <PaneToolbar>
           {!controlledView && (
             <SegmentedControl
-              label="Version control view"
+              label="Changes view"
               value={view}
               onChange={setView}
               options={[
                 {
                   value: "changes",
-                  label: changeCount ? `Changes (${changeCount})` : "Changes",
+                  label: changeCount
+                    ? `Your changes (${changeCount})`
+                    : "Your changes",
                 },
                 { value: "history", label: "History" },
               ]}
@@ -621,7 +629,7 @@ export default function VersionControl({
               Showing only this project&rsquo;s folder in the repository
             </span>
           )}
-        </div>
+        </PaneToolbar>
       )}
       <div className="vc-split">
         {view === "changes" ? (

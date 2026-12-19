@@ -265,12 +265,18 @@ fn is_tex(path: &str) -> bool {
     lower.ends_with(".tex") || lower.ends_with(".ltx")
 }
 
+/// The configured author. The read guard's config listing answers in place of
+/// `git config --get` when it has every scope, which saves two Git processes
+/// per history page.
 fn identity(git: &Git) -> Identity {
+    let guard = git.guard().ok();
     let value = |key: &str| {
-        git.read_text(&["config", "--get", key])
-            .ok()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
+        let value = match guard.as_ref().and_then(|guard| guard.configured(key)) {
+            Some(value) => value.unwrap_or_default().to_owned(),
+            None => git.read_text(&["config", "--get", key]).ok()?,
+        };
+        let value = value.trim().to_owned();
+        (!value.is_empty()).then_some(value)
     };
     let configured = Identity {
         name: value("user.name"),

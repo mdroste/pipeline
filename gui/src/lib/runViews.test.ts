@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { emptyRunView, syncWithQueue } from "./runViews";
+import { applyPass, applyStage, emptyRunView, syncWithQueue } from "./runViews";
+import type { RuntimeStage } from "./reviewRuntimeTypes";
 import { queuedRun } from "../test/queuedRunFixture";
 
 describe("syncWithQueue", () => {
@@ -45,5 +46,72 @@ describe("syncWithQueue", () => {
     );
     expect(view.state).toEqual({ kind: "extracting" });
     expect(view.runStartedAt).toBe(42);
+  });
+
+  it("restores a reloaded run's stages and reviewers, then follows its events", () => {
+    const reviewRouting = {
+      primaryDomain: "Economics",
+      subject: "Public finance",
+      specialistIds: ["public_finance"],
+      specialistLabels: ["Economics — Public Finance"],
+    };
+    const stages: RuntimeStage[] = [
+      {
+        id: "wave-1-parallel",
+        kind: "dispatching",
+        label: "Parallel agent wave",
+        stepIds: ["claims", "challenge"],
+        passes: { claims: "done", challenge: "running" },
+        status: "active",
+      },
+    ];
+    const passTimes = {
+      claims: { start: 10, end: 20 },
+      challenge: { start: 12 },
+    };
+    const restored = syncWithQueue(
+      undefined,
+      queuedRun("draft", "running", {
+        stage: "dispatching",
+        stageLabel: "Parallel agent wave",
+        stages,
+        passTimes,
+        reviewRouting,
+      }),
+    );
+    expect(restored.reviewRouting).toEqual(reviewRouting);
+    expect(restored.stageHistory).toEqual(stages);
+    expect(restored.passTimes).toEqual(passTimes);
+
+    const finished = applyPass(
+      restored,
+      { name: "challenge", status: "done" },
+      30,
+    );
+    expect(finished.passTimes.challenge).toEqual({ start: 12, end: 30 });
+    const next = applyStage(finished, {
+      stage: "synthesizing",
+      id: "wave-2-sequential",
+      label: "Sequential agent wave",
+      stepIds: ["auto_synthesis"],
+    });
+    expect(
+      next.stageHistory.map(({ id, status, passes }) => [id, status, passes]),
+    ).toEqual([
+      ["wave-1-parallel", "done", { claims: "done", challenge: "done" }],
+      ["wave-2-sequential", "active", {}],
+    ]);
+
+    const failed = syncWithQueue(
+      undefined,
+      queuedRun("draft", "failed", {
+        stage: "dispatching",
+        stages,
+        error: "boom",
+      }),
+    );
+    expect(failed.stageHistory).toMatchObject([
+      { id: "wave-1-parallel", status: "failed" },
+    ]);
   });
 });

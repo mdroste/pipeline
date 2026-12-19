@@ -10,7 +10,7 @@ export const AppSearch = lazy(() => import("../AppSearch"));
 export const WorkspacePage = lazy(() => import("../WorkspacePage"));
 export const PipelinePage = lazy(() => import("../PipelinePage"));
 export const ResearchActivity = lazy(() => import("../ResearchActivity"));
-export const AboutPage = lazy(() => import("../AboutPage"));
+export const HelpPage = lazy(() => import("../HelpPage"));
 export const HistoryPage = lazy(() => import("../HistoryPage"));
 export const ProjectsPage = lazy(() => import("../ProjectsPage"));
 export const WorkflowGalleryPage = lazy(() => import("../WorkflowGalleryPage"));

@@ -156,3 +156,44 @@ describe("Workflow Codex connection", () => {
     );
   });
 });
+
+describe("Review recovery notice", () => {
+  it("explains a stuck call in plain words and keeps the record path behind a button", async () => {
+    unresolved = [
+      { id: "e".repeat(32), state: "accepted", label: "Methods reviewer" },
+    ];
+    const status = mocked.getMockImplementation()!;
+    mocked.mockImplementation(async (command, args) => {
+      if (command === "workflow_codex_reconcile_attempt")
+        return {
+          status: "completed",
+          resolved: true,
+          preview: "Two concerns about identification.",
+          recordPath: "/attempts/e.json",
+        };
+      return status(command, args);
+    });
+    render(<WorkflowCodexConnection />);
+    expect(
+      await screen.findByText("A review call needs your attention"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/sent, but its result wasn’t confirmed/),
+    ).toBeVisible();
+    expect(screen.queryByText(/eeeeeeee/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check saved result" }));
+    expect(
+      await screen.findByText("The call finished. New review calls can run."),
+    ).toBeVisible();
+    expect(screen.queryByText("/attempts/e.json")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show saved record" }));
+    expect(screen.getByText("/attempts/e.json")).toBeVisible();
+    // The record opens in its folder by the attempt's identity, never by path.
+    fireEvent.click(screen.getByRole("button", { name: /^Show in / }));
+    await waitFor(() =>
+      expect(mocked).toHaveBeenCalledWith("workflow_codex_reveal_attempt", {
+        id: "e".repeat(32),
+      }),
+    );
+  });
+});

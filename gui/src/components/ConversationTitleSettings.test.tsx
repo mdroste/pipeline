@@ -1,6 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import ConversationTitleSettings from "./settings/ConversationTitleSettings";
+import {
+  chooseOption,
+  selectOptionLabels,
+  selectValue,
+} from "../test/selectHelpers";
 
 const mocks = vi.hoisted(() => ({
   accountState: vi.fn(),
@@ -50,19 +56,23 @@ beforeEach(() => {
 });
 
 it("edits automatic title preferences and saves each change", async () => {
+  const user = userEvent.setup();
   render(<ConversationTitleSettings />);
   const toggle = await screen.findByLabelText(
     "Name new conversations automatically",
   );
   expect(toggle).toBeChecked();
-  const modelSelect = await screen.findByLabelText("Title model");
-  await waitFor(() =>
-    expect(
-      screen.getByRole("option", { name: "gpt-mini" }),
-    ).toBeInTheDocument(),
+  const modelSelect = await screen.findByRole("combobox", {
+    name: "Title model",
+  });
+  await waitFor(async () =>
+    expect(await selectOptionLabels(user, modelSelect)).toContain("gpt-mini"),
   );
-  expect(screen.getByRole("option", { name: "low" })).toBeInTheDocument();
-  fireEvent.change(modelSelect, { target: { value: "gpt-large" } });
+  const effortSelect = screen.getByRole("combobox", {
+    name: "Title thinking level",
+  });
+  expect(await selectOptionLabels(user, effortSelect)).toContain("low");
+  await chooseOption(user, modelSelect, "gpt-large");
   await waitFor(() =>
     expect(mocks.saveTitlePreferences).toHaveBeenLastCalledWith({
       enabled: true,
@@ -70,10 +80,8 @@ it("edits automatic title preferences and saves each change", async () => {
       effort: null,
     }),
   );
-  expect(screen.queryByRole("option", { name: "low" })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Title thinking level"), {
-    target: { value: "high" },
-  });
+  expect(await selectOptionLabels(user, effortSelect)).not.toContain("low");
+  await chooseOption(user, effortSelect, "high");
   await waitFor(() =>
     expect(mocks.saveTitlePreferences).toHaveBeenLastCalledWith({
       enabled: true,
@@ -81,7 +89,7 @@ it("edits automatic title preferences and saves each change", async () => {
       effort: "high",
     }),
   );
-  fireEvent.click(toggle);
+  await user.click(toggle);
   await waitFor(() =>
     expect(mocks.saveTitlePreferences).toHaveBeenLastCalledWith({
       enabled: false,
@@ -89,10 +97,11 @@ it("edits automatic title preferences and saves each change", async () => {
       effort: "high",
     }),
   );
-  expect(screen.getByLabelText("Title model")).toBeDisabled();
+  expect(screen.getByRole("combobox", { name: "Title model" })).toBeDisabled();
 });
 
 it("keeps title settings editable while signed out", async () => {
+  const user = userEvent.setup();
   mocks.accountState.mockResolvedValue({ status: "signedOut" });
   mocks.titlePreferences.mockResolvedValue({
     enabled: true,
@@ -100,11 +109,16 @@ it("keeps title settings editable while signed out", async () => {
     effort: "low",
   });
   render(<ConversationTitleSettings />);
-  expect(await screen.findByLabelText("Title model")).toHaveValue("gpt-mini");
+  const modelSelect = await screen.findByRole("combobox", {
+    name: "Title model",
+  });
+  expect(selectValue(modelSelect)).toBe("gpt-mini");
+  expect(await selectOptionLabels(user, modelSelect)).toContain(
+    "gpt-mini (saved, not available)",
+  );
   expect(
-    screen.getByRole("option", { name: "gpt-mini (saved, not available)" }),
-  ).toBeInTheDocument();
-  expect(screen.getByLabelText("Title thinking level")).toHaveValue("low");
+    selectValue(screen.getByRole("combobox", { name: "Title thinking level" })),
+  ).toBe("low");
   expect(
     screen.getByText("Sign in to ChatGPT to choose a model."),
   ).toBeInTheDocument();

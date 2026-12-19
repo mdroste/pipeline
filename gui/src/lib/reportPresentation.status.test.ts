@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { listedRunStatus, reportStatusDisplay } from "./reportPresentation";
+import {
+  listedRunStatus,
+  reportStatusDisplay,
+  reportStatusSentence,
+} from "./reportPresentation";
 import type { ReportQuality } from "./reviewTypes";
 
 const quality = (overrides: Partial<ReportQuality>) =>
@@ -46,7 +50,7 @@ describe("reportStatusDisplay", () => {
     expect(display.heading).toBe("Completed report");
     expect(display.notes).toEqual([
       "1 quote needs checking",
-      "1 comment needs manual review",
+      "1 finding needs manual review",
     ]);
   });
 
@@ -95,11 +99,44 @@ describe("reportStatusDisplay", () => {
   it("keeps the other statuses", () => {
     expect(reportStatusDisplay("done").heading).toBe("Completed report");
     expect(reportStatusDisplay("partial")).toMatchObject({
-      heading: "partial report",
+      heading: "Partial report",
       tone: "caution",
     });
     expect(reportStatusDisplay("cancelled").tone).toBe("stopped");
     expect(reportStatusDisplay("failed").tone).toBe("bad");
+  });
+
+  it("writes every other status as a heading", () => {
+    expect(reportStatusDisplay("interrupted")).toMatchObject({
+      label: "Interrupted",
+      heading: "Interrupted report",
+      tone: "bad",
+    });
+    expect(reportStatusDisplay("failed")).toMatchObject({
+      label: "Failed",
+      heading: "Failed report",
+    });
+    expect(reportStatusDisplay("cancelled").heading).toBe("Cancelled report");
+  });
+});
+
+describe("reportStatusSentence", () => {
+  const sentence = (status: string, quality?: ReportQuality) =>
+    reportStatusSentence(status, reportStatusDisplay(status, quality));
+
+  it("states the status as a sentence", () => {
+    expect(sentence("interrupted")).toBe(
+      "The review was interrupted before it finished.",
+    );
+    expect(sentence("failed")).toBe("The review failed.");
+    expect(sentence("partial")).toBe("This report is incomplete.");
+    expect(sentence("cancelled")).toBe("The review was cancelled.");
+    expect(sentence("degraded")).toBe("The review completed with limitations.");
+    expect(sentence("degraded", quality({}))).toBe("The review completed.");
+  });
+
+  it("falls back to the heading for a status it does not know", () => {
+    expect(sentence("queued")).toBe("Queued report.");
   });
 });
 

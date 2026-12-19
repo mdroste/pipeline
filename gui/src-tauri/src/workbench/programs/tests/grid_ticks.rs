@@ -151,6 +151,54 @@ fn a_cancelled_grid_waits_out_a_busy_store_and_keeps_its_receipt() {
 }
 
 #[test]
+fn a_grid_keeps_a_short_account_of_each_attempt_and_its_log_tails() {
+    let f = fixture(true);
+    let p = profile(&f, "print('fixture')", 10);
+    let base = capture(&f, &p);
+    let grid = cancelled_with_ended_attempt(&f, &base);
+    let c = f.store.connection().unwrap();
+    let log = format!("{}last line\n", "x".repeat(2 * 1024 * 1024));
+    c.execute(
+        "UPDATE research_executions SET stdout_text=?1,stderr_text='warning' WHERE id='execution_ended'",
+        [&log],
+    )
+    .unwrap();
+
+    experiments::tick_due(&f.store).unwrap();
+
+    let saved: String = c
+        .query_row(
+            "SELECT result_json FROM experiment_attempts WHERE plan_id=?1",
+            [&grid.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(saved.len() < 16 * 1024, "{}", saved.len());
+    let status = experiments::status(&f.store, &f.ws, &grid.id).unwrap();
+    let receipt = status["attempts"][0]["receipt"].clone();
+    assert_eq!(receipt["id"], "execution_ended");
+    assert_eq!(receipt["outcome"], "interrupted");
+    assert_eq!(receipt["stdoutBytes"], log.len());
+    let tail = receipt["stdoutTail"].as_str().unwrap();
+    assert!(tail.len() <= 4 * 1024 && tail.ends_with("last line\n"));
+    assert_eq!(receipt["stderrTail"], "warning");
+    // The complete receipt stays with the run.
+    let full = research::get_execution(&f.store, "execution_ended").unwrap();
+    assert_eq!(full.stdout.as_deref(), Some(log.as_str()));
+
+    // An attempt saved by an earlier version holds the complete receipt. It
+    // reads back as the same short account.
+    c.execute(
+        "UPDATE experiment_attempts SET result_json=?2 WHERE plan_id=?1",
+        params![grid.id, serde_json::to_string(&full).unwrap()],
+    )
+    .unwrap();
+    let status = experiments::status(&f.store, &f.ws, &grid.id).unwrap();
+    assert_eq!(status["attempts"][0]["receipt"], receipt);
+    assert!(status.to_string().len() < 64 * 1024);
+}
+
+#[test]
 fn an_unreadable_plan_stops_a_running_grid_and_says_so() {
     let f = fixture(true);
     let p = profile(&f, "print('fixture')", 10);

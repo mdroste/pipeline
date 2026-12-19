@@ -35,7 +35,7 @@ export async function saveRetainedManuscriptDrafts(
     const value = readFileDraft(scope, path);
     if (!value)
       throw new Error(
-        "A retained draft could not be read. Open that file before building.",
+        "Couldn't read a saved draft. Open that file before building.",
       );
     const result = await studioClient.mutate(workspaceId, {
       action: "saveText",
@@ -70,7 +70,7 @@ export async function saveRetainedManuscriptDrafts(
       path !== value.file.path
     )
       throw new Error(
-        "A retained draft could not be read. Open that file before building.",
+        "Couldn't read a saved draft. Open that file before building.",
       );
     if (value.draft !== value.file.content) {
       const result = await studioClient.mutate(workspaceId, {

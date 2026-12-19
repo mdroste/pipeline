@@ -2,7 +2,11 @@
 // every destination still gets a typed route: navigation runs through one
 // guarded channel, the current location survives relaunch, and routes
 // serialize to the window hash so locations are copyable in development and
-// traverse webview history (back/forward).
+// traverse webview history. Each entry this router writes carries its index in
+// the session's history, so Back and Forward know whether they can move; a
+// declined move returns to the entry it left. A destination that failed to
+// render is recorded until the next navigation, and startup opens Home instead
+// of it.
 
 export type AppPage =
   | "home"
@@ -33,7 +37,11 @@ export type AppRoute =
       /** A queued, running, or finished review; omitted = new review setup. */
       runKey?: string;
     }
-  | { page: "project-index" }
+  | {
+      page: "project-index";
+      /** Open the conversation list on conversations with no project. */
+      conversations?: "unfiled";
+    }
   | {
       page: "workspace";
       /** Switch to this project on entry; omitted = last-used project. */
@@ -80,8 +88,11 @@ export type AppRoute =
     }
   | { page: "history"; runId?: string; findingId?: string; projectId?: string }
   | { page: "settings"; section?: string; targetId?: string }
-  | { page: "help"; section?: "privacy" }
+  | { page: "help"; section?: HelpSection }
   | { page: "activity" };
+
+/** Help topics another page can open Help at. */
+export type HelpSection = "privacy" | "shortcuts";
 
 // Hash paths use product vocabulary; internal page ids keep their older names
 // (see "Names in the app and in the code" in docs/architecture.md).
@@ -163,6 +174,9 @@ export function serializeRoute(route: AppRoute): string {
       break;
     case "projects":
       if (route.collectionId) query.set("collection", route.collectionId);
+      break;
+    case "project-index":
+      if (route.conversations) query.set("conversations", route.conversations);
       break;
     case "history":
       if (route.runId) query.set("run", route.runId);
@@ -290,6 +304,10 @@ export function parseRoute(
             ? { collectionId: query.get("collection")! }
             : {}),
         };
+      case "project-index":
+        return query.get("conversations") === "unfiled"
+          ? { page, conversations: "unfiled" as const }
+          : { page };
       case "history":
         return {
           page,
@@ -306,8 +324,9 @@ export function parseRoute(
       case "help":
         return {
           page,
-          ...(query.get("section") === "privacy"
-            ? { section: "privacy" as const }
+          ...(query.get("section") === "privacy" ||
+          query.get("section") === "shortcuts"
+            ? { section: query.get("section") as HelpSection }
             : {}),
         };
       default:
@@ -326,18 +345,60 @@ export interface RouterSnapshot {
 
 export type NavigationGuard = (next: AppRoute) => Promise<boolean>;
 
+/** Whether Back and Forward have somewhere to go in this session. */
+interface HistoryPosition {
+  canGoBack: boolean;
+  canGoForward: boolean;
+}
+
 const ROUTE_STORAGE_KEY = "pipeline.ui.route";
+/** The destination whose last render failed, so a relaunch does not reopen it. */
+const FAILED_ROUTE_KEY = "pipeline.ui.failedRoute";
+/** The history.state field holding an entry's place in this session. */
+const HISTORY_INDEX_KEY = "pipelineHistoryIndex";
+
+const entryIndex = (state: unknown): number | null => {
+  const value =
+    state && typeof state === "object"
+      ? (state as Record<string, unknown>)[HISTORY_INDEX_KEY]
+      : undefined;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+};
 
 class Router {
   private snapshot: RouterSnapshot = { route: { page: "home" }, revision: 0 };
   private listeners = new Set<(snapshot: RouterSnapshot) => void>();
   private guard: NavigationGuard | null = null;
   private hashInstalled = false;
-  private writingHash = false;
+  private recoveryRoute: AppRoute | null = null;
+  /** The active history entry and the furthest one Forward can reach. */
+  private historyIndex = 0;
+  private historyEnd = 0;
+  /** The entry whose address is on screen, and that address. */
+  private shownIndex = 0;
+  private shownHash = "";
+  /** A Back or Forward waiting for the leave guard. */
+  private pendingHash: string | null = null;
+  private position: HistoryPosition = { canGoBack: false, canGoForward: false };
 
   /** Set the initial route without persisting or guarding (startup only). */
   init(route: AppRoute) {
     this.snapshot = { route, revision: this.snapshot.revision + 1 };
+  }
+
+  /**
+   * After the whole interface failed, the app remounts and starts again. This
+   * route replaces the startup route until the next navigation.
+   */
+  restartAt(route: AppRoute) {
+    this.recoveryRoute = route;
+  }
+
+  /** The route set by restartAt, if nothing has navigated since. */
+  get restartRoute(): AppRoute | null {
+    return this.recoveryRoute;
   }
 
   getSnapshot = (): RouterSnapshot => this.snapshot;
@@ -350,6 +411,18 @@ class Router {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Step back through this session's history. The leave guard still runs,
+   * and a step it is still deciding holds further steps. */
+  back() {
+    if (this.position.canGoBack && this.pendingHash === null)
+      window.history.back();
+  }
+
+  forward() {
+    if (this.position.canGoForward && this.pendingHash === null)
+      window.history.forward();
+  }
 
   setGuard(guard: NavigationGuard | null) {
     this.guard = guard;
@@ -364,21 +437,14 @@ class Router {
 
   /** Commit a route without running the guard (for flows that already asked). */
   apply(next: AppRoute) {
-    const previous = serializeRoute(this.snapshot.route);
-    this.snapshot = { route: next, revision: this.snapshot.revision + 1 };
-    try {
-      localStorage.setItem(ROUTE_STORAGE_KEY, serializeRoute(next));
-    } catch {
-      /* Preference storage is optional. */
-    }
-    this.syncHash(previous);
-    for (const listener of [...this.listeners]) listener(this.snapshot);
+    this.commit(next, false);
   }
 
   /**
-   * Record where a page has moved to on its own, for the next launch. Nothing is
-   * navigating, so subscribers hear nothing. A page that has been left no longer
-   * speaks for the saved route.
+   * Record where a page has moved to on its own, for the next launch and for
+   * Back and Forward returning to this entry. Nothing is navigating, so
+   * subscribers hear nothing. A page that has been left no longer speaks for
+   * the saved route.
    */
   remember(next: AppRoute) {
     if (next.page !== this.snapshot.route.page) return;
@@ -387,62 +453,198 @@ class Router {
     } catch {
       /* Preference storage is optional. */
     }
+    if (this.hashInstalled && this.pendingHash === null)
+      this.writeHash(serializeRoute(next), true);
   }
 
   /** Reflect committed routes into the window hash and honor back/forward. */
   installHashSync() {
     if (this.hashInstalled || typeof window === "undefined") return;
     this.hashInstalled = true;
-    window.addEventListener("hashchange", () => {
-      if (this.writingHash) return;
-      const current = serializeRoute(this.snapshot.route);
-      if (window.location.hash === current) return;
-      const parsed = parseRoute(window.location.hash);
-      if (!parsed) {
-        this.writeHash(current, true);
-        return;
+    // After a reload the entry keeps its place in this session's history.
+    const stamped = entryIndex(window.history.state);
+    if (stamped !== null) {
+      this.historyIndex = stamped;
+      this.historyEnd = stamped;
+    } else {
+      try {
+        window.history.replaceState(
+          this.entryState(this.historyIndex),
+          "",
+          window.location.href,
+        );
+      } catch {
+        /* History access is optional (some webviews restrict it). */
       }
-      void (this.guard ? this.guard(parsed) : Promise.resolve(true)).then(
-        (allowed) => {
-          if (allowed) this.apply(parsed);
-          else this.writeHash(current, true);
-        },
-      );
-    });
+    }
+    window.addEventListener("popstate", this.followHistory);
+    window.addEventListener("hashchange", this.followHistory);
     // Adopt a pre-set hash (dev deep link) or publish the current route.
     const initial = parseRoute(window.location.hash);
-    if (initial) this.apply(initial);
+    if (initial) this.commit(initial, true);
     else this.writeHash(serializeRoute(this.snapshot.route), true);
   }
 
-  private syncHash(previousSerialized: string) {
+  /** `inPlace`: the route already has its own entry (Back, Forward, a link). */
+  private commit(next: AppRoute, inPlace: boolean) {
+    const previous = serializeRoute(this.snapshot.route);
+    this.snapshot = { route: next, revision: this.snapshot.revision + 1 };
+    this.recoveryRoute = null;
+    try {
+      localStorage.setItem(ROUTE_STORAGE_KEY, serializeRoute(next));
+      // A new visit supersedes an earlier render failure.
+      localStorage.removeItem(FAILED_ROUTE_KEY);
+    } catch {
+      /* Preference storage is optional. */
+    }
+    this.syncHash(previous, inPlace);
+    for (const listener of [...this.listeners]) listener(this.snapshot);
+  }
+
+  /**
+   * Back, Forward, or a hash changed by hand. A traversal fires popstate and,
+   * when the address differs, hashchange; both arrive here.
+   */
+  private followHistory = () => {
+    const from = this.shownIndex;
+    this.syncHistoryIndex();
+    const hash = window.location.hash;
+    if (hash === this.shownHash) {
+      // A declined move returning, or a step between equal entries.
+      this.shownIndex = this.historyIndex;
+      return;
+    }
+    if (hash === this.pendingHash) return;
+    const parsed = parseRoute(hash);
+    if (!parsed) {
+      this.writeHash(this.shownHash, true);
+      return;
+    }
+    const to = this.historyIndex;
+    this.pendingHash = hash;
+    void (this.guard ? this.guard(parsed) : Promise.resolve(true)).then(
+      (allowed) => {
+        this.pendingHash = null;
+        if (allowed) this.commit(parsed, true);
+        else this.returnTo(from, to);
+      },
+    );
+  };
+
+  private syncHistoryIndex() {
+    const stamped = entryIndex(window.history.state);
+    if (stamped === null) {
+      // An entry this router did not write, such as a hash typed during
+      // development, follows the one that was active.
+      this.historyIndex += 1;
+      this.historyEnd = this.historyIndex;
+      try {
+        window.history.replaceState(
+          this.entryState(this.historyIndex),
+          "",
+          window.location.href,
+        );
+      } catch {
+        /* History access is optional (some webviews restrict it). */
+      }
+    } else {
+      this.historyIndex = stamped;
+      this.historyEnd = Math.max(this.historyEnd, stamped);
+    }
+    this.updatePosition();
+  }
+
+  /** Undo a Back or Forward that the leave guard declined. */
+  private returnTo(from: number, to: number) {
+    if (from !== to && this.historyIndex === to) {
+      try {
+        window.history.go(from - to);
+        return;
+      } catch {
+        /* Show the current address on this entry instead. */
+      }
+    }
+    this.writeHash(this.shownHash, true);
+  }
+
+  private syncHash(previousSerialized: string, inPlace: boolean) {
     if (!this.hashInstalled) return;
     const next = serializeRoute(this.snapshot.route);
-    if (next === previousSerialized && window.location.hash === next) return;
-    this.writeHash(next, next === previousSerialized);
+    if (next === previousSerialized && window.location.hash === next) {
+      this.shownIndex = this.historyIndex;
+      this.shownHash = next;
+      return;
+    }
+    this.writeHash(next, inPlace || next === previousSerialized);
   }
 
   private writeHash(hash: string, replace: boolean) {
-    this.writingHash = true;
     try {
       if (replace) {
-        window.history.replaceState(null, "", hash);
+        window.history.replaceState(
+          this.entryState(this.historyIndex),
+          "",
+          hash,
+        );
       } else {
-        window.location.hash = hash;
+        window.history.pushState(
+          this.entryState(this.historyIndex + 1),
+          "",
+          hash,
+        );
+        this.historyIndex += 1;
+        this.historyEnd = this.historyIndex;
       }
     } catch {
       /* History access is optional (some webviews restrict it). */
-    } finally {
-      // hashchange fires asynchronously; release the flag in a microtask so
-      // our own write is ignored but user navigation is not.
-      void Promise.resolve().then(() => {
-        this.writingHash = false;
-      });
     }
+    this.shownIndex = this.historyIndex;
+    this.shownHash = window.location.hash;
+    this.updatePosition();
+  }
+
+  private entryState(index: number) {
+    return { [HISTORY_INDEX_KEY]: index };
+  }
+
+  private updatePosition() {
+    this.position = {
+      canGoBack: this.historyIndex > 0,
+      canGoForward: this.historyIndex < this.historyEnd,
+    };
   }
 }
 
 export const router = new Router();
+
+/** Record that a destination failed to render, so startup skips it. */
+export function markRouteFailed(route: AppRoute) {
+  try {
+    localStorage.setItem(FAILED_ROUTE_KEY, serializeRoute(route));
+  } catch {
+    /* Preference storage is optional. */
+  }
+}
+
+/** Forget a render failure, for a researcher who tries the page again. */
+export function clearRouteFailure() {
+  try {
+    localStorage.removeItem(FAILED_ROUTE_KEY);
+  } catch {
+    /* Preference storage is optional. */
+  }
+}
+
+/** The page whose last render failed, if it has not been visited since. */
+export function failedRoutePage(
+  storage: Pick<Storage, "getItem">,
+): AppPage | null {
+  try {
+    return parseRoute(storage.getItem(FAILED_ROUTE_KEY))?.page ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Places a researcher visits to change something, not work to continue. */
 const NOT_RESTORED: readonly AppPage[] = ["settings", "help"];

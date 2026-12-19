@@ -36,13 +36,13 @@ describe("CsvView", () => {
       ",",
     );
     render(<CsvView text={wide} relPath="data/wide.csv" />);
-    expect(screen.getByText(/exceeds 60 columns/)).toBeVisible();
+    expect(screen.getByText(/more than 60 columns/)).toBeVisible();
     expect(screen.getByText(/col69/)).toBeVisible();
   });
 
   it("shows the text beneath the notice for a stray quote", () => {
     render(<CsvView text={'size\n5" sample'} relPath="data/a.csv" />);
-    expect(screen.getByText(/Malformed quoted field/)).toBeVisible();
+    expect(screen.getByText(/Couldn.t read a quoted field/)).toBeVisible();
     expect(screen.getByText(/5" sample/)).toBeVisible();
   });
 });

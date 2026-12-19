@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { choose } from "./selectTesting";
 import { beforeEach, expect, it, vi } from "vitest";
 import ScheduleCard from "./ScheduleCard";
 import { type Schedule } from "../../lib/taskTypes";
@@ -113,7 +114,7 @@ it("shows what holds a schedule back instead of a past run time", () => {
     />,
   );
   expect(
-    screen.getByText("Waiting for the previous run · Needs attention"),
+    screen.getByText("Waiting for the previous run · Needs you"),
   ).toBeInTheDocument();
   expect(screen.queryByText(/^Next run/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Open previous run" }));
@@ -310,9 +311,10 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
     refresh: false,
   });
   fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
-  fireEvent.change(screen.getByRole("combobox", { name: "Event" }), {
-    target: { value: "files" },
-  });
+  await choose(
+    screen.getByRole("combobox", { name: "Event" }),
+    "When files change",
+  );
   expect(screen.getByRole("textbox", { name: "File pattern" })).toHaveValue(
     "output/**",
   );
@@ -367,6 +369,7 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
   });
+  fireEvent.click(screen.getByRole("combobox", { name: "Start rule" }));
   expect(screen.queryByRole("option", { name: "Now" })).toBeNull();
   expect(screen.queryByRole("option", { name: "Later" })).toBeNull();
   expect(

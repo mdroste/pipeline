@@ -6,6 +6,10 @@ import {
 } from "../../lib/optionalPreference";
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useState, useEffect, useRef } from "react";
+import { useComposerRequest } from "./composerRequest";
+import EmptyState from "../../ui/EmptyState";
+import Skeleton from "../../ui/Skeleton";
+import Select from "../../ui/Select";
 import { type ProjectRecord, type ResearchTask } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import {
@@ -23,6 +27,10 @@ import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { MenuGroups, MenuItem, MenuLabel } from "../../ui/Menu";
 
 type Task = ProjectRecord<ResearchTask>;
+const STATUS_OPTIONS = TASK_STATUSES.map(([value, label]) => ({
+  value,
+  label,
+}));
 
 /** An action item's row actions, then copying it, then its status. */
 function ActionItemMenuItems({
@@ -96,6 +104,16 @@ export default function ProjectActionItems(props: SurfaceApi) {
   } = props;
   const [objective, setObjective] = useState("");
   const [creating, setCreating] = useState(false);
+  // Overview's Add → Action item opens this form and puts the cursor in it.
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
+  useComposerRequest(workspaceId, "action-item", () => {
+    setCreating(true);
+    setFocusRequest((n) => n + 1);
+  });
+  useEffect(() => {
+    if (focusRequest) composer.current?.focus();
+  }, [focusRequest]);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(() => {
     const value = embeddedDialogs
@@ -225,14 +243,13 @@ export default function ProjectActionItems(props: SurfaceApi) {
   const menu = useContextMenu<Task>();
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between">
-        <h2 className="font-semibold">Action items</h2>
-        {!embeddedDialogs && filter === "open" && (
+      {!embeddedDialogs && filter === "open" && (
+        <div className="flex justify-end">
           <AddToDashboard
             item={{ kind: "actions", scope: workspaceId, query: query.trim() }}
           />
-        )}
-      </div>
+        </div>
+      )}
       <CollectionToolbar
         label="Action items"
         query={query}
@@ -256,6 +273,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
       <div hidden={!creating}>
         <div className="flex flex-wrap gap-2 sm:flex-nowrap">
           <textarea
+            ref={composer}
             aria-label="New action item"
             value={objective}
             onChange={(e) => setObjective(e.target.value)}
@@ -320,22 +338,25 @@ export default function ProjectActionItems(props: SurfaceApi) {
           </div>
         </details>
       </div>
-      {loading && (
-        <p className={muted} role="status">
-          Loading action items…
-        </p>
-      )}
+      {loading && <Skeleton label="Loading action items…" lines={2} />}
       {!loading && !pageError && !listed.length && (
-        <p className={muted}>No matching action items.</p>
+        <EmptyState
+          compact
+          title={
+            query.trim() || filter !== "open"
+              ? "No matches."
+              : "No open action items."
+          }
+        />
       )}
       {listed.map((t) => (
         <div
           key={t.id}
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-3"
           onContextMenu={menu.onContextMenu(t)}
         >
           <span
-            className={`min-w-0 flex-1 text-sm ${isOpenTask(t.body.status) ? "" : "text-gray-500 line-through decoration-gray-300"}`}
+            className={`min-w-0 flex-1 text-sm ${isOpenTask(t.body.status) ? "" : "text-ink-muted line-through decoration-gray-300"}`}
           >
             {t.body.objective}
           </span>
@@ -349,18 +370,14 @@ export default function ProjectActionItems(props: SurfaceApi) {
               Start an edit
             </button>
           )}
-          <select
-            aria-label={`Status: ${t.body.objective}`}
-            className="rounded-md border border-gray-300 bg-transparent p-1 text-ui-label dark:border-neutral-700"
+          <Select
+            label={`Status: ${t.body.objective}`}
+            size="sm"
+            align="end"
             value={t.body.status}
-            onChange={(e) => setStatus(t, e.target.value)}
-          >
-            {TASK_STATUSES.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+            onChange={(status) => setStatus(t, status)}
+            options={STATUS_OPTIONS}
+          />
         </div>
       ))}
       <ContextMenu
@@ -391,7 +408,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
           disabled={loading}
           onClick={() => void earlier()}
         >
-          {loading ? "Loading…" : "Show older action items"}
+          {loading ? "Loading older action items…" : "Show older action items"}
         </button>
       )}
     </section>

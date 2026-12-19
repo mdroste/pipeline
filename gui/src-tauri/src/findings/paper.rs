@@ -1,6 +1,6 @@
-//! Paper Review's two independent records. Consolidation accounts for every
-//! incoming comment, validation accounts for each consolidated finding. The
-//! optional topic index can only label the resulting, globally ranked IDs.
+//! One record accounts for incoming comments, another accounts for the
+//! candidates considered for publication. Join them by ID for both grouped
+//! reviews and earlier consolidation and validation workflows.
 use super::parse::bounded_value;
 use super::{MAX_BODY_BYTES, MAX_TITLE_BYTES};
 use crate::models::{
@@ -252,16 +252,25 @@ pub(super) fn attach_index(
     set: &mut FindingSet,
     decisions: &[ValidationDisposition],
 ) {
-    let Some(schema) = config
+    let Some(producer) = config
         .steps
         .iter()
         .find(|s| s.id == config.outputs.findings_step)
-        .and_then(|s| s.output_schema.as_ref())
-        .filter(|s| is_validation(s))
     else {
         return;
     };
-    let Some(source) = schema.get(PRESERVE_FINDINGS_KEY).and_then(Value::as_str) else {
+    let ranking = super::review::stage(producer) == Some(super::review::RANK);
+    let source = if ranking {
+        super::review::reports(producer).next()
+    } else {
+        producer
+            .output_schema
+            .as_ref()
+            .filter(|s| is_validation(s))
+            .and_then(|s| s.get(PRESERVE_FINDINGS_KEY))
+            .and_then(Value::as_str)
+    };
+    let Some(source) = source else {
         return;
     };
     let mut paper = PaperReviewIndex::default();
@@ -273,6 +282,15 @@ pub(super) fn attach_index(
     }
     if let Ok(raw) = serde_json::from_str::<Value>(&output.raw_text) {
         paper.topics = index(&raw, set).unwrap_or_default();
+        if ranking {
+            paper.priorities = raw["priorities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(5)
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect();
+        }
         for (finding, topic) in set.findings.iter_mut().zip(&paper.topics) {
             finding.category = topic.topic.trim().to_owned();
             if !set.taxonomy.contains(&finding.category) {
@@ -280,13 +298,20 @@ pub(super) fn attach_index(
             }
         }
     }
+    let selected = config
+        .steps
+        .iter()
+        .find(|s| s.id == source)
+        .map(|s| super::review::reports(s).collect::<HashSet<_>>())
+        .unwrap_or_default();
     let reviewers = config
         .steps
         .iter()
         .filter(|s| {
-            s.output_schema
-                .as_ref()
-                .is_some_and(crate::auto_review::is_specialist_schema)
+            (!ranking || selected.contains(s.id.as_str()))
+                && s.output_schema
+                    .as_ref()
+                    .is_some_and(crate::auto_review::is_specialist_schema)
         })
         .map(|s| s.id.clone())
         .collect();

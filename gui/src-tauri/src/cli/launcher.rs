@@ -84,7 +84,7 @@ fn application(executable: &Path) -> Result<PathBuf, String> {
         return Ok(sibling);
     }
     let locator = directory.join(LOCATOR);
-    let metadata = std::fs::symlink_metadata(&locator).map_err(|_| "Pipeline was moved or removed. Open Settings → Advanced & About → Command-line tools and choose Repair.")?;
+    let metadata = std::fs::symlink_metadata(&locator).map_err(|_| "Pipeline was moved or removed. Open Settings → Advanced → Command-line tools and choose Repair.")?;
     if !metadata.is_file() || metadata.len() > 32_768 {
         return Err(
             "Invalid Pipeline command location; repair Command-line tools in Settings.".into(),

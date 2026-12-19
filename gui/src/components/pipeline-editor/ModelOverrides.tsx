@@ -11,6 +11,7 @@ import {
 import type { ModelCatalog, ModelSelection } from "../../lib/reviewModelTypes";
 import type { Settings } from "../../lib/settingsTypes";
 import type { StepConfig } from "../../lib/workflowTypes";
+import Select from "../../ui/Select";
 import {
   decodeModelSelection,
   defaultParallelAgents,
@@ -120,6 +121,28 @@ function ModelOverrides({
     );
   };
 
+  // The model an inherited choice resolves to, shown under that choice.
+  const modelSummary = (
+    provider: string,
+    inherited: ModelSelection | undefined,
+  ): string | undefined => {
+    const catalog = catalogs[provider];
+    if (inherited?.mode === "pinned") return inherited.model;
+    if (inherited?.mode === "role")
+      return (
+        catalog?.roles.find((role) => role.id === inherited.role)?.model ??
+        inherited.role
+      );
+    if (!settings) return undefined;
+    return unsetModelSummary(
+      inherited?.mode === "automatic"
+        ? withoutDefaultModel(settings)
+        : settings,
+      provider,
+      catalog,
+    );
+  };
+
   const updateModel = (key: string, value: string) => {
     const next = { ...(step.model_overrides ?? {}) };
     const selection = decodeModelSelection(value);
@@ -140,12 +163,12 @@ function ModelOverrides({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="text-ui-label text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
+        className="text-ui-label text-ink-muted hover:text-ink flex items-center gap-1"
       >
         <span>{open ? "▾" : "▸"}</span>
         <span>Model overrides</span>
         {hasOverride && !open && (
-          <span className="text-ui-meta text-gray-600 dark:text-gray-400 font-mono ml-1">
+          <span className="text-ui-meta text-ink-muted font-mono ml-1">
             {[
               step.model,
               step.effort,
@@ -160,8 +183,8 @@ function ModelOverrides({
         )}
       </button>
       {open && (
-        <div className="mt-2 space-y-2 pl-3 border-l-2 border-gray-200 dark:border-gray-700">
-          <p className="text-ui-meta text-gray-600 dark:text-gray-400 leading-relaxed">
+        <div className="mt-2 space-y-2 pl-3 border-l-2 border-line">
+          <p className="text-ui-meta text-ink-muted leading-relaxed">
             Keep what this step inherits, or choose a model role or a model by
             name.
           </p>
@@ -199,87 +222,85 @@ function ModelOverrides({
             );
             return (
               <div key={key} className="space-y-1.5">
-                <div className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500">
+                <div className="ui-section-label">
                   {reviewConnectionLabel(provider, transportFor(provider))}
                 </div>
-                <select
-                  aria-label={`${provider} ${transportFor(provider)} model override`}
-                  title={
-                    effectiveSelection?.mode === "pinned"
-                      ? effectiveSelection.model
-                      : effectiveSelection?.mode === "role"
-                        ? (catalog?.roles.find(
-                            (role) => role.id === effectiveSelection.role,
-                          )?.model ?? effectiveSelection.role)
-                        : settings
-                          ? unsetModelSummary(
-                              effectiveSelection?.mode === "automatic"
-                                ? withoutDefaultModel(settings)
-                                : settings,
-                              provider,
-                              catalog,
-                            )
-                          : "Not set"
-                  }
+                <Select
+                  size="sm"
+                  label={`${provider} ${transportFor(provider)} model override`}
+                  className="w-full"
                   value={value}
-                  onChange={(event) => updateModel(key, event.target.value)}
-                  className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-ui-label text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
-                >
-                  <option value="inherit">
-                    {inheritedModel(
-                      provider,
-                      key,
-                      selection?.mode === "automatic",
-                    )}
-                  </option>
-                  {!!catalog?.roles.length && (
-                    <optgroup label="Stable roles">
-                      {catalog.roles.map((role) => (
-                        <option key={role.id} value={`role:${role.id}`}>
-                          {role.label} — {role.model}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {!!catalog?.models.length && (
-                    <optgroup label="Pin exact model">
-                      {catalog.models.map((model) => (
-                        <option
-                          key={model.id}
-                          value={`pinned:${model.id}`}
-                          disabled={model.deprecated}
-                        >
-                          {model.display_name || model.id}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {!known && (
-                    <option value={value}>
-                      Saved selection (not currently listed)
-                    </option>
-                  )}
-                </select>
+                  onChange={(next) => updateModel(key, next)}
+                  options={[
+                    {
+                      value: "inherit",
+                      label: inheritedModel(
+                        provider,
+                        key,
+                        selection?.mode === "automatic",
+                      ),
+                      description: modelSummary(
+                        provider,
+                        selection?.mode === "automatic"
+                          ? selection
+                          : (step.model_overrides?.[provider] ??
+                              (step.model
+                                ? { mode: "pinned", model: step.model }
+                                : usesStage
+                                  ? (stageModels?.[key] ??
+                                    stageModels?.[provider])
+                                  : undefined)),
+                      ),
+                    },
+                    ...(catalog?.roles ?? []).map((role) => ({
+                      value: `role:${role.id}`,
+                      label: `${role.label} — ${role.model}`,
+                      group: "Stable roles",
+                    })),
+                    ...(catalog?.models ?? []).map((model) => ({
+                      value: `pinned:${model.id}`,
+                      label: model.display_name || model.id,
+                      disabled: model.deprecated,
+                      group: "Pin exact model",
+                    })),
+                    ...(known
+                      ? []
+                      : [
+                          {
+                            value,
+                            label: "Saved selection (not currently listed)",
+                          },
+                        ]),
+                  ]}
+                />
                 {!!efforts.length && (
-                  <select
-                    aria-label={`${provider} ${transportFor(provider)} effort override`}
-                    title={
-                      step.effort_overrides?.[key] ||
-                      inheritedEffort(provider, key, effectiveSelection)
-                    }
+                  <Select
+                    size="sm"
+                    label={`${provider} ${transportFor(provider)} effort override`}
+                    className="w-full"
                     value={step.effort_overrides?.[key] ?? ""}
-                    onChange={(event) => updateEffort(key, event.target.value)}
-                    className="w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-ui-label text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
-                  >
-                    <option value="">
-                      {inheritedEffort(provider, key, effectiveSelection, true)}
-                    </option>
-                    {efforts.map((effort) => (
-                      <option key={effort} value={effort}>
-                        {effort.charAt(0).toUpperCase() + effort.slice(1)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(next) => updateEffort(key, next)}
+                    options={[
+                      {
+                        value: "",
+                        label: inheritedEffort(
+                          provider,
+                          key,
+                          effectiveSelection,
+                          true,
+                        ),
+                        description: inheritedEffort(
+                          provider,
+                          key,
+                          effectiveSelection,
+                        ),
+                      },
+                      ...efforts.map((effort) => ({
+                        value: effort,
+                        label: effort.charAt(0).toUpperCase() + effort.slice(1),
+                      })),
+                    ]}
+                  />
                 )}
               </div>
             );

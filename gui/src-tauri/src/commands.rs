@@ -45,8 +45,8 @@ pub use maintenance::{
 };
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_item, export_profile,
-    get_active_profile, get_pipeline_config, import_bundle, import_item, import_profile,
-    list_profiles, rename_profile, save_pipeline_config, switch_profile,
+    get_active_profile, get_pipeline_config, get_profile_config, import_bundle, import_item,
+    import_profile, list_profiles, rename_profile, save_pipeline_config, switch_profile,
 };
 pub use rerun::*;
 pub use review_setup::{
@@ -92,6 +92,23 @@ pub(super) async fn save_via_dialog(
     extension: &str,
     bytes: Vec<u8>,
 ) -> Result<Option<String>, String> {
+    let Some(path) = choose_save_path(app, suggested_name, filter_label, extension).await? else {
+        return Ok(None);
+    };
+    std::fs::write(&path, bytes).map_err(|error| format!("Failed to write file: {error}"))?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// Open the native "Save file" dialog from backend code and return the chosen
+/// path, or `None` if the user cancelled. Callers that need their own write
+/// policy (atomic replacement, refused folders) use this instead of
+/// [`save_via_dialog`]; the same SECURITY rule applies.
+pub(crate) async fn choose_save_path(
+    app: &AppHandle,
+    suggested_name: &str,
+    filter_label: &str,
+    extension: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
     // A suggested name is only a dialog hint; strip any directory components so
     // it cannot pre-seed a path in the file-name field.
@@ -117,11 +134,9 @@ pub(super) async fn save_via_dialog(
     let Some(file) = chosen else {
         return Ok(None);
     };
-    let path = file
-        .into_path()
-        .map_err(|error| format!("Invalid save location: {error}"))?;
-    std::fs::write(&path, bytes).map_err(|error| format!("Failed to write file: {error}"))?;
-    Ok(Some(path.to_string_lossy().to_string()))
+    file.into_path()
+        .map(Some)
+        .map_err(|error| format!("Invalid save location: {error}"))
 }
 
 #[cfg(test)]

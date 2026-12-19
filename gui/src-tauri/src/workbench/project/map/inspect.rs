@@ -21,6 +21,10 @@ use std::time::{Instant, UNIX_EPOCH};
 const EARLIER_TABLES: usize = 5;
 /// Tables remembered for one project, and dismissals.
 const MAX_TABLES: usize = 400;
+/// How stale the time a table was last shown may grow before a reading that
+/// changed nothing else renews it, so an unchanged paper is not rewritten on
+/// every reading.
+const SEEN_STEP_MS: u64 = 60 * 60 * 1000;
 const MAX_DISMISSED: usize = 2_000;
 /// Commits read for change times. Older files fall back to file times.
 const MAX_COMMITS: &str = "3000";
@@ -70,6 +74,9 @@ pub struct Built {
 struct Kept {
     /// Readings of each generated table, newest first.
     tables: BTreeMap<String, Vec<Grid>>,
+    /// When a reading last showed each table, in milliseconds since 1970.
+    /// A table kept before this was recorded has none and counts as oldest.
+    seen: BTreeMap<String, u64>,
     /// Number notes the researcher dismissed.
     dismissed: Vec<String>,
 }
@@ -88,17 +95,28 @@ fn kept(store: &Store, workspace_id: &str) -> Kept {
         .unwrap_or_default()
 }
 
+/// Each change reads, changes and writes the whole file, so changes take
+/// turns: otherwise a dismissal kept while a reading is remembered is lost.
+/// One turn serves every project, since each change is one small write.
+fn kept_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn keep(store: &Store, workspace_id: &str, kept: &Kept) -> WorkbenchResult<()> {
+    use std::io::Write as _;
     let path = kept_path(store, workspace_id);
     let folder = path.parent().expect("a file in a folder");
     fs::create_dir_all(folder).map_err(err)?;
-    // Written beside and renamed, so a reader never sees half a file.
-    let partial = folder.join(format!("{workspace_id}.{}.partial", std::process::id()));
-    fs::write(&partial, serde_json::to_vec(kept).map_err(err)?).map_err(err)?;
-    fs::rename(&partial, &path).map_err(|error| {
-        let _ = fs::remove_file(&partial);
-        err(error)
-    })
+    // Written under a name of its own and renamed once on disk, so a reader
+    // never sees half a file and no other write shares it.
+    let mut partial = tempfile::NamedTempFile::new_in(folder).map_err(err)?;
+    partial
+        .write_all(&serde_json::to_vec(kept).map_err(err)?)
+        .map_err(err)?;
+    crate::safety::sync_file(partial.as_file()).map_err(err)?;
+    crate::safety::persist_file(partial, &path).map_err(|error| err(error.error))?;
+    Ok(())
 }
 
 /// The build settings of the project's paper: its main TeX file, and the
@@ -735,21 +753,49 @@ pub(crate) fn read_listing(
 /// seen. What is kept is read again here: a dismissal may have been kept while
 /// the folder was read.
 fn keep_tables(store: &Store, workspace_id: &str, grids: HashMap<String, Grid>) {
+    let _turn = kept_turn();
     let mut kept = kept(store, workspace_id);
     let mut changed = false;
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| u64::try_from(since.as_millis()).ok())
+        .unwrap_or(0);
+    let shown: HashSet<String> = grids.keys().cloned().collect();
     for (path, grid) in grids {
-        let readings = kept.tables.entry(path).or_default();
-        if readings.first() != Some(&grid) {
-            changed = true;
+        let readings = kept.tables.entry(path.clone()).or_default();
+        let new = readings.first() != Some(&grid);
+        if new {
             readings.insert(0, grid);
             readings.truncate(EARLIER_TABLES + 1);
         }
+        let seen = kept.seen.entry(path).or_default();
+        if new || now.saturating_sub(*seen) >= SEEN_STEP_MS {
+            changed = true;
+            *seen = now;
+        }
     }
-    // A table the paper no longer shows is forgotten with the oldest first.
-    while kept.tables.len() > MAX_TABLES {
+    // Tables the paper no longer shows are forgotten first, the one shown
+    // longest ago first.
+    let extra = kept.tables.len().saturating_sub(MAX_TABLES);
+    if extra > 0 {
+        let mut order: Vec<_> = kept
+            .tables
+            .keys()
+            .map(|path| {
+                let seen = kept.seen.get(path).copied().unwrap_or(0);
+                (shown.contains(path), seen, path.clone())
+            })
+            .collect();
+        order.sort_unstable();
+        for (_, _, path) in order.into_iter().take(extra) {
+            kept.tables.remove(&path);
+        }
         changed = true;
-        kept.tables.pop_first();
     }
+    let times = kept.seen.len();
+    kept.seen.retain(|path, _| kept.tables.contains_key(path));
+    changed |= kept.seen.len() != times;
     if changed {
         // Nothing is lost if this fails but the memory of one reading.
         let _ = keep(store, workspace_id, &kept);
@@ -783,6 +829,7 @@ pub fn dismiss(
     if key.len() != 16 || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(WorkbenchError::invalid("Unknown number note"));
     }
+    let _turn = kept_turn();
     let mut kept = kept(store, workspace_id);
     kept.dismissed.retain(|other| other != key);
     if dismissed {
@@ -811,323 +858,5 @@ pub fn inspect_checks(store: &Store, workspace_id: &str) -> WorkbenchResult<Proj
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_the_newest_commit_of_each_path() {
-        let log = b"\x011700000200\0\npaper/main.tex\0code/a.do\0\0\x011700000100\0\ncode/a.do\0out/t1.tex\0";
-        let times = commits(log);
-        assert_eq!(times["paper/main.tex"], 1_700_000_200_000);
-        assert_eq!(times["code/a.do"], 1_700_000_200_000);
-        assert_eq!(times["out/t1.tex"], 1_700_000_100_000);
-        assert_eq!(times.len(), 3);
-        assert!(commits(b"").is_empty());
-        assert!(commits(b"stray\0").is_empty());
-    }
-
-    #[test]
-    fn reads_the_page_count_from_a_wrapped_log_line() {
-        let log = "This is pdfTeX\n(./main.aux)\nOutput written on build/a-rather-long-name-for-a-paper-that-wraps.pdf (4\n2 pages, 512345 bytes).\nTranscript written on main.log.\n";
-        assert_eq!(pages(log), Some(42));
-        assert_eq!(
-            pages("Output written on main.pdf (1 page, 9 bytes)."),
-            Some(1)
-        );
-        assert_eq!(pages("No pages of output."), None);
-    }
-
-    fn write(root: &Path, path: &str, text: &str) {
-        let file = root.join(path);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
-    }
-
-    const PAPER: &str = r"\documentclass{article}
-\begin{document}
-\section{Results}
-The effect is 0.250, as Table~\ref{tab:main} shows.
-\begin{table}\caption{Main result}\label{tab:main}
-\input{../output/t1}
-\end{table}
-\end{document}
-";
-
-    fn table(effect: &str) -> String {
-        let rows = [
-            r"\begin{tabular}{lc}",
-            r" & (1) \\",
-            "Effect & EFFECT \\\\",
-            r"\end{tabular}",
-            "",
-        ];
-        rows.join("\n").replace("EFFECT", effect)
-    }
-
-    #[test]
-    fn reads_a_project_and_remembers_its_tables() {
-        let f = super::super::super::test_support::fixture();
-        write(
-            &f.root,
-            "code/make.do",
-            "esttab using \"output/t1.tex\", replace\n",
-        );
-        write(&f.root, "paper/main.tex", PAPER);
-        write(&f.root, "output/t1.tex", &table("0.250"));
-        write(&f.root, "paper/main.pdf", "%PDF");
-        write(
-            &f.root,
-            "paper/main.log",
-            "Output written on main.pdf (12 pages, 99 bytes).\n",
-        );
-
-        let first = inspect(&f.store, &f.ws).unwrap();
-        assert_eq!(first.map.state, "ready");
-        assert_eq!(first.map.paper.as_ref().unwrap().root, "paper/main.tex");
-        let exhibit = &first.map.exhibits[0];
-        assert_eq!(exhibit.files[0].path, "output/t1.tex");
-        assert_eq!(exhibit.files[0].producers[0].script, "code/make.do");
-        assert!(exhibit.files[0].changed_ms.is_some());
-        assert_eq!(exhibit.state.state, "current");
-        assert_eq!(first.map.numbers[0].status, "matches");
-        let built = first.built.as_ref().unwrap();
-        assert_eq!(
-            (built.pdf.as_str(), built.pages),
-            ("paper/main.pdf", Some(12))
-        );
-        // The view is one object: the map's fields beside the project's.
-        let json = serde_json::to_value(&first).unwrap();
-        assert_eq!(json["state"], "ready");
-        assert_eq!(json["built"]["pages"], 12);
-        assert_eq!(
-            json["exhibits"][0]["files"][0]["producers"][0]["match"],
-            "path"
-        );
-
-        // The table is written again with another estimate; the text is not.
-        write(&f.root, "output/t1.tex", &table("0.310"));
-        let second = inspect(&f.store, &f.ws).unwrap();
-        let changed: Vec<_> = second
-            .map
-            .numbers
-            .iter()
-            .filter(|note| note.status == "changed")
-            .collect();
-        assert_eq!(changed.len(), 1);
-        assert_eq!(
-            (changed[0].value.as_str(), changed[0].now.as_deref()),
-            ("0.250", Some("0.310"))
-        );
-        let found = inspect_checks(&f.store, &f.ws).unwrap();
-        let numbers = found
-            .checks
-            .iter()
-            .find(|check| check.id == "numbers")
-            .unwrap();
-        assert_eq!(numbers.status, "attention");
-        assert!(found
-            .checks
-            .iter()
-            .any(|check| check.group == "replication"));
-
-        let key = changed[0].key.clone();
-        dismiss(&f.store, &f.ws, &key, true).unwrap();
-        let third = inspect(&f.store, &f.ws).unwrap();
-        assert!(third
-            .map
-            .numbers
-            .iter()
-            .all(|note| note.status != "changed"));
-        dismiss(&f.store, &f.ws, &key, false).unwrap();
-        let fourth = inspect(&f.store, &f.ws).unwrap();
-        assert!(fourth
-            .map
-            .numbers
-            .iter()
-            .any(|note| note.status == "changed"));
-        assert!(dismiss(&f.store, &f.ws, "../x", true).is_err());
-    }
-
-    #[test]
-    fn a_quarto_paper_was_built_when_it_was_rendered() {
-        let f = super::super::super::test_support::fixture();
-        write(
-            &f.root,
-            "paper.qmd",
-            "---\ntitle: A\n---\n\n# Results\n\nText.\n",
-        );
-        write(&f.root, "paper.pdf", "%PDF");
-        let view = inspect(&f.store, &f.ws).unwrap();
-        assert_eq!(view.map.paper.as_ref().unwrap().format, "quarto");
-        let built = view.built.unwrap();
-        assert_eq!(built.pdf, "paper.pdf");
-        assert!(built.built_ms.is_some());
-        assert_eq!(built.by, None);
-    }
-
-    #[test]
-    fn a_word_paper_was_built_when_it_was_saved() {
-        use std::io::Write as _;
-        let f = super::super::super::test_support::fixture();
-        let parts = [
-            (
-                "word/document.xml",
-                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Results</w:t></w:r></w:p></w:body></w:document>"#,
-            ),
-            (
-                "docProps/core.xml",
-                r#"<cp:coreProperties xmlns:cp="c" xmlns:dcterms="t"><cp:lastModifiedBy>J. Okafor</cp:lastModifiedBy><dcterms:modified>2026-12-03T16:45:00Z</dcterms:modified></cp:coreProperties>"#,
-            ),
-            (
-                "docProps/app.xml",
-                "<Properties><Pages>14</Pages></Properties>",
-            ),
-        ];
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, text) in parts {
-            zip.start_file(name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            zip.write_all(text.as_bytes()).unwrap();
-        }
-        let docx = zip.finish().unwrap().into_inner();
-        fs::write(f.root.join("draft.docx"), docx).unwrap();
-        write(&f.root, "~$draft.docx", "locked");
-
-        let view = inspect(&f.store, &f.ws).unwrap();
-        let paper = view.map.paper.as_ref().unwrap();
-        assert_eq!(
-            (paper.root.as_str(), paper.format.as_str()),
-            ("draft.docx", "word")
-        );
-        assert_eq!(view.map.sections[0].title, "Results");
-        let built = view.built.unwrap();
-        assert_eq!(built.pdf, "draft.docx");
-        assert_eq!(built.pages, Some(14));
-        assert_eq!(built.by.as_deref(), Some("J. Okafor"));
-        assert_eq!(built.built_ms, iso_ms("2026-12-03T16:45:00Z"));
-        assert_eq!(built.built_ms, Some(1_796_316_300_000));
-    }
-
-    #[test]
-    fn an_empty_project_has_an_empty_map() {
-        let f = super::super::super::test_support::fixture();
-        let view = inspect(&f.store, &f.ws).unwrap();
-        assert_eq!(view.map.state, "empty");
-        assert!(view.built.is_none());
-        assert!(inspect_checks(&f.store, &f.ws).unwrap().checks.is_empty());
-    }
-
-    #[test]
-    fn one_reading_serves_the_requests_made_before_it_began() {
-        let f = super::super::super::test_support::fixture();
-        write(&f.root, "paper/main.tex", PAPER);
-        write(&f.root, "output/t1.tex", &table("0.250"));
-        let asked = Instant::now();
-        let prepared = prepare(&f.store, &f.ws).unwrap();
-        // The map and the checks, asked for together, take one reading.
-        let first = board(prepared.clone(), asked);
-        let second = board(prepare(&f.store, &f.ws).unwrap(), asked);
-        assert!(Arc::ptr_eq(&first, &second));
-        let one = first.result.get_or_init(|| read_folder(&first.prepared));
-        let two = second
-            .result
-            .get_or_init(|| panic!("the folder was read twice"));
-        assert_eq!(
-            one.as_ref().unwrap().view.read_at,
-            two.as_ref().unwrap().view.read_at
-        );
-
-        // A request made after the reading began reads again: the reading may
-        // have missed the change the request was made for.
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        let late = board(prepared.clone(), Instant::now());
-        assert!(!Arc::ptr_eq(&first, &late));
-        // So does a request with other settings.
-        let mut other = prepared.clone();
-        other.kept.dismissed.push("0123456789abcdef".into());
-        assert!(!Arc::ptr_eq(&late, &board(other, asked)));
-
-        // A reading that has ended is no longer under way.
-        let ended = prepared.shared(Instant::now()).unwrap();
-        assert_eq!(ended.view.map.state, "ready");
-        let flights = under_way().lock().unwrap();
-        assert!(!flights.contains_key(&f.ws));
-    }
-
-    #[test]
-    fn keeping_tables_keeps_a_dismissal_made_while_the_folder_was_read() {
-        let f = super::super::super::test_support::fixture();
-        write(&f.root, "paper/main.tex", PAPER);
-        write(&f.root, "output/t1.tex", &table("0.250"));
-        let found = prepare(&f.store, &f.ws)
-            .unwrap()
-            .read_map(Instant::now())
-            .unwrap();
-        dismiss(&f.store, &f.ws, "0123456789abcdef", true).unwrap();
-        let view = found.remember(&f.store);
-        assert_eq!(view.map.state, "ready");
-        let kept = kept(&f.store, &f.ws);
-        assert_eq!(kept.dismissed, ["0123456789abcdef"]);
-        assert_eq!(kept.tables["output/t1.tex"].len(), 1);
-    }
-
-    #[test]
-    fn a_file_past_the_listing_limit_is_not_called_missing() {
-        let f = super::super::super::test_support::fixture();
-        let paper = r"\documentclass{article}
-\begin{document}
-\section{Results}
-Tables~\ref{tab:main} and~\ref{tab:more}.
-\begin{table}\caption{Main result}\label{tab:main}
-\input{../analysis/t1}
-\end{table}
-\begin{table}\caption{More}\label{tab:more}
-\input{../analysis/t2}
-\end{table}
-\end{document}
-";
-        write(&f.root, "paper/main.tex", paper);
-        write(&f.root, "analysis/t1.tex", &table("0.250"));
-        // Folders are listed from the end of the alphabet, so a data folder
-        // this large fills the listing before `analysis` is reached.
-        fs::create_dir(f.root.join("data")).unwrap();
-        for at in 0..super::super::super::MAX_FILES {
-            fs::write(f.root.join(format!("data/{at}.csv")), "").unwrap();
-        }
-
-        let view = inspect(&f.store, &f.ws).unwrap();
-        assert!(!view.map.coverage.complete);
-        assert!(view
-            .map
-            .coverage
-            .notes
-            .iter()
-            .any(|note| note == LISTING_CUT));
-        let shown: Vec<(&str, bool)> = view
-            .map
-            .exhibits
-            .iter()
-            .flat_map(|exhibit| exhibit.files.iter())
-            .map(|file| (file.path.as_str(), file.exists))
-            .collect();
-        // The first is on disk past the cut; the second is not on disk at all.
-        assert_eq!(
-            shown,
-            [("analysis/t1.tex", true), ("analysis/t2.tex", false)]
-        );
-        let states: Vec<&str> = view
-            .map
-            .exhibits
-            .iter()
-            .map(|exhibit| exhibit.state.state.as_str())
-            .collect();
-        assert_eq!(states, ["not_in_code", "missing"]);
-        let found = checks::from_map(&view.map);
-        let missing = found
-            .iter()
-            .find(|check| check.id == "exhibit_files")
-            .unwrap();
-        assert_eq!(missing.evidence.len(), 1);
-        assert_eq!(missing.evidence[0].exhibit.as_deref(), Some("e2"));
-    }
-}
+#[path = "inspect_tests.rs"]
+mod tests;

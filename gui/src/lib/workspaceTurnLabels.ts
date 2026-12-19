@@ -1,4 +1,5 @@
 import { payloadText } from "./workspaceTranscript";
+import { dateTimeLabel } from "./time";
 import type {
   ConversationTurn,
   TranscriptItem,
@@ -46,11 +47,46 @@ export function withReason(opening: string, reason?: string | null) {
   return `${opening}: ${reason}${/[.!?…]$/.test(reason) ? "" : "."}`;
 }
 
+/** What a failure needs to offer a way forward, in the researcher's terms. */
+export type FailureCause =
+  "signedOut" | "usageLimit" | "connection" | "unknown";
+
+/**
+ * The likely cause of a failure, read from its text. Only causes with a clear
+ * next step are named; anything else stays unknown and keeps the report link.
+ */
+export function failureCause(reason: string | null | undefined): FailureCause {
+  if (!reason) return "unknown";
+  if (/usage limit|rate limit|quota|too many requests|\b429\b/i.test(reason))
+    return "usageLimit";
+  if (
+    /sign(?:ed)? ?(?:in|out)|log(?:ged)? ?(?:in|out)|unauthori[sz]ed|authenticat|\b401\b|access token|api key/i.test(
+      reason,
+    )
+  )
+    return "signedOut";
+  if (
+    /network|connection|disconnected|timed? ?out|overloaded|unavailable|\b50[234]\b/i.test(
+      reason,
+    )
+  )
+    return "connection";
+  return "unknown";
+}
+
+/** One failed or early-ended turn, as the transcript shows it. */
+export interface TurnFailure {
+  /** One sentence, such as "The response failed: …". */
+  text: string;
+  turnId: string;
+  cause: FailureCause;
+}
+
 export interface TurnFailures {
   /** Failure lines to show after these transcript items, by item id. */
-  afterItem: Map<string, string>;
+  afterItem: Map<string, TurnFailure>;
   /** The newest failed turn with no saved message of its own, if any. */
-  atEnd: string | null;
+  atEnd: TurnFailure | null;
 }
 
 /**
@@ -61,8 +97,8 @@ export function turnFailures(
   turns: ConversationTurn[],
   items: TranscriptItem[],
 ): TurnFailures {
-  const afterItem = new Map<string, string>();
-  let atEnd: string | null = null;
+  const afterItem = new Map<string, TurnFailure>();
+  let atEnd: TurnFailure | null = null;
   // The store lists the newest turn first.
   for (const turn of turns) {
     const reason = turnFailureReason(turn.error);
@@ -70,19 +106,23 @@ export function turnFailures(
     const own = items.filter((item) => item.turnId === turn.id);
     if (own.some((item) => payloadText(item).includes(reason.slice(0, 80))))
       continue;
-    const line = withReason(
-      turn.state === "failed"
-        ? "The response failed"
-        : "The response ended early",
-      reason,
-    );
+    const failure: TurnFailure = {
+      text: withReason(
+        turn.state === "failed"
+          ? "The response failed"
+          : "The response ended early",
+        reason,
+      ),
+      turnId: turn.id,
+      cause: failureCause(reason),
+    };
     const last = own[own.length - 1];
-    if (last) afterItem.set(last.id, line);
+    if (last) afterItem.set(last.id, failure);
     else if (
       !atEnd &&
       turn.createdAt >= (items[items.length - 1]?.createdAt ?? "")
     )
-      atEnd = line;
+      atEnd = failure;
   }
   return { afterItem, atEnd };
 }
@@ -108,13 +148,7 @@ export function conversationWarning(message: string): string | null {
   return message;
 }
 
-const turnTimeFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
 /** Unparseable values are shown as stored. */
 export function turnTimeLabel(iso: string): string {
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? iso : turnTimeFormat.format(parsed);
+  return dateTimeLabel(iso) || iso;
 }

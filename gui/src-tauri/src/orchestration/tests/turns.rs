@@ -147,6 +147,64 @@ async fn retry_never_takes_up_a_turn_the_automation_did_not_send() {
     assert!(tasks::validate_binding(&w, &stale).is_err());
 }
 
+/// A step that stops its own turn, for a request nobody can answer or because
+/// Pipeline is quitting, says so even when the turn's interruption reaches the
+/// store first. The receipt still records how the turn ended.
+#[tokio::test]
+async fn a_turn_the_step_stopped_keeps_the_reason_it_was_stopped() {
+    let _turn = exclusive_turn_state().await;
+    let w = disposable_workspace();
+    let (_temp, m) = coordinator_fixture();
+    // Notices are saved rather than raised, so the test can read them.
+    m.listening
+        .store(false, std::sync::atomic::Ordering::Release);
+    let unanswered = "The assistant asked for a decision during this step, and the turn was stopped: Run pdftotext?. To give your answer first, reply in the conversation.";
+    let stopped = "Task stopped; the conversation turn was interrupted";
+    for (quitting, error, reason) in [
+        (false, unanswered, unanswered),
+        (
+            true,
+            stopped,
+            crate::orchestration::completion::QUIT_DURING_STEP,
+        ),
+    ] {
+        m.stopping
+            .store(quitting, std::sync::atomic::Ordering::Release);
+        let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+        end_turn(&w, &session, "turn-1", "interrupted", Value::Null);
+        m.complete(&run.id, "ask", Err(error.into())).await.unwrap();
+        let run = m.store.get(&run.id).unwrap();
+        assert_eq!(run.state, "attention");
+        assert_eq!(run.reason.as_deref(), Some(reason));
+        let receipt = &run.progress.receipts["ask"];
+        assert_eq!(receipt.state, "failed");
+        assert_eq!(receipt.error.as_deref(), Some(error));
+        assert_eq!(receipt.output.as_ref().unwrap()["state"], "interrupted");
+        assert_eq!(
+            m.store.take_notices().unwrap().last().unwrap().payload["reason"],
+            reason
+        );
+    }
+    m.stopping
+        .store(false, std::sync::atomic::Ordering::Release);
+    // A turn that records why it ended keeps that reason.
+    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    end_turn(
+        &w,
+        &session,
+        "turn-1",
+        "interrupted",
+        json!({"message":"The API connection ended; this turn was not replayed."}),
+    );
+    m.complete(&run.id, "ask", Err("Action worker stopped".into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        m.store.get(&run.id).unwrap().reason.as_deref(),
+        Some("This step's conversation turn was interrupted: The API connection ended; this turn was not replayed.")
+    );
+}
+
 #[tokio::test]
 async fn check_saved_results_settles_a_plain_automations_lost_turn() {
     let _turn = exclusive_turn_state().await;

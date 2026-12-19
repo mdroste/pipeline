@@ -1,9 +1,28 @@
-// Small summaries open the same retained detail panels from every layout.
-import { Icon, type IconName } from "../../../ui/icons";
+// Overview's sections, top to bottom: the one next step, what needs
+// attention, where to pick up, the paper and its parts, and what changed
+// since the last visit. Each shows a few rows; "See all" opens the matching
+// project view, or shows the rest in place where there is none. Only the
+// brief, the build status and the theory view open a panel.
+import { useState } from "react";
+import type { IconName } from "../../../ui/icons";
+import Button from "../../../ui/Button";
+import { relativeTime } from "../../../lib/time";
+import { documentTypeLabel } from "../../../lib/documentTypes";
 import type { PickUpTile } from "../../../lib/project-overview/pickup";
+import {
+  folderRows,
+  outlineSummary,
+  sectionRows,
+} from "../../../lib/project-map/derive";
+import { isResult, theorySummary } from "../../../lib/project-map/theory";
 import OverviewAttention from "../OverviewAttention";
-import OverviewWorkingSet from "../OverviewWorkingSet";
-import { OverviewStatus } from "../map/OverviewPaper";
+import OverviewRows from "../OverviewRows";
+import { CatchUpPane } from "../map/OverviewSince";
+import OverviewExhibits from "../map/OverviewExhibits";
+import OverviewChecks from "../map/OverviewChecks";
+import OverviewResponses from "../map/OverviewResponses";
+import { OverviewLine, OverviewSection, SECTION_ROWS } from "./OverviewSection";
+import type { NextStep } from "./nextStep";
 import type { LayoutProps } from "./useOverviewData";
 
 export const tileIcons: Record<PickUpTile["id"], IconName> = {
@@ -14,342 +33,388 @@ export const tileIcons: Record<PickUpTile["id"], IconName> = {
   conversation: "assistant",
 };
 
-export function PaperTools({
-  model,
-  project,
-  open,
-  inline = false,
-}: LayoutProps & { inline?: boolean }) {
-  const items = model.resources;
-  if (!items.length && !model.documents.length && !project.workspace?.root)
-    return null;
+/** The single suggested action, and the page's only primary button. */
+export function NextStepRow({
+  step,
+  onRun,
+}: {
+  step: NextStep;
+  onRun: () => void;
+}) {
   return (
-    <section
-      className={inline ? "ov-strip" : "ov-group ov-tools"}
-      aria-label="Paper"
-    >
-      {!inline && (
-        <div className="ov-heading">
-          <h2>{model.reading.map?.paper ? "Paper" : "Project tools"}</h2>
-          {!!model.documents.length && (
-            <button type="button" onClick={() => project.setTab("documents")}>
-              All documents →
-            </button>
-          )}
-        </div>
-      )}
-      {items.map((item) => (
-        <button
-          type="button"
-          className="ov-row"
-          key={item.panel}
-          onClick={() => open(item.panel)}
-        >
-          <Icon name={item.icon} />
-          <span>{item.title}</span>
-          {!inline && (
-            <>
-              <small data-warning={item.warning || undefined}>
-                {item.detail}
-              </small>
-              <Icon name="chevron-right" />
-            </>
-          )}
-        </button>
-      ))}
-      {inline && !!model.documents.length && (
-        <button
-          type="button"
-          className="ov-row"
-          onClick={() => project.setTab("documents")}
-        >
-          <Icon name="book" />
-          All documents →
-        </button>
-      )}
-      {(inline || !items.length) && project.workspace?.root && (
-        <button
-          type="button"
-          className="ov-row"
-          onClick={() => project.setTab("files")}
-        >
-          <Icon name="folder" />
-          Open files →
-        </button>
-      )}
-      {!items.length && !inline && (
-        <button type="button" className="ov-row" onClick={() => open("brief")}>
-          <Icon name="notes" />
-          Project context
-        </button>
-      )}
-    </section>
-  );
-}
-
-function Resume({
-  tile,
-  resume,
-  shelf,
-}: Pick<LayoutProps, "resume"> & { tile: PickUpTile; shelf: boolean }) {
-  const detail = (tile.draft ? "Unsent draft · " : "") + tile.where;
-  return (
-    <button
-      type="button"
-      className={shelf ? "ov-tile" : "ov-row"}
-      title={tile.title + " · " + detail}
-      aria-label={tile.sessionId ? "Resume conversation →" : undefined}
-      onClick={() => resume(tile)}
-    >
-      {shelf ? (
-        <span className="ov-art" data-kind={tile.id}>
-          <Icon name={tileIcons[tile.id]} />
-        </span>
-      ) : (
-        <Icon name={tileIcons[tile.id]} />
-      )}
-      <strong>{tile.title}</strong>
-      <small>{detail}</small>
-      {!shelf && <Icon name="chevron-right" />}
-    </button>
-  );
-}
-
-export function PaperHeader({ model, project, act }: LayoutProps) {
-  const {
-    primary,
-    reading: { map },
-  } = model;
-  const status = map?.paper ? (
-    <OverviewStatus map={map} onAction={act} />
-  ) : undefined;
-  if (!primary && !map?.paper) return null;
-  return (
-    <section aria-label="Working set" className="overview-paper ov-paper">
-      {primary ? (
-        <OverviewWorkingSet
-          data={project.data}
-          workspace={project.workspace}
-          items={[primary]}
-          sourceOf={model.sourceOf}
-          status={status}
-          onAction={act}
-          onError={project.reportError}
-        />
-      ) : (
-        map?.paper && (
-          <div className="overview-artifact">
-            <Icon name="manuscript" className="ov-file" />
-            <div className="ov-document-label">
-              <h3>{map.paper.title || map.paper.root}</h3>
-              {status}
-            </div>
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
-              onClick={() =>
-                act({
-                  kind: "file",
-                  label: "Open source",
-                  location: { path: map.paper!.root },
-                })
-              }
-            >
-              Open source
-            </button>
-          </div>
-        )
-      )}
-    </section>
-  );
-}
-
-export function PickUp({
-  model,
-  project,
-  open,
-  resume,
-  act,
-  shelf = false,
-  inline = false,
-}: LayoutProps & { shelf?: boolean; inline?: boolean }) {
-  const { tiles, work, own, documents, recentIds } = model;
-  const picks = shelf ? tiles : tiles.slice(0, 3);
-  const rest = inline
-    ? []
-    : documents
-        .filter(
-          (doc) =>
-            (shelf || doc !== model.primary) &&
-            !recentIds.includes(doc.revision!.id),
-        )
-        .slice(0, (shelf ? 4 : 3) - picks.length);
-  const hasRecent = !!(work.length || own.length);
-  if (inline && !hasRecent) return null;
-  return (
-    <section
-      className={
-        shelf
-          ? "ov-group ov-shelf overview-paper"
-          : inline
-            ? "ov-strip ov-pick"
-            : "ov-group ov-pick"
-      }
-      aria-label={shelf ? "Working set" : "Resume work"}
-    >
-      <div className="ov-heading">
-        <h2>{shelf ? "Working set" : "Pick up"}</h2>
-        {hasRecent && (
-          <button type="button" onClick={() => open("conversation")}>
-            Recent work →
-          </button>
-        )}
+    <section className="ov-next" aria-label="Next step">
+      <div className="ov-next-text">
+        <span className="ov-eyebrow">Next step</span>
+        <strong>{step.title}</strong>
+        {step.detail && <span className="overview-meta">{step.detail}</span>}
       </div>
-      <div className={shelf ? "ov-covers" : "ov-places"}>
-        {picks.map((tile) => (
-          <Resume key={tile.id} {...{ tile, resume, shelf }} />
-        ))}
-        {!!rest.length && (
-          <OverviewWorkingSet
-            data={project.data}
-            workspace={project.workspace}
-            items={rest}
-            sourceOf={model.sourceOf}
-            onAction={act}
-            onError={project.reportError}
-            shelf={shelf}
-          />
-        )}
-        {!picks.length && !rest.length && (
-          <button
-            type="button"
-            className="ov-row"
-            onClick={project.onStartConversation}
-          >
-            <Icon name="assistant" />
-            Start conversation →
-          </button>
-        )}
-      </div>
+      <Button variant="primary" size="sm" onClick={onRun}>
+        {step.button}
+      </Button>
     </section>
   );
 }
 
-export function Attention({
+/** Open items after the next step; "See all" lists every one in place, with
+ * search and the items set aside for later. */
+export function NeedsAttention({
   model,
   act,
-  open,
-  onSelect,
-  selected,
-}: LayoutProps & { onSelect?: (id: string) => void; selected?: string }) {
+  skip,
+}: LayoutProps & { skip?: string }) {
+  const [all, setAll] = useState(false);
   const { attention, due, preferences, savePreferences } = model;
-  if (!attention.length) return null;
+  const rest = attention.filter((row) => row.id !== skip);
+  const dueRest = due.filter((row) => row.id !== skip);
+  if (!rest.length) return null;
+  const setAside = rest.length - dueRest.length;
   return (
-    <section className="ov-group overview-decisions" aria-label="Attention">
-      <div className="ov-heading">
-        <h2>
-          Attention <span>{due.length}</span>
-        </h2>
-        <button type="button" onClick={() => open("needs")}>
-          All items →
-        </button>
-      </div>
-      {due.length ? (
+    <OverviewSection
+      title="Needs attention"
+      count={dueRest.length}
+      className="overview-decisions"
+      seeAll={
+        rest.length > SECTION_ROWS || setAside
+          ? {
+              onClick: () => setAll(!all),
+              label: all ? "Show fewer" : undefined,
+              expanded: all,
+            }
+          : undefined
+      }
+    >
+      {all ? (
         <OverviewAttention
-          rows={due.slice(0, 3)}
+          rows={rest}
+          preferences={preferences}
+          onPreferences={savePreferences}
+          onAction={act}
+        />
+      ) : dueRest.length ? (
+        <OverviewAttention
+          rows={dueRest}
           preferences={preferences}
           onPreferences={savePreferences}
           onAction={act}
           preview
-          selected={selected}
-          onSelect={onSelect}
         />
       ) : (
-        <button type="button" className="ov-row" onClick={() => open("needs")}>
-          Deferred items →
-        </button>
+        <p className="overview-meta ov-empty-line">
+          {setAside === 1
+            ? "One item is set aside for later."
+            : `${setAside} items are set aside for later.`}
+        </p>
       )}
-    </section>
+    </OverviewSection>
   );
 }
 
-export function Changes({
+/** Recent conversations and files, then saved documents to fill the rows. */
+export function PickUp({
   model,
+  project,
   act,
-  open,
-  onSelect,
-  selected,
-}: LayoutProps & { onSelect?: (id: string) => void; selected?: string }) {
-  const { activity } = model;
-  if (!activity.length) return null;
+  resume,
+  skip,
+}: LayoutProps & { skip?: string }) {
+  const tiles = model.tiles.filter((tile) => tile.id !== skip);
+  const picks = tiles.slice(0, SECTION_ROWS);
+  const documents = model.documents
+    .filter(
+      (doc) =>
+        doc !== model.primary && !model.recentIds.includes(doc.revision!.id),
+    )
+    .slice(0, SECTION_ROWS - picks.length);
+  if (!picks.length && !documents.length) return null;
+  const seeAll = model.own.length
+    ? () => project.setTab("conversations")
+    : model.documents.length > documents.length + (model.primary ? 1 : 0)
+      ? () => project.setTab("documents")
+      : undefined;
   return (
-    <section
-      className="ov-group ov-activity"
-      aria-label="Since your last visit"
+    // The tour points at this region by name.
+    <OverviewSection
+      title="Pick up"
+      label="Resume work"
+      className="ov-pick"
+      seeAll={seeAll && { onClick: seeAll }}
     >
-      <div className="ov-heading">
-        <h2>Since your last visit</h2>
-        <button type="button" onClick={() => open("since")}>
-          View all →
-        </button>
-      </div>
-      {activity.slice(0, 3).map((row) => (
-        <button
-          type="button"
-          key={row.id}
-          className="ov-row"
-          title={[row.text, row.detail].filter(Boolean).join(" · ")}
-          aria-pressed={onSelect ? selected === row.id : undefined}
-          onClick={() =>
-            onSelect
-              ? onSelect(row.id)
-              : row.action
-                ? act(row.action)
-                : open("since")
+      {picks.map((tile) => (
+        <OverviewLine
+          key={tile.id}
+          icon={tileIcons[tile.id]}
+          text={tile.title}
+          title={`${tile.title} · ${tile.where}`}
+          meta={
+            (tile.draft ? "Unsent draft · " : "") +
+            (relativeTime(tile.at) || tile.where)
           }
-        >
-          <Icon
-            name={
+          onClick={() => resume(tile)}
+        />
+      ))}
+      {documents.map((doc) => (
+        <OverviewLine
+          key={doc.paper.id}
+          icon="manuscript"
+          text={doc.paper.title}
+          meta={`${documentTypeLabel(doc.paper)} · ${relativeTime(doc.revision!.capturedAt)}`}
+          onClick={() =>
+            act({
+              kind: "document",
+              label: "Read",
+              revisionId: doc.revision!.id,
+            })
+          }
+        />
+      ))}
+    </OverviewSection>
+  );
+}
+
+/** The paper's outline: sections with open items first. "See all" lists
+ * every section in the paper's order. */
+export function PaperOutline({ model, act }: LayoutProps) {
+  const [all, setAll] = useState(false);
+  const map = model.reading.map;
+  const paper = map?.paper;
+  if (!map || !paper) return null;
+  const rows = sectionRows(map, model.caught?.sections);
+  if (!rows.length) return null;
+  const flagged = rows.filter((row) => row.items.length);
+  const shown = all
+    ? rows
+    : [...flagged, ...rows.filter((row) => !row.items.length)].slice(
+        0,
+        SECTION_ROWS,
+      );
+  const word = paper.format === "word";
+  return (
+    <OverviewSection
+      title="Paper"
+      meta={outlineSummary(map)}
+      className="ov-outline"
+      seeAll={
+        rows.length > SECTION_ROWS
+          ? {
+              onClick: () => setAll(!all),
+              label: all ? "Show fewer" : undefined,
+              expanded: all,
+            }
+          : undefined
+      }
+    >
+      {shown.map(({ section, items }) => (
+        <OverviewLine
+          key={section.id}
+          text={
+            <>
+              <span className="ov-line-number">{section.number}</span>
+              {section.title}
+            </>
+          }
+          meta={items.map((item) => item.text).join(" · ") || undefined}
+          tone={
+            items.some(
+              (item) =>
+                !item.change &&
+                (item.tone === "attention" || item.tone === "error"),
+            )
+              ? "attention"
+              : undefined
+          }
+          onClick={() =>
+            act({
+              kind: "file",
+              label: "Open",
+              // The Files viewer shows a Word paper's text, but cannot go to a
+              // paragraph.
+              location: word
+                ? { path: section.path }
+                : { path: section.path, line: section.line },
+            })
+          }
+        />
+      ))}
+    </OverviewSection>
+  );
+}
+
+/** Results and proofs to reread; the full theory view opens in a panel,
+ * since the project has no Theory view of its own. */
+export function Theory({ model, act, open }: LayoutProps) {
+  const rows = model.theory;
+  if (!rows.length) return null;
+  const reread = rows.filter((row) => row.reread.length);
+  const shown = [
+    ...reread,
+    ...rows.filter((row) => !row.reread.length && isResult(row.statement)),
+  ].slice(0, SECTION_ROWS);
+  return (
+    <OverviewSection
+      title="Theory"
+      meta={theorySummary(rows)}
+      seeAll={{ onClick: () => open("theory") }}
+    >
+      {shown.map((row) => (
+        <OverviewLine
+          key={row.statement.id}
+          text={row.name}
+          meta={row.reread.length ? "Reread the proof" : undefined}
+          tone={row.reread.length ? "attention" : undefined}
+          onClick={() =>
+            act({
+              kind: "file",
+              label: "Open",
+              location: { path: row.statement.path, line: row.statement.line },
+            })
+          }
+        />
+      ))}
+    </OverviewSection>
+  );
+}
+
+/** For a folder without a paper: where the code, data and outputs are. */
+export function FolderSummary({ model, project, act }: LayoutProps) {
+  const map = model.reading.map;
+  if (!map || map.paper || map.state === "empty") return null;
+  const rows = folderRows(map);
+  if (!rows.length) return null;
+  return (
+    <OverviewSection
+      title="Folder"
+      label="How Pipeline reads this folder"
+      seeAll={{ onClick: () => project.setTab("files") }}
+    >
+      {rows.slice(0, SECTION_ROWS).map((row) => (
+        <OverviewLine
+          key={row.id}
+          text={
+            <>
+              <strong>{row.label}</strong>{" "}
+              <span className="ov-line-source">{row.where}</span>
+            </>
+          }
+          meta={row.detail}
+          onClick={
+            row.open
+              ? () =>
+                  act({
+                    kind: "file",
+                    label: "Open",
+                    location: { path: row.open! },
+                  })
+              : undefined
+          }
+        />
+      ))}
+    </OverviewSection>
+  );
+}
+
+/** What changed since the last visit. "See all" shows the full catch-up in
+ * place: each change, who made it, what is waiting to merge, and a way to
+ * ask for a summary. */
+export function SinceLastVisit({ model, act }: LayoutProps) {
+  const [all, setAll] = useState(false);
+  const { activity, caught, showCatchUp, since, automationRows } = model;
+  if (!activity.length) return null;
+  const full = all && showCatchUp && caught;
+  return (
+    <OverviewSection
+      title="Since your last visit"
+      className="ov-activity"
+      actions={
+        !full && (
+          <button
+            type="button"
+            className="ov-see-all"
+            disabled={model.loading}
+            onClick={() => model.acknowledge()}
+          >
+            Mark seen
+          </button>
+        )
+      }
+      seeAll={
+        showCatchUp || activity.length > SECTION_ROWS
+          ? {
+              onClick: () => setAll(!all),
+              label: all ? "Show fewer" : undefined,
+              expanded: all,
+            }
+          : undefined
+      }
+    >
+      {full ? (
+        <>
+          <CatchUpPane
+            catchUp={caught}
+            busy={model.loading}
+            onAction={act}
+            onSeen={() => model.acknowledge()}
+          />
+          {since && automationRows?.length ? (
+            <OverviewRows
+              block={{ ...since, title: "Automations", rows: automationRows }}
+              onAction={act}
+              pageSize={3}
+            />
+          ) : null}
+        </>
+      ) : (
+        (all ? activity : activity.slice(0, SECTION_ROWS)).map((row) => (
+          <OverviewLine
+            key={row.id}
+            icon={
               row.action?.kind === "run"
                 ? "review"
                 : row.action?.kind === "file"
                   ? "file"
                   : "history"
             }
+            text={row.text}
+            title={[row.text, row.detail].filter(Boolean).join(" · ")}
+            meta={row.detail}
+            onClick={row.action ? () => act(row.action!) : undefined}
           />
-          <span>{row.text}</span>
-          {row.detail && <small>{row.detail}</small>}
-        </button>
-      ))}
-    </section>
+        ))
+      )}
+    </OverviewSection>
   );
 }
 
-export function CompactDesk(props: LayoutProps) {
+/** The paper's parts, each a short summary of the view it links to. Theory
+ * and Responses appear only when the project has them. */
+export function PaperParts(props: LayoutProps) {
+  const { model, act } = props;
+  const map = model.reading.map;
   return (
     <>
-      <PaperHeader {...props} />
-      <div className="overview-grid ov-desk">
-        <Attention {...props} />
-        <PaperTools {...props} />
-        <PickUp {...props} />
-        <Changes {...props} />
-      </div>
+      <PaperOutline {...props} />
+      {map?.paper && <OverviewExhibits map={map} onAction={act} />}
+      <OverviewChecks
+        checks={model.reading.checks}
+        loading={model.reading.loading}
+        onAction={act}
+      />
+      {model.coverage && (
+        <OverviewResponses coverage={model.coverage} onAction={act} />
+      )}
+      <Theory {...props} />
+      <FolderSummary {...props} />
     </>
   );
 }
 
-export function WorkingSet(props: LayoutProps) {
-  const map = props.model.reading.map;
+/** The add actions also live in the menu; this keeps an empty project from
+ * opening on a blank page. */
+export function EmptyOverview({ project }: LayoutProps) {
   return (
-    <>
-      {map?.paper && <OverviewStatus map={map} onAction={props.act} />}
-      <PickUp {...props} shelf />
-      <div className="overview-grid ov-split">
-        <Attention {...props} />
-        <Changes {...props} />
-      </div>
-      <PaperTools {...props} inline />
-    </>
+    <p className="overview-meta ov-empty-line">
+      {project.workspace?.root
+        ? "Nothing to show yet. Add a document or start a conversation."
+        : "Nothing to show yet. Attach the project folder, add a document, or start a conversation."}
+    </p>
   );
 }

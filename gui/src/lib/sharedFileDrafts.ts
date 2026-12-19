@@ -77,13 +77,20 @@ export function moveFileDrafts(adapterId: string, from: string, to: string) {
     removeFileDraft(adapterId, path);
   }
 }
+/** A corrupt or incomplete envelope reads as no draft. Opening the file
+ * replaces it, and a build reports it as unreadable. */
 export function readFileDraft(
   adapterId: string,
   path: string,
 ): SharedFileDraft | null {
   const key = fileDraftKey(adapterId, path);
-  const value =
-    unpersisted.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
+  let value;
+  try {
+    value =
+      unpersisted.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    return null;
+  }
   return value &&
     value.draft !== value.file?.text &&
     value.file?.path === path &&

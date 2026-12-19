@@ -512,7 +512,7 @@ it("hides the file list, remembers that, and brings it back to find a file", asy
   const view = render(
     <FileWorkspace adapter={adapter} paths={["a.py", "b.py"]} />,
   );
-  expect(await screen.findByText("No file open")).toBeVisible();
+  expect(await screen.findByText("No file open.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Hide file list" }));
   expect(screen.getByLabelText("Find a file")).not.toBeVisible();
   view.unmount();

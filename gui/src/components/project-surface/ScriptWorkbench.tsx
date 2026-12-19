@@ -5,8 +5,14 @@ import {
   type Interpreter,
   type ScriptResult,
 } from "../../lib/scriptClient";
+import { dateTimeLabel } from "../../lib/time";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import TextField from "../../ui/TextField";
+import Tooltip from "../../ui/Tooltip";
 import { confirmDialog, notify } from "../DialogService";
 import OverviewDialog from "./OverviewDialog";
 import Figures, { type Figure } from "./Figures";
@@ -16,6 +22,8 @@ import { diagnostics, ScriptContext, type Issue } from "./scriptContext";
 type Entry = ScriptBlock &
   ScriptResult & { id: string; label: string; issues: Issue[] };
 const languageOf = (path: string) => (/\.py$/i.test(path) ? "python" : "stata");
+const languageName = (language: string) =>
+  language === "python" ? "Python" : language === "stata" ? "Stata" : language;
 function entryPlots(entry: Entry): Figure[] {
   return entry.plots.map((data, i) => ({
     name: "plot-" + (i + 1) + ".png",
@@ -78,7 +86,7 @@ export default function ScriptWorkbench({
     let mounted = true;
     let pending = false;
     const check = () => {
-      if (pending) return;
+      if (pending || document.visibilityState === "hidden") return;
       pending = true;
       void scriptClient
         .status(workspaceId)
@@ -157,7 +165,7 @@ export default function ScriptWorkbench({
         " · line " +
         block.line +
         " · " +
-        new Date().toLocaleTimeString();
+        dateTimeLabel(new Date());
       const items = diagnostics(block.path, root ?? "", result.output, block);
       const next = { ...block, ...result, id, label, issues: items };
       setHistory((old) => {
@@ -175,13 +183,21 @@ export default function ScriptWorkbench({
       approved.current = result.session?.id ?? null;
       setSession(result.session);
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError("Couldn't run the command. " + workbenchErrorMessage(e));
       setSelected("");
     } finally {
       active.current = false;
       setBusy(false);
     }
   };
+  // The results bar appears once a command has run here. A session left
+  // running from earlier shows nothing until then; Play and profiles still
+  // offer to end it.
+  const ran = live || history.length > 0 || Boolean(error);
+  const stopSession = () =>
+    void stop().catch((e) =>
+      notify("Couldn't stop the session. " + workbenchErrorMessage(e)),
+    );
   const request = (block: ScriptBlock, clean: boolean) => {
     if (!block.code.trim()) {
       notify("Select code or place the cursor on a statement.", "info");
@@ -228,7 +244,7 @@ export default function ScriptWorkbench({
       }}
     >
       {children}
-      {(live || session || history.length > 0 || error) && (
+      {ran && (
         <section
           aria-label="Interactive results"
           className="flex max-h-[45%] shrink-0 flex-col overflow-hidden border-t border-line bg-surface text-xs"
@@ -243,65 +259,67 @@ export default function ScriptWorkbench({
             >
               {open ? "Hide results" : "Show results"}
             </button>
-            <strong title={session?.interpreter}>
-              {session?.language ?? "Interactive"} ·{" "}
+            <strong>
+              {session ? languageName(session.language) + " · " : ""}
               {stopping || session?.stopping
                 ? "Stopping…"
                 : live
                   ? "Running…"
                   : session
-                    ? "State retained"
-                    : "Ended"}
+                    ? "Variables kept from the last run"
+                    : "Session ended"}
             </strong>
             {session && !live && entry && (
-              <button
-                disabled={stopping}
-                title="Review the selected command before running it again with no retained variables"
-                onClick={() =>
-                  setPending({
-                    block: {
-                      code: entry.code,
-                      path: entry.path,
-                      line: entry.line,
-                    },
-                    clean: false,
-                    currentId: session.id,
-                    restart: true,
-                  })
-                }
-              >
-                Restart and rerun…
-              </button>
+              <Tooltip label="Review the selected command, then run it again in a new session">
+                <button
+                  type="button"
+                  disabled={stopping}
+                  onClick={() =>
+                    setPending({
+                      block: {
+                        code: entry.code,
+                        path: entry.path,
+                        line: entry.line,
+                      },
+                      clean: false,
+                      currentId: session.id,
+                      restart: true,
+                    })
+                  }
+                >
+                  Restart and rerun…
+                </button>
+              </Tooltip>
             )}
-            {(session || live) && (
-              <button
-                disabled={stopping || !session}
-                onClick={() =>
-                  void stop().catch((e) => notify(workbenchErrorMessage(e)))
-                }
-              >
-                Stop session
+            {live ? (
+              <button disabled={stopping || !session} onClick={stopSession}>
+                Stop
               </button>
+            ) : (
+              session && (
+                <Tooltip label="End the session and discard its variables. The next command starts a new session.">
+                  <button disabled={stopping} onClick={stopSession}>
+                    Start fresh
+                  </button>
+                </Tooltip>
+              )
             )}
             {history.length > 0 && (
-              <select
+              <Select
+                label="Command history"
+                size="sm"
                 className="max-w-60"
-                aria-label="Command history"
                 value={selected}
-                onChange={(e) => {
-                  setSelected(e.target.value);
+                placeholder="Earlier commands"
+                onChange={(value) => {
+                  setSelected(value);
                   setOpen(true);
                   onRun();
-                  const item = history.find((h) => h.id === e.target.value);
+                  const item = history.find((h) => h.id === value);
                   if (item) report({ path: item.path, items: item.issues });
                 }}
-              >
-                {history.map((h) => (
-                  <option value={h.id} key={h.id}>
-                    {h.label}
-                  </option>
-                ))}
-              </select>
+                options={history.map((h) => ({ value: h.id, label: h.label }))}
+              />
             )}
             {!live && (
               <button
@@ -318,7 +336,15 @@ export default function ScriptWorkbench({
           </div>
           {open && (
             <div className="min-h-0 overflow-auto px-3 py-2">
-              {error && <p role="alert">{error}</p>}
+              {error && (
+                <Notice
+                  tone="error"
+                  role="alert"
+                  title="Couldn't run the command."
+                >
+                  {error}
+                </Notice>
+              )}
               {live && session?.progress && (
                 <pre
                   aria-label="Live command output"
@@ -388,33 +414,27 @@ export default function ScriptWorkbench({
                 Continue in {session?.interpreter} with its existing variables.
               </p>
             ) : languageOf(pending.block.path) === "python" ? (
-              <label className="block">
-                Python interpreter
-                <select
-                  aria-label="Detected Python interpreters"
-                  className="block w-full rounded border border-line bg-surface p-1"
+              <fieldset className="space-y-1">
+                <legend className="ui-field-label">Python interpreter</legend>
+                <Select
+                  label="Detected Python interpreters"
+                  className="w-full"
                   value={tools.includes(python) ? python : ""}
-                  onChange={(e) => setPython(e.target.value)}
-                >
-                  <option value="">Automatic Python 3</option>
-                  {tools.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  aria-label="Python interpreter path"
-                  className="mt-1 block w-full rounded border border-line bg-surface p-1"
+                  onChange={setPython}
+                  options={[
+                    { value: "", label: "Automatic Python 3" },
+                    ...tools.map((t) => ({ value: t, label: t })),
+                  ]}
+                />
+                <TextField
+                  label="Python interpreter path"
+                  hideLabel
                   placeholder="Or enter an absolute path"
+                  help="For plots, choose a Python environment with Matplotlib installed."
                   value={python}
                   onChange={(e) => setPython(e.target.value)}
                 />
-                <span className="text-ink-muted">
-                  For plots, choose a Python environment with Matplotlib
-                  installed.
-                </span>
-              </label>
+              </fieldset>
             ) : (
               <p>
                 Stata in batch mode · uses the login shell’s stata command on
@@ -422,9 +442,9 @@ export default function ScriptWorkbench({
               </p>
             )}
             {session && !continuing && (
-              <p className="text-danger">
+              <Notice tone="warning">
                 This ends the current session and discards its variables.
-              </p>
+              </Notice>
             )}
             <pre className="max-h-52 overflow-auto select-text rounded border border-line p-2">
               {pending.block.code}
@@ -432,19 +452,14 @@ export default function ScriptWorkbench({
             <p>
               {pending.clean
                 ? "The interpreter exits after this command."
-                : "Further selections and cells in this language run immediately in the same process. Stop the session before starting a profile run. Sessions last up to two hours."}{" "}
+                : "Further selections and cells in this language run immediately in the same process. Sessions last up to two hours."}{" "}
               Interactive results stay in this view. Use Play for a saved run
               record.
             </p>
-            <div className="flex gap-2">
-              <button
-                className="ui-button"
-                onClick={() => setPending(undefined)}
-              >
-                Cancel
-              </button>
-              <button
-                className="ui-button ui-button--primary"
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setPending(undefined)}>Cancel</Button>
+              <Button
+                variant="primary"
                 disabled={live || stopping}
                 onClick={() => {
                   if (pending.currentId !== session?.id) {
@@ -462,7 +477,7 @@ export default function ScriptWorkbench({
                     : continuing
                       ? "Resume and run"
                       : "Start session and run"}
-              </button>
+              </Button>
             </div>
           </div>
         )}

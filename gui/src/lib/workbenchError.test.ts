@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { workbenchErrorMessage } from "./workbenchError";
+import {
+  plainErrorText,
+  withPlainDetails,
+  withPlainReason,
+  workbenchErrorMessage,
+} from "./workbenchError";
 
 describe("workbenchErrorMessage", () => {
   it("renders structured Tauri command errors with their recovery guidance", () => {
@@ -65,4 +70,29 @@ describe("project views", () => {
     );
     expect(coerced).toEqual([]);
   });
+});
+
+it("says a deleted project must be restored instead of the storage refusal", () => {
+  const plain = "This project is in Deleted projects. Restore it to continue.";
+  expect(
+    workbenchErrorMessage({
+      code: "invalid_input",
+      message: "Cannot create a session for an archived workspace",
+    }),
+  ).toBe(plain);
+  expect(
+    plainErrorText("Cannot move a conversation into an archived workspace"),
+  ).toBe(plain);
+  const run = {
+    id: "r",
+    reason: "Cannot create a session for an archived workspace",
+  };
+  expect(withPlainReason(run)).toEqual({ id: "r", reason: plain });
+  const unchanged = { id: "s", reason: "Task deadline reached" };
+  expect(withPlainReason(unchanged)).toBe(unchanged);
+  expect(
+    withPlainDetails([
+      { detail: "Cannot create a session for an archived workspace" },
+    ]),
+  ).toEqual([{ detail: plain }]);
 });

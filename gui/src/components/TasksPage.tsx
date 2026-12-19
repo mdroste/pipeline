@@ -1,4 +1,4 @@
-import AddToDashboard from "./dashboard/AddToDashboard";
+import { addToDashboard } from "./dashboard/AddToDashboard";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { MenuItem } from "../ui/Menu";
 import useTabList from "../hooks/useTabList";
@@ -13,12 +13,12 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { taskClient } from "../lib/taskClient";
-import { taskTime } from "../lib/taskPresentation";
 import { type Schedule, type TaskRun } from "../lib/taskTypes";
 import {
+  AUTOMATION_STATUS_GROUPS,
+  AUTOMATION_TYPES,
   automationClient,
-  automationKindLabel,
-  researchAutomationStatus,
+  automationListQuery,
   type AutomationRef,
   type AutomationDetail,
   type AutomationSummary,
@@ -26,8 +26,15 @@ import {
 import NewAutomation from "./tasks/NewAutomation";
 import Detail from "./tasks/Detail";
 import ScheduleCard from "./tasks/ScheduleCard";
-import { ResearchStatus, Status } from "./tasks/shared";
+import AutomationRows from "./tasks/AutomationRows";
 import PageHeader from "../ui/PageHeader";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
+import Skeleton from "../ui/Skeleton";
+import Spinner from "../ui/Spinner";
+import { Icon } from "../ui/icons";
 import ProjectBreadcrumb from "./ProjectBreadcrumb";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
 import { router, type AutomationView } from "../lib/router";
@@ -36,6 +43,10 @@ import "./TasksPage.css";
 import ReportIssueLink from "./ReportIssueLink";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
 const DiscoveryDetail = lazy(() => import("./self-discovery/Detail"));
+const NO_FILTERS = { query: "", project: "", kind: "", state: "" };
+type Filters = typeof NO_FILTERS;
+/** Find and Project wait for a pause in typing before they query the list. */
+const FILTER_TYPING_MS = 250;
 import "./research-missions/Missions.css";
 import "./self-discovery/discovery.css";
 
@@ -65,25 +76,48 @@ export default function TasksPage({
 }) {
   const { route } = useRouteSnapshot();
   const investigationId = route.page === "tasks" ? route.investigationId : null;
-  const [filters, setFilters] = useState({
-    query: "",
-    project: "",
-    kind: "",
-    state: "",
-  });
+  // `kind` holds a type and `state` a status group; Dashboard saves the same
+  // record when the list is added to it.
+  const [filters, setFilters] = useState(NO_FILTERS);
+  // The filters the list was asked for. Typed text reaches them after a pause;
+  // every other change applies at once and takes pending text with it.
+  const [queried, setQueried] = useState(NO_FILTERS);
+  const latestFilters = useRef(NO_FILTERS);
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(typing.current), []);
+  const changeFilters = (change: (old: Filters) => Filters, wait = false) => {
+    const next = change(latestFilters.current);
+    latestFilters.current = next;
+    clearTimeout(typing.current);
+    setFilters(next);
+    if (wait)
+      typing.current = setTimeout(() => setQueried(next), FILTER_TYPING_MS);
+    else setQueried(next);
+  };
   const backgroundTrigger = useRef<HTMLButtonElement>(null);
   const filtered = Object.values(filters).some(Boolean);
-  const updateFilter = (key: keyof typeof filters, value: string) => {
-    setFilters((old) => ({ ...old, [key]: value }));
+  const queriedFiltered = Object.values(queried).some(Boolean);
+  const updateFilter = (key: keyof Filters, value: string) => {
+    changeFilters(
+      (old) => ({ ...old, [key]: value }),
+      key === "query" || key === "project",
+    );
     setOffset(0);
   };
   const [view, setView] = useState<AutomationView>(initialView ?? "active");
   const views: AutomationView[] = ["active", "scheduled", "history"];
-  // Type and status filters differ between schedules and runs.
+  // Type and status filters differ between schedules and runs, and the
+  // status groups differ between Active and History.
   const showView = (id: AutomationView) => {
     setView(id);
-    if ((id === "scheduled") !== (view === "scheduled"))
-      setFilters((old) => ({ ...old, kind: "", state: "" }));
+    const scheduleChange = (id === "scheduled") !== (view === "scheduled");
+    // A status group belongs to one tab; a type survives unless the schedule
+    // list (with its own types) is entered or left.
+    changeFilters((old) =>
+      id === view
+        ? old
+        : { ...old, state: "", kind: scheduleChange ? "" : old.kind },
+    );
     setOffset(0);
   };
   const tabList = useTabList(
@@ -148,7 +182,11 @@ export default function TasksPage({
       const [rows, planned, detail] = await Promise.all([
         view === "scheduled"
           ? Promise.resolve([])
-          : automationClient.list(view, offset, filtered ? filters : undefined),
+          : automationClient.list(
+              view,
+              offset,
+              queriedFiltered ? automationListQuery(view, queried) : undefined,
+            ),
         view === "scheduled" ? taskClient.schedules() : Promise.resolve([]),
         // Task cleanup can remove a run a saved route still names. Research
         // records persist, so failed reads should preserve their open detail.
@@ -183,7 +221,7 @@ export default function TasksPage({
     } finally {
       if (version === refreshVersion.current) setLoading(false);
     }
-  }, [view, offset, filters, filtered]);
+  }, [view, offset, queried, queriedFiltered]);
   useEffect(() => {
     refreshVersion.current++;
     selectedRef.current = initialDiscoveryId
@@ -341,379 +379,380 @@ export default function TasksPage({
         .includes(filters.project.toLowerCase()) &&
       (!filters.state || filters.state === (s.enabled ? "enabled" : "paused")),
   );
+  const enableBackground = () =>
+    void taskClient
+      .background(true)
+      .then(setBackground)
+      .catch((e) => setError(String(e)));
+  const clearFilters = () => {
+    changeFilters(() => NO_FILTERS);
+    setOffset(0);
+  };
+  const leaveForList = () =>
+    void leaveSetup().then((ok) => {
+      if (ok) setCreating(false);
+    });
+  // One creation action per screen: the empty Active list offers its own
+  // button, so the header leaves it out. It waits for the first load, so it
+  // never appears and then vanishes.
+  const headerCreate =
+    !loading &&
+    (filtered || view !== "active" || runs.length > 0 || offset > 0);
+  const empty = filtered ? (
+    <EmptyState
+      title="No matches."
+      action={
+        <Button size="sm" onClick={clearFilters}>
+          Clear filters
+        </Button>
+      }
+    />
+  ) : view === "scheduled" ? (
+    <EmptyState
+      title="No schedules yet."
+      description="Choose a repeating time under When as you set up an automation."
+    />
+  ) : view === "history" ? (
+    <EmptyState title="No finished automations yet." />
+  ) : (
+    <EmptyState
+      title="No automations running."
+      description="Follow up on a conversation, review and revise a paper, or investigate a question while you work on something else."
+      action={
+        <Button variant="primary" onClick={create}>
+          New automation
+        </Button>
+      }
+    />
+  );
   return (
     <main className="ui-page ui-page--index tasks-page">
-      {detailProjectId && (
+      {detailProjectId && !creating && (
         <ProjectBreadcrumb
           projectId={detailProjectId}
           location="Automation · All automations"
         />
       )}
-      <PageHeader
-        variant="standard"
-        title="All automations"
-        action={
-          !creating && (
-            <button className="ui-button ui-button--primary" onClick={create}>
-              + New automation
-            </button>
-          )
-        }
-      />
-      <div className="ui-page-toolbar">
-        <div
-          className="ui-page-tabs"
-          role="tablist"
-          aria-label="Automations view"
-        >
-          {views.map((v) => (
-            <button {...tabList.tabProps(v)} key={v}>
-              {v.charAt(0).toUpperCase() + v.slice(1)}
-            </button>
-          ))}
-        </div>
-        {!creating && view !== "scheduled" && (
-          <AddToDashboard
-            item={{
-              kind: filters.kind === "discovery" ? "discovery" : "runs",
-              scope: "all",
-              runFilter: { view, ...filters },
-            }}
-          />
-        )}
-        <WorkspaceMenu
-          label="Automation options"
-          text="Options"
-          triggerRef={backgroundTrigger}
-        >
-          <MenuItem
-            checked={background === true}
-            disabled={background === null}
-            onSelect={() =>
-              void taskClient
-                .background(background !== true)
-                .then(setBackground)
-                .catch((e) => setError(String(e)))
-            }
-          >
-            Keep running when the window closes
-          </MenuItem>
-        </WorkspaceMenu>
-      </div>
-      {!creating && (
-        <div
-          className="ui-page-toolbar task-collection-filters"
-          aria-label="Filter automations"
-        >
-          <input
-            className="ui-input"
-            aria-label="Search automations"
-            placeholder="Search automations…"
-            value={filters.query}
-            onChange={(e) => updateFilter("query", e.target.value)}
-          />
-          <input
-            className="ui-input"
-            aria-label="Filter by project"
-            placeholder="Project…"
-            value={filters.project}
-            onChange={(e) => updateFilter("project", e.target.value)}
-          />
-          {view !== "scheduled" && (
-            <select
-              className="ui-select"
-              aria-label="Automation type"
-              value={filters.kind}
-              onChange={(e) => updateFilter("kind", e.target.value)}
-            >
-              <option value="">All types</option>
-              {(["task", "research", "discovery"] as const).map((kind) => (
-                <option key={kind} value={kind}>
-                  {automationKindLabel(kind)}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            className="ui-select"
-            aria-label="Automation status"
-            value={filters.state}
-            onChange={(e) => updateFilter("state", e.target.value)}
-          >
-            <option value="">All statuses</option>
-            {(view === "scheduled"
-              ? ["enabled", "paused"]
-              : [
-                  "draft",
-                  "cancelling",
-                  "stopping",
-                  "queued",
-                  "running",
-                  "waiting",
-                  "awaitingSelection",
-                  "attention",
-                  "paused",
-                  "finished",
-                  "completed",
-                  "partial",
-                  "exhausted",
-                  "blocked",
-                  "failed",
-                  "cancelled",
-                  "stopped",
-                ]
-            ).map((state) => (
-              <option key={state} value={state}>
-                {state === "awaitingSelection"
-                  ? "Awaiting selection"
-                  : state.charAt(0).toUpperCase() + state.slice(1)}
-              </option>
-            ))}
-          </select>
-          {filtered && (
-            <button
-              className="ui-button"
-              onClick={() => {
-                setFilters({ query: "", project: "", kind: "", state: "" });
-                setOffset(0);
-              }}
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-      )}
-      {issues?.length > 0 && (
-        <details className="task-error">
-          <summary>Automation records needing repair ({issues.length})</summary>
-          <ul>
-            {issues.map((issue) => (
-              <li key={issue.kind + issue.id}>
-                {issue.kind} {issue.id} · {issue.diagnostic}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {refreshError && (
-        <p className="task-error" role="alert">
-          {refreshError}
-          <ReportIssueLink />
-        </p>
-      )}
-      {error && (
-        <p className="task-error" role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="ui-button ui-button--link ui-button--sm"
-            onClick={() => setError("")}
-          >
-            Dismiss
-          </button>
-          <ReportIssueLink />
-        </p>
-      )}
-      {views
-        .filter((id) => id !== view)
-        .map((id) => (
-          <div key={id} {...tabList.panelProps(id)} hidden />
-        ))}
-      <div {...tabList.panelProps(view)}>
-        {creating ? (
-          <NewAutomation
-            key={`${entryRequest}:${creationRequest}:${initialSessionId ?? ""}:${initialAutomatePath ?? ""}`}
-            initialSessionId={initialSessionId}
-            initialPath={useEntryContext ? initialAutomatePath : null}
-            skipChooser={
-              useEntryContext &&
-              Boolean(initialSessionId || initialAutomatePath)
-            }
-            onDirtyChange={handleDirtyChange}
-            onPrepared={(run) => {
-              setView("active");
-              select(run);
-            }}
-            onMissionPrepared={(mission) => {
-              setView("active");
-              showDetail({ kind: "research", run: mission });
-            }}
-            onDiscoveryStarted={(run) => {
-              handleDirtyChange(false);
-              setView("active");
-              showDetail({ kind: "discovery", run });
-            }}
-            onClose={() =>
-              void leaveSetup().then((ok) => {
-                if (ok) setCreating(false);
-              })
-            }
-          />
-        ) : (
-          <div
-            ref={contentRef}
-            className={`tasks-content ${selected ? "tasks-content--split" : ""}`}
-          >
-            <section className="task-list">
-              {loading ? (
-                <p className="task-empty">Loading automations…</p>
-              ) : view === "scheduled" ? (
-                visibleSchedules.length ? (
-                  visibleSchedules.map((s) => (
-                    <ScheduleCard
-                      key={`${s.id}-${s.revision}`}
-                      schedule={s}
-                      onUpdated={() => void refresh()}
-                      onError={setError}
-                      onOpenRun={async (id) => {
-                        const run = await taskClient.get(id);
-                        if (!(await leaveSetup())) return;
-                        setView("active");
-                        select(run);
-                      }}
-                    />
-                  ))
-                ) : (
-                  <div className="task-empty">
-                    <h2>
-                      {filtered
-                        ? "No schedules match these filters."
-                        : "Make time for recurring work."}
-                    </h2>
-                    <p>Choose a schedule when creating an automation.</p>
-                  </div>
-                )
-              ) : runs.length || offset > 0 ? (
-                <>
-                  {!runs.length && (
-                    <p className="task-muted">No more automations.</p>
-                  )}
-                  {runs.map((run) => (
-                    <button
-                      aria-pressed={
-                        selected?.kind === run.kind &&
-                        selected.run.id === run.id
-                      }
-                      className={`task-list-row ${selected?.kind === run.kind && selected.run.id === run.id ? "is-selected" : ""}`}
-                      key={`${run.kind}:${run.id}`}
-                      onClick={() =>
-                        void openDetail({ kind: run.kind, id: run.id })
-                      }
-                    >
-                      <div>
-                        <strong>{run.name}</strong>
-                        <small className="task-muted">
-                          {automationKindLabel(run.kind)}
-                          {run.projectName ? ` · ${run.projectName}` : ""}
-                        </small>
-                        <span>
-                          {run.reason ||
-                            (run.dueAt && run.dueAt > Date.now() / 1000
-                              ? `Starts ${taskTime(run.dueAt)}`
-                              : "Ready for the next step")}
-                        </span>
-                      </div>
-                      {run.kind === "task" ? (
-                        <Status state={run.state} />
-                      ) : (
-                        <ResearchStatus
-                          state={run.state}
-                          label={researchAutomationStatus(run.kind, run.state)}
-                        />
-                      )}
-                    </button>
-                  ))}
-                  <div className="task-actions">
-                    <span className="task-muted">
-                      {runs.length
-                        ? `${offset + 1}–${offset + runs.length}`
-                        : `After ${offset}`}{" "}
-                      automations
-                    </span>
-                    {offset > 0 && (
-                      <button
-                        onClick={() => setOffset(Math.max(0, offset - 50))}
-                      >
-                        Previous
-                      </button>
-                    )}
-                    {runs.length >= 50 && (
-                      <button onClick={() => setOffset(offset + 50)}>
-                        Next
-                      </button>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="task-empty">
-                  <div className="task-empty-symbol" aria-hidden="true">
-                    ○—○—○
-                  </div>
-                  <h2>
-                    {filtered
-                      ? "No automations match these filters."
-                      : view === "history"
-                        ? "Completed work will appear here."
-                        : "No active automations."}
-                  </h2>
-                  <p>
-                    Connect project conversations and reviews, pause for input,
-                    or set a time to continue.
-                  </p>
-                  {view !== "history" && (
-                    <button onClick={create}>Create an automation →</button>
-                  )}
-                </div>
+      {creating ? (
+        <PageHeader
+          variant="standard"
+          title="New automation"
+          context={
+            <nav className="task-location" aria-label="Location">
+              <button
+                type="button"
+                className="ui-button ui-button--link ui-button--sm"
+                onClick={leaveForList}
+              >
+                All automations
+              </button>
+              <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" />
+              <span aria-current="page">New automation</span>
+            </nav>
+          }
+        />
+      ) : (
+        <PageHeader
+          variant="standard"
+          title="All automations"
+          description="Scheduled, repeated, and autonomous work across your projects."
+          action={
+            <>
+              {headerCreate && (
+                <Button variant="primary" onClick={create}>
+                  <Icon name="plus" />
+                  New automation
+                </Button>
               )}
-            </section>
-            {selected?.kind === "task" && (
-              <Detail
-                key={selected.run.id}
-                run={selected.run}
-                background={background}
-                onBackgroundSetup={() => {
-                  backgroundTrigger.current?.click();
-                }}
-                onUpdated={(run) => updateDetail({ kind: "task", run })}
-                onClose={closeDetail}
-                onConversation={onConversation}
+              <WorkspaceMenu
+                label="Automation options"
+                triggerRef={backgroundTrigger}
+              >
+                <MenuItem
+                  checked={background === true}
+                  disabled={background === null}
+                  onSelect={() =>
+                    void taskClient
+                      .background(background !== true)
+                      .then(setBackground)
+                      .catch((e) => setError(String(e)))
+                  }
+                >
+                  Keep running when the window closes
+                </MenuItem>
+                {view !== "scheduled" && (
+                  <MenuItem
+                    onSelect={() =>
+                      void addToDashboard({
+                        kind:
+                          filters.kind === "discovery" ? "discovery" : "runs",
+                        scope: "all",
+                        runFilter: { view, ...filters },
+                      })
+                    }
+                  >
+                    Add this list to Dashboard
+                  </MenuItem>
+                )}
+              </WorkspaceMenu>
+            </>
+          }
+        />
+      )}
+      {!creating && (
+        <>
+          <div className="ui-page-toolbar">
+            <div
+              className="ui-page-tabs"
+              role="tablist"
+              aria-label="Automations view"
+            >
+              {views.map((v) => (
+                <button {...tabList.tabProps(v)} key={v}>
+                  {v.charAt(0).toUpperCase() + v.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div
+            className="ui-page-toolbar task-collection-filters"
+            aria-label="Filter automations"
+          >
+            <input
+              className="ui-input"
+              aria-label="Search automations"
+              placeholder="Search automations…"
+              value={filters.query}
+              onChange={(e) => updateFilter("query", e.target.value)}
+            />
+            <input
+              className="ui-input"
+              aria-label="Filter by project"
+              placeholder="Project…"
+              value={filters.project}
+              onChange={(e) => updateFilter("project", e.target.value)}
+            />
+            {view !== "scheduled" && (
+              <Select
+                label="Automation type"
+                value={filters.kind}
+                onChange={(kind) => updateFilter("kind", kind)}
+                options={[
+                  { value: "", label: "All types" },
+                  ...AUTOMATION_TYPES.map((type) => ({
+                    value: type.id as string,
+                    label: type.label,
+                  })),
+                ]}
               />
             )}
-            {selected?.kind === "research" && (
-              <Suspense
-                fallback={<p className="task-muted">Loading investigation…</p>}
-              >
-                <MissionDetail
-                  key={selected.run.id}
-                  mission={selected.run}
-                  onUpdated={(run) => updateDetail({ kind: "research", run })}
-                  onClose={closeDetail}
-                  onConversation={onConversation}
-                  onTask={async (id) => {
-                    setView("active");
-                    await openDetail({ kind: "task", id });
-                  }}
-                />
-              </Suspense>
-            )}
-            {selected?.kind === "discovery" && (
-              <Suspense
-                fallback={
-                  <p className="task-muted">Loading research discovery…</p>
-                }
-              >
-                <DiscoveryDetail
+            <Select
+              label="Automation status"
+              value={filters.state}
+              onChange={(state) => updateFilter("state", state)}
+              options={[
+                { value: "", label: "All statuses" },
+                ...(view === "scheduled"
+                  ? [
+                      { value: "enabled", label: "Enabled" },
+                      { value: "paused", label: "Paused" },
+                    ]
+                  : AUTOMATION_STATUS_GROUPS[view].map((group) => ({
+                      value: group.id,
+                      label: group.label,
+                    }))),
+              ]}
+            />
+            {filtered && <Button onClick={clearFilters}>Clear filters</Button>}
+          </div>
+        </>
+      )}
+      {issues?.length > 0 && (
+        <Notice
+          tone="warning"
+          title={`Automation records needing repair (${issues.length})`}
+        >
+          <details className="task-disclosure">
+            <summary>Show records</summary>
+            <ul>
+              {issues.map((issue) => (
+                <li key={issue.kind + issue.id}>
+                  {issue.kind} {issue.id} · {issue.diagnostic}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </Notice>
+      )}
+      {refreshError && (
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn't refresh automations."
+          action={
+            <Button size="sm" onClick={() => void refresh()}>
+              Retry
+            </Button>
+          }
+        >
+          {refreshError} <ReportIssueLink />
+        </Notice>
+      )}
+      {error && (
+        <Notice tone="error" role="alert" onDismiss={() => setError("")}>
+          {error} <ReportIssueLink />
+        </Notice>
+      )}
+      {creating ? (
+        <NewAutomation
+          key={`${entryRequest}:${creationRequest}:${initialSessionId ?? ""}:${initialAutomatePath ?? ""}`}
+          initialSessionId={initialSessionId}
+          initialPath={useEntryContext ? initialAutomatePath : null}
+          skipChooser={
+            useEntryContext && Boolean(initialSessionId || initialAutomatePath)
+          }
+          onDirtyChange={handleDirtyChange}
+          background={background}
+          onBackgroundSetup={enableBackground}
+          // showView clears schedule-only filters before the Active list.
+          onStarted={(run) => {
+            showView("active");
+            select(run);
+          }}
+          onMissionStarted={(mission) => {
+            showView("active");
+            showDetail({ kind: "research", run: mission });
+          }}
+          onDiscoveryStarted={(run) => {
+            handleDirtyChange(false);
+            showView("active");
+            showDetail({ kind: "discovery", run });
+          }}
+          onClose={leaveForList}
+        />
+      ) : (
+        <>
+          {views
+            .filter((id) => id !== view)
+            .map((id) => (
+              <div key={id} {...tabList.panelProps(id)} hidden />
+            ))}
+          <div {...tabList.panelProps(view)}>
+            <div
+              ref={contentRef}
+              className={`tasks-content ${selected ? "tasks-content--split" : ""}`}
+            >
+              <section className="task-list">
+                {loading ? (
+                  <Skeleton label="Loading automations…" lines={4} />
+                ) : view === "scheduled" ? (
+                  visibleSchedules.length ? (
+                    visibleSchedules.map((s) => (
+                      <ScheduleCard
+                        key={`${s.id}-${s.revision}`}
+                        schedule={s}
+                        onUpdated={() => void refresh()}
+                        onError={setError}
+                        onOpenRun={async (id) => {
+                          const run = await taskClient.get(id);
+                          if (!(await leaveSetup())) return;
+                          setView("active");
+                          select(run);
+                        }}
+                      />
+                    ))
+                  ) : (
+                    empty
+                  )
+                ) : runs.length || offset > 0 ? (
+                  <>
+                    {!runs.length && (
+                      <p className="task-muted">No more automations.</p>
+                    )}
+                    <AutomationRows
+                      runs={runs}
+                      history={view === "history"}
+                      selected={
+                        selected
+                          ? { kind: selected.kind, id: selected.run.id }
+                          : null
+                      }
+                      onOpen={(ref) => void openDetail(ref)}
+                    />
+                    <div className="task-actions">
+                      <span className="task-muted">
+                        {runs.length
+                          ? `${offset + 1}–${offset + runs.length}`
+                          : `After ${offset}`}{" "}
+                        automations
+                      </span>
+                      {offset > 0 && (
+                        <Button
+                          size="sm"
+                          onClick={() => setOffset(Math.max(0, offset - 50))}
+                        >
+                          Previous
+                        </Button>
+                      )}
+                      {runs.length >= 50 && (
+                        <Button
+                          size="sm"
+                          onClick={() => setOffset(offset + 50)}
+                        >
+                          Next
+                        </Button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  empty
+                )}
+              </section>
+              {selected?.kind === "task" && (
+                <Detail
                   key={selected.run.id}
                   run={selected.run}
-                  onUpdated={(run) => updateDetail({ kind: "discovery", run })}
+                  background={background}
+                  onBackgroundSetup={() => {
+                    backgroundTrigger.current?.click();
+                  }}
+                  onUpdated={(run) => updateDetail({ kind: "task", run })}
                   onClose={closeDetail}
                   onConversation={onConversation}
                 />
-              </Suspense>
-            )}
+              )}
+              {selected?.kind === "research" && (
+                <Suspense fallback={<Spinner label="Loading investigation…" />}>
+                  <MissionDetail
+                    key={selected.run.id}
+                    mission={selected.run}
+                    onUpdated={(run) => updateDetail({ kind: "research", run })}
+                    onClose={closeDetail}
+                    onConversation={onConversation}
+                    onTask={async (id) => {
+                      setView("active");
+                      await openDetail({ kind: "task", id });
+                    }}
+                  />
+                </Suspense>
+              )}
+              {selected?.kind === "discovery" && (
+                <Suspense fallback={<Spinner label="Loading discovery…" />}>
+                  <DiscoveryDetail
+                    key={selected.run.id}
+                    run={selected.run}
+                    onUpdated={(run) =>
+                      updateDetail({ kind: "discovery", run })
+                    }
+                    onClose={closeDetail}
+                    onConversation={onConversation}
+                  />
+                </Suspense>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
     </main>
   );
 }

@@ -1,16 +1,21 @@
-import { preloadReviewSetup } from "./reviewPreload";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
-import type { AppPage, AutomationView } from "../lib/router";
+import useConversationIndex from "../hooks/useConversationIndex";
+import { router, type AppPage } from "../lib/router";
 import Badge from "../ui/Badge";
+import EmptyState from "../ui/EmptyState";
 import IconButton from "../ui/IconButton";
+import Skeleton from "../ui/Skeleton";
+import Tooltip from "../ui/Tooltip";
 import { Icon } from "../ui/icons";
+import { withShortcut } from "./app/shortcuts";
 import ActivityTray, { type ActivityTrayProps } from "./nav-rail/ActivityTray";
 import NavFlyout from "./nav-rail/NavFlyout";
 import { NavChild, NavGroup, NavIcon, NavRow } from "./nav-rail/NavRows";
@@ -42,9 +47,12 @@ interface Props extends Partial<
   transientNavigation?: boolean;
   /** A walkthrough can supply the production project navigation with sample records. */
   transientProjectNavigation?: ReactNode;
-  hasCurrentRun: boolean;
+  /** A batch of reviews is running, so Reviews lists Batch reviews. */
+  batchActive?: boolean;
   /** The review on screen. */
   activeRunKey?: string | null;
+  /** New review's setup is the page on screen. */
+  newReviewOpen?: boolean;
   dependenciesReady: boolean | null;
   dependenciesLoading: boolean;
   dependenciesError?: string | null;
@@ -56,7 +64,6 @@ interface Props extends Partial<
   onNewConversation?: () => void;
   onNewProject?: () => void;
   onNewAutomation?: () => void;
-  onOpenAutomationView?: (view: AutomationView) => void;
   onSearch?: () => void;
   onNavigate: (page: AppPage) => void;
   recentProjects?: RecentProject[];
@@ -68,7 +75,10 @@ interface Props extends Partial<
 const NO_RUNS: NonNullable<Props["runs"]> = [];
 const NONE_UNSEEN: ReadonlySet<string> = new Set();
 
-const pageSection = (page: AppPage): NavSection | null => {
+/** Sections whose rows open and close; Automations is a single row. */
+type GroupSection = Exclude<NavSection, "automations">;
+
+const pageSection = (page: AppPage): GroupSection | null => {
   if (page === "workspace" || page === "project-index") return "projects";
   if (
     ["main", "history", "batch", "pipeline", "gallery", "projects"].includes(
@@ -76,7 +86,6 @@ const pageSection = (page: AppPage): NavSection | null => {
     )
   )
     return "reviews";
-  if (page === "tasks") return "automations";
   return null;
 };
 
@@ -84,10 +93,11 @@ export default function NavRail({
   activePage,
   transientNavigation = false,
   transientProjectNavigation,
-  hasCurrentRun,
+  batchActive = false,
   runs = NO_RUNS,
   runLimit = 1,
   activeRunKey = null,
+  newReviewOpen = false,
   unseenRuns = NONE_UNSEEN,
   onOpenRun,
   onCancelRun,
@@ -107,7 +117,6 @@ export default function NavRail({
   onNewConversation,
   onNewProject,
   onNewAutomation,
-  onOpenAutomationView,
   onSearch,
   onNavigate,
   recentProjects = [],
@@ -159,11 +168,10 @@ export default function NavRail({
   const workspace = activePage === "workspace" ? rail?.workspace : null;
   const section = pageSection(activePage);
   const { isOpen, toggle } = useNavSections(section, transientNavigation);
-  const [flyout, setFlyout] = useState<NavSection | null>(null);
+  const [flyout, setFlyout] = useState<GroupSection | null>(null);
   const flyoutAnchors = {
     projects: useRef<HTMLButtonElement>(null),
     reviews: useRef<HTMLButtonElement>(null),
-    automations: useRef<HTMLButtonElement>(null),
   };
   const dismissRef = rail?.dismissRef;
   useEffect(() => {
@@ -206,18 +214,11 @@ export default function NavRail({
   };
   const recentProjectChildren =
     recentProjectsLoading && !recentProjects.length ? (
-      <div
-        role="status"
-        aria-label="Loading recent projects"
-        className="space-y-1 px-2 py-1"
-      >
-        {[0, 1].map((item) => (
-          <span
-            key={item}
-            className="block h-6 animate-pulse rounded-md bg-gray-200/70 dark:bg-neutral-800"
-          />
-        ))}
-      </div>
+      <Skeleton
+        label="Loading recent projects"
+        lines={2}
+        className="px-2 py-1.5"
+      />
     ) : recentProjects.length ? (
       <>
         {recentProjects.slice(0, 3).map((project) => (
@@ -228,11 +229,6 @@ export default function NavRail({
             <NavChild
               label={project.name}
               onClick={pick(() => onOpenProject?.(project.id))}
-              title={
-                project.missingRootAt
-                  ? `${project.name} · Folder unavailable`
-                  : project.name
-              }
               suffix={
                 project.missingRootAt ? (
                   <Badge kind="attention" label="Folder unavailable" />
@@ -255,6 +251,7 @@ export default function NavRail({
                   menuRoute?.goTo(destination);
                 },
                 pin: menuRoute?.pin,
+                rename: menuRoute && pick(menuRoute.rename),
                 settings: menuRoute && pick(menuRoute.settings),
                 root: menuProject.root,
               }}
@@ -263,86 +260,94 @@ export default function NavRail({
         )}
       </>
     ) : (
-      <p className="nav-empty">Your projects will appear here.</p>
+      <div className="px-1">
+        <EmptyState compact title="No projects yet." />
+      </div>
     );
+  // Conversations with no project have their own place under Projects, unless
+  // one is open and the sidebar already lists them. Whether there are any is
+  // asked only while Projects is open, and never during a tutorial.
+  const route = useSyncExternalStore(
+    router.subscribe,
+    router.getSnapshot,
+  ).route;
+  const unfiledOpen =
+    activePage === "project-index" &&
+    route.page === "project-index" &&
+    route.conversations === "unfiled";
+  const anyUnfiled =
+    useConversationIndex({
+      enabled:
+        !transientNavigation &&
+        (collapsed ? flyout === "projects" : isOpen("projects")),
+      unfiled: true,
+      limit: 1,
+    }).conversations.length > 0;
+  const showUnfiled =
+    anyUnfiled &&
+    !transientProjectNavigation &&
+    !(workspace && !workspace.projectId);
   const projectChildren = (
     <>
       <NavChild
         label="All projects"
-        current={activePage === "project-index"}
+        current={activePage === "project-index" && !unfiledOpen}
         onClick={pick(() => onNavigate("project-index"))}
       />
+      {showUnfiled && (
+        <NavChild
+          label="Unfiled conversations"
+          current={unfiledOpen}
+          onClick={pick(
+            () =>
+              void router.navigate({
+                page: "project-index",
+                conversations: "unfiled",
+              }),
+          )}
+        />
+      )}
       {transientProjectNavigation ?? (workspace ? slot : recentProjectChildren)}
     </>
   );
+  // Every row is a place, with one exception the researcher asked for: New
+  // review leads Reviews, because it opens the setup page and marks it while
+  // it is open. Other creation actions, such as New automation, stay in the
+  // New menu, Home, and the pages' own main actions.
   const reviewChildren = (
     <>
       <NavChild
         label="New review"
-        onFocus={preloadReviewSetup}
-        onPointerEnter={preloadReviewSetup}
-        current={activePage === "main" && !hasCurrentRun}
+        current={activePage === "main" && newReviewOpen}
         onClick={pick(onNewRun)}
-        title={
-          runs.some((run) => run.status === "running")
-            ? "Set up another review; it runs alongside or after the current ones"
-            : "Start a new review"
-        }
       />
       <NavChild
-        label="History"
-        current={
-          activePage === "history" ||
-          activePage === "batch" ||
-          activePage === "projects"
-        }
+        label="Review history"
+        current={activePage === "history"}
         onClick={pick(() => onNavigate("history"))}
-        title="Review history"
+      />
+      {(batchActive || activePage === "batch") && (
+        <NavChild
+          label="Batch reviews"
+          current={activePage === "batch"}
+          onClick={pick(() => onNavigate("batch"))}
+        />
+      )}
+      <NavChild
+        label="Collections"
+        current={activePage === "projects"}
+        onClick={pick(() => onNavigate("projects"))}
       />
       <NavChild
         label="Designer"
         current={activePage === "pipeline" || activePage === "gallery"}
         onClick={pick(() => onNavigate("pipeline"))}
-        title="Design review steps, prompts, and templates"
       />
     </>
   );
   const newAutomation = onNewAutomation ?? (() => onNavigate("tasks"));
-  const openAutomationView =
-    onOpenAutomationView ?? (() => onNavigate("tasks"));
-  const automationsOpen = activePage === "tasks" ? rail?.automations : null;
-  const automationView = (view: AutomationView) =>
-    automationsOpen?.creating === false && automationsOpen.view === view;
-  const automationChildren = (
-    <>
-      <NavChild
-        label="New automation"
-        current={automationsOpen?.creating === true}
-        onClick={pick(newAutomation)}
-        title="Start a new automation"
-      />
-      <NavChild
-        label="Active"
-        current={automationView("active")}
-        onClick={pick(() => openAutomationView("active"))}
-        title="Automations underway or waiting for you"
-      />
-      <NavChild
-        label="Scheduled"
-        current={automationView("scheduled")}
-        onClick={pick(() => openAutomationView("scheduled"))}
-        title="Recurring schedules"
-      />
-      <NavChild
-        label="History"
-        current={automationView("history")}
-        onClick={pick(() => openAutomationView("history"))}
-        title="Finished automations"
-      />
-    </>
-  );
   const sections: Record<
-    NavSection,
+    GroupSection,
     {
       label: string;
       icon: "assistant" | "project" | "review" | "tasks";
@@ -356,20 +361,16 @@ export default function NavRail({
       suffix: projectStatus,
       children: projectChildren,
     },
+    // The same name in every context: a project's own Reviews sits under the
+    // project switcher, so this one needs no other label.
     reviews: {
-      label: workspace?.projectId ? "All reviews" : "Reviews",
+      label: "Reviews",
       icon: "review",
       suffix: reviewStatus,
       children: reviewChildren,
     },
-    automations: {
-      label: "Automations",
-      icon: "tasks",
-      suffix: automationStatus,
-      children: automationChildren,
-    },
   };
-  const group = (id: NavSection) => {
+  const group = (id: GroupSection) => {
     const entry = sections[id];
     return (
       <NavGroup
@@ -384,7 +385,7 @@ export default function NavRail({
       </NavGroup>
     );
   };
-  const groupIcon = (id: NavSection) => {
+  const groupIcon = (id: GroupSection) => {
     const entry = sections[id];
     return (
       <NavIcon
@@ -423,7 +424,6 @@ export default function NavRail({
   const activity = (
     <ActivityTray
       compact={collapsed}
-      current={activePage === "activity"}
       runs={runs}
       runLimit={runLimit}
       activeRunKey={activePage === "main" ? activeRunKey : null}
@@ -451,27 +451,39 @@ export default function NavRail({
       : dependenciesReady
         ? "System ready"
         : "Setup needed";
+  const systemKind = dependenciesLoading
+    ? "idle"
+    : dependenciesError
+      ? "error"
+      : dependenciesReady
+        ? "ok"
+        : "attention";
+  // The expanded footer names the state in words; the icon rail keeps a dot
+  // whose name and tooltip say the same.
+  const systemPill = (
+    <Tooltip label="See what Pipeline needs">
+      <button
+        type="button"
+        className="nav-status-pill"
+        data-tone={needsSetup ? systemKind : undefined}
+        onClick={onDependencies}
+      >
+        <Badge kind={systemKind} label="" />
+        <span className="truncate">{systemLabel}</span>
+      </button>
+    </Tooltip>
+  );
   const systemDot = (
-    <button
-      type="button"
-      className="nav-status"
-      aria-label={systemLabel}
-      title={systemLabel}
-      onClick={onDependencies}
-    >
-      <Badge
-        kind={
-          dependenciesLoading
-            ? "idle"
-            : dependenciesError
-              ? "error"
-              : dependenciesReady
-                ? "ok"
-                : "attention"
-        }
-        label=""
-      />
-    </button>
+    <Tooltip label={systemLabel}>
+      <button
+        type="button"
+        className="nav-status"
+        aria-label={systemLabel}
+        onClick={onDependencies}
+      >
+        <Badge kind={systemKind} label="" />
+      </button>
+    </Tooltip>
   );
 
   if (collapsed)
@@ -490,7 +502,7 @@ export default function NavRail({
             <NavIcon
               icon="search"
               label="Search"
-              tooltip="Search (⌘/Ctrl K)"
+              tooltip={withShortcut("Search", "search")}
               onClick={onSearch}
             />
           )}
@@ -506,18 +518,29 @@ export default function NavRail({
             icon="grid"
             label="Dashboard"
             current={activePage === "dashboard"}
+            active={activePage === "activity"}
             onClick={() => onNavigate("dashboard")}
           />
           {groupIcon("projects")}
           {workspace?.projectId && <ProjectShortcuts workspace={workspace} />}
           {groupIcon("reviews")}
-          {groupIcon("automations")}
+          <NavIcon
+            icon="tasks"
+            label="Automations"
+            current={activePage === "tasks"}
+            onClick={() => onNavigate("tasks")}
+          >
+            {automationStatus && (
+              <span className="nav-icon-mark">{automationStatus}</span>
+            )}
+          </NavIcon>
         </nav>
         <div className="flex shrink-0 flex-col items-center gap-0.5 border-t border-line pt-2">
           {activity}
           <NavIcon
             icon="settings"
             label="Settings"
+            tooltip={withShortcut("Settings", "settings")}
             current={activePage === "settings"}
             onClick={() => onNavigate("settings")}
           />
@@ -547,16 +570,12 @@ export default function NavRail({
       style={{ width }}
       className="relative flex shrink-0 flex-col border-r border-line bg-sunken px-2.5 pb-2.5 [color-scheme:light] dark:[color-scheme:dark]"
     >
-      <div className="flex h-9 shrink-0 items-center pl-2 text-sm font-semibold tracking-[-0.01em] text-ink">
-        Pipeline
-      </div>
-
-      <div className="mb-3 mt-1.5 flex shrink-0 gap-1.5">
+      <div className="mb-3 mt-2.5 flex shrink-0 gap-1.5">
         {newMenu}
         {onSearch && (
           <IconButton
             label="Search"
-            tooltip="Search (⌘/Ctrl K)"
+            tooltip={withShortcut("Search", "search")}
             tooltipSide="bottom"
             className="nav-search"
             onClick={onSearch}
@@ -581,46 +600,43 @@ export default function NavRail({
           icon="grid"
           label="Dashboard"
           current={activePage === "dashboard"}
+          active={activePage === "activity"}
           onClick={() => onNavigate("dashboard")}
         />
         {group("projects")}
         {group("reviews")}
-        {group("automations")}
+        <NavRow
+          icon="tasks"
+          label="Automations"
+          current={activePage === "tasks"}
+          onClick={() => onNavigate("tasks")}
+          suffix={automationStatus}
+        />
       </nav>
 
       <div className="mt-2 shrink-0 space-y-1 border-t border-line pt-2">
-        {needsSetup && (
-          <button
-            type="button"
-            className="nav-setup"
-            aria-label={systemLabel}
-            onClick={onDependencies}
-          >
-            <Badge kind={dependenciesError ? "error" : "attention"} label="" />
-            <span className="min-w-0">
-              {systemLabel}
-              <small>See what is missing</small>
-            </span>
-          </button>
-        )}
         {activity}
+        {/* One row: Settings and Help as icon buttons, then the system state
+            in words. */}
         <div className="nav-preferences">
-          <span className="min-w-0 flex-1">
-            <NavRow
-              icon="settings"
-              label="Settings"
-              current={activePage === "settings"}
-              onClick={() => onNavigate("settings")}
-            />
-          </span>
+          <IconButton
+            label="Settings"
+            tooltip={withShortcut("Settings", "settings")}
+            aria-current={activePage === "settings" ? "page" : undefined}
+            className="nav-icon"
+            onClick={() => onNavigate("settings")}
+          >
+            <Icon name="settings" />
+          </IconButton>
           <IconButton
             label="Help"
             aria-current={activePage === "help" ? "page" : undefined}
+            className="nav-icon"
             onClick={() => onNavigate("help")}
           >
             <Icon name="help" />
           </IconButton>
-          {!needsSetup && systemDot}
+          {systemPill}
         </div>
       </div>
       <ResizeHandle

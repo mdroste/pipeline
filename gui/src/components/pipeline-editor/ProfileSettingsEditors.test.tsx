@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InputSlot, VarSpec } from "../../lib/workflowTypes";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 import {
   MemoizedExtraInputsEditor as ExtraInputsEditor,
   MemoizedVariablesEditor as VariablesEditor,
@@ -80,7 +81,7 @@ describe("input and variable keys", () => {
     const user = userEvent.setup();
     const onSlots = vi.fn();
     render(<Harness onVariables={vi.fn()} onSlots={onSlots} />);
-    await user.click(screen.getByRole("button", { name: "+ Add input" }));
+    await user.click(screen.getByRole("button", { name: "Add input" }));
     expect(onSlots).toHaveBeenLastCalledWith([
       expect.objectContaining({ key: "rubric" }),
       expect.objectContaining({ key: "input1" }),
@@ -123,6 +124,38 @@ describe("input and variable keys", () => {
       expect.objectContaining({ key: "tone" }),
       expect.objectContaining({ key: "var2" }),
       expect.objectContaining({ key: "var1" }),
+    ]);
+  });
+});
+
+describe("profile choice lists", () => {
+  it("sets an input's mode and sensitivity and a variable's type", async () => {
+    const user = userEvent.setup();
+    const onVariables = vi.fn();
+    const onSlots = vi.fn();
+    render(<Harness onVariables={onVariables} onSlots={onSlots} />);
+
+    const mode = screen.getByRole("combobox", { name: "Extra input 1 mode" });
+    expect(selectValue(mode)).toBe("document");
+    await chooseOption(user, mode, "folder");
+    expect(onSlots).toHaveBeenLastCalledWith([
+      expect.objectContaining({ mode: "folder" }),
+    ]);
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Sensitivity for Rubric" }),
+      "confidential",
+    );
+    expect(onSlots).toHaveBeenLastCalledWith([
+      expect.objectContaining({ sensitivity: "confidential" }),
+    ]);
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Variable 1 type" }),
+      "file",
+    );
+    expect(onVariables).toHaveBeenLastCalledWith([
+      expect.objectContaining({ kind: "file" }),
     ]);
   });
 });

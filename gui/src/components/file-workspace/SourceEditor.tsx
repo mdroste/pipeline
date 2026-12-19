@@ -31,7 +31,15 @@ import {
   texCompletions,
 } from "../../lib/fileLanguages";
 import { editorHighlight } from "./editorHighlight";
+import Checkbox from "../../ui/Checkbox";
+import Tooltip from "../../ui/Tooltip";
+import Select from "../../ui/Select";
 import "./files.css";
+
+const LANGUAGE_OPTIONS = FILE_LANGUAGES.map((l) => ({
+  value: l.id as string,
+  label: l.label,
+}));
 
 // Stata's macro quoting and line/block comments need a dedicated mode.
 export const stataMode: StreamParser<{ block: boolean }> = {
@@ -278,7 +286,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
               },
               ".cm-scroller": {
                 overflow: "auto",
-                fontFamily: "ui-monospace, monospace",
+                fontFamily: "var(--ui-font-mono)",
               },
               ".cm-content": { minHeight: "240px" },
             }),
@@ -389,7 +397,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         .catch(() => {
           if (live)
             setLanguageError(
-              "Language support could not load. Plain text remains available.",
+              "Couldn't load language support. Plain text remains available.",
             );
         });
       return () => {
@@ -472,7 +480,11 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         }}
       >
         {tools.controls}
-        {languageError && <p role="status">{languageError}</p>}
+        {languageError && (
+          <p role="status" className="file-status">
+            {languageError}
+          </p>
+        )}
         <div
           className="file-editor-host"
           ref={host}
@@ -482,14 +494,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
         {selectionMenu.menu}
         {references?.controls}
         <div className="file-statusbar">
-          <label>
-            <input
-              type="checkbox"
-              checked={wrap}
-              onChange={(e) => setWrap(e.target.checked)}
-            />{" "}
-            Wrap lines
-          </label>
+          <Checkbox label="Wrap lines" checked={wrap} onChange={setWrap} />
           {readOnly && <span>Read only</span>}
           <div className="file-statusbar-end">
             <span>
@@ -505,19 +510,21 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
                 if (e.key === "Enter") goToLine(Number(e.currentTarget.value));
               }}
             />
-            <select
-              aria-label="Source language"
-              title="Source language"
-              className="file-language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-            >
-              {FILE_LANGUAGES.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
+            {/* Select doesn't take a ref, so the tooltip anchors on a wrapper. */}
+            <Tooltip label="Source language">
+              <span className="file-language-anchor">
+                <Select
+                  label="Source language"
+                  size="sm"
+                  side="top"
+                  align="end"
+                  className="file-language"
+                  value={language}
+                  onChange={setLanguage}
+                  options={LANGUAGE_OPTIONS}
+                />
+              </span>
+            </Tooltip>
           </div>
         </div>
       </div>

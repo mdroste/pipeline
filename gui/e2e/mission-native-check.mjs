@@ -27,16 +27,16 @@ try {
   await field('Automation name').setValue('Investigate the aggregation identity');
   await field('Research question and scope').setValue('Determine whether E[x²] = E[x]² holds for heterogeneous types. Supply an analytical counterexample or a derivation.');
   await field('Completion criteria').setValue('Resolve the identity using a checked analytical example and retain the reasoning.');
-  await app.$('button=Preview research automation →').scrollIntoView();
-  await app.$('button=Preview research automation →').waitForEnabled();
-  await app.$('button=Preview research automation →').click();
-  await app.$('button=Start research automation').waitForDisplayed({ timeout: 15000 });
+  await app.$('button=Preview investigation →').scrollIntoView();
+  await app.$('button=Preview investigation →').waitForEnabled();
+  await app.$('button=Preview investigation →').click();
+  await app.$('button=Start investigation').waitForDisplayed({ timeout: 15000 });
   const draft = (await invoke('mission_list', { workspaceId: ws, offset: 0 }))[0];
   const prepared = await invoke('mission_get', { id: draft.id });
   assert.equal(prepared.state, 'draft'); assert.equal(prepared.actionsReserved, 0); assert.equal(prepared.childIds.length, 0);
   assert.equal(new Set([prepared.scope.sessionId, prepared.plannerScope.sessionId, prepared.challengerScope.sessionId]).size, 3);
   await app.saveScreenshot('/private/tmp/pipeline-mission-prepared.png');
-  await app.$('button=Start research automation').click();
+  await app.$('button=Start investigation').click();
   await app.waitUntil(async () => {
     const m = await invoke('mission_get', { id: draft.id });
     if (m.state === 'attention') throw new Error(m.reason);

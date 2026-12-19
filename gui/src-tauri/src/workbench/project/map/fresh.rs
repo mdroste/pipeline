@@ -3,6 +3,8 @@
 //! An exhibit is behind when the script that writes it, or data that script
 //! reads, changed after the exhibit's file was written. Times are compared,
 //! never contents, so this says what to look at, not that a result is wrong.
+//! A file matched only by a looped file-name pattern is `unknown`: the pattern
+//! cannot say which run wrote it, or whether a run still does.
 
 use super::{Changed, Context, Freshness, ProjectMap, Script};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -308,6 +310,12 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                         written_ms: times.at(&file.path).map(|time| time.content_ms()),
                         ..Freshness::default()
                     }
+                } else if file.producers.iter().all(|p| p.matched == "pattern") {
+                    Freshness {
+                        state: "unknown".into(),
+                        written_ms: times.at(&file.path).map(|time| time.content_ms()),
+                        ..Freshness::default()
+                    }
                 } else {
                     let producers: Vec<&str> = file
                         .producers
@@ -336,6 +344,7 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                 .files
                 .iter()
                 .flat_map(|file| &file.producers)
+                .filter(|p| p.matched != "pattern")
                 .filter_map(|p| times.scripts.get(p.script.as_str()).copied())
                 .collect();
             let mut visited = HashSet::new();

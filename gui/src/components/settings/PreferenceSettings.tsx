@@ -18,7 +18,8 @@ import {
 import { openGetStarted } from "../../lib/getStarted";
 import { TYPEFACE_OPTIONS, typefaceOption } from "../../lib/typefaces";
 import { isMac } from "../../lib/platform";
-import { SectionHeader, Toggle, selectClass } from "./controls";
+import Button from "../../ui/Button";
+import { SectionHeader, SettingSelect, Toggle } from "./controls";
 import { SettingRow, SaveFeedback } from "./SaveState";
 
 export function usePreferenceEditor() {
@@ -38,7 +39,8 @@ export function usePreferenceEditor() {
     } catch {
       setFeedback({
         key,
-        error: "Could not save this preference on this device. Try again.",
+        error:
+          "Couldn’t save this preference on this device. Retry in a moment.",
       });
     }
   };
@@ -66,7 +68,7 @@ export function AppearanceSettings({
       if (closeMenu) setCustomMenuOpen(false);
       setThemeError("");
     } catch {
-      setThemeError("Could not save theme. Try again.");
+      setThemeError("Couldn’t save the theme. Retry in a moment.");
     }
   };
   const scale = (
@@ -75,24 +77,21 @@ export function AppearanceSettings({
     values: number[],
   ) => (
     <>
-      <select
+      <SettingSelect
         id={`${fieldId}-${key}`}
-        aria-describedby={
+        describedBy={
           key === "reportScale" ? `${fieldId}-${key}-help` : undefined
         }
-        aria-label={label}
-        className={selectClass}
+        label={label}
         value={p[key]}
-        onChange={(e) => update(key, Number(e.target.value))}
-      >
-        {[...new Set([...values, p[key]])]
+        onChange={(value) => update(key, value)}
+        options={[...new Set([...values, p[key]])]
           .sort((a, b) => a - b)
-          .map((value) => (
-            <option key={value} value={value}>
-              {value}%{value === 100 ? " · Default" : ""}
-            </option>
-          ))}
-      </select>
+          .map((value) => ({
+            value,
+            label: `${value}%${value === 100 ? " · Default" : ""}`,
+          }))}
+      />
       {feedback.key === key && <SaveFeedback error={feedback.error} />}
     </>
   );
@@ -138,34 +137,18 @@ export function AppearanceSettings({
         </div>
         {showCustomMenu && (
           <div className="mt-2">
-            <label className="sr-only" htmlFor={`${fieldId}-custom-theme`}>
-              Custom color scheme
-            </label>
-            <select
+            <SettingSelect
               id={`${fieldId}-custom-theme`}
-              className={selectClass}
+              label="Custom color scheme"
               value={theme}
-              onChange={(event) =>
-                changeTheme(event.target.value as ThemePreference)
-              }
-            >
-              {THEME_OPTIONS.filter(
-                (option) => option.colorTheme === "default",
-              ).map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-              <optgroup label="Custom themes">
-                {THEME_OPTIONS.filter(
-                  (option) => option.colorTheme !== "default",
-                ).map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              onChange={(value) => changeTheme(value)}
+              options={THEME_OPTIONS.map((option) => ({
+                value: option.value,
+                label: option.label,
+                group:
+                  option.colorTheme === "default" ? undefined : "Custom themes",
+              }))}
+            />
           </div>
         )}
         <SaveFeedback error={themeError} />
@@ -176,22 +159,17 @@ export function AppearanceSettings({
         label="Typeface"
         description={typefaceOption(p.typeface).description}
       >
-        <select
+        <SettingSelect
           id={`${fieldId}-typeface`}
-          aria-describedby={`${fieldId}-typeface-help`}
-          className={selectClass}
+          describedBy={`${fieldId}-typeface-help`}
+          label="Typeface"
           value={p.typeface}
-          onChange={(event) =>
-            update("typeface", typefaceOption(event.target.value).value)
-          }
-        >
-          {TYPEFACE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-              {option.value === "inter" ? " · Default" : ""}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => update("typeface", typefaceOption(value).value)}
+          options={TYPEFACE_OPTIONS.map((option) => ({
+            value: option.value,
+            label: `${option.label}${option.value === "inter" ? " · Default" : ""}`,
+          }))}
+        />
         {feedback.key === "typeface" && <SaveFeedback error={feedback.error} />}
       </SettingRow>
       <SettingRow
@@ -218,25 +196,20 @@ export function AppearanceSettings({
         controlId={`${fieldId}-sidebar`}
         label="Sidebar"
       >
-        <select
+        <SettingSelect
           id={`${fieldId}-sidebar`}
-          className={selectClass}
+          label="Sidebar"
           value={sidebar}
-          onChange={(event) => {
+          onChange={(value: NavRailMode) => {
             try {
-              saveNavRailMode(event.target.value as NavRailMode);
+              saveNavRailMode(value);
               setSidebarError("");
             } catch {
-              setSidebarError("Could not save the sidebar preference.");
+              setSidebarError("Couldn’t save the sidebar preference.");
             }
           }}
-        >
-          {NAV_RAIL_MODES.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          options={NAV_RAIL_MODES}
+        />
         {sidebarError && <SaveFeedback error={sidebarError} />}
       </SettingRow>
       <SettingRow
@@ -244,18 +217,16 @@ export function AppearanceSettings({
         controlId={`${fieldId}-density`}
         label="Spacing"
       >
-        <select
+        <SettingSelect
           id={`${fieldId}-density`}
-          aria-label="Spacing"
-          className={selectClass}
+          label="Spacing"
           value={p.density}
-          onChange={(e) =>
-            update("density", e.target.value as AppPreferences["density"])
-          }
-        >
-          <option value="comfortable">Comfortable</option>
-          <option value="compact">Compact</option>
-        </select>
+          onChange={(value) => update("density", value)}
+          options={[
+            { value: "comfortable", label: "Comfortable" },
+            { value: "compact", label: "Compact" },
+          ]}
+        />
         {feedback.key === "density" && <SaveFeedback error={feedback.error} />}
       </SettingRow>
     </>
@@ -268,18 +239,15 @@ export function EditorSettings() {
     <>
       <SectionHeader title="Editor" />
       <SettingRow id="editor-font" label="Editor font size">
-        <select
-          aria-label="Editor font size"
-          className={selectClass}
+        <SettingSelect
+          label="Editor font size"
           value={p.editorFontSize}
-          onChange={(e) => update("editorFontSize", Number(e.target.value))}
-        >
-          {Array.from({ length: 14 }, (_, i) => i + 11).map((n) => (
-            <option key={n} value={n}>
-              {n} px
-            </option>
-          ))}
-        </select>
+          onChange={(value) => update("editorFontSize", value)}
+          options={Array.from({ length: 14 }, (_, i) => i + 11).map((n) => ({
+            value: n,
+            label: `${n} px`,
+          }))}
+        />
         {feedback.key === "editorFontSize" && <SaveFeedback {...feedback} />}
       </SettingRow>
       <div id="editor-wrap" className="settings-anchor">
@@ -301,32 +269,24 @@ export function StartupSettings() {
     <>
       <SectionHeader title="Startup" />
       <SettingRow id="startup-page" label="When Pipeline opens">
-        <select
-          aria-label="When Pipeline opens"
-          className={selectClass}
+        <SettingSelect
+          label="When Pipeline opens"
           value={p.startup}
-          onChange={(e) =>
-            update("startup", e.target.value as AppPreferences["startup"])
-          }
-        >
-          <option value="restore">Continue where I left off</option>
-          <option value="home">Show Home overview</option>
-          <option value="dashboard">Show Dashboard</option>
-        </select>
+          onChange={(value) => update("startup", value)}
+          options={[
+            { value: "restore", label: "Continue where I left off" },
+            { value: "home", label: "Show Home overview" },
+            { value: "dashboard", label: "Show Dashboard" },
+          ]}
+        />
         <SaveFeedback {...feedback} />
       </SettingRow>
       <SettingRow
         id="guided-setup"
         label="Guided setup"
-        description="Connect a model, choose how PDFs are read, find the research tools on this computer, and try an example review or project."
+        description="Connect a model, see what else is ready, and try an example review or project."
       >
-        <button
-          type="button"
-          className="settings-button"
-          onClick={() => openGetStarted("setup")}
-        >
-          Set up Pipeline
-        </button>
+        <Button onClick={() => openGetStarted("setup")}>Set up Pipeline</Button>
       </SettingRow>
     </>
   );
@@ -351,20 +311,18 @@ export function ConversationBehavior() {
         label="Send message with"
         description="Shift+Enter starts a new line."
       >
-        <select
-          aria-label="Send message with"
-          className={selectClass}
+        <SettingSelect
+          label="Send message with"
           value={p.sendShortcut}
-          onChange={(e) =>
-            update(
-              "sendShortcut",
-              e.target.value as AppPreferences["sendShortcut"],
-            )
-          }
-        >
-          <option value="enter">Enter</option>
-          <option value="mod-enter">{isMac ? "Command" : "Ctrl"}+Enter</option>
-        </select>
+          onChange={(value) => update("sendShortcut", value)}
+          options={[
+            { value: "enter", label: "Enter" },
+            {
+              value: "mod-enter",
+              label: `${isMac ? "Command" : "Ctrl"}+Enter`,
+            },
+          ]}
+        />
         {feedback.key === "sendShortcut" && <SaveFeedback {...feedback} />}
       </SettingRow>
       <div id="composer-controls" className="settings-anchor">

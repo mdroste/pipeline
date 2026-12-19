@@ -150,7 +150,7 @@ try {
     const details = page.querySelector("main:has(#project-name)");
     return [
       details.scrollWidth - details.clientWidth,
-      ...[...page.querySelectorAll(".finding-filters select")].map(
+      ...[...page.querySelectorAll('.finding-filters [role="combobox"]')].map(
         (s) => s.clientWidth,
       ),
     ];
@@ -165,13 +165,16 @@ try {
   await open("/reviews/history", { rail: "expanded", dropboxSync: "1" });
   await click("Filters");
   await click("Compare");
-  await click("Trash");
+  await click("More history actions");
+  await click("Show Trash");
   await reachable("#report-trash");
-  await reachable('input[aria-label$="for comparison"]', { scroll: true });
+  await reachable('.review-history-table input[type="checkbox"]', {
+    scroll: true,
+  });
   assert.ok(
     await app.execute(() => {
       const page = document.querySelector("#fixture").contentDocument;
-      const row = page.querySelector('button[title="Open this report"]');
+      const row = page.querySelector("button.review-history-open");
       return row
         .closest(".overflow-auto")
         .contains(page.querySelector("#report-trash"));

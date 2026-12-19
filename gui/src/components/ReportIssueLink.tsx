@@ -12,7 +12,7 @@ export default function ReportIssueLink() {
   return (
     <span className="mt-1 block text-xs font-normal">
       {openFailed ? (
-        "Pipeline could not open your browser. To report this, go to github.com/mdroste/pipeline/issues."
+        "Couldn't open your browser. To report this, go to github.com/mdroste/pipeline/issues."
       ) : (
         <>
           If this looks like a bug, you can report it with this message on{" "}

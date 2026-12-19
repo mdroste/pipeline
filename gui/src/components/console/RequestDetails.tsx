@@ -1,4 +1,5 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import { useState } from "react";
 import type {
   LlmRequestDetails,
@@ -17,7 +18,7 @@ import TokenUsage from "./TokenUsage";
 function TruncatedPreviewBadge({ truncated }: { truncated?: boolean }) {
   if (!truncated) return null;
   return (
-    <span className="rounded bg-warning-soft px-1.5 py-px text-ui-meta font-medium uppercase tracking-wide text-warning">
+    <span className="rounded bg-warning-soft px-1.5 py-px text-ui-meta font-medium uppercase tracking-ui-label text-warning">
       Preview truncated
     </span>
   );
@@ -34,8 +35,8 @@ function Fact({
 }) {
   return (
     <div className="min-w-0 max-w-full">
-      <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
-      <dd className="truncate text-gray-800 dark:text-gray-200" title={title}>
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className="truncate text-ink" title={title}>
         {children}
       </dd>
     </div>
@@ -57,10 +58,10 @@ function PanelToggle({
     <button
       onClick={onClick}
       aria-expanded={open}
-      className={`flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${
+      className={`flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors ${
         open
-          ? "bg-white text-gray-900 shadow-sm ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-100 dark:ring-gray-700"
-          : "text-gray-600 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+          ? "bg-raised text-ink shadow-ui-1 ring-1 ring-line"
+          : "text-ink-muted hover:bg-sunken hover:text-ink"
       }`}
     >
       <Icon
@@ -83,11 +84,11 @@ function PromptSection({
 }) {
   return (
     <section>
-      <div className="mb-1 flex items-center gap-2 text-gray-500 dark:text-gray-400">
+      <div className="mb-1 flex items-center gap-2 text-ink-muted">
         <span>{title}</span>
         <TruncatedPreviewBadge truncated={truncated} />
       </div>
-      <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-white px-2.5 py-2 font-mono leading-relaxed text-gray-700 ring-1 ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-gray-800">
+      <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md bg-surface px-2.5 py-2 font-mono leading-relaxed text-ink ring-1 ring-line">
         {text}
       </pre>
     </section>
@@ -106,14 +107,20 @@ export default function RequestDetails({
   const [panel, setPanel] = useState<RequestPanel>(null);
   const toggle = (next: Exclude<RequestPanel, null>) =>
     setPanel((current) => (current === next ? null : next));
-  const transport = request.transport === "api" ? "API" : "CLI";
+  // The same words as the prepared model table, never "transport" or "CLI".
+  const connection =
+    request.provider === "local"
+      ? "Local server"
+      : request.transport === "api"
+        ? "API connection"
+        : "Account connection";
   const tools = request.tools.length > 0 ? request.tools.join(", ") : "None";
   const context = [
     request.pdf_attached ? "PDF" : null,
     request.shared_context
       ? `${fmtTokens(request.shared_context_chars)} chars shared`
       : null,
-    request.write_enabled ? "Writes artifacts" : "Read-only",
+    request.write_enabled ? "Writes files" : "Read-only",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -135,17 +142,15 @@ export default function RequestDetails({
   return (
     <section
       aria-label="Request details"
-      className="mb-2 overflow-hidden rounded-lg border border-gray-200 bg-gray-50 font-sans text-xs text-gray-700 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-300"
+      className="mb-2 overflow-hidden rounded-lg border border-line bg-sunken font-sans text-xs text-ink"
     >
       <dl className="flex flex-wrap gap-x-6 gap-y-2 px-3 py-2.5">
         <Fact
           label="Provider"
-          title={`${request.provider_label} (${request.provider}) via ${request.transport === "api" ? "direct API" : "CLI"}${request.local_endpoint ? ` at ${request.local_endpoint}` : ""}`}
+          title={`${request.provider_label} · ${connection}${request.local_endpoint ? ` at ${request.local_endpoint}` : ""}`}
         >
           {request.provider_label}{" "}
-          <span className="text-gray-500 dark:text-gray-400">
-            · {transport}
-          </span>
+          <span className="text-ink-muted">· {connection}</span>
         </Fact>
         {request.model_chosen_by ? (
           // The CLI picks this model. Name the one it is expected to pick and
@@ -161,7 +166,7 @@ export default function RequestDetails({
             {request.model ? (
               <>
                 <span className="font-mono">{request.model}</span>{" "}
-                <span className="text-gray-500 dark:text-gray-400">
+                <span className="text-ink-muted">
                   · {request.model_chosen_by}'s choice
                 </span>
               </>
@@ -175,9 +180,7 @@ export default function RequestDetails({
             title={`${request.model} (${request.model_policy})`}
           >
             <span className="font-mono">{request.model}</span>{" "}
-            <span className="text-gray-500 dark:text-gray-400">
-              · {request.model_policy}
-            </span>
+            <span className="text-ink-muted">· {request.model_policy}</span>
           </Fact>
         )}
         <Fact label="Effort">{request.effort}</Fact>
@@ -203,15 +206,15 @@ export default function RequestDetails({
       </dl>
 
       {usage && hasTokenUsage(usage) && (
-        <div className="border-t border-gray-200 px-3 py-2 dark:border-gray-800">
+        <div className="border-t border-line px-3 py-2">
           <TokenUsage usage={usage} label="Tokens" />
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1 border-t border-gray-200 px-1.5 py-1 dark:border-gray-800">
+      <div className="flex flex-wrap items-center gap-1 border-t border-line px-1.5 py-1">
         <PanelToggle open={panel === "prompt"} onClick={() => toggle("prompt")}>
           Prompt
-          <span className="tabular-nums text-gray-500 dark:text-gray-400">
+          <span className="tabular-nums text-ink-muted">
             {fmtCount(request.prompt_chars)} chars
           </span>
           {panel !== "prompt" && (
@@ -221,24 +224,24 @@ export default function RequestDetails({
         {paths.length > 0 && (
           <PanelToggle open={panel === "paths"} onClick={() => toggle("paths")}>
             Execution paths
-            <span className="tabular-nums text-gray-500 dark:text-gray-400">
-              {paths.length}
-            </span>
+            <span className="tabular-nums text-ink-muted">{paths.length}</span>
           </PanelToggle>
         )}
         {panel === "prompt" && (
-          <button
+          <Button
+            variant="quiet"
+            size="sm"
             onClick={() => void copyText(requestText(request))}
-            className="ml-auto rounded-md px-2 py-1 text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+            className="ml-auto"
           >
             Copy prompt
-          </button>
+          </Button>
         )}
       </div>
 
       {panel === "prompt" && (
-        <div className="space-y-3 border-t border-gray-200 px-3 py-2.5 dark:border-gray-800">
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="space-y-3 border-t border-line px-3 py-2.5">
+          <p className="text-ink-muted">
             Shown in the order requests were sent.
             {hasTruncatedPreview &&
               " Long fields are shortened; Copy prompt copies only the visible text."}
@@ -270,11 +273,11 @@ export default function RequestDetails({
       )}
 
       {panel === "paths" && (
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-gray-200 px-3 py-2.5 dark:border-gray-800">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-line px-3 py-2.5">
           {paths.map(({ label, path }) => (
             <div key={`${label}:${path}`} className="contents">
-              <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
-              <dd className="break-all font-mono text-gray-700 dark:text-gray-300">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="break-all font-mono text-ink">
                 {displayPath(path)}
               </dd>
             </div>

@@ -9,7 +9,8 @@ interface SubmissionPresentation {
   followLatestRef: RefObject<boolean>;
   setSelectedMessage: Dispatch<SetStateAction<string | null>>;
   setJumpTarget: Dispatch<SetStateAction<string | null>>;
-  setTranscriptPage: Dispatch<SetStateAction<number>>;
+  /** Shows the newest messages, where the sent one appears. */
+  showLatest: () => void;
 }
 /** Transport ordering: claim, await persistence barriers, dispatch, acknowledge. */
 export function createWorkspaceSubmission(
@@ -33,7 +34,7 @@ export function createWorkspaceSubmission(
     presentation.followLatestRef.current = true;
     presentation.setSelectedMessage(null);
     presentation.setJumpTarget(null);
-    presentation.setTranscriptPage(0);
+    presentation.showLatest();
     let dispatched = false;
     try {
       await Promise.all([

@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
+import Button from "../ui/Button";
 import IconButton from "../ui/IconButton";
 import { Menu } from "../ui/Menu";
 import { Icon } from "../ui/icons";
@@ -23,9 +24,9 @@ export default function WorkspaceMenu({
   return (
     <>
       {text ? (
-        <button
+        <Button
           ref={trigger}
-          className="ui-button ui-button--sm"
+          size="sm"
           aria-label={label}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -33,7 +34,7 @@ export default function WorkspaceMenu({
           onClick={() => setOpen((value) => !value)}
         >
           {text}
-        </button>
+        </Button>
       ) : (
         <IconButton
           ref={trigger}

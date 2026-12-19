@@ -1,10 +1,13 @@
-import { Icon } from "../ui/icons";
 import { flushDrafts } from "../lib/flushDrafts";
 import { useEffect, useState, type ReactNode } from "react";
 import { updateClient } from "../lib/updateClient";
 import { listen } from "@tauri-apps/api/event";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import ReportIssueLink from "./ReportIssueLink";
+import Banner from "../ui/Banner";
+import Button from "../ui/Button";
+import Switch from "../ui/Switch";
+import { BANNER_PRIORITY, useBannerTurn } from "./app/bannerSlot";
 import type {
   UpdateInfo,
   UpdateInstallState,
@@ -23,13 +26,11 @@ const IDLE: UpdateInstallState = {
   error: null,
 };
 
-const PRIMARY_BUTTON = "ui-button ui-button--sm ui-button--primary shrink-0";
-const QUIET_BUTTON = "ui-button ui-button--sm shrink-0";
-
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The app-wide banner for an available, downloading, or failed update. */
 export default function UpdateBanner({
   confirmRestart,
 }: {
@@ -108,14 +109,35 @@ export default function UpdateBanner({
 
   const offered =
     info !== null && info.latest !== dismissed && !postponed ? info : null;
-  if (install.phase === "idle" && !offered) return null;
+  const shown = useBannerTurn(
+    "update",
+    install.phase === "failed"
+      ? {
+          priority: BANNER_PRIORITY.updateFailed,
+          label: "Couldn’t install the update",
+        }
+      : install.phase === "ready"
+        ? { priority: BANNER_PRIORITY.updateReady, label: "Update ready" }
+        : install.phase !== "idle"
+          ? {
+              priority: BANNER_PRIORITY.updateProgress,
+              label: "Installing an update",
+            }
+          : offered
+            ? {
+                priority: BANNER_PRIORITY.updateAvailable,
+                label: "Update available",
+              }
+            : null,
+  );
+  if ((install.phase === "idle" && !offered) || !shown) return null;
 
   const openPage = async (url: string) => {
     setActionError(null);
     try {
       await openUrl(url);
     } catch (error) {
-      setActionError(`Could not open the release page: ${message(error)}`);
+      setActionError(`Couldn't open the release page: ${message(error)}`);
     }
   };
 
@@ -154,7 +176,7 @@ export default function UpdateBanner({
     try {
       await updateClient.setAutomatic({ enabled });
     } catch {
-      setActionError("Could not save the update setting. Try again.");
+      setActionError("Couldn't save the update setting.");
     }
   };
 
@@ -167,10 +189,11 @@ export default function UpdateBanner({
 
   let summary: ReactNode;
   let actions: ReactNode;
+  let onDismiss: (() => void) | undefined;
   if (install.phase === "downloading") {
     summary = (
       <>
-        <span className="font-medium">Downloading version {version}…</span>
+        <span className="ui-banner-title">Downloading version {version}…</span>
         {percent !== null && <span aria-hidden="true"> {percent}%</span>}
       </>
     );
@@ -183,7 +206,7 @@ export default function UpdateBanner({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            className="w-32 h-1.5 shrink-0 overflow-hidden rounded-full bg-running-soft"
+            className="h-1.5 w-32 shrink-0 overflow-hidden rounded-full bg-running-soft"
           >
             <div
               className="h-full rounded-full bg-running transition-[width]"
@@ -191,125 +214,117 @@ export default function UpdateBanner({
             />
           </div>
         )}
-        <button onClick={() => void stopInstall()} className={QUIET_BUTTON}>
-          Cancel
-        </button>
+        <Button size="sm" onClick={() => void stopInstall()}>
+          Stop
+        </Button>
       </>
     );
   } else if (install.phase === "ready") {
     summary = (
       <>
-        <span className="font-medium">Version {version} is ready.</span>{" "}
+        <span className="ui-banner-title">Version {version} is ready.</span>{" "}
         Pipeline will restart to finish installing it.
       </>
     );
     actions = (
       <>
-        <button onClick={() => void restart()} className={PRIMARY_BUTTON}>
+        <Button variant="primary" size="sm" onClick={() => void restart()}>
           Restart now
-        </button>
-        <button onClick={() => void later()} className={QUIET_BUTTON}>
+        </Button>
+        <Button size="sm" onClick={() => void later()}>
           Later
-        </button>
+        </Button>
       </>
     );
   } else if (install.phase === "installing") {
     summary = (
-      <span className="font-medium">
+      <span className="ui-banner-title">
         Installing version {version}… Pipeline will restart.
       </span>
     );
   } else if (install.phase === "failed") {
     summary = (
       <span role="alert">
-        <span className="font-medium">Update failed.</span> {install.error}
+        <span className="ui-banner-title">
+          {version
+            ? `Couldn’t install version ${version}.`
+            : "Couldn’t install the update."}
+        </span>{" "}
+        {install.error}
         <ReportIssueLink />
       </span>
     );
     actions = (
       <>
-        <button onClick={() => void startInstall()} className={PRIMARY_BUTTON}>
-          Try again
-        </button>
+        <Button variant="primary" size="sm" onClick={() => void startInstall()}>
+          Retry
+        </Button>
         {browserDownload && (
-          <button
-            onClick={() => void openPage(browserDownload)}
-            className={QUIET_BUTTON}
-          >
+          <Button size="sm" onClick={() => void openPage(browserDownload)}>
             Download instead
-          </button>
+          </Button>
         )}
-        <button onClick={dismiss} className={QUIET_BUTTON}>
-          Dismiss
-        </button>
       </>
     );
+    onDismiss = dismiss;
   } else if (offered) {
     summary = (
       <>
-        <span className="font-medium">Update available:</span> v
-        {offered.current} &rarr; v{offered.latest}
+        <span className="ui-banner-title">
+          Version {offered.latest} is available.
+        </span>{" "}
+        You have version {offered.current}.
       </>
     );
     actions = (
       <>
         {offered.can_install ? (
-          <button
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => void startInstall()}
-            className={PRIMARY_BUTTON}
           >
-            Install update
-          </button>
+            Install version {offered.latest}
+          </Button>
         ) : (
-          <button
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() =>
               void openPage(offered.download_url ?? offered.release_url)
             }
-            className={PRIMARY_BUTTON}
           >
-            Download
-          </button>
+            Download version {offered.latest}
+          </Button>
         )}
-        <button
-          onClick={() => void openPage(offered.release_url)}
-          className={QUIET_BUTTON}
-        >
-          What’s new
-        </button>
+        <Button size="sm" onClick={() => void openPage(offered.release_url)}>
+          Release notes
+        </Button>
         {automatic !== null && (
-          <label className="shrink-0 flex items-center gap-1.5 text-ui-label text-blue-700 dark:text-blue-300">
-            <input
-              type="checkbox"
-              checked={automatic}
-              onChange={(event) => void saveAutomatic(event.target.checked)}
-            />
-            Check automatically
-          </label>
+          <Switch
+            label="Check automatically"
+            checked={automatic}
+            onChange={(enabled) => void saveAutomatic(enabled)}
+          />
         )}
-        <button onClick={dismiss} className={QUIET_BUTTON}>
-          Dismiss
-        </button>
       </>
     );
+    onDismiss = dismiss;
   }
 
   return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken px-[var(--ui-page-gutter)] py-2 text-ui-label text-ink"
+    <Banner
+      tone={install.phase === "failed" ? "warning" : "neutral"}
+      actions={actions}
+      onDismiss={onDismiss}
     >
-      <Icon name="info" className="w-4 h-4 shrink-0" />
       {/* A failure explains itself, so it wraps rather than being cut off. */}
-      <span className={"min-w-0 flex-[1_1_12rem] break-words"}>{summary}</span>
+      {summary}
       {actionError && (
-        <span
-          role="alert"
-          className="min-w-0 break-words text-ui-meta text-danger"
-        >
+        <span role="alert" className="block text-ui-meta text-danger">
           {actionError}
         </span>
       )}
-      {actions}
-    </div>
+    </Banner>
   );
 }

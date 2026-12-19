@@ -117,9 +117,9 @@ it("saves a PDF region, returns to it, and stages a revision against the selecte
     target: { value: "It may equal 2%." },
   });
   fireEvent.click(screen.getByText("Stage in Edits"));
-  await screen.findByText("Review edits");
+  await screen.findByText("Assistant edits");
   expect(stage.mock.calls[0][2][0].source).toEqual(source);
-  fireEvent.click(screen.getByText("Review edits"));
+  fireEvent.click(screen.getByText("Assistant edits"));
   expect(onEdits).toHaveBeenCalledWith("edit1");
 });
 

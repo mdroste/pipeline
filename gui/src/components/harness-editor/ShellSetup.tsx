@@ -4,6 +4,10 @@ import {
   toolSetupClient,
   type ToolSetupStatus,
 } from "../../lib/workbench/toolSetupClient";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import ReportIssueLink from "../ReportIssueLink";
 
 export default function ShellSetup({ disabled }: { disabled: boolean }) {
@@ -16,7 +20,7 @@ export default function ShellSetup({ disabled }: { disabled: boolean }) {
     try {
       setStatus(await toolSetupClient.status());
     } catch (reason) {
-      setError(String(reason));
+      setError(workbenchErrorMessage(reason));
     } finally {
       setChecking(false);
     }
@@ -26,27 +30,41 @@ export default function ShellSetup({ disabled }: { disabled: boolean }) {
   }, [check]);
   return (
     <div className="rounded border border-line p-3 text-ui-meta">
-      <p role="status">
-        {checking
-          ? "Checking commands…"
-          : status?.available
+      {checking ? (
+        <Spinner inline label="Checking commands…" />
+      ) : (
+        <p role="status">
+          {status?.available
             ? "Commands ready. Included with Pipeline."
-            : (status?.reason ?? "Checking command availability…")}
-      </p>
-      {error && (
-        <p role="alert" className="mt-2 text-danger">
-          {error}
-          <ReportIssueLink />
+            : (status?.reason ??
+              (error ? "" : "Checking command availability…"))}
         </p>
       )}
-      {(error || status?.available === false) && (
-        <button
-          className="mt-2 rounded border px-2 py-1"
+      {error && !checking && (
+        <Notice
+          tone="error"
+          role="alert"
+          className="mt-2"
+          title="Couldn't check the commands."
+          action={
+            <Button size="sm" disabled={disabled} onClick={() => void check()}>
+              Retry
+            </Button>
+          }
+        >
+          {error}
+          <ReportIssueLink />
+        </Notice>
+      )}
+      {!error && status?.available === false && (
+        <Button
+          size="sm"
+          className="mt-2"
           disabled={disabled || checking}
           onClick={() => void check()}
         >
           Check again
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -87,10 +87,10 @@ it("marks a provider that isn't connected without locking it", async () => {
   );
 
   const gemini = screen.getByRole("button", { name: "Gemini" });
-  expect(gemini).toHaveAttribute("title", "Not connected");
-  expect(screen.getByRole("button", { name: "Claude" })).not.toHaveAttribute(
-    "title",
-  );
+  expect(gemini).not.toHaveAttribute("title");
+  await user.hover(gemini);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Not connected");
+  await user.unhover(gemini);
   expect(screen.queryByText(/Not connected\./)).not.toBeInTheDocument();
 
   // Sign-in status can be out of date, so a label must never be a dead end.
@@ -187,10 +187,11 @@ it("clears legacy provider overrides when inheriting transport defaults", async 
     }),
   );
 
-  await user.selectOptions(
-    screen.getByLabelText("Test agents Claude thinking"),
-    "",
+  await user.click(
+    screen.getByRole("combobox", { name: "Test agents Claude thinking" }),
   );
+  // The first choice clears the stage's thinking level.
+  await user.click(screen.getAllByRole("option")[0]);
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
       effortOverrides: {},

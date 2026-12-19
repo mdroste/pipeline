@@ -46,7 +46,7 @@ it("searches an older conversation in its project and respects archived scope", 
   fireEvent.change(screen.getByRole("searchbox"), {
     target: { value: "older" },
   });
-  expect(screen.queryByText("No matching conversations.")).toBeNull();
+  expect(screen.queryByText("No matches.")).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", { name: /Older matching/ }),
   );
@@ -107,5 +107,5 @@ it("retains loaded row actions and offers retry when indexed search fails", asyn
   });
   expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await screen.findByText("No matching conversations.");
+  await screen.findByText("No matches.");
 });

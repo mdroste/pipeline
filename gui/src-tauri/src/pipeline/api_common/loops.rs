@@ -396,7 +396,14 @@ pub async fn openai_tool_loop(
             req,
             pass_key.as_deref(),
             &request.model,
-            u64::from(request.max_completion_tokens.unwrap_or(4096)),
+            // An uncapped request can produce as much as any other step:
+            // reserve the step ceiling, not a small guess, so a cost limit
+            // holds while parallel calls are in flight.
+            u64::from(
+                request
+                    .max_completion_tokens
+                    .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+            ),
             requests_sent == 0,
             clock.deadline(),
         )
@@ -655,7 +662,7 @@ pub async fn google_tool_loop(
                 .generation_config
                 .as_ref()
                 .and_then(|v| v["maxOutputTokens"].as_u64())
-                .unwrap_or(4096),
+                .unwrap_or(u64::from(DEFAULT_STEP_MAX_OUTPUT_TOKENS)),
             requests_sent == 0,
             clock.deadline(),
         )

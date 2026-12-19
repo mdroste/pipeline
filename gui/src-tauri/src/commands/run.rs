@@ -156,6 +156,9 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         "none" => Ok(extract::ingest_none()),
         _ => extract::extract(app, &captured_path_text, &config.extraction).await,
     };
+    if is_cancelled() {
+        return Err("Pipeline cancelled".into());
+    }
     let mut preparation_stop = None;
     let mut extraction = match extraction_result {
         Ok(value) => value,
@@ -188,6 +191,11 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
             return Err(error);
         }
     };
+    let extraction_usage = report::take_stage_usage(
+        "extracting",
+        input_processing_label,
+        extract_start.elapsed(),
+    );
     let slide_render = if preparation_stop.is_none()
         && input_mode == "document"
         && extract::slides::is_slide_source(&extraction)
@@ -351,6 +359,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
             completion,
             pipeline_start.elapsed(),
             &error,
+            extraction_usage.into_iter().collect(),
         );
     }
 
@@ -367,11 +376,22 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         return Err("Pipeline cancelled".into());
     }
 
-    let document_bundle =
-        document::build_document_bundle(app, &extraction, &captured_document_path, &mut run_writer);
-
-    let (bundle_json, bundle_markdown) =
-        document::persist_document_bundle(app, &document_bundle, &extraction, &mut run_writer)?;
+    // The blocking worker shares the extraction and hands it back when done.
+    let shared_extraction = std::sync::Arc::new(extraction);
+    let persisted = document::build_and_persist_document_bundle(
+        app,
+        shared_extraction.clone(),
+        captured_document_path,
+        &mut run_writer,
+    )
+    .await;
+    extraction = std::sync::Arc::try_unwrap(shared_extraction)
+        .unwrap_or_else(|shared| shared.as_ref().clone());
+    let document::PersistedDocument {
+        bundle: document_bundle,
+        json: bundle_json,
+        markdown: bundle_markdown,
+    } = persisted?;
 
     if let Some(writer) = run_writer.as_mut() {
         super::reuse_artifacts::retain_source(&scoped_source, writer)?;
@@ -404,6 +424,13 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     {
         Ok(inputs) => inputs,
         Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+            // Reading supporting files is part of reading the document.
+            let usage = preparation::stopped_stage_usage(
+                extraction_usage.into_iter().collect(),
+                "extracting",
+                input_processing_label,
+                std::time::Duration::ZERO,
+            );
             return preparation::finish(
                 app,
                 run_writer,
@@ -413,6 +440,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
                 completion,
                 pipeline_start.elapsed(),
                 &error,
+                usage,
             );
         }
         Err(error) => return Err(error),
@@ -432,10 +460,12 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         &planning_inputs,
     )?;
     let usage_before_orientation = crate::pipeline::logging::run_usage();
+    let planning_start = std::time::Instant::now();
     let orientation::OrientedDocument {
         orientation,
         orientation_path,
         orientation_sampling,
+        usage: orientation_usage,
         _orient_tmp,
     } = match orientation::prepare_orientation(
         app,
@@ -454,6 +484,12 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     {
         Ok(oriented) => oriented,
         Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+            let usage = preparation::stopped_stage_usage(
+                extraction_usage.into_iter().collect(),
+                "orienting",
+                orientation::stage_label(&config),
+                planning_start.elapsed(),
+            );
             return preparation::finish(
                 app,
                 run_writer,
@@ -463,6 +499,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
                 completion,
                 pipeline_start.elapsed(),
                 &error,
+                usage,
             );
         }
         Err(error) => return Err(error),
@@ -576,6 +613,10 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         &scoped_source_path,
         &runtime_extra_sources,
     );
+    report.stage_usage = extraction_usage
+        .into_iter()
+        .chain(orientation_usage)
+        .collect();
 
     let diff_text = if diff || settings.auto_revision_reconciliation {
         revision_diff(app, &input_identity, &mut report).await
@@ -664,6 +705,7 @@ mod revision_diff_tests {
         let mut report = crate::models::PipelineReport {
             orientation: serde_json::Value::Null,
             step_outputs: Vec::new(),
+            stage_usage: Vec::new(),
             failed_steps: Vec::new(),
             products: Default::default(),
             quality: crate::models::ReportQuality {

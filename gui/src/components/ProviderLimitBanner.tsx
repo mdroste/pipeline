@@ -1,5 +1,8 @@
 import type { ProviderLimitNotice } from "../lib/reviewRuntimeTypes";
 import { isMac } from "../lib/platform";
+import Banner from "../ui/Banner";
+import Button from "../ui/Button";
+import { BANNER_PRIORITY, useBannerTurn } from "./app/bannerSlot";
 
 function providerName(provider: string | null): string {
   if (!provider) return "fallback provider";
@@ -10,6 +13,7 @@ function providerName(provider: string | null): string {
   return provider;
 }
 
+/** A review hit a model account's usage limit; says what Pipeline did next. */
 export default function ProviderLimitBanner({
   notices,
   onOpenSettings,
@@ -26,7 +30,18 @@ export default function ProviderLimitBanner({
         notice.status === "fallback_blocked",
     );
   const latest = blocking ?? notices[notices.length - 1];
-  if (!latest) return null;
+  const shown = useBannerTurn(
+    "provider-limit",
+    latest
+      ? {
+          priority: blocking
+            ? BANNER_PRIORITY.reviewBlocked
+            : BANNER_PRIORITY.reviewFallback,
+          label: "Model usage limit reached",
+        }
+      : null,
+  );
+  if (!latest || !shown) return null;
   const recovered = notices.filter(
     (notice) => notice.status === "recovered",
   ).length;
@@ -44,28 +59,20 @@ export default function ProviderLimitBanner({
       : `${providerName(latest.provider)} reached its account usage limit. Switching this call to ${fallback}.`;
 
   return (
-    <div
+    <Banner
+      tone={blocking ? "danger" : "warning"}
       role="alert"
+      title="Model usage limit reached."
       // On macOS the banner row drags the window; its button still clicks.
       data-tauri-drag-region={isMac ? "deep" : undefined}
-      className={`flex shrink-0 items-center gap-3 border-b px-5 py-2.5 text-xs ${
-        blocking
-          ? "border-danger bg-danger-soft text-danger"
-          : "border-warning bg-warning-soft text-warning"
-      }`}
+      actions={
+        <Button size="sm" onClick={onOpenSettings}>
+          Fallback settings
+        </Button>
+      }
     >
-      <span className="min-w-0 flex-1">
-        <span className="font-semibold">Model usage limit reached.</span>{" "}
-        {summary}
-        {recovered > 1 ? ` ${recovered} calls have used the fallback.` : ""}
-      </span>
-      <button
-        type="button"
-        onClick={onOpenSettings}
-        className="shrink-0 rounded border border-[color:color-mix(in_srgb,currentColor_30%,transparent)] px-2 py-1 font-medium hover:bg-white/50 dark:hover:bg-black/20"
-      >
-        Fallback settings
-      </button>
-    </div>
+      {summary}
+      {recovered > 1 ? ` ${recovered} calls have used the fallback.` : ""}
+    </Banner>
   );
 }

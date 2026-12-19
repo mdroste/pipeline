@@ -3,6 +3,7 @@ import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PipelineReport } from "../lib/reviewTypes";
 import ReportWorkspace from "./ReportWorkspace";
+import { selectValue } from "../test/selectHelpers";
 
 const selection = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({
@@ -20,7 +21,9 @@ vi.mock("./ArtifactExplorer", () => ({
   },
 }));
 
-function setup(mode: "ranked" | "legacy" | "incomplete" | "paged" = "ranked") {
+function setup(
+  mode: "ranked" | "legacy" | "incomplete" | "paged" | "custom" = "ranked",
+) {
   const topics = ["Calibration", "Identification", "Calibration"];
   const titles = [
     "A different coefficient",
@@ -37,6 +40,7 @@ function setup(mode: "ranked" | "legacy" | "incomplete" | "paged" = "ranked") {
     evidence: [{ page: i + 1, quote: "Quotation " + i }],
   }));
   const paper_review = {
+    priorities: mode === "custom" ? ["id0", "id1"] : undefined,
     topics: findings.slice(0, mode === "incomplete" ? 2 : 3).map((f, i) => ({
       finding_id: f.id,
       topic: f.category,
@@ -69,11 +73,39 @@ function setup(mode: "ranked" | "legacy" | "incomplete" | "paged" = "ranked") {
       },
     ],
   };
+  const source = mode === "custom" ? "my_editor" : "auto_validate";
   const report = {
     step_outputs: [
-      { step_id: "specialist", step_label: "Econometrics", raw_text: "{}" },
       {
-        step_id: "auto_validate",
+        step_id: "specialist",
+        step_label: "Econometrics",
+        raw_text: "{}",
+        calls:
+          mode === "custom"
+            ? [
+                {
+                  provider: "codex",
+                  model_transport: "cli",
+                  model: "gpt-6.3-astra",
+                  input_tokens: 1_100_000,
+                  peak_input_tokens: 108_901,
+                  cached_input_tokens: 900_000,
+                  model_round_trips: 11,
+                },
+                {
+                  provider: "codex",
+                  model_transport: "api",
+                  model: "gpt-6.3-astra",
+                  input_tokens: 300_000,
+                  peak_input_tokens: 298_330,
+                  cached_input_tokens: 100_000,
+                  model_round_trips: 2,
+                },
+              ]
+            : undefined,
+      },
+      {
+        step_id: source,
         step_label: "Validate Feedback",
         phase: "sequential",
         raw_text: "{}",
@@ -81,10 +113,10 @@ function setup(mode: "ranked" | "legacy" | "incomplete" | "paged" = "ranked") {
     ],
     products: {
       schema_version: 2,
-      primary_step_id: "auto_validate",
+      primary_step_id: source,
       findings: {
         schema_version: 2,
-        source_step_id: "auto_validate",
+        source_step_id: source,
         findings,
         paper_review: mode === "legacy" ? undefined : paper_review,
       },
@@ -124,6 +156,26 @@ function setup(mode: "ranked" | "legacy" | "incomplete" | "paged" = "ranked") {
   return userEvent.setup();
 }
 
+it("links the editor’s priorities to the ranked findings of a custom workflow", async () => {
+  const user = setup("custom");
+  const nav = within(
+    await screen.findByRole("navigation", { name: "Revision priorities" }),
+  );
+  expect(nav.getAllByRole("link")).toHaveLength(2);
+  const link = nav.getByRole("link", { name: /Instrument/ });
+  const target = document.getElementById(link.getAttribute("href")!.slice(1));
+  expect(target).toHaveTextContent("Alternative instrument");
+  target!.scrollIntoView = vi.fn();
+  await user.click(link);
+  expect(target).toHaveFocus();
+  await user.click(within(target!).getByRole("button", { name: "Evidence 1" }));
+  expect(
+    await screen.findByRole("complementary", {
+      name: "Evidence for finding 2",
+    }),
+  ).toHaveTextContent("Quotation 1");
+});
+
 it("groups links without renumbering the report and opens the same cited page in Sources", async () => {
   const user = setup();
   const nav = within(
@@ -135,11 +187,8 @@ it("groups links without renumbering the report and opens the same cited page in
   );
   const links = () => nav.getAllByRole("link").map((a) => a.textContent);
   expect(links()).toEqual(["#1Coefficient", "#2Instrument", "#3Uncertainty"]);
-  expect(nav.getByRole("button", { name: "By priority" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await user.click(nav.getByRole("button", { name: "By topic" }));
+  expect(nav.getByRole("radio", { name: "Report order" })).toBeChecked();
+  await user.click(nav.getByRole("radio", { name: "By topic" }));
   expect(links()).toEqual(["#1Coefficient", "#3Uncertainty", "#2Instrument"]);
   const group = nav.getByText("Calibration");
   await user.click(group);
@@ -166,9 +215,8 @@ it("groups links without renumbering the report and opens the same cited page in
 it("shows deferred checks even without an index of reviewer comments", async () => {
   const user = setup("legacy");
   await user.click(await screen.findByRole("tab", { name: "Details" }));
-  const panel = await screen.findByRole("region", {
-    name: "Manual review (1)",
-  });
+  const panel = await screen.findByRole("region", { name: "Checks" });
+  expect(within(panel).getByText("Manual review")).toBeVisible();
   expect(
     within(panel).getByText("Check the denominator on page 7."),
   ).toBeVisible();
@@ -190,18 +238,15 @@ it("keeps the same topic links while navigating between report parts", async () 
   const user = setup("paged");
   const nav = () =>
     within(screen.getByRole("navigation", { name: "Table of contents" }));
-  await user.click(await screen.findByRole("button", { name: "By topic" }));
+  await user.click(await screen.findByRole("radio", { name: "By topic" }));
   const original = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   try {
     await user.click(nav().getByText("Uncertainty"));
     expect(
-      screen.getByRole("combobox", { name: "Report part" }),
-    ).not.toHaveValue("0");
-    expect(nav().getByRole("button", { name: "By topic" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+      selectValue(screen.getByRole("combobox", { name: "Report part" })),
+    ).not.toBe("0");
+    expect(nav().getByRole("radio", { name: "By topic" })).toBeChecked();
     expect(nav().getAllByRole("link")).toHaveLength(3);
     expect(
       screen.getByRole("heading", { name: "Uncertainty in the estimate" }),
@@ -230,4 +275,26 @@ it("respects legacy category numbering and returns focus when evidence closes", 
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+it("shows the largest measured request alongside cumulative input and a route-specific notice", async () => {
+  const user = setup("custom");
+  await user.click(await screen.findByRole("tab", { name: "Details" }));
+  const table = await screen.findByRole("table");
+  expect(
+    within(table).getByRole("columnheader", { name: "Peak input" }),
+  ).toBeVisible();
+  const row = within(table).getByRole("row", { name: /Econometrics/ });
+  expect(within(row).getByText("298k")).toHaveAttribute("title", "298,330");
+  expect(within(row).getByText("400k")).toHaveAttribute("title", "400,000");
+  expect(within(row).getByText("1M")).toHaveAttribute("title", "1,000,000");
+  // Screen readers hear the exact count, not the rounded one.
+  expect(within(row).getByText("1M")).toHaveAttribute("aria-hidden", "true");
+  expect(within(row).getByText("298,330")).toHaveClass("sr-only");
+  expect(within(row).getByText("13")).toBeVisible();
+  expect(within(row).getByText("Long-context API rate")).toBeVisible();
+  expect(within(row).getByText(/gpt-6\.3-astra/)).toBeVisible();
+  // A step that reported nothing shows dashes rather than zeros.
+  const quiet = within(table).getByRole("row", { name: /Validate Feedback/ });
+  expect(within(quiet).getAllByText("—").length).toBeGreaterThan(0);
 });

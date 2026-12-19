@@ -275,7 +275,7 @@ describe("accepting selected changes", () => {
 
   it.each([
     ["Recover moved copy", "recoverCopy", "review"],
-    ["Remove retained copy", "discardCopy", "rejected"],
+    ["Delete retained copy", "discardCopy", "rejected"],
   ])(
     "confirms %s and binds it to the displayed edit revision",
     async (label, action, state) => {
@@ -455,9 +455,10 @@ it("selects the same edit again when it is opened a second time", () => {
       selectedCheckpointRequest={1}
     />,
   );
-  expect(edit()).toHaveValue("edit");
-  fireEvent.change(edit(), { target: { value: "other" } });
-  expect(edit()).toHaveValue("other");
+  expect(edit()).toHaveAttribute("data-value", "edit");
+  fireEvent.click(edit());
+  fireEvent.click(screen.getByRole("option", { name: /Shorten the abstract/ }));
+  expect(edit()).toHaveAttribute("data-value", "other");
   view.rerender(
     <ProjectEdits
       {...props}
@@ -465,7 +466,7 @@ it("selects the same edit again when it is opened a second time", () => {
       selectedCheckpointRequest={2}
     />,
   );
-  expect(edit()).toHaveValue("edit");
+  expect(edit()).toHaveAttribute("data-value", "edit");
 });
 
 describe("bringing an edit up to date after the folder changed", () => {
@@ -573,4 +574,54 @@ describe("bringing an edit up to date after the folder changed", () => {
     );
     expect(offer()).toBeNull();
   });
+});
+
+it("says in plain words what happened to each accepted file", () => {
+  const data = home();
+  const file = (path: string, state: string) => ({
+    path,
+    before: null,
+    after: null,
+    beforeExecutable: false,
+    afterExecutable: false,
+    claim: "",
+    state,
+  });
+  data.applications = [
+    {
+      id: "accepted",
+      workspaceId: "workspace",
+      kind: "application",
+      revision: 1,
+      updatedAt: "now",
+      body: {
+        state: "applied",
+        checkpointId: "edit",
+        rootIdentity: "root",
+        direction: "accept",
+        checksValid: true,
+        files: [file("paper.tex", "applied"), file("notes.md", "pending")],
+        error: null,
+      },
+    },
+  ];
+  render(
+    <ProjectEdits
+      {...({
+        data,
+        workspaceId: "workspace",
+        act: vi.fn(),
+        run: vi.fn(),
+        taskId: "task",
+        reportError: vi.fn(),
+        onConversation: vi.fn(),
+        workspace: null,
+      } as unknown as Parameters<typeof ProjectEdits>[0])}
+    />,
+  );
+  expect(
+    screen.getByText("paper.tex: Copied to your folder"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("notes.md: Not copied")).toBeInTheDocument();
+  expect(screen.queryByText(/: applied$/)).toBeNull();
 });

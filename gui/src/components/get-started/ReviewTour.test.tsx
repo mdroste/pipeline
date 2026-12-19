@@ -18,6 +18,9 @@ import {
 import { placeTutorialCoach } from "./useTutorialSpotlight";
 import { EXAMPLE_ADAPTIVE_REVIEWERS } from "./exampleReviewData";
 import TutorialCoach from "./TutorialCoach";
+import { stageWord } from "../../lib/reviewRuns";
+import { adaptiveAgentCountLabel } from "../../lib/autoReview";
+import { SAMPLE_DESIGN_NAME } from "./reviewTutorialFixture";
 import { REVIEW_TUTORIAL_STEPS, TUTORIAL_STEP } from "./reviewTutorialSteps";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -46,7 +49,6 @@ function TutorialRail({ collapsed = false }: { collapsed?: boolean }) {
     <NavRail
       activePage={surface?.page ?? "home"}
       transientNavigation={!!surface?.page}
-      hasCurrentRun={false}
       dependenciesReady
       dependenciesLoading={false}
       width={216}
@@ -68,23 +70,26 @@ function TutorialHost({ collapsed }: { collapsed: boolean }) {
   );
 }
 /** Home's Review button, which starts the walkthrough's review. */
-const HOME_REVIEW = /^Review Feedback on a document$/;
+const HOME_REVIEW = /^Review a document Structured feedback on a draft$/;
 async function setupToPreview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(
     within(screen.getByTestId("example-review")).getByRole("button", {
       name: HOME_REVIEW,
     }),
   );
-  await screen.findByDisplayValue("Paper Review");
+  await screen.findByRole("combobox", { name: "Review design" });
   await advance(user, "The review design");
   await advance(user, "Additional instructions");
   const note = screen.getByRole("textbox", { name: "Additional instructions" });
   await user.clear(note);
   await user.type(note, "Check the event-study assumptions.");
   await advance(user, "Models");
-  await screen.findAllByText("Example model", { selector: "option" });
-  await advance(user, "Preview before starting");
-  await user.click(screen.getByRole("button", { name: "Preview" }));
+  // The model list has loaded once a model control names the example model.
+  await screen.findAllByText(/^Example model/, {
+    selector: '[role="combobox"] span',
+  });
+  await advance(user, "Check before starting");
+  await user.click(screen.getByRole("button", { name: "Details" }));
 }
 
 it.each([false, true])(
@@ -99,19 +104,36 @@ it.each([false, true])(
       coach().queryByRole("button", { name: /New review$/ }),
     ).not.toBeInTheDocument();
     await setupToPreview(user);
-    const preview = screen.getByRole("region", { name: "Ready to start" });
+    const preview = screen.getByRole("region", { name: "Review details" });
     expect(
       within(preview).getByText("Check the event-study assumptions."),
     ).toBeVisible();
     const models = within(preview).getByRole("region", {
       name: "Models in this review",
     });
+    // The details a real Paper Review shows before it reads the paper.
+    expect(preview).toHaveTextContent(SAMPLE_DESIGN_NAME);
+    expect(preview).not.toHaveTextContent("auto-paper-review");
+    expect(preview).toHaveTextContent(
+      `Pipeline selects ${adaptiveAgentCountLabel(null)} subject and method specialists`,
+    );
+    expect(models).toHaveTextContent("Planning the review");
+    expect(models).toHaveTextContent("Subject and method specialists");
+    expect(models).toHaveTextContent("Validate reviewer feedback");
+    expect(models).toHaveTextContent("Produce final review");
+    expect(preview).not.toHaveTextContent(
+      /adaptive agents|check related comments|rank findings/i,
+    );
     for (const [, label] of EXAMPLE_ADAPTIVE_REVIEWERS)
-      expect(models).toHaveTextContent(label);
+      expect(models).not.toHaveTextContent(label);
     await user.click(
       within(preview).getByRole("button", { name: "Start review" }),
     );
     expect(screen.getByTestId("review-run-content")).toBeVisible();
+    // Preparation has chosen the specialists, so the paper summary shows.
+    expect(screen.getByTestId("review-run-content")).toHaveTextContent(
+      "Labor economics",
+    );
     expect(
       screen.queryByRole("button", { name: /^Cancel .*\(/ }),
     ).not.toBeInTheDocument();
@@ -147,8 +169,9 @@ it.each([false, true])(
     expect(
       screen.getByRole("heading", { name: "What would you like to do?" }),
     ).toBeVisible();
+    // Home lists it as it lists any running review, by its current stage.
     const resume = screen.getByRole("button", {
-      name: /^port-harlan-brt\.pdf Example review Running$/,
+      name: `port-harlan-brt.pdf ${stageWord("dispatching")} Running`,
     });
     expect(resume.closest("[inert]")).toBeNull();
     expect(
@@ -168,20 +191,22 @@ it.each([false, true])(
     await user.click(
       screen.getByRole("button", { name: /^port-harlan-brt\.pdf/ }),
     );
-    await advance(user, "Merging and checking", "Skip ahead");
-    expect(
-      within(
-        screen.getByRole("complementary", { name: "Review steps" }),
-      ).getByText("Validate Feedback"),
-    ).toBeVisible();
-    await advance(user, "The review is finished", "Finish the run");
-    await user.click(screen.getByRole("button", { name: "Open report" }));
-    await screen.findByRole("heading", {
-      name: "Correctness and Internal Consistency",
-    });
-    const report = screen.getByRole("tabpanel");
+    await advance(user, "Checking and ranking", "Skip ahead");
+    const stages = screen.getByRole("complementary", { name: "Review steps" });
+    expect(stages).toHaveTextContent("Independent reviewers");
     for (const [, label] of EXAMPLE_ADAPTIVE_REVIEWERS)
-      expect(report).toHaveTextContent(label);
+      expect(stages).toHaveTextContent(label);
+    expect(stages).toHaveTextContent("Validate reviewer feedback");
+    expect(stages).toHaveTextContent("Produce final review");
+    // As in a real review, the report opens when the run finishes.
+    await advance(user, "The report", "Finish the run");
+    await screen.findByRole("navigation", {
+      name: "Revision priorities",
+    });
+    // Like a real report, it opens with the findings, not a list of reviewers.
+    const report = screen.getByRole("tabpanel");
+    expect(report).not.toHaveTextContent("Review team");
+    expect(report).not.toHaveTextContent(/core reviewers/i);
     await user.click(screen.getByRole("tab", { name: /Findings/ }));
     const issue = await screen.findByRole("button", {
       name: (name) => name.startsWith("The $2.30 return does not follow"),
@@ -203,7 +228,7 @@ it.each([false, true])(
     expect(screen.getByText("Tutorial complete")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: /Findings/ }));
     expect(
-      screen.getByRole("button", { name: "Export all decisions" }),
+      screen.getByRole("button", { name: "Export findings" }),
     ).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Export (example only)" }),
@@ -211,6 +236,57 @@ it.each([false, true])(
     expect(invoke).not.toHaveBeenCalled();
   },
 );
+
+it("walks a wide report from the first finding to the page beside it", async () => {
+  const user = userEvent.setup();
+  // A wide report lists the findings beside the selected one, which is
+  // already shown, and opens a cited page beside the finding.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 1200, 800),
+  );
+  render(<ExampleReview onClose={() => {}} />);
+  await user.click(coach().getByRole("button", { name: "Skip to results" }));
+  await user.click(screen.getByRole("tab", { name: /Findings/ }));
+  expect(
+    coach().getByRole("heading", { name: "Open a finding" }),
+  ).toBeVisible();
+  const detail = await screen.findByRole("region", { name: "Finding 1" });
+  const row = document.querySelector<HTMLElement>(
+    REVIEW_TUTORIAL_STEPS[TUTORIAL_STEP.finding].target,
+  );
+  expect(row).not.toBeNull();
+  // The spotlight isolates the row once the panel has drawn.
+  await waitFor(() => {
+    expect(row!.closest("[inert]")).toBeNull();
+    expect(detail.closest("[inert]")).not.toBeNull();
+  });
+  await user.click(
+    within(row!).getByRole("button", {
+      name: (name) => name.startsWith("The $2.30 return does not follow"),
+    }),
+  );
+  expect(
+    coach().getByRole("heading", { name: "Check the evidence" }),
+  ).toBeVisible();
+  await user.click(
+    within(detail).getByRole("button", { name: "View Page 6 evidence" }),
+  );
+  expect(coach().getByRole("heading", { name: "Sources" })).toBeVisible();
+  const pane = screen.getByRole("complementary", {
+    name: "Source for finding 1",
+  });
+  expect(
+    document.querySelector(REVIEW_TUTORIAL_STEPS[TUTORIAL_STEP.sources].target),
+  ).toBe(pane);
+  // Going back keeps the finding step: the row is still the way forward.
+  await user.click(coach().getByRole("button", { name: "Back" }));
+  await user.click(coach().getByRole("button", { name: "Back" }));
+  await user.click(screen.getByRole("tab", { name: /Findings/ }));
+  expect(
+    coach().getByRole("heading", { name: "Open a finding" }),
+  ).toBeVisible();
+  vi.restoreAllMocks();
+});
 
 it("keeps off-target actions inert, supports Back, and resets the sample on replay", async () => {
   const user = userEvent.setup();
@@ -226,7 +302,7 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
       return new DOMRect();
     });
   render(<ExampleReview onClose={() => {}} />);
-  const other = screen.getByRole("button", { name: /^Projects / });
+  const other = screen.getByRole("button", { name: /^Open a project / });
   expect(other.closest("[inert]")).not.toBeNull();
   await setupToPreview(user);
   await waitFor(() =>
@@ -237,7 +313,7 @@ it("keeps off-target actions inert, supports Back, and resets the sample on repl
   bounds.mockRestore();
   await user.click(coach().getByRole("button", { name: "Back" }));
   expect(
-    screen.queryByRole("region", { name: "Ready to start" }),
+    screen.queryByRole("region", { name: "Review details" }),
   ).not.toBeInTheDocument();
   await user.click(coach().getByRole("button", { name: "Restart" }));
   expect(screen.getByRole("button", { name: HOME_REVIEW })).toBeVisible();
@@ -277,7 +353,12 @@ it("restores the user's mounted page, draft, and focus when the tutorial exits",
   await user.click(opener);
   expect(draft).not.toBeVisible();
   await setupToPreview(user);
-  await user.click(screen.getByRole("button", { name: "Start review" }));
+  await user.click(
+    within(screen.getByRole("region", { name: "Review details" })).getByRole(
+      "button",
+      { name: "Start review" },
+    ),
+  );
   await user.click(screen.getByRole("button", { name: "Home" }));
   await user.keyboard("{Escape}");
   await waitFor(() => expect(opener).toHaveFocus());
@@ -352,7 +433,9 @@ it("keeps the source explanation in the bottom right when its spotlight fills th
     const noop = () => {};
     return (
       <div ref={root}>
-        <div role="tabpanel">Source document</div>
+        <div role="tabpanel" id="report-panel-sources">
+          Source document
+        </div>
         <TutorialCoach
           root={root}
           steps={[REVIEW_TUTORIAL_STEPS[TUTORIAL_STEP.sources]]}

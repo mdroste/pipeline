@@ -122,6 +122,28 @@ fn explicit_input_interpretation_separates_container_from_meaning() {
 }
 
 #[test]
+fn a_latex_folder_with_two_similar_documents_asks_for_the_main_file() {
+    let root = tempfile::tempdir().unwrap();
+    let body = "Results. ".repeat(200);
+    for name in ["draft_a.tex", "draft_b.tex"] {
+        std::fs::write(
+            root.path().join(name),
+            format!("\\documentclass{{article}}\n\\begin{{document}}{body}\\end{{document}}"),
+        )
+        .unwrap();
+    }
+    let config = empty_test_config();
+    let error =
+        validate_primary_input_selection(&config, root.path().to_str(), Some("latex_project"))
+            .unwrap_err();
+    assert!(error.contains("draft_a.tex, draft_b.tex"), "{error}");
+    assert!(error.contains("main .tex file"), "{error}");
+    // Choosing one of the files directly is accepted.
+    let chosen = root.path().join("draft_b.tex");
+    assert!(validate_primary_input_selection(&config, chosen.to_str(), Some("document")).is_ok());
+}
+
+#[test]
 fn named_input_mime_types_cover_every_accepted_document_kind() {
     let root = tempfile::tempdir().unwrap();
     let slot = |mime_types: &[&str]| {

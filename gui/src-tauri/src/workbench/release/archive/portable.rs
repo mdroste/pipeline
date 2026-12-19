@@ -1,8 +1,59 @@
 //! Preflight names before copying anything onto a case-insensitive filesystem.
+//! Names are compared as macOS and Windows volumes compare them: ignoring
+//! letter case and Unicode normalization, so `résumé` written either way, or
+//! `K` and the Kelvin sign, are one name there.
 use super::safe_archive_name;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use std::collections::HashMap;
 use std::fs::File;
+use unicode_normalization::UnicodeNormalization as _;
+
+/// The form of `name` that is the same for every spelling a case-insensitive,
+/// normalization-insensitive volume treats as one name: canonical
+/// decomposition, then case folded through upper and lower case, recomposed.
+fn folded(name: &str) -> String {
+    name.nfd()
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .nfc()
+        .collect()
+}
+
+/// Relative `/`-separated paths as such a volume would hold them. Parent
+/// folders count: `A/x` and `a/y` collide, as do a file `a` and `a/x`.
+#[derive(Default)]
+pub(in crate::workbench) struct FoldedPaths {
+    paths: HashMap<String, (String, bool)>,
+}
+
+impl FoldedPaths {
+    /// Adds `name`, a file or a folder. On a collision, returns the earlier
+    /// path and the prefix of `name` it collides with.
+    pub(in crate::workbench) fn insert(
+        &mut self,
+        name: &str,
+        is_file: bool,
+    ) -> Result<(), (String, String)> {
+        let mut prefix = String::new();
+        let components: Vec<_> = name.split('/').collect();
+        for (index, part) in components.iter().enumerate() {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            let file = is_file && index + 1 == components.len();
+            let key = folded(&prefix);
+            if let Some((old, old_file)) = self.paths.get(&key) {
+                if old != &prefix || *old_file || file {
+                    return Err((old.clone(), prefix));
+                }
+            } else {
+                self.paths.insert(key, (prefix.clone(), file));
+            }
+        }
+        Ok(())
+    }
+}
 
 fn portable_component(name: &str) -> bool {
     let stem = name
@@ -32,8 +83,7 @@ fn portable_component(name: &str) -> bool {
 
 #[derive(Default)]
 pub(in crate::workbench::release) struct PortablePaths {
-    // Include parent folders: A/x and a/y also collide, as do a and a/x.
-    paths: HashMap<String, (String, bool)>,
+    paths: FoldedPaths,
 }
 
 impl PortablePaths {
@@ -52,26 +102,11 @@ impl PortablePaths {
             )));
         }
         if !name.split('/').all(portable_component) {
-            return Err(WorkbenchError::invalid(format!("The filename {name:?} cannot be restored on Windows and macOS. Rename the source file before creating a portable backup.")));
+            return Err(WorkbenchError::invalid(format!("The filename {name:?} cannot be restored on Windows. Rename the source file before creating a portable backup.")));
         }
-        let mut prefix = String::new();
-        let components: Vec<_> = name.split('/').collect();
-        for (index, part) in components.iter().enumerate() {
-            if !prefix.is_empty() {
-                prefix.push('/');
-            }
-            prefix.push_str(part);
-            let file = is_file && index + 1 == components.len();
-            let key = prefix.to_uppercase();
-            if let Some((old, old_file)) = self.paths.get(&key) {
-                if old != &prefix || *old_file || file {
-                    return Err(WorkbenchError::invalid(format!("Archive contains duplicate or conflicting paths {old:?} and {prefix:?}. Rename the source files or folders so their names also differ without letter case.")));
-                }
-            } else {
-                self.paths.insert(key, (prefix.clone(), file));
-            }
-        }
-        Ok(())
+        self.paths.insert(name, is_file).map_err(|(old, prefix)| {
+            WorkbenchError::invalid(format!("Archive contains duplicate or conflicting paths {old:?} and {prefix:?}. Rename the source files or folders so their names differ by more than letter case or the way accented letters are stored."))
+        })
     }
 }
 
@@ -138,5 +173,24 @@ mod tests {
         let mut paths = PortablePaths::default();
         paths.insert("a/x").unwrap();
         paths.insert("a/y").unwrap();
+    }
+
+    #[test]
+    fn names_a_mac_treats_as_one_are_refused_whatever_their_encoding() {
+        for pair in [
+            // Composed and decomposed accents.
+            ["notes/r\u{e9}sum\u{e9}.md", "notes/re\u{301}sume\u{301}.md"],
+            ["r\u{e9}sum\u{e9}/a.md", "RE\u{301}SUME\u{301}/b.md"],
+            // The Kelvin sign folds to k, though it has no other upper case.
+            ["data/\u{212a}elvin.csv", "data/kelvin.csv"],
+        ] {
+            let mut paths = PortablePaths::default();
+            paths.insert(pair[0]).unwrap();
+            let error = paths.insert(pair[1]).unwrap_err();
+            assert!(error.message.contains("letter case"), "{pair:?}");
+        }
+        let mut paths = PortablePaths::default();
+        paths.insert("notes/r\u{e9}sum\u{e9}.md").unwrap();
+        paths.insert("notes/resume.md").unwrap();
     }
 }

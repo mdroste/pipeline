@@ -285,3 +285,113 @@ fn ambiguous_output_suffixes_name_neither_table() {
     assert!(map.scripts[0].writes.is_empty());
     assert_eq!(table.state.state, "not_in_code");
 }
+
+/// A paper with one figure per path, each labelled by its file's stem.
+fn figures_paper(paths: &[&str]) -> String {
+    let mut paper =
+        String::from("\\documentclass{article}\\usepackage{graphicx}\\begin{document}\n");
+    for path in paths {
+        let stem = path.rsplit('/').next().unwrap().split('.').next().unwrap();
+        paper.push_str(&format!(
+            "\\begin{{figure}}\\includegraphics{{{path}}}\\caption{{A figure}}\\label{{fig:{stem}}}\\end{{figure}}\n"
+        ));
+    }
+    paper + "\\end{document}"
+}
+
+#[test]
+fn a_looped_name_with_no_literal_part_claims_no_file() {
+    let paper = figures_paper(&["figures/wage.pdf", "figures/diagram.pdf"]);
+    let inputs = memory(&[
+        ("main.tex", paper.as_str()),
+        ("figures/wage.pdf", "%PDF"),
+        ("figures/diagram.pdf", "%PDF"),
+        ("data/panel.dta", "x"),
+        ("code/old.do", "display 1"),
+        (
+            "figures.do",
+            "foreach v in wage hours {\n    graph export \"figures/`v'.pdf\", replace\n}\nuse \"data/`f'.dta\", clear\ndo \"code/`step'.do\"\n",
+        ),
+    ]);
+    let (map, _) = read_with(
+        &inputs,
+        &times(&[
+            ("figures/diagram.pdf", 10),
+            ("figures/wage.pdf", 10),
+            ("data/panel.dta", 20),
+            ("code/old.do", 20),
+            // The loop changed after both figures were made.
+            ("figures.do", 30),
+        ]),
+    );
+    let diagram = exhibit(&map, "fig:diagram");
+    assert!(diagram.files[0].producers.is_empty());
+    assert_eq!(diagram.state.state, "not_in_code");
+    let script = map
+        .scripts
+        .iter()
+        .find(|script| script.path == "figures.do")
+        .unwrap();
+    assert!(script.writes.is_empty());
+    assert!(script.reads.is_empty());
+    assert!(script.calls.is_empty());
+}
+
+#[test]
+fn a_looped_name_stays_in_its_own_folder() {
+    let paper = figures_paper(&["final/figs/fig_1.pdf"]);
+    let inputs = memory(&[
+        ("main.tex", paper.as_str()),
+        ("final/figs/fig_1.pdf", "%PDF"),
+        ("pilot/figs/fig_1.pdf", "%PDF"),
+        ("final/data/raw_a.dta", "x"),
+        ("pilot/data/raw_a.dta", "x"),
+        (
+            "final/code/figures.do",
+            "use \"../data/raw_`s'.dta\", clear\ngraph export \"../figs/fig_`i'.pdf\", replace\n",
+        ),
+        (
+            "pilot/code/figures.do",
+            "graph export \"../figs/fig_`i'.pdf\", replace\n",
+        ),
+        (
+            "everywhere.do",
+            "graph export \"figs/fig_`i'.pdf\", replace\n",
+        ),
+    ]);
+    let (map, _) = read_with(
+        &inputs,
+        &times(&[
+            ("final/code/figures.do", 10),
+            ("final/figs/fig_1.pdf", 20),
+            ("pilot/code/figures.do", 30),
+        ]),
+    );
+    let figure = exhibit(&map, "fig:fig_1");
+    let producers: Vec<&str> = figure.files[0]
+        .producers
+        .iter()
+        .map(|producer| producer.script.as_str())
+        .collect();
+    // `figs/` ends two folders, so the script that names only it means neither.
+    assert_eq!(producers, ["final/code/figures.do"]);
+    assert_eq!(figure.files[0].producers[0].matched, "pattern");
+    // A pattern cannot say which run wrote the file.
+    assert_eq!(figure.state.state, "unknown");
+    assert_eq!(
+        read_by(&map, "final/code/figures.do"),
+        ["final/data/raw_a.dta"]
+    );
+    let writes = |path: &str| -> Vec<String> {
+        map.scripts
+            .iter()
+            .find(|script| script.path == path)
+            .unwrap()
+            .writes
+            .iter()
+            .map(|link| link.path.clone())
+            .collect()
+    };
+    assert_eq!(writes("pilot/code/figures.do"), ["pilot/figs/fig_1.pdf"]);
+    assert!(writes("everywhere.do").is_empty());
+}

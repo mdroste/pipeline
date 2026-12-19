@@ -3,45 +3,57 @@ import {
   useDropboxSyncBackground,
 } from "../../hooks/useDropboxSync";
 import { router } from "../../lib/router";
+import Banner from "../../ui/Banner";
+import Button from "../../ui/Button";
+import { BANNER_PRIORITY, useBannerTurn } from "../app/bannerSlot";
 
+/** The app-wide banner for Dropbox sync problems and incoming changes. */
 export default function DropboxSyncNotice() {
   const { status, error, incoming } = useDropboxSyncBackground();
-  if (!status?.config?.enabled) return null;
+  const synced = status?.config?.enabled ? status : null;
+  // Routine catching up (`status.progress`) is not a problem; only errors,
+  // conflicts and records that couldn't sync raise this notice.
   const needsAttention =
-    !!error || status.conflictCount > 0 || status.pending.length > 0;
-  if (!needsAttention && !incoming) return null;
-  return (
-    <div
-      role="status"
-      className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-4 py-2 text-xs"
-    >
-      <span className="min-w-0 flex-1">
-        {needsAttention
-          ? `Dropbox sync needs attention${status.conflictCount ? ` · ${status.conflictCount} conflict${status.conflictCount === 1 ? "" : "s"}` : ""}. Local work is kept.`
-          : "Changes received from another computer. Reopen the project to load its latest state."}
-      </span>
-      <button
-        type="button"
-        className="shrink-0 underline"
-        onClick={() =>
-          void router.navigate({
-            page: "settings",
-            section: "storage",
-            targetId: "dropbox-sync",
-          })
+    !!synced &&
+    (!!error || synced.conflictCount > 0 || synced.pending.length > 0);
+  const shown = useBannerTurn(
+    "dropbox-sync",
+    needsAttention
+      ? {
+          priority: BANNER_PRIORITY.syncProblem,
+          label: "Dropbox sync needs attention",
         }
-      >
-        Review sync
-      </button>
-      {!needsAttention && (
-        <button
-          type="button"
-          aria-label="Dismiss incoming sync notice"
-          onClick={dismissIncomingSyncNotice}
+      : synced && incoming
+        ? {
+            priority: BANNER_PRIORITY.syncIncoming,
+            label: "Changes received from another computer",
+          }
+        : null,
+  );
+  if (!synced || !shown) return null;
+  return (
+    <Banner
+      tone={needsAttention ? "warning" : "neutral"}
+      onDismiss={needsAttention ? undefined : dismissIncomingSyncNotice}
+      dismissLabel="Dismiss incoming sync notice"
+      actions={
+        <Button
+          size="sm"
+          onClick={() =>
+            void router.navigate({
+              page: "settings",
+              section: "storage",
+              targetId: "dropbox-sync",
+            })
+          }
         >
-          Dismiss
-        </button>
-      )}
-    </div>
+          Review sync
+        </Button>
+      }
+    >
+      {needsAttention
+        ? `Dropbox sync needs attention${synced.conflictCount ? ` · ${synced.conflictCount} conflict${synced.conflictCount === 1 ? "" : "s"}` : ""}. Local work is kept.`
+        : "Changes received from another computer. Reopen the project to load its latest state."}
+    </Banner>
   );
 }

@@ -1,18 +1,19 @@
 // The review's progress as display rows: the planned schedule matched to the
 // stages the executor has reported, with preparation folded into one row and
 // rows numbered like the Workflow overview. Shared by the step navigator and
-// the Now view of the in-progress review page.
+// the Now view of the in-progress review page. Stage names come from
+// stageLabels; the executor's scheduling labels are never displayed.
 
 import { isCancellationMessage } from "./runViews";
+import { reviewStepLabel } from "./autoReview";
 import type {
   PipelineState,
   PassStatus,
   RuntimeStage,
-  RuntimeStageKind,
   ReviewRoutingSummary,
 } from "./reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "./pipelineHelpers";
-import { preparationTitle } from "./workflowOverview";
+import { STAGE_LABELS, stageLabel } from "./stageLabels";
 
 /** Human elapsed time from a millisecond span: 5 → "5s", 125 → "2m 5s". */
 export function fmtElapsed(ms: number): string {
@@ -22,14 +23,16 @@ export function fmtElapsed(ms: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-const BASE_STAGES = [
-  { key: "extracting", label: "Creating document bundle" },
-  { key: "orienting", label: "Identifying content" },
-  { key: "dispatching", label: "Reviewers working together" },
-  { key: "merging", label: "Merge cross-agent reports" },
-  { key: "synthesizing", label: "Next step" },
-  { key: "done", label: "Complete" },
-];
+const BASE_STAGES = (
+  [
+    "extracting",
+    "orienting",
+    "dispatching",
+    "merging",
+    "synthesizing",
+    "done",
+  ] as const
+).map((key) => ({ key, label: STAGE_LABELS[key] }));
 
 function titleize(key: string): string {
   return key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
@@ -40,6 +43,11 @@ function passStepId(key: string): string {
   return key.split("/")[0];
 }
 
+/** A merge pass, named for the step whose reviewers' comments it combines. */
+function combinedLabel(stepLabel: string): string {
+  return `Combined comments: ${stepLabel}`;
+}
+
 function formatPassName(
   key: string,
   stepLabels = new Map<string, string>(),
@@ -48,7 +56,7 @@ function formatPassName(
   if (key.startsWith("merge/")) {
     const base = key.slice(6);
     const stepId = base.split("/")[0];
-    return `Merge: ${stepLabels.get(stepId) || titleize(base)}`;
+    return combinedLabel(stepLabels.get(stepId) || titleize(base));
   }
   // Handle "stepId/agentName" keys
   const slash = key.indexOf("/");
@@ -69,6 +77,30 @@ function stageIndex(kind: string, stages: typeof BASE_STAGES): number {
 export type DisplayStatus =
   "done" | "active" | "pending" | "failed" | "skipped";
 
+/** A row's state in the shared workStatus vocabulary. A failed row the
+ *  researcher stopped reads Stopped, not Failed. */
+export function displayStatusState(
+  status: DisplayStatus,
+  cancelled?: boolean,
+): string {
+  if (status === "failed") return cancelled ? "cancelled" : "failed";
+  if (status === "active") return "running";
+  if (status === "pending") return "notStarted";
+  return status;
+}
+
+/** A pass as a row shows it. "stopped" is a pass the researcher's stop cut
+ *  off, or one it kept from starting: neutral, never an error. */
+export type DisplayPassStatus = PassStatus | "stopped";
+
+/** A single pass's state in the shared workStatus vocabulary. */
+export function passStatusState(status: DisplayPassStatus): string {
+  if (status === "error") return "failed";
+  if (status === "pending") return "notStarted";
+  if (status === "stopped") return "cancelled";
+  return status;
+}
+
 export interface DisplayStage {
   id: string;
   /** The executor's id for this stage once it started; log lines carry it. */
@@ -87,7 +119,7 @@ export interface DisplayStage {
 export interface DisplaySubitem {
   key: string;
   label: string;
-  status: PassStatus;
+  status: DisplayPassStatus;
   /** Set for a pass the executor announced; its key in `passTimes`. */
   passKey?: string;
   /** Set for a preparation row: the runtime stage it stands for. */
@@ -95,40 +127,23 @@ export interface DisplaySubitem {
 }
 
 function historyPlan(history: RuntimeStage[]): ExecutionPlanStage[] {
-  const counts: Partial<Record<RuntimeStageKind, number>> = {};
-  const stages: ExecutionPlanStage[] = history.map((entry) => {
-    const occurrence = (counts[entry.kind] ?? 0) + 1;
-    counts[entry.kind] = occurrence;
-    const fallbackLabel =
-      entry.kind === "extracting"
-        ? "Creating document bundle"
-        : entry.kind === "orienting"
-          ? "Identifying content"
-          : entry.kind === "dispatching"
-            ? "Parallel agent wave"
-            : entry.kind === "merging"
-              ? `Merge parallel wave ${occurrence}`
-              : entry.kind === "synthesizing"
-                ? "Sequential agent wave"
-                : "Complete";
-    return {
-      id: entry.id,
-      kind: entry.kind,
-      label: entry.label || fallbackLabel,
-      stepIds: entry.stepIds,
-      stepLabels: entry.stepLabels,
-    };
-  });
+  const stages: ExecutionPlanStage[] = history.map((entry) => ({
+    id: entry.id,
+    kind: entry.kind,
+    // The executor's label; stageLabel decides what is shown.
+    label: entry.label,
+    stepIds: entry.stepIds,
+    stepLabels: entry.stepLabels,
+  }));
   if (!stages.some((stage) => stage.kind === "done")) {
-    stages.push({ id: "done", kind: "done", label: "Complete", stepIds: [] });
+    stages.push({
+      id: "done",
+      kind: "done",
+      label: STAGE_LABELS.done,
+      stepIds: [],
+    });
   }
   return stages;
-}
-
-function waveLabel(kind: string, fallback: string): string {
-  if (kind === "dispatching") return "Reviewers working together";
-  if (kind === "synthesizing") return "Next step";
-  return fallback;
 }
 
 function statusForPlannedSubitem(status: DisplayStatus): PassStatus {
@@ -138,9 +153,10 @@ function statusForPlannedSubitem(status: DisplayStatus): PassStatus {
   return "pending";
 }
 
-function statusForProcessingSubitem(status: DisplayStatus): PassStatus {
-  if (status === "active") return "running";
-  return statusForPlannedSubitem(status);
+function statusForProcessingSubitem(stage: DisplayStage): DisplayPassStatus {
+  if (stage.cancelled) return "stopped";
+  if (stage.status === "active") return "running";
+  return statusForPlannedSubitem(stage.status);
 }
 
 function routedAdaptiveSpecialists(routing: ReviewRoutingSummary): Array<{
@@ -184,32 +200,20 @@ function routedAdaptiveSpecialists(routing: ReviewRoutingSummary): Array<{
   );
 }
 
-function processingLabel(stage: DisplayStage): string {
-  if (stage.kind === "orienting") return stage.label || "Identifying content";
-  if (/source.?tree|inventory/i.test(stage.label))
-    return "Creating source-tree inventory";
-  if (/workflow context|prepare run/i.test(stage.label))
-    return "Preparing review context";
-  return "Creating document bundle";
-}
-
 /** One row covering several stages reads "cancelled" only if no real failure is among them. */
 function allCancelled(stages: DisplayStage[]): boolean {
   const failed = stages.filter((stage) => stage.status === "failed");
   return failed.length > 0 && failed.every((stage) => stage.cancelled);
 }
 
-/** Title of the combined extract + orient row; follows the input it prepares. */
+/** Title of the combined extract + orient row: the stage under way (or the
+ *  one that failed), so the row agrees with the sidebar and the Now view. */
 function preparationStageTitle(stages: DisplayStage[]): string {
-  const extract = stages.find((stage) => stage.kind === "extracting");
-  const work = extract ? processingLabel(extract) : "";
-  return preparationTitle(
-    work === "Creating source-tree inventory"
-      ? "source_tree"
-      : work === "Preparing review context"
-        ? "context"
-        : "document",
-  );
+  const current =
+    stages.find((stage) => stage.status === "failed") ??
+    stages.find((stage) => stage.status === "active") ??
+    stages[0];
+  return current.label;
 }
 
 function combinedProcessingStatus(stages: DisplayStage[]): DisplayStatus {
@@ -282,29 +286,20 @@ export function buildProgressStages({
     : stageHistory.length
       ? historyPlan(stageHistory)
       : legacyPlan;
-  const isAdaptiveReview =
-    Boolean(reviewRouting) ||
-    effectivePlan.some(
-      (stage) =>
-        stage.stepIds.includes("auto_synthesis") ||
-        (stage.kind === "orienting" && /review plan/i.test(stage.label)),
-    );
-  const adaptiveWaveIndex = isAdaptiveReview
-    ? effectivePlan.findIndex((stage) => stage.kind === "dispatching")
-    : -1;
+  const adaptiveWaveIndex = effectivePlan.findIndex(
+    (stage) => stage.kind === "dispatching",
+  );
 
   // Runtime stage IDs are emitted by the backend from the same scheduler that
   // produced the plan. Match on those IDs first so a guarded/skipped stage
   // cannot shift a later same-kind wave onto the wrong row.
   const runtimeByPlanIndex = new Map<number, RuntimeStage>();
   let legacySearchFrom = 0;
-  let usedLegacyMatching = false;
   for (const runtime of stageHistory) {
     let index = effectivePlan.findIndex(
       (candidate) => candidate.id === runtime.id,
     );
     if (index === -1) {
-      usedLegacyMatching = true;
       index = effectivePlan.findIndex(
         (candidate, candidateIndex) =>
           candidateIndex >= legacySearchFrom && candidate.kind === runtime.kind,
@@ -351,9 +346,10 @@ export function buildProgressStages({
           : runtime.status === "failed"
             ? "failed"
             : "done";
-    } else if (usedLegacyMatching && index < furthestRuntimeIndex) {
-      // No event means a planned stage was skipped (for example a guarded
-      // step); a later event proves the executor advanced beyond it.
+    } else if (index < furthestRuntimeIndex) {
+      // No event means a planned stage did not run here: a guarded step, or
+      // preparation and reviewers a re-run reused from the earlier run. A
+      // later event proves the review advanced beyond it.
       status = "done";
     } else if (index === fallbackIndex) {
       status = isError ? "failed" : "active";
@@ -376,9 +372,15 @@ export function buildProgressStages({
     const stepLabels = new Map(
       stepIds.map((stepId, stepIndex) => [
         stepId,
-        stepLabelValues[stepIndex] || titleize(stepId),
+        reviewStepLabel(stepId, stepLabelValues[stepIndex] || titleize(stepId)),
       ]),
     );
+    // The stage the stop arrived in: what was running or still waiting in
+    // it was stopped, not failed. A reviewer that had already failed stays
+    // failed.
+    const stoppedHere = isCancelled && status === "failed";
+    const plannedStatus = (): DisplayPassStatus =>
+      stoppedHere ? "stopped" : statusForPlannedSubitem(status);
     const coveredStepIds = new Set<string>();
     const subitems: DisplaySubitem[] = Object.entries(currentPasses).map(
       ([name, passStatus]) => {
@@ -386,7 +388,11 @@ export function buildProgressStages({
         return {
           key: name,
           label: formatPassName(name, stepLabels),
-          status: passStatus,
+          status:
+            stoppedHere &&
+            (passStatus === "running" || passStatus === "pending")
+              ? "stopped"
+              : passStatus,
           passKey: name,
         };
       },
@@ -396,42 +402,32 @@ export function buildProgressStages({
       const label = stepLabels.get(stepId) || titleize(stepId);
       subitems.push({
         key: `planned/${stepId}`,
-        label: stage.kind === "merging" ? `Merge: ${label}` : label,
-        status: statusForPlannedSubitem(status),
+        label: stage.kind === "merging" ? combinedLabel(label) : label,
+        status: plannedStatus(),
       });
     }
-    if (index === adaptiveWaveIndex) {
+    if (index === adaptiveWaveIndex && reviewRouting) {
       const plannedStepIds = new Set(stage.stepIds);
-      const routedSpecialists = reviewRouting
-        ? routedAdaptiveSpecialists(reviewRouting)
-        : [];
+      const routedSpecialists = routedAdaptiveSpecialists(reviewRouting);
       const routedIds = new Set(routedSpecialists.map(({ id }) => id));
       const runtimeHasAdaptiveSpecialists =
         runtime?.stepIds.some(
           (stepId) => routedIds.has(stepId) || !plannedStepIds.has(stepId),
         ) ?? false;
       if (!runtimeHasAdaptiveSpecialists) {
-        if (reviewRouting) {
-          for (const specialist of routedSpecialists) {
-            subitems.push({
-              key: `adaptive/${specialist.id}`,
-              label: specialist.label,
-              status: statusForPlannedSubitem(status),
-            });
-          }
-        } else {
+        for (const specialist of routedSpecialists) {
           subitems.push({
-            key: "adaptive/pending",
-            label: "Adaptive agents",
-            status: statusForPlannedSubitem(status),
+            key: `adaptive/${specialist.id}`,
+            label: specialist.label,
+            status: plannedStatus(),
           });
         }
       }
     }
-    const label =
-      stage.kind === "synthesizing" && stepIds.length === 1
-        ? (stepLabels.get(stepIds[0]) ?? waveLabel(stage.kind, stage.label))
-        : waveLabel(stage.kind, stage.label);
+    const label = stageLabel(stage.kind, {
+      stepLabels: stepIds.map((stepId) => stepLabels.get(stepId) ?? ""),
+      executorLabel: stage.label,
+    });
     return {
       id: stage.id,
       runtimeId: runtime?.id,
@@ -445,7 +441,7 @@ export function buildProgressStages({
           : status,
       // Only the stage running when the stop arrived was cancelled. An earlier
       // reviewer's failure stays a failure.
-      cancelled: isCancelled && status === "failed",
+      cancelled: stoppedHere,
       subitems,
     };
   });
@@ -469,14 +465,26 @@ export function buildProgressStages({
       cancelled: allCancelled(processingStages),
       subitems: processingStages.map((stage) => ({
         key: stage.id,
-        label: processingLabel(stage),
-        status: statusForProcessingSubitem(stage.status),
+        label: stage.label,
+        status: statusForProcessingSubitem(stage),
         stageId: stage.runtimeId ?? stage.id,
       })),
     };
     stages = plannedStages.filter(
       (stage) => stage.kind !== "extracting" && stage.kind !== "orienting",
     );
+    // Routing can arrive before preparation finishes. Reveal the whole roster
+    // together, including any per-reviewer merges. Keep started work inspectable
+    // even if a reconnected run only has partial history.
+    if (
+      processingStage.status !== "done" &&
+      stages.every((stage) => stage.status === "pending")
+    ) {
+      for (const stage of stages) {
+        if (stage.kind === "dispatching" || stage.kind === "merging")
+          stage.subitems = [];
+      }
+    }
     stages.splice(processingIndex, 0, processingStage);
   }
   let stageNumber = 0;
@@ -494,7 +502,7 @@ export function buildProgressStages({
   const activeStage = stages.find((stage) => stage.status === "active");
   const announcement = [
     ...failedStages.map(
-      (stage) => `${stage.label} ${stage.cancelled ? "cancelled" : "failed"}.`,
+      (stage) => `${stage.label} ${stage.cancelled ? "stopped" : "failed"}.`,
     ),
     state.kind === "done" && "Review complete.",
     state.kind !== "done" &&

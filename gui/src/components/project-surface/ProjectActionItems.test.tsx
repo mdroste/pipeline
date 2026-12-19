@@ -6,7 +6,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import ProjectActionItems from "./ProjectActionItems";
+import { chooseOption } from "../../test/selectHelpers";
+import { requestComposer } from "./composerRequest";
 import type { SurfaceApi } from "./shared";
 import type { ProjectRecord, ResearchTask } from "../../lib/projectClient";
 const mocks = vi.hoisted(() => ({ taskPage: vi.fn() }));
@@ -67,9 +70,10 @@ it("preserves a new item draft and persists the completed filter", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "New action item" }), {
     target: { value: "My unsaved item" },
   });
-  fireEvent.change(
+  await chooseOption(
+    userEvent.setup(),
     screen.getByRole("combobox", { name: "Action items filter" }),
-    { target: { value: "completed" } },
+    "Completed",
   );
   await waitFor(() =>
     expect(mocks.taskPage).toHaveBeenLastCalledWith("A", null, "", "completed"),
@@ -99,5 +103,14 @@ it("discards stale query responses and offers retry", async () => {
   await act(async () => resolve({ records: [older], nextCursor: null }));
   expect(screen.queryByText("Older open action")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await screen.findByText("No matching action items.");
+  await screen.findByText("No matches.");
+});
+
+it("opens the new action item form when Overview's Add asks for it", async () => {
+  mocks.taskPage.mockResolvedValue({ records: [], nextCursor: null });
+  requestComposer("A", "action-item");
+  render(<ProjectActionItems {...props()} />);
+  const field = screen.getByRole("textbox", { name: "New action item" });
+  expect(field).toBeVisible();
+  await waitFor(() => expect(field).toHaveFocus());
 });

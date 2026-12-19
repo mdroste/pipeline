@@ -15,7 +15,7 @@ async function openMenu() {
 }
 
 function item(name: string) {
-  return screen.getByRole("button", { name: new RegExp(`^${name}`) });
+  return screen.getByRole("button", { name });
 }
 
 describe("report format exports", () => {
@@ -32,7 +32,7 @@ describe("report format exports", () => {
     expect(reviewedFileKind(undefined)).toBeNull();
   });
 
-  it("offers plain-language formats and enables only the matching original", async () => {
+  it("offers only the manuscript copy that matches the reviewed file", async () => {
     render(
       <ExportControls
         runId="run-1"
@@ -41,19 +41,18 @@ describe("report format exports", () => {
       />,
     );
     await openMenu();
-    expect(item("Export as HTML")).toBeEnabled();
-    expect(item("Export as Word")).toBeEnabled();
-    expect(item("Word with comments on the original")).toBeEnabled();
-    expect(item("PDF with highlights")).toBeDisabled();
-    expect(item("PDF with highlights")).toHaveTextContent(
-      "Available when the reviewed file is a PDF.",
-    );
+    expect(item("HTML…")).toBeEnabled();
+    expect(item("Word…")).toBeEnabled();
+    expect(item("Word with comments…")).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: /PDF with highlights/ }),
+    ).toBeNull();
     expect(
       screen.getByText(/quotations from the manuscript and model-written/),
     ).toBeVisible();
   });
 
-  it("disables both originals for LaTeX or folder inputs", async () => {
+  it("offers no manuscript copy for LaTeX or folder inputs", async () => {
     render(
       <ExportControls
         runId="run-1"
@@ -62,15 +61,17 @@ describe("report format exports", () => {
       />,
     );
     await openMenu();
-    expect(item("Word with comments on the original")).toBeDisabled();
-    expect(item("PDF with highlights")).toBeDisabled();
-    expect(item("Export as Word")).toBeEnabled();
+    expect(
+      screen.queryByRole("region", { name: "On your manuscript" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /with comments/ })).toBeNull();
+    expect(item("Word…")).toBeEnabled();
   });
 
   it("is offered only for saved runs", async () => {
     render(<ExportControls markdown="# report" inputPath="/p/a.pdf" />);
     await openMenu();
-    expect(screen.queryByRole("button", { name: /Export as HTML/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /HTML…/ })).toBeNull();
   });
 
   it("saves HTML through the backend dialog without passing a path", async () => {
@@ -82,11 +83,15 @@ describe("report format exports", () => {
     });
     render(<ExportControls runId="run-1" markdown="# report" />);
     await openMenu();
-    await userEvent.setup().click(item("Export as HTML"));
+    await userEvent.setup().click(item("HTML…"));
     expect(invoke).toHaveBeenCalledWith("save_report_html", {
       runId: "run-1",
     });
-    expect(notify).toHaveBeenCalledWith("Saved draft review.html.", "success");
+    expect(await screen.findByText("Saved draft review.html")).toBeVisible();
+    expect(
+      screen.getByText("/Users/me/Desktop/draft review.html"),
+    ).toBeVisible();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("reports how many findings were placed on the original", async () => {
@@ -104,14 +109,17 @@ describe("report format exports", () => {
       />,
     );
     await openMenu();
-    await userEvent.setup().click(item("PDF with highlights"));
+    await userEvent.setup().click(item("PDF with highlights…"));
     expect(invoke).toHaveBeenCalledWith("save_report_annotated_pdf", {
       runId: "run-1",
     });
-    expect(notify).toHaveBeenCalledWith(
-      "Saved paper with review highlights.pdf. 3 of 5 findings highlighted; 2 added as page notes.",
-      "success",
-    );
+    expect(
+      await screen.findByText("Saved paper with review highlights.pdf"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("3 of 5 findings highlighted; 2 added as page notes."),
+    ).toBeVisible();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("stays quiet when the save dialog is cancelled and explains failures", async () => {
@@ -124,7 +132,7 @@ describe("report format exports", () => {
       />,
     );
     await openMenu();
-    await userEvent.setup().click(item("Word with comments on the original"));
+    await userEvent.setup().click(item("Word with comments…"));
     expect(invoke).toHaveBeenCalledWith("save_report_docx_comments", {
       runId: "run-1",
     });
@@ -134,9 +142,9 @@ describe("report format exports", () => {
       new Error("The Word (.docx) file has changed since this Review ran"),
     );
     await openMenu();
-    await userEvent.setup().click(item("Export as Word"));
+    await userEvent.setup().click(item("Word…"));
     expect(notify).toHaveBeenCalledWith(
-      "Export failed: The Word (.docx) file has changed since this Review ran",
+      "Couldn't export: The Word (.docx) file has changed since this Review ran",
     );
   });
 });

@@ -7,12 +7,25 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import ReportIssueLink from "./ReportIssueLink";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
+import { dialogCopy, warnGenericDialog } from "./dialogCopy";
 
 interface ConfirmOptions {
+  /**
+   * A specific question, such as "Discard unsaved changes?". Always pass
+   * one; without it the message's own question, or a generic one, is used.
+   */
   title?: string;
+  /**
+   * The action the button takes, such as "Discard changes" or "Import".
+   * Always pass one; never "OK" or "Continue" for a destructive action.
+   */
   confirmLabel?: string;
   /** Label for the dismiss button when "Cancel" would be ambiguous. */
   cancelLabel?: string;
+  /**
+   * Red confirm button, only for an action that loses work or data. Cancel
+   * keeps the initial focus either way.
+   */
   destructive?: boolean;
   /** A report to read, not a choice: only the confirm button is offered. */
   acknowledgeOnly?: boolean;
@@ -53,6 +66,7 @@ export function confirmDialog(
   options: ConfirmOptions = {},
 ): Promise<boolean> {
   if (!dialogHandler) return Promise.resolve(false);
+  warnGenericDialog({ ...options, kind: "confirm", message });
   return new Promise((resolve) =>
     dialogHandler?.({
       ...options,
@@ -73,6 +87,7 @@ export function promptDialog(
   options: PromptOptions = {},
 ): Promise<string | null> {
   if (!dialogHandler) return Promise.resolve(null);
+  warnGenericDialog({ ...options, kind: "prompt", message });
   return new Promise((resolve) =>
     dialogHandler?.({
       ...options,
@@ -111,6 +126,7 @@ export default function DialogService({
   const inputRef = useRef<HTMLInputElement>(null);
   const priorFocus = useRef<HTMLElement | null>(null);
   const request = queue[0] ?? null;
+  const copy = request ? dialogCopy(request) : null;
   const dismissToast = useCallback(
     (id: number) => dispatch({ type: "dismiss", id }),
     [],
@@ -166,14 +182,16 @@ export default function DialogService({
       <dialog
         ref={dialogRef}
         aria-labelledby="pipeline-confirm-title"
-        aria-describedby="pipeline-confirm-description"
+        aria-describedby={
+          copy?.message ? "pipeline-confirm-description" : undefined
+        }
         onCancel={(event) => {
           event.preventDefault();
           finish(false);
         }}
         className="ui-overlay-frame m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] overflow-auto p-0"
       >
-        {request && (
+        {request && copy && (
           <form
             key={request.id}
             method="dialog"
@@ -187,17 +205,16 @@ export default function DialogService({
               id="pipeline-confirm-title"
               className="break-words text-ui-title font-semibold"
             >
-              {request.title ||
-                (request.kind === "prompt"
-                  ? "Enter a value"
-                  : "Please confirm")}
+              {copy.title}
             </h2>
-            <p
-              id="pipeline-confirm-description"
-              className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-gray-600 dark:text-gray-300"
-            >
-              {request.message}
-            </p>
+            {copy.message && (
+              <p
+                id="pipeline-confirm-description"
+                className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-muted"
+              >
+                {copy.message}
+              </p>
+            )}
             {request.kind === "prompt" && (
               <label className="mt-4 block text-sm font-medium">
                 {request.label && <span>{request.label}</span>}
@@ -231,21 +248,36 @@ export default function DialogService({
                 }
                 className={`ui-button ${request.destructive ? "ui-button--danger" : "ui-button--primary"}`}
               >
-                {request.confirmLabel ||
-                  (request.kind === "prompt" ? "OK" : "Continue")}
+                {copy.confirmLabel}
               </button>
             </div>
           </form>
         )}
       </dialog>
-      <div className="pointer-events-none fixed right-4 top-10 z-[100] flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2">
-        {toasts.map((toast) => (
-          <ToastCard
-            key={toast.id}
-            toast={toast}
-            onDismiss={dismissToast}
-            onExpire={hideToast}
-          />
+      {/* Two live regions that are always in the page, so a toast added to
+          one is read even though its card and text mount together: errors
+          interrupt, everything else waits its turn. */}
+      <div className="pointer-events-none fixed right-4 top-10 z-ui-toast flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2">
+        {(["assertive", "polite"] as const).map((politeness) => (
+          <div
+            key={politeness}
+            aria-live={politeness}
+            className="flex flex-col gap-2 empty:hidden"
+          >
+            {toasts
+              .filter(
+                (toast) =>
+                  (toast.kind === "error") === (politeness === "assertive"),
+              )
+              .map((toast) => (
+                <ToastCard
+                  key={toast.id}
+                  toast={toast}
+                  onDismiss={dismissToast}
+                  onExpire={hideToast}
+                />
+              ))}
+          </div>
         ))}
       </div>
     </>

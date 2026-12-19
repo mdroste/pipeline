@@ -193,7 +193,7 @@ describe("App launch", () => {
       render(<App />);
       await screen.findByRole("button", { name: "System ready" });
       expect(
-        screen.queryByRole("dialog", { name: "Dependencies" }),
+        screen.queryByRole("dialog", { name: "Setup check" }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Setup needed" }),
@@ -201,7 +201,7 @@ describe("App launch", () => {
 
       await user.click(screen.getByRole("button", { name: "System ready" }));
       const systemCheck = await screen.findByRole("dialog", {
-        name: "Dependencies",
+        name: "Setup check",
       });
       expect(
         within(systemCheck).getByText(
@@ -216,9 +216,16 @@ describe("App launch", () => {
       );
 
       await user.click(await screen.findByRole("button", { name: selection }));
-      await user.click(screen.getByRole("button", { name: "Preview" }));
+      await user.click(
+        screen.getByRole("button", {
+          name:
+            selection === "Choose two papers"
+              ? "Add 2 reviews to queue"
+              : "Start review",
+        }),
+      );
       const reviewCheck = await screen.findByRole("dialog", {
-        name: "Dependencies",
+        name: "Ready to review?",
       });
       expect(
         within(reviewCheck).getByText("This review uses Claude."),
@@ -264,11 +271,11 @@ describe("App launch", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
     ready = true;
     await user.click(screen.getByRole("button", { name: "Setup needed" }));
     expect(await screen.findByRole("button", { name: "Close" })).toBeVisible();
-    expect(screen.getByText("Subscription")).toBeVisible();
+    expect(screen.getByText("Connected")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Setup needed" }),
     ).not.toBeInTheDocument();
@@ -295,7 +302,7 @@ describe("App launch", () => {
     await user.click(status);
 
     expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-      "Checking dependencies…",
+      "Checking setup…",
     );
     await waitFor(() => expect(finishCheck).toBeDefined());
     await act(async () => finishCheck?.());
@@ -314,7 +321,9 @@ describe("App launch", () => {
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: "Start review" }),
+      ).toBeEnabled(),
     );
     await waitFor(() =>
       expect(
@@ -327,7 +336,7 @@ describe("App launch", () => {
       screen.getByRole("button", { name: "Change report agents" }),
     );
 
-    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeEnabled();
     expect(
       screen.queryByRole("button", { name: "Loading workflow…" }),
     ).not.toBeInTheDocument();
@@ -362,19 +371,19 @@ describe("App launch", () => {
       await screen.findByRole("textbox", { name: /Rubric/ }),
       "guide.pdf",
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     const preview = await screen.findByRole("dialog", {
-      name: "Ready to start",
+      name: "Review details",
     });
     expect(within(preview).getByText("guide.pdf")).toBeVisible();
-    await user.click(within(preview).getByRole("button", { name: "Back" }));
+    await user.click(within(preview).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Report options" })).toBeNull();
     expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveValue(
       "guide.pdf",
     );
     expect(enqueue).not.toHaveBeenCalled();
   });
-  it("returns from preview to the entered workflow options", async () => {
+  it("keeps the entered workflow options after closing Review details", async () => {
     const standard = invoke.getMockImplementation()!;
     invoke.mockImplementation(async (name, args) =>
       name === "get_run_setup"
@@ -391,70 +400,23 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     const field = await screen.findByRole("textbox", { name: "Code" });
     await user.clear(field);
     await user.type(field, "custom");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     const preview = await screen.findByRole("dialog", {
-      name: "Ready to start",
+      name: "Review details",
     });
-    await user.click(within(preview).getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("textbox", { name: "Code" })).toHaveValue(
-      "custom",
-    );
-  });
-
-  it("launches several selected documents as a batch from New review", async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(
-      await screen.findByRole("button", { name: "Choose two papers" }),
-    );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText(/2 documents · document/)).toBeVisible();
-    expect(
-      invoke.mock.calls
-        .filter(
-          ([command, args]) =>
-            command === "get_execution_plan" && args?.paperPath,
-        )
-        .map(([, args]) => args.paperPath),
-    ).toEqual(["/tmp/a.pdf", "/tmp/b.pdf"]);
-    await user.click(screen.getByRole("button", { name: "Queue 2 reviews" }));
-
-    await waitFor(() =>
-      expect(enqueueBatch).toHaveBeenCalledWith({
-        authorNote: null,
-        matchWriting: false,
-        expectedProfileSnapshotId: "snapshot-test",
-        paths: ["/tmp/a.pdf", "/tmp/b.pdf"],
-        variables: null,
-        extraInputs: null,
-        expectedProfileConfigSnapshotId: "config-test",
-        runParallelOverrides: {
-          review: { provider: "claude", model: "", effort: "" },
-          agents: [],
-          model_overrides: {},
-          effort_overrides: {},
-          clear_settings_exceptions: true,
-          override_workflow_pins: true,
-        },
-      }),
-    );
-    // Each document is its own queued review in Activity; the first opens.
-    expect(await screen.findByRole("heading", { name: "a.pdf" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^All activity/ }));
-    expect(screen.getByRole("button", { name: /^b\.pdf/ })).toBeVisible();
-    await user.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "New review" })).toBeEnabled();
-    expect(invoke).not.toHaveBeenCalledWith("start_batch", expect.anything());
-
-    await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
-    expect(await screen.findByText("History workspace")).toBeVisible();
+    await user.click(within(preview).getByRole("button", { name: "Close" }));
     expect(enqueue).not.toHaveBeenCalled();
+    // The plan Review details showed stays ready, with the options entered.
+    await user.click(screen.getByRole("button", { name: "Start review" }));
+    await waitFor(() =>
+      expect(enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ variables: { code: "custom" } }),
+      ),
+    );
   });
 
   it("matches the author's writing when the workflow's editors can, unless turned off", async () => {
@@ -474,13 +436,20 @@ describe("App launch", () => {
     });
     expect(box).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Choose two papers" }));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(
+      screen.getByRole("button", { name: "Add 2 reviews to queue" }),
+    );
     expect(await screen.findByText("Editors match your writing")).toBeVisible();
     expect(invoke).toHaveBeenCalledWith(
       "get_execution_plan",
       expect.objectContaining({ matchWriting: true }),
     );
-    await user.click(screen.getByRole("button", { name: "Queue 2 reviews" }));
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Review details" })).getByRole(
+        "button",
+        { name: "Add 2 reviews to queue" },
+      ),
+    );
     await waitFor(() =>
       expect(enqueueBatch).toHaveBeenCalledWith(
         expect.objectContaining({ matchWriting: true }),
@@ -488,15 +457,18 @@ describe("App launch", () => {
     );
 
     // Turned off, the next review neither asks for nor sends it.
-    await user.click(screen.getByRole("button", { name: "New review" }));
+    await user.click(screen.getByRole("button", { name: "New" }));
+    await user.click(screen.getByRole("menuitem", { name: /^New review/ }));
     const again = await screen.findByRole("checkbox", {
       name: /Match my writing/,
     });
     await user.click(again);
     expect(again).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Choose two papers" }));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    await screen.findByText(/2 documents · document/);
+    await user.click(
+      screen.getByRole("button", { name: "Add 2 reviews to queue" }),
+    );
+    await screen.findByText("2 documents");
     expect(screen.queryByText("Editors match your writing")).toBeNull();
     expect(invoke).toHaveBeenLastCalledWith(
       "get_execution_plan",
@@ -566,7 +538,9 @@ describe("App launch", () => {
       await screen.findByRole("button", { name: "Choose DOCX" }),
     );
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: "Start review" }),
+      ).toBeEnabled(),
     );
     expect(
       invoke.mock.calls.filter(
@@ -579,13 +553,13 @@ describe("App launch", () => {
     expect(
       screen.queryByRole("button", { name: "Refresh" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Not now" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     expect(
-      await screen.findByRole("dialog", { name: "Ready to start" }),
+      await screen.findByRole("dialog", { name: "Review details" }),
     ).toBeVisible();
     await user.click(
-      within(screen.getByRole("dialog", { name: "Ready to start" })).getByRole(
+      within(screen.getByRole("dialog", { name: "Review details" })).getByRole(
         "button",
         { name: "Start review" },
       ),
@@ -631,7 +605,9 @@ describe("App launch", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: "Start review" }),
+      ).toBeEnabled(),
     );
     expect(
       invoke.mock.calls.filter(
@@ -664,7 +640,7 @@ describe("App launch", () => {
     );
 
     expect(await screen.findByText("Primary mode: folder")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeDisabled();
     expect(invoke).toHaveBeenCalledWith("get_run_setup");
     expect(
       invoke.mock.calls.filter(
@@ -678,7 +654,7 @@ describe("App launch", () => {
   it("reloads the new settings snapshot without comparing it to the old fingerprint", async () => {
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole("button", { name: "Preview" });
+    await screen.findByRole("button", { name: "Start review" });
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
     await user.click(
@@ -778,7 +754,7 @@ describe("App launch", () => {
 
     expect(screen.getByText("Settings workspace")).toBeVisible();
     expect(
-      screen.queryByRole("dialog", { name: "Dependencies" }),
+      screen.queryByRole("dialog", { name: /Setup check|Ready to review/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Setup needed" })).toBeVisible();
   });
@@ -837,7 +813,7 @@ describe("App launch", () => {
     );
 
     expect(
-      screen.queryByRole("dialog", { name: "Dependencies" }),
+      screen.queryByRole("dialog", { name: /Setup check|Ready to review/ }),
     ).not.toBeInTheDocument();
     expect(await screen.findByText("Settings workspace")).toBeVisible();
     expect(
@@ -906,10 +882,10 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
 
     expect(
-      await screen.findByRole("dialog", { name: "Dependencies" }),
+      await screen.findByRole("dialog", { name: "Ready to review?" }),
     ).toBeVisible();
     expect(
       screen.getByText(/Check the required model connections/),
@@ -963,7 +939,7 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
 
     expect(
       (await screen.findAllByText(/active profile changed/)).length,
@@ -984,15 +960,15 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     await user.click(
       within(
-        await screen.findByRole("dialog", { name: "Ready to start" }),
+        await screen.findByRole("dialog", { name: "Review details" }),
       ).getByRole("button", { name: "Start review" }),
     );
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1));
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
     expect(await screen.findByText("History workspace")).toBeVisible();
     await act(async () => finish(queuedRun("late")));
     expect(screen.getByText("History workspace")).toBeVisible();
@@ -1017,12 +993,14 @@ describe("App launch", () => {
       await screen.findByText("Shown input: /tmp/test-paper.pdf"),
     ).toBeVisible();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+      expect(
+        screen.getByRole("button", { name: "Start review" }),
+      ).toBeEnabled(),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     await user.click(
       within(
-        await screen.findByRole("dialog", { name: "Ready to start" }),
+        await screen.findByRole("dialog", { name: "Review details" }),
       ).getByRole("button", { name: "Start review" }),
     );
     await waitFor(() =>
@@ -1059,7 +1037,7 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Report options",
     });
@@ -1084,7 +1062,7 @@ describe("App launch", () => {
     expect(
       screen.queryByText("Workflow setup could not be loaded."),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeEnabled();
     expect(enqueue).not.toHaveBeenCalled();
   });
 
@@ -1126,7 +1104,7 @@ describe("App launch", () => {
     await user.click(
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Report options",
     });
@@ -1166,7 +1144,7 @@ describe("App launch", () => {
     );
     expect(
       within(
-        await screen.findByRole("dialog", { name: "Ready to start" }),
+        await screen.findByRole("dialog", { name: "Review details" }),
       ).getByRole("button", { name: "Start review" }),
     ).toBeVisible();
   });

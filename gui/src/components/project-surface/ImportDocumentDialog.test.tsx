@@ -28,9 +28,8 @@ it("imports a named slide deck with an explicit type and retries refresh without
   fireEvent.change(screen.getByLabelText("Name"), {
     target: { value: "Seminar presentation" },
   });
-  fireEvent.change(screen.getByLabelText("Document type"), {
-    target: { value: "slides" },
-  });
+  fireEvent.click(screen.getByRole("combobox", { name: "Document type" }));
+  fireEvent.click(screen.getByRole("option", { name: "Slides" }));
   fireEvent.click(screen.getByRole("button", { name: "Add document" }));
   await screen.findByRole("alert");
   expect(api.importPaper).toHaveBeenCalledWith(

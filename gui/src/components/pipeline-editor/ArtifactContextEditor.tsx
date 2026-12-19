@@ -8,6 +8,7 @@ import type {
   StepConfig,
   StepContext,
 } from "../../lib/workflowTypes";
+import Button from "../../ui/Button";
 import { defaultStepContext, primaryPartsForMode } from "./utils";
 
 function replaceArtifactSelector(
@@ -166,25 +167,22 @@ function ArtifactContextEditor({
     })),
   });
 
-  const checkboxClass = "rounded border-gray-300 dark:border-gray-600";
-  const chipClass =
-    "text-ui-meta px-2 py-1 rounded-md border border-gray-200 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500";
-
+  const checkboxClass = "rounded border-line-strong";
   return (
     <div className="space-y-2.5">
       <div>
         <div className="flex items-center justify-between gap-2">
-          <label className="text-ui-label font-semibold uppercase tracking-wide text-gray-500">
+          <label className="text-ui-label font-semibold uppercase tracking-ui-label text-ink-muted">
             What this step can read
           </label>
           <span
-            className="text-ui-meta text-gray-600 dark:text-gray-400 truncate"
+            className="text-ui-meta text-ink-muted truncate"
             title={artifactContextSummary(step.context)}
           >
             {artifactContextSummary(step.context)}
           </span>
         </div>
-        <p className="text-ui-meta text-gray-600 dark:text-gray-400 mt-0.5 leading-relaxed">
+        <p className="text-ui-meta text-ink-muted mt-0.5 leading-relaxed">
           {step.phase === "parallel"
             ? "This step can read only the items you select. Parallel steps run independently and cannot read each other’s results."
             : "This step can read only the items you select. If you select another step’s result, it will wait for that step to finish."}
@@ -192,15 +190,11 @@ function ArtifactContextEditor({
       </div>
 
       <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          onClick={() => onChange(standardContext())}
-          className={chipClass}
-        >
+        <Button size="sm" onClick={() => onChange(standardContext())}>
           Standard
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           onClick={() =>
             onChange({
               include: availablePrimary.length
@@ -208,31 +202,22 @@ function ArtifactContextEditor({
                 : [],
             })
           }
-          className={chipClass}
         >
           Input only
-        </button>
+        </Button>
         {step.phase === "sequential" && (
-          <button
-            type="button"
-            onClick={() => onChange(reportsOnly())}
-            className={chipClass}
-          >
+          <Button size="sm" onClick={() => onChange(reportsOnly())}>
             Prior reports
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          onClick={() => onChange({ include: [] })}
-          className={chipClass}
-        >
+        <Button size="sm" onClick={() => onChange({ include: [] })}>
           Isolated
-        </button>
+        </Button>
       </div>
 
-      <div className="rounded-md border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-800">
+      <div className="rounded-md border border-line divide-y divide-line">
         <div className="p-2">
-          <p className="text-ui-meta font-medium text-gray-600 dark:text-gray-300 mb-1">
+          <p className="text-ui-meta font-medium text-ink-muted mb-1">
             Primary input
           </p>
           {availablePrimary.length ? (
@@ -249,7 +234,7 @@ function ArtifactContextEditor({
                 .map(([part, label]) => (
                   <label
                     key={part}
-                    className="flex items-center gap-1 text-ui-label text-gray-600 dark:text-gray-300"
+                    className="flex items-center gap-1 text-ui-label text-ink-muted"
                   >
                     <input
                       type="checkbox"
@@ -264,13 +249,13 @@ function ArtifactContextEditor({
                 ))}
             </div>
           ) : (
-            <p className="text-ui-meta text-gray-600 dark:text-gray-400">
+            <p className="text-ui-meta text-ink-muted">
               This review has no primary input.
             </p>
           )}
         </div>
 
-        <label className="flex items-center gap-2 p-2 text-ui-label text-gray-600 dark:text-gray-300">
+        <label className="flex items-center gap-2 p-2 text-ui-label text-ink-muted">
           <input
             type="checkbox"
             className={checkboxClass}
@@ -280,9 +265,7 @@ function ArtifactContextEditor({
           />
           Document overview JSON
           {!surveyEnabled && (
-            <span className="text-gray-600 dark:text-gray-400">
-              (disabled for this review)
-            </span>
+            <span className="text-ink-muted">(disabled for this review)</span>
           )}
         </label>
 
@@ -295,11 +278,9 @@ function ArtifactContextEditor({
           );
           return (
             <div key={slot.key} className="p-2">
-              <p className="text-ui-meta font-medium text-gray-600 dark:text-gray-300 mb-1">
+              <p className="text-ui-meta font-medium text-ink-muted mb-1">
                 {slot.label || slot.key}{" "}
-                <span className="font-mono text-gray-600 dark:text-gray-400">
-                  ({slot.key})
-                </span>
+                <span className="font-mono text-ink-muted">({slot.key})</span>
               </p>
               <div className="flex gap-3">
                 {(
@@ -310,7 +291,7 @@ function ArtifactContextEditor({
                 ).map(([part, label]) => (
                   <label
                     key={part}
-                    className="flex items-center gap-1 text-ui-label text-gray-600 dark:text-gray-300"
+                    className="flex items-center gap-1 text-ui-label text-ink-muted"
                   >
                     <input
                       type="checkbox"
@@ -329,7 +310,7 @@ function ArtifactContextEditor({
         })}
 
         {step.phase === "parallel" && otherSteps.length > 0 && (
-          <p className="p-2 text-ui-meta text-gray-600 dark:text-gray-400">
+          <p className="p-2 text-ui-meta text-ink-muted">
             Step reports and supporting files become selectable only in
             Sequential steps.
           </p>
@@ -344,9 +325,9 @@ function ArtifactContextEditor({
             return (
               <div key={producer.id} className="p-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-ui-meta font-medium text-gray-600 dark:text-gray-300 truncate">
+                  <p className="text-ui-meta font-medium text-ink-muted truncate">
                     {producer.label}{" "}
-                    <span className="font-mono text-gray-600 dark:text-gray-400">
+                    <span className="font-mono text-ink-muted">
                       ({producer.id})
                     </span>
                   </p>
@@ -359,7 +340,7 @@ function ArtifactContextEditor({
                     ).map(([part, label]) => (
                       <label
                         key={part}
-                        className="flex items-center gap-1 text-ui-label text-gray-600 dark:text-gray-300"
+                        className="flex items-center gap-1 text-ui-label text-ink-muted"
                       >
                         <input
                           type="checkbox"
@@ -383,7 +364,7 @@ function ArtifactContextEditor({
                       setStepGlob(producer.id, event.target.value)
                     }
                     placeholder="All files, or filter with a glob such as **/*.csv"
-                    className="mt-1.5 w-full py-1 px-2 border border-gray-300 dark:border-gray-600 rounded text-ui-label font-mono text-gray-900 bg-white dark:bg-gray-800 dark:text-gray-200"
+                    className="mt-1.5 w-full py-1 px-2 border border-line-control rounded text-ui-label font-mono text-ink bg-raised"
                   />
                 )}
               </div>

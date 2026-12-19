@@ -198,10 +198,11 @@ describe("ReportWorkspace", () => {
       await screen.findByRole("region", { name: "Report details" }),
     ).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Step" })).toBeVisible();
-    expect(screen.getByRole("cell", { name: "Technical" })).toBeVisible();
-    expect(screen.getAllByText("1,200")[0]).toBeVisible();
-    expect(screen.getAllByText("180")[0]).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: "Technical" })).toBeVisible();
+    // Uncached and cached split the 1,200 input tokens.
+    expect(screen.getAllByText("300")[0]).toBeVisible();
     expect(screen.getAllByText("900")[0]).toBeVisible();
+    expect(screen.getAllByText("180")[0]).toBeVisible();
   });
 
   it("carries rounded seconds into minutes instead of displaying 60 seconds", async () => {
@@ -245,9 +246,15 @@ describe("ReportWorkspace", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
-    expect(screen.getAllByRole("cell", { name: "Technical" })).toHaveLength(2);
-    expect(screen.getByRole("cell", { name: "gpt-5.6-sol" })).toBeVisible();
-    expect(screen.getByRole("cell", { name: "claude-opus-4-8" })).toBeVisible();
+    expect(
+      screen.getAllByRole("rowheader", { name: "Technical" }),
+    ).toHaveLength(2);
+    expect(
+      screen.getByRole("cell", { name: "gpt-5.6-sol · ChatGPT" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("cell", { name: "claude-opus-4-8 · Claude" }),
+    ).toBeVisible();
   });
 
   it("hides unexpected preamble by default and offers the raw output", async () => {
@@ -262,7 +269,7 @@ describe("ReportWorkspace", () => {
     );
 
     expect(
-      await screen.findByRole("toolbar", { name: "Report reading options" }),
+      await screen.findByRole("note", { name: "Report reading options" }),
     ).toHaveTextContent("Raw output");
     expect(
       screen.queryByText("I will now prepare the requested report."),
@@ -301,16 +308,16 @@ describe("ReportWorkspace", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        /You can still read the individual reviewers’ analyses in Agent reports/i,
+        /You can still read each reviewer’s full response in the saved outputs/i,
       ),
     ).toBeVisible();
     expect(
       screen.queryByText("This is only the technical specialist analysis."),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("partial report")).toBeVisible();
+    expect(screen.getByText("Partial report")).toBeVisible();
 
     await user.click(
-      screen.getByRole("button", { name: "Inspect preserved outputs" }),
+      screen.getByRole("button", { name: "Open saved outputs" }),
     );
     expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute(
       "aria-selected",
@@ -535,8 +542,14 @@ describe("ReportWorkspace", () => {
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Reading settings" }));
-    await user.click(screen.getByRole("button", { name: "Wide text" }));
-    expect(content.style.maxWidth).toBe("68em");
+    expect(content.style.maxWidth).toBe("calc(68ch + 6rem)");
+    const width = screen.getByRole("radio", { name: "Comfortable" });
+    expect(width).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Wide" }));
+    expect(content.style.maxWidth).toBe("calc(84ch + 6rem)");
+    // The choice reads the same way it looks.
+    expect(screen.getByRole("radio", { name: "Wide" })).toBeChecked();
+    expect(width).not.toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "Find in report" }));
     expect(
@@ -901,7 +914,7 @@ describe("reports written since the quality ledger", () => {
 
     expect(await screen.findByText("Substantive content.")).toBeVisible();
     expect(
-      screen.getByRole("toolbar", { name: "Report reading options" }),
+      screen.getByRole("note", { name: "Report reading options" }),
     ).toHaveTextContent("Raw output");
     expect(screen.queryByText("Tokens: 100")).not.toBeInTheDocument();
   });
@@ -932,13 +945,13 @@ describe("a report with no final text", () => {
 
       await screen.findByText("No final report was produced.");
       expect(screen.queryByText("Completed report")).not.toBeInTheDocument();
-      expect(screen.getByRole("banner")).toHaveTextContent("partial report");
+      expect(screen.getByRole("banner")).toHaveTextContent("Partial report");
 
       await user.click(screen.getByRole("tab", { name: "Details" }));
       const details = await screen.findByRole("region", {
         name: "Report details",
       });
-      expect(details).toHaveTextContent("partial report");
+      expect(details).toHaveTextContent("This report is incomplete.");
       expect(details).not.toHaveTextContent("Completed");
     },
   );
@@ -996,7 +1009,7 @@ describe("a report too long to read in one piece", () => {
 
   it("says so, and saves the whole file as Markdown", async () => {
     const user = await openExports();
-    await user.click(screen.getByRole("button", { name: "Save Markdown…" }));
+    await user.click(screen.getByRole("button", { name: "Markdown…" }));
 
     await vi.waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
@@ -1037,7 +1050,7 @@ describe("a report too long to read in one piece", () => {
     await user.click(
       await screen.findByRole("button", { name: "Export" }, lazyPanelWait),
     );
-    await user.click(screen.getByRole("button", { name: "Save Markdown…" }));
+    await user.click(screen.getByRole("button", { name: "Markdown…" }));
 
     await vi.waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(

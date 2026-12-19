@@ -3663,7 +3663,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pipeline-gui"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "aes-gcm",
  "ammonia",
@@ -3717,6 +3717,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "trash",
+ "unicode-normalization",
  "webkit2gtk",
  "webview2-com",
  "windows",

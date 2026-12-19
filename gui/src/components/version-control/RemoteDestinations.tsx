@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type {
   RepositoryView,
   VersionControlAction,
 } from "../../lib/versionControlClient";
-import { Button } from "../../ui";
+import { Button, Select, TextField } from "../../ui";
 import DiffView from "./DiffView";
 
 export default function RemoteDestinations({
@@ -28,6 +28,7 @@ export default function RemoteDestinations({
       : "",
   );
   const selected = remotes.find((remote) => remote.name === name);
+  const remoteLabel = useId();
   const [comparison, setComparison] = useState<{
     base: string;
     target: string;
@@ -36,37 +37,38 @@ export default function RemoteDestinations({
     <details className="p-3 text-xs">
       <summary>Remote destinations</summary>
       <div className="mt-2 flex flex-wrap items-end gap-2">
-        <label>
-          Remote
-          <select
-            className="vc-input"
+        <div className="ui-field">
+          <span id={remoteLabel} className="ui-field-label">
+            Remote
+          </span>
+          <Select
+            labelledBy={remoteLabel}
+            size="sm"
             value={name}
-            onChange={(event) => {
-              setName(event.target.value);
+            placeholder="Choose a remote"
+            onChange={(next) => {
+              setName(next);
               setBranch("");
             }}
-          >
-            <option value="">Choose a remote</option>
-            {remotes.map((remote) => (
-              <option key={remote.name} value={remote.name}>
-                {remote.name} · {remote.host}/{remote.repo}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Destination branch
-          <input
-            className="vc-input"
-            value={branch}
-            onChange={(event) => setBranch(event.target.value)}
-            placeholder={
-              selected?.provider === "overleaf"
-                ? "Existing main or master"
-                : (view.status.branch ?? "main")
-            }
+            options={remotes.map((remote) => ({
+              value: remote.name,
+              label: `${remote.name} · ${remote.host}/${remote.repo}`,
+            }))}
           />
-        </label>
+        </div>
+        <TextField
+          label="Destination branch"
+          value={branch}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(event) => setBranch(event.target.value)}
+          placeholder={
+            selected?.provider === "overleaf"
+              ? "Existing main or master"
+              : (view.status.branch ?? "main")
+          }
+        />
         <Button
           disabled={busy || !name || !branch}
           onClick={() => void onAct({ kind: "selectRemote", name, branch })}

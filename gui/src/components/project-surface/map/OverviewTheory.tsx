@@ -2,7 +2,7 @@
 // reread because a statement they rely on changed since the last visit. It
 // says what to reread, never whether a proof holds.
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   dependencyChains,
   isResult,
@@ -13,6 +13,9 @@ import {
 } from "../../../lib/project-map/theory";
 import type { MapStatement } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
+import Select from "../../../ui/Select";
+import Tag from "../../../ui/Tag";
+import Tooltip from "../../../ui/Tooltip";
 import "./ProjectTools.css";
 
 /** Results the card lists before pointing at the rest. */
@@ -28,6 +31,7 @@ export default function OverviewTheory({
   onAction: (action: OverviewAction) => void;
 }) {
   const [startId, setStartId] = useState("");
+  const traceLabel = useId();
   const inputs = rows.filter((row) => !isResult(row.statement));
   const start = inputs.find((row) => row.statement.id === startId);
   const chains = start && dependencyChains(rows, start.statement);
@@ -64,20 +68,18 @@ export default function OverviewTheory({
       )}
       {inputs.length > 0 && (
         <div className="map-theory-trace">
-          <label>
-            Trace dependencies{" "}
-            <select
-              value={start?.statement.id ?? ""}
-              onChange={(e) => setStartId(e.target.value)}
-            >
-              <option value="">Choose a starting statement…</option>
-              {inputs.map((row) => (
-                <option key={row.statement.id} value={row.statement.id}>
-                  {row.name} · {row.statement.path}:{row.statement.line}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span id={traceLabel}>Trace dependencies</span>
+          <Select
+            labelledBy={traceLabel}
+            size="sm"
+            value={start?.statement.id ?? ""}
+            placeholder="Choose a starting statement…"
+            onChange={setStartId}
+            options={inputs.map((row) => ({
+              value: row.statement.id,
+              label: `${row.name} · ${row.statement.path}:${row.statement.line}`,
+            }))}
+          />
           {start && chains && (
             <>
               <button
@@ -124,21 +126,20 @@ export default function OverviewTheory({
             data-tone={row.reread.length ? "attention" : undefined}
           >
             <div>
-              <button
-                type="button"
-                className="map-list-name"
-                title={`${row.statement.path}:${row.statement.line}`}
-                onClick={() => open(row)}
-              >
-                {row.name}
-              </button>
+              <Tooltip label={`${row.statement.path}:${row.statement.line}`}>
+                <button
+                  type="button"
+                  className="map-list-name"
+                  onClick={() => open(row)}
+                >
+                  {row.name}
+                </button>
+              </Tooltip>
               {row.statement.title && row.statement.number && (
                 <span className="map-list-meta">{row.statement.title}</span>
               )}
-              {row.edited && <span className="map-list-tag">Edited</span>}
-              {row.proofEdited && (
-                <span className="map-list-tag">Proof edited</span>
-              )}
+              {row.edited && <Tag>Edited</Tag>}
+              {row.proofEdited && <Tag>Proof edited</Tag>}
             </div>
             <small>
               {row.reread.length
@@ -162,7 +163,7 @@ export default function OverviewTheory({
                   })
                 }
               >
-                Ask which steps depend on it →
+                Ask which steps depend on it
               </button>
             )}
           </li>

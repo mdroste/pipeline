@@ -4,6 +4,8 @@ use super::*;
 use crate::workbench::runtime::run_store_phased;
 use crate::workbench::store::WorkbenchSession;
 
+mod studio_export;
+
 #[tauri::command]
 pub async fn workbench_project_index(
     after_id: Option<String>,
@@ -793,6 +795,16 @@ pub async fn workbench_reconcile_job(
     })
     .await
 }
+#[tauri::command]
+pub async fn workbench_dismiss_job(
+    workspace_id: String,
+    execution_id: String,
+) -> WorkbenchResult<crate::workbench::research::ResearchExecution> {
+    run_store(move |store| {
+        crate::workbench::research::jobs::dismiss_job(&store, &workspace_id, &execution_id)
+    })
+    .await
+}
 
 #[tauri::command]
 pub async fn workbench_studio_mutate(
@@ -945,27 +957,32 @@ pub async fn workbench_focus_review(
 ) -> WorkbenchResult<crate::workbench::release::ReviewHandoff> {
     run_store(move |store| crate::workbench::project::focus_review(&store, request)).await
 }
+/// Saves a studio text export where the researcher chooses in a save dialog
+/// opened here; the webview supplies only a suggested file name. Returns the
+/// saved path, or `None` when the dialog is cancelled. See `studio_export`.
 #[tauri::command]
-pub async fn workbench_studio_export_file(path: String, content: String) -> WorkbenchResult<()> {
-    run_store(move |_store| {
-        let path = std::path::PathBuf::from(path);
-        if !path.is_absolute()
-            || !matches!(
-                path.extension().and_then(|s| s.to_str()),
-                Some("md" | "tex" | "json")
-            )
-            || content.len() > 8 * 1024 * 1024
-        {
-            return Err(WorkbenchError::invalid(
-                "Choose an absolute Markdown, TeX or JSON export path (up to 8 MiB)",
-            ));
-        }
-        std::fs::write(&path, content)
-            .map_err(|e| WorkbenchError::storage("Failed to export research document", e))?;
-        if let Ok(file) = std::fs::File::open(path) {
-            crate::safety::sync_landed(&file);
-        }
-        Ok(())
+pub async fn workbench_studio_export_file(
+    app: tauri::AppHandle,
+    suggested_name: String,
+    content: String,
+) -> WorkbenchResult<Option<String>> {
+    let (label, extension) = studio_export::kind(&suggested_name)?;
+    if content.len() > studio_export::MAX_EXPORT_BYTES {
+        return Err(WorkbenchError::invalid(
+            "This export is larger than 8 MiB and cannot be saved.",
+        ));
+    }
+    let Some(destination) =
+        crate::commands::choose_save_path(&app, &suggested_name, label, extension)
+            .await
+            .map_err(WorkbenchError::invalid)?
+    else {
+        return Ok(None);
+    };
+    run_store(move |store| {
+        let protected = studio_export::protected_roots(store.root_path());
+        studio_export::write(&destination, extension, &protected, content.as_bytes())?;
+        Ok(Some(destination.to_string_lossy().into_owned()))
     })
     .await
 }

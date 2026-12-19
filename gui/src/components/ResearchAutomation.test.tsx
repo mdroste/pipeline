@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { choose } from "./tasks/selectTesting";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import TasksPage from "./TasksPage";
@@ -118,7 +119,7 @@ beforeEach(() => {
 });
 it("shows missions without starting a model or loading research configuration", async () => {
   render(<TasksPage />);
-  await screen.findByRole("button", { name: "+ New automation" });
+  await screen.findByRole("button", { name: "New automation" });
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("automation_list", {
       view: "active",
@@ -134,21 +135,16 @@ it("previews whether the action limit reaches a challenged result with the selec
     <MissionBuilder
       initialSessionId="source"
       onClose={vi.fn()}
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Limits" }));
   const limit = await screen.findByLabelText("Maximum actions");
   fireEvent.change(limit, {
     target: { value: "3" },
   });
   expect(screen.getByText(/Up to 1 full round fits/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & review" }));
-  await screen.findByRole("option", { name: "Paper review" });
-  fireEvent.change(screen.getByLabelText("Additional review"), {
-    target: { value: "review" },
-  });
-  fireEvent.click(screen.getByRole("tab", { name: "Limits" }));
+  fireEvent.click(screen.getByText("Tools and review"));
+  await choose(screen.getByLabelText("Additional review"), "Paper review");
   expect(
     screen.getByText(/This action limit cannot reach that milestone/),
   ).toBeInTheDocument();
@@ -162,31 +158,31 @@ it("previews whether the action limit reaches a challenged result with the selec
 });
 it("prepares an inspect-only mission and shows its concrete scope before start", async () => {
   render(<TasksPage />);
-  fireEvent.click(screen.getByRole("button", { name: "+ New automation" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   fireEvent.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
-  await screen.findByRole("option", { name: /Research question/ });
-  fireEvent.change(screen.getByLabelText("Source conversation"), {
-    target: { value: "source" },
-  });
+  await choose(
+    await screen.findByLabelText("Project conversation"),
+    /Research question/,
+  );
   const prepare = await screen.findByRole("button", {
-    name: "Preview research automation →",
+    name: "Review automation →",
   });
   await waitFor(() => expect(prepare).toBeEnabled());
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & review" }));
+  fireEvent.click(screen.getByText("Tools and review"));
   expect(
     screen.getByLabelText("Allow edits in the working copy"),
   ).toBeDisabled();
   fireEvent.click(prepare);
-  await screen.findByRole("button", { name: "Start research automation" });
+  await screen.findByRole("button", { name: "Start automation" });
   expect(screen.getByText("/research/task-copy")).toBeInTheDocument();
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "mission_control"),
   ).toBe(false);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start research automation" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start automation" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("mission_control", {
       id: "mission1",
@@ -205,21 +201,19 @@ it("keeps a recoverable mission draft after preparation fails", async () => {
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Preview research automation →" }),
+      screen.getByRole("button", { name: "Review automation →" }),
     ).toBeEnabled(),
   );
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "Test the extension" },
   });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview research automation →" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Captured inputs changed",
   );
@@ -233,6 +227,36 @@ it("keeps a recoverable mission draft after preparation fails", async () => {
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "mission_control"),
   ).toBe(false);
+});
+it("saves no research draft until the form is edited and ignores an untouched earlier one", async () => {
+  const key = "pipeline.researchMission.draft.v1";
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      definition: newMission(),
+      sessionId: "source",
+      operationId: "earlier",
+    }),
+  );
+  const dirty = vi.fn();
+  render(
+    <MissionBuilder
+      initialSessionId="source"
+      onDirtyChange={dirty}
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByLabelText("Automation name");
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByText(/Draft saved on this device/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Automation name"), {
+    target: { value: "Test the extension" },
+  });
+  expect(JSON.parse(localStorage.getItem(key)!).definition.name).toBe(
+    "Test the extension",
+  );
+  expect(dirty).not.toHaveBeenCalledWith(true);
 });
 describe("a saved draft and the conversation the builder opened from", () => {
   const key = "pipeline.researchMission.draft.v1";
@@ -250,7 +274,7 @@ describe("a saved draft and the conversation the builder opened from", () => {
     render(
       <MissionBuilder
         initialSessionId={initialSessionId}
-        onPrepared={vi.fn()}
+        onStarted={vi.fn()}
         onClose={vi.fn()}
       />,
     );
@@ -260,7 +284,10 @@ describe("a saved draft and the conversation the builder opened from", () => {
   it("takes the conversation it opened from, keeping the text but not the other project's tools", async () => {
     saved("old-conversation");
     const draft = await open("source");
-    expect(screen.getByLabelText("Source conversation")).toHaveValue("source");
+    expect(screen.getByLabelText("Project conversation")).toHaveAttribute(
+      "data-value",
+      "source",
+    );
     expect(screen.getByLabelText("Automation name")).toHaveValue(
       "Earlier draft",
     );
@@ -318,25 +345,23 @@ it("passes selected computations and monitors as bounded explicit policy", async
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Preview research automation →" }),
+      screen.getByRole("button", { name: "Review automation →" }),
     ).toBeEnabled(),
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & review" }));
+  fireEvent.click(screen.getByText("Tools and review"));
   fireEvent.click(screen.getByText("Configured local checks"));
   fireEvent.click(screen.getByLabelText("Baseline check"));
   fireEvent.click(screen.getByText("Captured plans and experiment grids"));
   fireEvent.click(screen.getByLabelText(/Elasticity grid/));
   fireEvent.click(screen.getByText("Wake on changes from these monitors"));
   fireEvent.click(screen.getByLabelText("Accepted data"));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview research automation →" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith(
       "mission_prepare",
@@ -369,16 +394,16 @@ it("does not allow host computations through an isolated task conversation", asy
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   await waitFor(() =>
     expect(
-      screen.getByRole("button", { name: "Preview research automation →" }),
+      screen.getByRole("button", { name: "Review automation →" }),
     ).toBeEnabled(),
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Tools & review" }));
+  fireEvent.click(screen.getByText("Tools and review"));
   fireEvent.click(screen.getByText("Configured local checks"));
   fireEvent.click(screen.getByText("Captured plans and experiment grids"));
   expect(screen.getByLabelText("Baseline check")).toBeDisabled();
@@ -511,13 +536,24 @@ it("keeps terminal budget outcomes distinct from scientific completion", () => {
       onClose={vi.fn()}
     />,
   );
-  expect(screen.getByText("Budget reached")).toBeInTheDocument();
+  expect(screen.getByText("Limit reached")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Start research automation" }),
+    screen.queryByRole("button", { name: "Start automation" }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByText("Criteria assessed as met"),
   ).not.toBeInTheDocument();
+});
+it("shows a completed investigation with the shared label and its detail", () => {
+  render(
+    <MissionDetail
+      mission={{ ...mission, state: "completed" }}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Finished")).toBeInTheDocument();
+  expect(screen.getByText(/Criteria assessed as met/)).toBeInTheDocument();
 });
 it("refreshes a selected mission after a native mission change", async () => {
   const handler = mocks.invoke.getMockImplementation()!;
@@ -542,7 +578,7 @@ it("refreshes a selected mission after a native mission change", async () => {
       name: /Investigate a theoretical result/,
     }),
   );
-  await screen.findByRole("button", { name: "Start research automation" });
+  await screen.findByRole("button", { name: "Start" });
   mocks.invoke.mockImplementation((name, ...args) =>
     name === "mission_get"
       ? Promise.resolve({
@@ -555,7 +591,7 @@ it("refreshes a selected mission after a native mission change", async () => {
   act(() => mocks.listeners.get("missions:changed")?.());
   await screen.findByText("All criteria assessed with evidence");
   expect(
-    screen.queryByRole("button", { name: "Start research automation" }),
+    screen.queryByRole("button", { name: "Start" }),
   ).not.toBeInTheDocument();
 });
 it("keeps loaded activity pages and appends new events when the mission updates", async () => {
@@ -631,9 +667,9 @@ it("brings opened evidence into view and returns focus when it closes", async ()
       />,
     );
     fireEvent.click(screen.getByRole("tab", { name: "Methods" }));
-    const opener = screen.getByRole("button", { name: "evidence-1" });
+    const opener = screen.getByRole("button", { name: "Evidence 1" });
     fireEvent.click(opener);
-    const heading = await screen.findByRole("heading", { name: "evidence-1" });
+    const heading = await screen.findByRole("heading", { name: "Evidence 1" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(scroll).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Close evidence" }));
@@ -646,12 +682,12 @@ it("ignores blank criteria lines and says why preview is unavailable", async () 
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   const preview = screen.getByRole("button", {
-    name: "Preview research automation →",
+    name: "Review automation →",
   });
   await waitFor(() => expect(preview).toBeEnabled());
   fireEvent.change(screen.getByLabelText("Automation name"), {
@@ -691,7 +727,7 @@ it("keeps typed research text when the starting point changes", async () => {
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
@@ -701,9 +737,10 @@ it("keeps typed research text when the starting point changes", async () => {
   fireEvent.change(screen.getByLabelText(/Completion criteria/), {
     target: { value: "Find a counterexample\nOr prove it" },
   });
-  fireEvent.change(screen.getByLabelText("Starting point"), {
-    target: { value: "empirical" },
-  });
+  await choose(
+    screen.getByLabelText("Starting point"),
+    "Empirical investigation",
+  );
   const empirical = newMission("empirical");
   expect(screen.getByLabelText("Automation name")).toHaveValue(empirical.name);
   expect(screen.getByLabelText("Research question and scope")).toHaveValue(
@@ -715,55 +752,44 @@ it("keeps typed research text when the starting point changes", async () => {
   fireEvent.change(screen.getByLabelText("Research question and scope"), {
     target: { value: " " },
   });
-  fireEvent.change(screen.getByLabelText("Starting point"), {
-    target: { value: "literature" },
-  });
+  await choose(
+    screen.getByLabelText("Starting point"),
+    "Literature investigation",
+  );
   expect(screen.getByLabelText("Research question and scope")).toHaveValue(
     newMission("literature").objective,
   );
 });
 
-it("keeps research, limits, and review choices while navigating settings with the keyboard", async () => {
+it("shows research, limits, and review choices together and keeps them all", async () => {
   const user = userEvent.setup();
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   const preview = screen.getByRole("button", {
-    name: "Preview research automation →",
+    name: "Review automation →",
   });
   await waitFor(() => expect(preview).toBeEnabled());
+  for (const section of ["Where", "What", "When", "Limits"])
+    expect(screen.getByRole("region", { name: section })).toBeVisible();
+  expect(screen.getByRole("region", { name: "When" })).toHaveTextContent(
+    "Starts when you choose Start automation.",
+  );
   await user.type(
     screen.getByLabelText("Current understanding"),
     "Baseline established.",
   );
-  const research = screen.getByRole("tab", { name: "Research" });
-  await user.click(research);
-  await user.keyboard("{ArrowRight}");
-  expect(screen.getByRole("tab", { name: "Limits" })).toHaveFocus();
-  expect(screen.getByRole("tabpanel", { name: "Limits" })).toBeVisible();
-  expect(
-    screen.queryByRole("textbox", { name: "Current understanding" }),
-  ).toBeNull();
   fireEvent.change(
     screen.getByRole("spinbutton", { name: "Maximum actions" }),
     { target: { value: "48" } },
   );
-  await user.keyboard("{End}");
-  expect(
-    screen.getByRole("tabpanel", { name: "Tools & review" }),
-  ).toBeVisible();
-  await user.selectOptions(
-    screen.getByLabelText("Additional review"),
-    "review",
-  );
-  await user.click(research);
-  expect(screen.getByLabelText("Current understanding")).toHaveValue(
-    "Baseline established.",
-  );
+  await user.click(screen.getByText("Tools and review"));
+  await user.click(screen.getByLabelText("Additional review"));
+  await user.click(await screen.findByRole("option", { name: "Paper review" }));
   await user.click(preview);
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith(
@@ -779,27 +805,31 @@ it("keeps research, limits, and review choices while navigating settings with th
       }),
     ),
   );
+  // Review reuses the prepared draft after Edit setup when nothing changed.
+  await user.click(await screen.findByRole("button", { name: "Edit setup" }));
+  await user.click(screen.getByRole("button", { name: "Review automation →" }));
+  await screen.findByRole("button", { name: "Start automation" });
+  expect(
+    mocks.invoke.mock.calls.filter(([name]) => name === "mission_prepare"),
+  ).toHaveLength(1);
 });
 
-it("opens Limits and focuses an invalid hidden field before preparing", async () => {
+it("focuses an invalid limit before preparing", async () => {
   const user = userEvent.setup();
   render(
     <MissionBuilder
       initialSessionId="source"
-      onPrepared={vi.fn()}
+      onStarted={vi.fn()}
       onClose={vi.fn()}
     />,
   );
   const preview = screen.getByRole("button", {
-    name: "Preview research automation →",
+    name: "Review automation →",
   });
   await waitFor(() => expect(preview).toBeEnabled());
-  await user.click(screen.getByRole("tab", { name: "Limits" }));
   const actions = screen.getByRole("spinbutton", { name: "Maximum actions" });
   fireEvent.change(actions, { target: { value: "2" } });
-  await user.click(screen.getByRole("tab", { name: "Research" }));
   await user.click(preview);
-  expect(screen.getByRole("tabpanel", { name: "Limits" })).toBeVisible();
   await waitFor(() => expect(actions).toHaveFocus());
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "mission_prepare"),
@@ -817,24 +847,48 @@ it("uses the full research view for setup and recovers the draft after returning
   const user = userEvent.setup();
   render(<TasksPage />);
   await user.click(
-    await screen.findByRole("button", { name: "+ New automation" }),
+    await screen.findByRole("button", { name: "New automation" }),
   );
   await user.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
-  await screen.findByRole("form", { name: "New research automation" });
-  expect(screen.queryByRole("button", { name: "+ New automation" })).toBeNull();
+  await screen.findByRole("form", { name: "New investigation" });
+  expect(screen.queryByRole("button", { name: "New automation" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "Retained draft" },
   });
   await user.click(
-    screen.getByRole("button", { name: "Close research automation builder" }),
+    screen.getByRole("button", { name: "Close investigation builder" }),
   );
-  await user.click(screen.getByRole("button", { name: "+ New automation" }));
+  await user.click(
+    await screen.findByRole("button", { name: "New automation" }),
+  );
   await user.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
   expect(await screen.findByLabelText("Automation name")).toHaveValue(
     "Retained draft",
   );
+});
+
+it("moves between investigation views with the keyboard and names each panel", async () => {
+  const user = userEvent.setup();
+  render(
+    <MissionDetail
+      mission={{ ...mission, state: "running" }}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const agenda = screen.getByRole("tab", { name: "Agenda" });
+  expect(agenda).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tabpanel", { name: "Agenda" })).toBeVisible();
+  agenda.focus();
+  await user.keyboard("{ArrowRight}");
+  const findings = screen.getByRole("tab", { name: "Findings" });
+  expect(findings).toHaveFocus();
+  expect(findings).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tabpanel", { name: "Findings" })).toBeVisible();
+  await user.keyboard("{End}");
+  expect(screen.getByRole("tab", { name: "Brief" })).toHaveFocus();
 });

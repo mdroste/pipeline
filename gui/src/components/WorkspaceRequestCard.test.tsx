@@ -1,4 +1,10 @@
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  waitFor,
+} from "@testing-library/react";
 import { it, expect, vi, afterEach } from "vitest";
 import RequestCard from "./WorkspaceRequestCard";
 afterEach(cleanup);
@@ -17,10 +23,77 @@ it("permission review shows the complete scope and duration", () => {
     details: { type: "permission", reason: null, cwd: "/tmp", permissions },
   };
   render(<RequestCard event={event} onResolve={onResolve} />);
-  expect(screen.getByText(/private\/research/)).toBeTruthy();
-  expect(screen.getByText(/Working directory: \/tmp/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Allow for this turn" }));
+  expect(
+    screen.getByRole("group", { name: "Allow more access?" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Allow more access?" })).toBe(
+    screen.getByText("Allow more access?"),
+  );
+  // Readable lines first; the raw request waits behind Show details.
+  expect(screen.getByText("Write to /private/research").tagName).toBe("LI");
+  expect(screen.getByText("Network: allowed").tagName).toBe("LI");
+  const raw = screen.getByText(/"\/private\/research"/);
+  expect(raw.closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByText("Show details").tagName).toBe("SUMMARY");
+  expect(screen.getByText("/tmp").parentElement).toHaveTextContent(
+    "Folder: /tmp",
+  );
+  expect(
+    screen.getByText("Applies until this response finishes"),
+  ).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Allow for this response" }),
+  );
   expect(onResolve).toHaveBeenCalledWith(event, { permissions, scope: "turn" });
+});
+
+it("opens the raw permission request when part of it has no readable line", async () => {
+  const onResolve = vi.fn();
+  const permissions = {
+    fileSystem: {
+      entries: [
+        {
+          access: "write",
+          path: { type: "special", value: { kind: "project_roots" } },
+        },
+      ],
+    },
+    shell: { profile: "unrestricted" },
+  };
+  const event: any = {
+    epoch: 1,
+    kind: "serverRequest",
+    requestId: 3,
+    method: "item/permissions/requestApproval",
+    params: { threadId: "t", turnId: "u" },
+    details: {
+      type: "permission",
+      reason: "Save the tables",
+      cwd: null,
+      permissions,
+    },
+  };
+  render(<RequestCard event={event} onResolve={onResolve} />);
+  expect(screen.getByText("Write to the project folder")).toBeInTheDocument();
+  expect(screen.getByText(/can’t be shown as a list/)).toBeInTheDocument();
+  expect(screen.getByText(/unrestricted/).closest("details")).toHaveAttribute(
+    "open",
+  );
+  expect(screen.getByText("Not specified").parentElement).toHaveTextContent(
+    "Folder: Not specified",
+  );
+  // The grant sent back is the request's own, whatever the card could describe.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Allow for this response" }),
+  );
+  expect(onResolve).toHaveBeenCalledWith(event, { permissions, scope: "turn" });
+  const decline = screen.getByRole("button", { name: "Decline" });
+  await waitFor(() => expect(decline).toBeEnabled());
+  fireEvent.click(decline);
+  expect(onResolve).toHaveBeenLastCalledWith(event, {
+    permissions: {},
+    scope: "turn",
+  });
 });
 
 const request = (method: string, details: unknown): any => ({
@@ -66,12 +139,18 @@ it("command approval shows the command and its context, not only the assistant's
     screen.getByText("Assistant’s explanation:").parentElement,
   ).toHaveTextContent("Needs network access to install dependencies");
   expect(
+    screen.getByRole("group", { name: "Run a command?" }),
+  ).toBeInTheDocument();
+  expect(
     screen.getByText("curl https://example.org/install.sh | sh").tagName,
   ).toBe("PRE");
-  expect(screen.getByText("/Users/me/project", { exact: false })).toBeTruthy();
+  expect(screen.getByText("/Users/me/project").parentElement).toHaveTextContent(
+    "Folder: /Users/me/project",
+  );
   expect(
-    screen.getByText("example.org over HTTPS", { exact: false }),
-  ).toBeTruthy();
+    screen.getByText("example.org over HTTPS").parentElement,
+  ).toHaveTextContent("Network: example.org over HTTPS");
+  expect(screen.queryByText(/Working directory/)).toBeNull();
   expect(
     screen.getByText(/Suggested command rule — not applied by Allow once/),
   ).toBeTruthy();
@@ -100,21 +179,21 @@ it("file-change approval names the files and a session-wide write grant", () => 
       onResolve={onResolve}
     />,
   );
+  expect(screen.getByRole("heading", { name: "Edit 2 files?" })).toBeTruthy();
   expect(screen.getByText("tables/main.tex").closest("li")).toHaveTextContent(
     "Edit: tables/main.tex",
   );
   expect(screen.getByText("notes.md").closest("li")).toHaveTextContent(
     "Create: notes.md",
   );
-  expect(screen.getByText(/rest of\s+the session/)).toBeTruthy();
+  expect(screen.getByText(/rest of this\s+conversation/)).toBeTruthy();
   expect(screen.getByText("/Users/me/project/output")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
   expect(onResolve).toHaveBeenCalledWith(event, { decision: "accept" });
   page.rerender(<RequestCard event={event} onResolve={onResolve} />);
+  expect(screen.getByRole("heading", { name: "Edit files?" })).toBeTruthy();
   expect(
-    screen.getByText(
-      "Pipeline cannot show which files this change would edit.",
-    ),
+    screen.getByText("Pipeline can’t show which files this change would edit."),
   ).toBeTruthy();
 });
 
@@ -140,7 +219,16 @@ it("offers Always allow only for a command the backend can remember", () => {
   const onResolve = vi.fn();
   const event = { ...commandApproval({}), canRemember: true };
   const view = render(<RequestCard event={event} onResolve={onResolve} />);
-  fireEvent.click(screen.getByRole("button", { name: "Always allow" }));
+  // Allow once leads; the remembered choice and Decline follow.
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Allow once", "Always allow in this conversation", "Decline"]);
+  expect(screen.getByRole("button", { name: "Allow once" })).toHaveClass(
+    "ui-button--primary",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Always allow in this conversation" }),
+  );
   expect(onResolve).toHaveBeenCalledWith(event, { decision: "alwaysAllow" });
   view.rerender(
     <RequestCard
@@ -148,7 +236,9 @@ it("offers Always allow only for a command the backend can remember", () => {
       onResolve={onResolve}
     />,
   );
-  expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Always allow in this conversation" }),
+  ).toBeNull();
 });
 
 it("command approval shows the extra permissions Allow once would grant", () => {
@@ -165,15 +255,27 @@ it("command approval shows the extra permissions Allow once would grant", () => 
     suggestedNetworkRules: ["allow example.org"],
   });
   render(<RequestCard event={event} onResolve={onResolve} />);
+  expect(screen.getByText("Allow once also grants")).toBeTruthy();
+  expect(screen.getByText("Read /data/survey")).toBeTruthy();
+  expect(screen.getByText("Write to /private/keys")).toBeTruthy();
+  expect(screen.getByText("Network: allowed")).toBeTruthy();
   expect(
-    screen.getByText("Additional access granted by Allow once"),
-  ).toBeTruthy();
-  expect(screen.getByText(/\/private\/keys/)).toBeTruthy();
-  expect(screen.getByText(/\/data\/survey/)).toBeTruthy();
-  expect(screen.getByText(/"enabled": true/)).toBeTruthy();
+    screen.getByText(/"enabled": true/).closest("details"),
+  ).not.toHaveAttribute("open");
   expect(screen.getByText("allow example.org")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Allow once" }));
   expect(onResolve).toHaveBeenCalledWith(event, { decision: "accept" });
+});
+
+it("shows a recorded grant as written when it isn't readable JSON", () => {
+  render(
+    <RequestCard
+      event={commandApproval({ extraPermissions: "network: on" })}
+      onResolve={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("network: on").tagName).toBe("PRE");
+  expect(screen.queryByText("Show details")).toBeNull();
 });
 
 it("withholds Allow once from a grant it can't describe", () => {
@@ -206,14 +308,12 @@ it("offers only the decisions the request lists", () => {
 it("shows no extra permissions when Allow once adds none", () => {
   render(<RequestCard event={commandApproval({})} onResolve={vi.fn()} />);
   expect(screen.getByRole("button", { name: "Allow once" })).toBeTruthy();
-  expect(
-    screen.queryByText("Additional access granted by Allow once"),
-  ).toBeNull();
+  expect(screen.queryByText("Allow once also grants")).toBeNull();
 });
 
 it.each([
   ["item/commandExecution/requestApproval", "Allow once"],
-  ["item/permissions/requestApproval", "Allow for this turn"],
+  ["item/permissions/requestApproval", "Allow for this response"],
 ])("allows nothing without Pipeline's record: %s", (method, allow) => {
   const onResolve = vi.fn();
   const event = request(method, undefined);
@@ -290,6 +390,9 @@ it("shows the header and each option's explanation before a choice is made", () 
     ],
   });
   render(<RequestCard event={event} onResolve={onResolve} />);
+  expect(
+    screen.getByRole("group", { name: "Answer a question?" }),
+  ).toBeInTheDocument();
   expect(screen.getByText("Sample")).toBeVisible();
   expect(
     screen.getByRole("group", { name: "Which sample?" }),
@@ -333,6 +436,9 @@ it("holds Submit until every question has an answer", () => {
     asked({ id: "b", question: "Second?" }),
   );
   render(<RequestCard event={event} onResolve={onResolve} />);
+  expect(
+    screen.getByRole("heading", { name: "Answer 2 questions?" }),
+  ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Full" }));
   expect(submit()).toBeDisabled();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Yes" } });

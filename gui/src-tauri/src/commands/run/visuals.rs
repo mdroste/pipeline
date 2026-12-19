@@ -67,7 +67,7 @@ pub(super) async fn collect_visual_artifacts(
 /// blocking worker, which a few hundred page images would otherwise hold up the
 /// async runtime with. The writer goes with the work and comes back even if the
 /// work panics. `None` means there is no writer to register with.
-async fn with_writer_blocking<T: Send + 'static>(
+pub(super) async fn with_writer_blocking<T: Send + 'static>(
     run_writer: &mut Option<RunWriter>,
     work: impl FnOnce(&mut RunWriter) -> T + Send + 'static,
 ) -> Option<Result<T, String>> {

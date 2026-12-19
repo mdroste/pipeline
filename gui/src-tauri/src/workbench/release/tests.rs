@@ -318,6 +318,11 @@ fn review_handoff_stages_one_immutable_revision_idempotently() {
     let first = prepare_review_handoff(&store, request.clone()).unwrap();
     let second = prepare_review_handoff(&store, request).unwrap();
     assert_eq!(first.id, second.id);
+    assert_eq!(
+        review_project(&store, &first.id).unwrap(),
+        Some(first.workspace_id.clone())
+    );
+    assert_eq!(review_project(&store, "missing").unwrap(), None);
     assert_eq!(first.version, 1);
     assert_eq!(first.input_interpretation, "document");
     assert!(Path::new(&first.staged_path).is_file());
@@ -671,7 +676,11 @@ fn archive_import_rejects_id_collisions() {
         },
     )
     .unwrap_err();
-    assert!(error.message.contains("collide"));
+    assert!(
+        error.message.contains("Research data folder"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

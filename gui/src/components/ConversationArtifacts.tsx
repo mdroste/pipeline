@@ -21,7 +21,7 @@ import type {
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
 import { isMessage, payloadText } from "../lib/workspaceTranscript";
-import { Button } from "../ui";
+import { Button, Spinner } from "../ui";
 import FileWorkspace from "./file-workspace/FileWorkspace";
 
 const CONVERSATION_PATH = "conversation.md";
@@ -220,8 +220,7 @@ export default function ConversationArtifacts({
     try {
       while (cursor && scan.current === generation) {
         const key = JSON.stringify(cursor);
-        if (visited.has(key))
-          throw new Error("Earlier history did not advance. Try again.");
+        if (visited.has(key)) throw new Error("Couldn't read earlier history.");
         visited.add(key);
         const page = await conversationClient.transcriptPage(sessionId, cursor);
         if (scan.current !== generation) return;
@@ -269,12 +268,9 @@ export default function ConversationArtifacts({
                   : " · All messages searched")}
             </span>
             {projectId && (
-              <button
-                className="ui-button ui-button--quiet ui-button--sm"
-                onClick={openProjectFiles}
-              >
+              <Button variant="quiet" size="sm" onClick={openProjectFiles}>
                 Open project files
-              </button>
+              </Button>
             )}
           </div>
           <div className="min-h-0 flex-1">
@@ -325,9 +321,7 @@ export default function ConversationArtifacts({
           </Button>
         </div>
       ) : (
-        <p className="px-4 py-2 text-ui-meta" role="status">
-          Loading files…
-        </p>
+        <Spinner label="Loading files…" />
       )}
     </div>
   );

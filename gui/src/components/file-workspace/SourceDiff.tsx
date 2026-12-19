@@ -5,6 +5,8 @@ import { fileLanguage } from "../../lib/fileLanguages";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import DiffPreview from "./DiffPreview";
 import ReportIssueLink from "../ReportIssueLink";
+import Checkbox from "../../ui/Checkbox";
+import Notice from "../../ui/Notice";
 const EMPTY_HUNKS: FileHunk[] = [];
 const HUNKS_PER_PAGE = 40;
 export default function SourceDiff({
@@ -43,7 +45,10 @@ export default function SourceDiff({
         setSelected(hunks.map((h) => h.id));
       })
       .catch((error) => {
-        if (live) setError(workbenchErrorMessage(error));
+        if (live)
+          setError(
+            `Couldn't compare the versions. ${workbenchErrorMessage(error)}`,
+          );
       });
     return () => {
       live = false;
@@ -100,7 +105,11 @@ export default function SourceDiff({
                       `Accepted ${count} change${count === 1 ? "" : "s"}.`,
                     ),
                   )
-                  .catch((e) => setError(workbenchErrorMessage(e)))
+                  .catch((e) =>
+                    setError(
+                      `Couldn't accept the changes. ${workbenchErrorMessage(e)}`,
+                    ),
+                  )
                   .finally(() => setBusy(false));
               }}
             >
@@ -112,10 +121,10 @@ export default function SourceDiff({
         )}
       </div>
       {error && (
-        <p role="alert" className="file-error">
+        <Notice tone="error" role="alert" className="file-pane-notice">
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {hunks.length > HUNKS_PER_PAGE && (
         <div className="file-toolbar">
@@ -146,15 +155,13 @@ export default function SourceDiff({
         >
           <div className="file-toolbar">
             {onAccept && (
-              <input
-                type="checkbox"
-                aria-label={`Accept change at line ${h.line}`}
+              <Checkbox
+                hideLabel
+                label={`Accept change at line ${h.line}`}
                 checked={selected.includes(h.id)}
-                onChange={(e) =>
+                onChange={(checked) =>
                   setSelected((old) =>
-                    e.target.checked
-                      ? [...old, h.id]
-                      : old.filter((id) => id !== h.id),
+                    checked ? [...old, h.id] : old.filter((id) => id !== h.id),
                   )
                 }
               />
@@ -163,7 +170,7 @@ export default function SourceDiff({
           </div>
           <div className="grid gap-2 lg:grid-cols-2">
             <div>
-              <span className="text-xs text-danger">Before</span>
+              <span className="text-xs text-ink-muted">Before</span>
               <DiffPreview
                 text={h.before}
                 language={fileLanguage(path)}
@@ -171,7 +178,7 @@ export default function SourceDiff({
               />
             </div>
             <div>
-              <span className="text-xs text-success">After</span>
+              <span className="text-xs text-ink-muted">After</span>
               <DiffPreview
                 text={h.after}
                 language={fileLanguage(path)}

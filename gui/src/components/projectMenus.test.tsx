@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -13,15 +14,15 @@ import ProjectLocation from "./ProjectLocation";
 import DocumentControls from "./project-surface/DocumentControls";
 import OverviewWorkingSet from "./project-surface/OverviewWorkingSet";
 import OverviewAttention from "./project-surface/OverviewAttention";
-import ProjectNotes from "./project-surface/ProjectNotes";
+import NotesList from "./project-surface/NotesList";
 import ProjectActionItems from "./project-surface/ProjectActionItems";
-import MemoryTab from "./research-panel/MemoryTab";
 import PdfThumbnails from "./file-workspace/PdfThumbnails";
 import PdfReader from "./file-workspace/PdfReader";
 import ImageViewer from "./file-workspace/viewers/ImageViewer";
 import { router } from "../lib/router";
 import { SHOW_IN_FOLDER } from "../lib/platform";
 import { makeProjectHome } from "../test/projectSurfaceFixtures";
+import { chooseOption } from "../test/selectHelpers";
 import type { ProjectIndexItem } from "../lib/projectIndex";
 import type { SurfaceApi } from "./project-surface/shared";
 import type { ProjectRecord, ResearchTask } from "../lib/projectClient";
@@ -127,7 +128,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.viewers.length = 0;
-  Object.assign(navigator, { clipboard: { writeText } });
+  // A property, not an assignment: user-event leaves a getter-only stub.
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
   mocks.open.mockResolvedValue(undefined);
 });
 /** The open menu's item names, in order. */
@@ -137,7 +142,8 @@ const menuItems = () =>
       .getByRole("menu")
       .querySelectorAll<HTMLButtonElement>('[role^="menuitem"]'),
   );
-const label = (item: Element) => item.querySelector("span > span")?.textContent;
+const label = (item: Element) =>
+  item.querySelector("span > span")?.textContent ?? item.textContent;
 const items = () => menuItems().map(label);
 /** Chooses an item, whether a plain item or a checked one. */
 const choose = (name: string) => {
@@ -187,12 +193,18 @@ it("gives a Projects row the project menu on right-click", async () => {
   expect(fireEvent.contextMenu(row)).toBe(false);
   expect(items()).toEqual([
     "Open",
-    ...SECTIONS,
+    "Go to…",
     "Copy folder path",
+    "Rename project…",
     "Pin",
     "Project settings",
+    "Delete project…",
   ]);
-  choose("Files");
+  choose("Go to…");
+  const sections = within(screen.getByRole("menu", { name: "Go to…" }));
+  expect(sections.getAllByRole("menuitem").map(label)).toEqual(SECTIONS);
+  fireEvent.click(sections.getByRole("menuitem", { name: "Files" }));
+  expect(screen.queryByRole("menu")).toBeNull();
   expect(onOpenProject).toHaveBeenCalledWith("networks", "files");
   await waitFor(() => expect(row).not.toBeDisabled());
 
@@ -228,12 +240,24 @@ it("opens the desk title's project menu and navigates within the project", async
   // The folder comes with the project list, which loads for the menu.
   await waitFor(() => expect(items()).toContain("Copy folder path"));
   expect(items()).toEqual([
-    ...SECTIONS,
+    "Go to…",
     "Copy folder path",
+    "Rename project…",
     "Pin",
     "Project settings",
   ]);
-  choose("Changes");
+  const goTo = screen.getByRole("menuitem", { name: "Go to…" });
+  fireEvent.keyDown(goTo, { key: "ArrowRight" });
+  const overview = screen.getByRole("menuitem", { name: "Overview" });
+  expect(overview).toHaveFocus();
+  fireEvent.keyDown(overview, { key: "ArrowDown" });
+  const documents = screen.getByRole("menuitem", { name: "Documents" });
+  expect(documents).toHaveFocus();
+  fireEvent.keyDown(documents, { key: "ArrowLeft" });
+  expect(goTo).toHaveFocus();
+  expect(screen.queryByRole("menuitem", { name: "Documents" })).toBeNull();
+  choose("Go to…");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Changes" }));
   await waitFor(() =>
     expect(router.route).toMatchObject({
       page: "workspace",
@@ -431,7 +455,7 @@ it("offers a note's actions, copy and settings on right-click", async () => {
     run: vi.fn(),
     saveSettings: vi.fn(),
   } as unknown as SurfaceApi;
-  render(<ProjectNotes {...api} />);
+  render(<NotesList {...api} />);
   fireEvent.contextMenu(screen.getByText("Which shocks matter?"));
   expect(items()).toEqual([
     "Edit note",
@@ -448,37 +472,33 @@ it("offers a note's actions, copy and settings on right-click", async () => {
   );
 
   fireEvent.contextMenu(screen.getByText("Assume constant returns"));
-  expect(items()).toEqual(["Accept", "Reject", "Copy note text"]);
+  expect(items()).toEqual(["Accept", "Decline", "Copy note text"]);
   choose("Copy note text");
   await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith("Assume constant returns"),
   );
 });
 
-it("gives the Notes view the same note items, with its Pin as the brief pin", () => {
-  const act = vi.fn();
-  render(
-    <MemoryTab
-      busy={false}
-      act={act}
-      noteKind="question"
-      setNoteKind={vi.fn()}
-      noteBody=""
-      setNoteBody={vi.fn()}
-      notes={[note("new", "proposed", "Assume constant returns")]}
-      workspaceId="ws"
-      snapshot={null}
-    />,
+it("gives the compact project context the same note items as the Notes page", async () => {
+  const data = makeProjectHome();
+  data.notes = [note("new", "proposed", "Assume constant returns")];
+  const run = vi.fn();
+  const api = {
+    data,
+    workspaceId: "ws",
+    run,
+    saveSettings: vi.fn(),
+  } as unknown as SurfaceApi;
+  render(<NotesList {...api} compact />);
+  await chooseOption(
+    userEvent.setup(),
+    screen.getByRole("combobox", { name: "Notes filter" }),
+    "All",
   );
   fireEvent.contextMenu(screen.getByText("Assume constant returns"));
-  expect(items()).toEqual([
-    "Accept",
-    "Reject",
-    "Copy note text",
-    "Pin in project brief",
-  ]);
+  expect(items()).toEqual(["Accept", "Decline", "Copy note text"]);
   choose("Accept");
-  expect(act).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
 });
 
 it("sets an action item's status from its right-click menu", async () => {

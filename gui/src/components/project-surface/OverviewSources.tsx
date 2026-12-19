@@ -2,13 +2,13 @@ import type {
   ProjectSignals,
   SignalSource,
 } from "../../lib/project-overview/types";
-import { projectDate } from "../../lib/projectIndex";
+import { dateTimeLabel } from "../../lib/time";
 const labels: Record<SignalSource, string> = {
   builds: "Builds",
   reviews: "Reviews",
   responses: "Responses",
   automations: "Automations",
-  repository: "Git",
+  repository: "Version control",
 };
 export default function OverviewSources({
   signals,
@@ -62,7 +62,7 @@ export default function OverviewSources({
               <p>
                 {source.scope}
                 {source.fetchedAt
-                  ? ` · Last loaded ${projectDate(source.fetchedAt)}`
+                  ? ` · Last loaded ${dateTimeLabel(source.fetchedAt)}`
                   : ""}
                 {source.state === "error" && source.fetchedAt
                   ? " · Showing last known results"

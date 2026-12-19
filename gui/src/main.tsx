@@ -4,6 +4,7 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import DialogService from "./components/DialogService";
 import { installContextMenuFilter } from "./lib/nativeContextMenu";
+import { clearRouteFailure, markRouteFailed, router } from "./lib/router";
 import "./App.css";
 
 async function renderApp() {
@@ -14,7 +15,16 @@ async function renderApp() {
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <ErrorBoundary>
+      {/* An interface failure outside a page can leave the app on Home. */}
+      <ErrorBoundary
+        onError={() => markRouteFailed(router.route)}
+        onRetry={clearRouteFailure}
+        onBack={(reset) => {
+          router.restartAt({ page: "home" });
+          reset();
+        }}
+        backLabel="Go to Home"
+      >
         <DialogService>
           <App />
         </DialogService>

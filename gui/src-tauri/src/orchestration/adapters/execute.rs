@@ -18,7 +18,26 @@ fn resolve(binding: &Binding, run: &TaskRun, ready: &Ready) -> Result<Value> {
 
 /// A reply at the turn limit, held twice for its two output fields and escaped
 /// as JSON, fits, so only a result that no turn can produce is refused here.
-const MAX_ACTION_OUTPUT: usize = 3 * 1024 * 1024;
+pub(super) const MAX_ACTION_OUTPUT: usize = 3 * 1024 * 1024;
+
+/// A step's result is journaled whole and read back under the limit above.
+/// One over it, whether this step produced it or completion lookup or
+/// recovery found it later, fails on the record in its place. A Workspace
+/// turn still moved its conversation, so its cursor is kept for Retry.
+pub(super) fn bounded_output(value: Value) -> Value {
+    if value.to_string().len() <= MAX_ACTION_OUTPUT {
+        return value;
+    }
+    let mut failure = json!({
+        "state": "failed",
+        "outputTooLarge": true,
+        "error": "This step's output exceeds 3 MiB; select a smaller result",
+    });
+    if let Some(cursor) = value.get("cursor").filter(|cursor| cursor.is_string()) {
+        failure["cursor"] = cursor.clone();
+    }
+    failure
+}
 
 /// How long a turn may have no live owner before it counts as lost. A finished
 /// turn gives up its owner just before its ending reaches the store.
@@ -129,9 +148,8 @@ async fn execute_inner(
         .join("actions")
         .join(&operation)
         .join("result.json");
-    if journal.exists() {
-        let bytes = std::fs::read(&journal).map_err(err)?;
-        return serde_json::from_slice(&bytes).map_err(err);
+    if let Some(value) = super::contract::read(&journal, MAX_ACTION_OUTPUT)? {
+        return Ok(value);
     }
     let mark = || {
         super::contract::mark(
@@ -257,6 +275,7 @@ async fn execute_inner(
                 .map_err(|e| e.message)?;
             let (thread, turn) = if let Some(previous) = previous {
                 if previous["state"] == "completed" || terminal_failure(&previous) {
+                    let previous = bounded_output(previous);
                     atomic_json(&journal, &previous)?;
                     return Ok(previous);
                 }
@@ -340,6 +359,7 @@ async fn execute_inner(
                 path,
                 interpretation.clone(),
                 variables.clone(),
+                run.schedule_id.is_some() && run.scope.session_id.is_some(),
                 crate::emit::background(&crate::emit::from_app(
                     app.clone()
                         .ok_or("Review execution requires the desktop runtime")?,
@@ -452,16 +472,32 @@ async fn execute_inner(
         }
         _ => return Err("Control steps must execute in the coordinator".into()),
     };
-    if result.to_string().len() > MAX_ACTION_OUTPUT {
-        return Err("This step's output exceeds 3 MiB; select a smaller result".into());
-    }
+    let result = bounded_output(result);
     atomic_json(&journal, &result)?;
     Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::unanswered_request;
+    use super::{bounded_output, unanswered_request, MAX_ACTION_OUTPUT};
+    use serde_json::json;
+
+    #[test]
+    fn a_result_over_the_output_limit_fails_in_plain_words() {
+        let fits = json!({"state":"completed","answer":"x".repeat(MAX_ACTION_OUTPUT - 64)});
+        assert_eq!(bounded_output(fits.clone()), fits);
+        let refused = bounded_output(json!({
+            "state": "completed",
+            "cursor": "turn:completed",
+            "answer": "x".repeat(MAX_ACTION_OUTPUT),
+        }));
+        assert!(super::terminal_failure(&refused));
+        assert_eq!(refused["cursor"], "turn:completed");
+        assert_eq!(
+            super::super::failure_message(&refused),
+            "This step's output exceeds 3 MiB; select a smaller result"
+        );
+    }
 
     #[test]
     fn a_stopped_request_offers_only_controls_that_exist() {

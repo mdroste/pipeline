@@ -110,12 +110,32 @@ it("uses one control for Send and Stop so the composer row never shifts", () => 
   expect(control).toBeDisabled();
 });
 
-it("states the send shortcut in the field and has no manual resize grip", () => {
-  render(view());
+it("keeps key hints out of the placeholder and shows the line key while typing", () => {
+  const page = render(view());
   const field = screen.getByRole("textbox", { name: "Message" });
-  expect(field).toHaveAttribute("placeholder", "Ask ChatGPT… Enter to send");
+  expect(field).toHaveAttribute("placeholder", "Ask ChatGPT…");
   expect(field).toHaveAttribute("rows", "1");
   expect(field).toHaveClass("workspace-composer-input");
+  const hint = () => document.querySelector(".workspace-composer-hint");
+  expect(hint()).toBeNull();
+  page.rerender(view({ draft: "A question" }));
+  expect(hint()).toHaveTextContent(/new line$/);
+  page.rerender(
+    view({
+      snapshot: {
+        workspace: { id: "project", name: "Project" },
+        session: { id: "s", workspaceId: "project" },
+        sequence: 1,
+        activeBinding: null,
+        turns: [],
+        items: [],
+      } as never,
+    }),
+  );
+  expect(field).toHaveAttribute(
+    "placeholder",
+    "Ask ChatGPT about this project…",
+  );
 });
 
 it("offers to start a conversation only while none is selected", () => {
@@ -131,13 +151,15 @@ it("offers to start a conversation only while none is selected", () => {
 
 it("shows where dropped files will go and when they are being added", () => {
   const page = render(view({ dropState: "over" }));
-  expect(screen.getByRole("status")).toHaveTextContent(
+  const drop = () => document.querySelector(".workspace-composer-drop");
+  expect(drop()).toHaveAttribute("role", "status");
+  expect(drop()).toHaveTextContent(
     "Drop to add these files to the conversation",
   );
   page.rerender(view({ dropState: "importing" }));
-  expect(screen.getByRole("status")).toHaveTextContent("Adding files…");
+  expect(drop()).toHaveTextContent("Adding files…");
   page.rerender(view());
-  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(drop()).toBeNull();
 });
 
 const message = (index: number): TranscriptItem => ({
@@ -159,7 +181,7 @@ const snapshot = {
   items: [],
 } as never;
 
-it("opens Review edits for an automatically prepared copy", () => {
+it("opens Assistant edits for an automatically prepared copy", () => {
   const destination = vi.fn();
   const off = appEvents.on("workspace-destination", destination);
   render(
@@ -180,7 +202,7 @@ it("opens Review edits for an automatically prepared copy", () => {
       } as never,
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Review edits" }));
+  fireEvent.click(screen.getByRole("button", { name: "Assistant edits" }));
   expect(destination).toHaveBeenCalledWith({
     workspaceId: "project",
     tab: "edits",
@@ -262,8 +284,11 @@ it("stops following on a small upward scroll and resumes only at the end", () =>
   size.height = 1100;
   stream("abc");
   expect(node.scrollTop).toBe(598);
-  // Latest has a dedicated row outside the scrollable, selectable messages.
-  const latest = screen.getByRole("button", { name: "↓ Latest" });
+  // Jump to latest floats outside the scrollable, selectable messages, and
+  // says that new text arrived while the researcher was scrolled up.
+  const latest = screen.getByRole("button", {
+    name: "Jump to latest (new text)",
+  });
   expect(node.firstElementChild).toHaveClass("workspace-transcript-content");
   expect(node).not.toContainElement(latest);
   expect(node.scrollTop).toBe(598);
@@ -360,16 +385,14 @@ it("keeps following while the composer measures its height on each keystroke", (
   expect(node.scrollTop).toBe(600);
   fireEvent.scroll(node);
   expect(followLatestRef.current).toBe(true);
-  expect(screen.queryByRole("button", { name: "↓ Latest" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
 });
 
-it("pages to newer messages from their start and to earlier messages without losing the place", () => {
+it("keeps the message in view in place as the window grows at either end", () => {
   const transcriptRef = createRef<HTMLDivElement>();
   const followLatestRef = { current: false };
   const onNewer = vi.fn();
   const onEarlier = vi.fn();
-  const older = [message(0), message(1)];
-  const newer = [message(2), message(3)];
   const props = {
     snapshot,
     transcriptRef,
@@ -377,52 +400,70 @@ it("pages to newer messages from their start and to earlier messages without los
     onNewer,
     onEarlier,
   };
+  // Each message is 100px tall, stacked from the top of the content.
+  const box = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      const node = transcriptRef.current!;
+      if (this === node) return { top: 0, bottom: 400 } as DOMRect;
+      const messages = [
+        ...node.querySelectorAll<HTMLElement>('[id^="workspace-message-"]'),
+      ];
+      const index = messages.indexOf(this);
+      return {
+        top: index * 100 - node.scrollTop,
+        bottom: (index + 1) * 100 - node.scrollTop,
+      } as DOMRect;
+    });
   const page = render(
     view({
       ...props,
-      renderedItems: older,
-      transcriptStart: 0,
-      transcriptEnd: 2,
-      totalItems: 4,
+      renderedItems: [message(2), message(3)],
+      transcriptStart: 2,
+      transcriptEnd: 4,
+      totalItems: 6,
     }),
   );
   const node = transcriptRef.current!;
   const size = { height: 1000, client: 400 };
   metrics(node, size);
-  node.scrollTop = 600;
-  fireEvent.scroll(node);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Show 50 newer messages" }),
-  );
-  expect(onNewer).toHaveBeenCalledOnce();
-  page.rerender(
-    view({
-      ...props,
-      renderedItems: newer,
-      transcriptStart: 2,
-      transcriptEnd: 4,
-      totalItems: 4,
-    }),
-  );
-  expect(node.scrollTop).toBe(0);
-  expect(followLatestRef.current).toBe(false);
-  // Earlier messages loaded above the same window keep the view in place.
   node.scrollTop = 0;
   fireEvent.click(
     screen.getByRole("button", { name: "Show earlier messages" }),
   );
   expect(onEarlier).toHaveBeenCalledOnce();
-  size.height = 1600;
   page.rerender(
     view({
       ...props,
-      renderedItems: [message(1), ...newer],
-      transcriptStart: 1,
+      renderedItems: [message(0), message(1), message(2), message(3)],
+      transcriptStart: 0,
       transcriptEnd: 4,
-      totalItems: 4,
+      totalItems: 6,
     }),
   );
-  expect(node.scrollTop).toBe(600);
+  // Message 2 was at the top; two earlier messages now sit above it.
+  expect(node.scrollTop).toBe(200);
+  fireEvent.click(screen.getByRole("button", { name: "Show newer messages" }));
+  expect(onNewer).toHaveBeenCalledOnce();
+  page.rerender(
+    view({
+      ...props,
+      renderedItems: [
+        message(1),
+        message(2),
+        message(3),
+        message(4),
+        message(5),
+      ],
+      transcriptStart: 1,
+      transcriptEnd: 6,
+      totalItems: 6,
+    }),
+  );
+  // Message 0 was trimmed above; message 2 stays where the reader left it.
+  expect(node.scrollTop).toBe(100);
+  expect(followLatestRef.current).toBe(false);
+  box.mockRestore();
 });
 
 it("does not send the Enter that confirms an input-method candidate", () => {
@@ -470,8 +511,27 @@ it("does not parse saved messages again while the researcher types or a response
 
 it("shows a neutral notice apart from errors", () => {
   render(view({ notice: "Response stopped." }));
-  expect(screen.getByRole("status")).toHaveTextContent("Response stopped.");
+  expect(
+    screen.getByText("Response stopped.").closest('[role="status"]'),
+  ).toHaveClass("ui-notice--info");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("shows every notice on the shared notice style and lets the error be dismissed", () => {
+  const onDismissError = vi.fn();
+  render(
+    view({
+      notice: "Response stopped.",
+      warnings: ["Check the copy."],
+      error: "Couldn't save the draft.",
+      onDismissError,
+    }),
+  );
+  const strip = document.querySelector(".workspace-conversation-notices")!;
+  expect(strip.querySelectorAll(".ui-notice")).toHaveLength(3);
+  expect(screen.getByRole("alert")).toHaveClass("ui-notice--error");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss error" }));
+  expect(onDismissError).toHaveBeenCalledOnce();
 });
 
 it("streams into its own message without re-rendering the conversation", () => {
@@ -492,10 +552,82 @@ it("streams into its own message without re-rendering the conversation", () => {
   expect(conversationRenders.count).toBe(0);
 });
 
-it("uses a readable token for the transcript paging buttons", () => {
+it("times each render of new streamed text so slow answers flush less often", () => {
+  const streamStore = createStreamStore();
+  render(
+    view({
+      snapshot,
+      streamStore,
+      renderedItems: [message(0)],
+      totalItems: 1,
+      transcriptEnd: 1,
+    }),
+  );
+  act(() => streamStore.set("First"));
+  let clock = 0;
+  const now = vi.spyOn(performance, "now").mockImplementation(() => {
+    clock += 200;
+    return clock;
+  });
+  try {
+    act(() => streamStore.set("First words"));
+  } finally {
+    now.mockRestore();
+  }
+  expect(streamStore.renderMs()).toBeGreaterThanOrEqual(200);
+  act(() => streamStore.set(""));
+  expect(streamStore.renderMs()).toBe(0);
+});
+
+it("falls back to shared small buttons where the ends cannot be watched", () => {
   render(view({ transcriptStart: 5, transcriptEnd: 10, totalItems: 20 }));
-  for (const name of ["Show earlier messages", /newer messages/])
-    expect(screen.getByRole("button", { name })).toHaveClass("text-ink-muted");
+  for (const name of ["Show earlier messages", "Show newer messages"])
+    expect(screen.getByRole("button", { name })).toHaveClass("ui-button--sm");
+});
+
+it("loads earlier messages as the top of the window scrolls into view", () => {
+  const watched: Array<(entries: { isIntersecting: boolean }[]) => void> = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        watched.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const onEarlier = vi.fn();
+  const page = render(
+    view({
+      snapshot,
+      renderedItems: [message(5)],
+      transcriptStart: 5,
+      transcriptEnd: 6,
+      totalItems: 6,
+      onEarlier,
+    }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Show earlier messages" }),
+  ).toBeNull();
+  act(() => watched.at(-1)!([{ isIntersecting: true }]));
+  expect(onEarlier).toHaveBeenCalledOnce();
+  page.rerender(
+    view({
+      snapshot,
+      renderedItems: [message(5)],
+      transcriptStart: 0,
+      transcriptEnd: 6,
+      totalItems: 6,
+      hasEarlier: true,
+      loadingEarlier: true,
+      onEarlier,
+    }),
+  );
+  expect(
+    screen.getByRole("status", { name: "Loading earlier messages" }),
+  ).toBeInTheDocument();
 });
 
 it("keeps keyboard focus in the composer through a response", () => {
@@ -574,9 +706,11 @@ it("keeps a failed turn's reason in the transcript, after that turn", () => {
 
 it("shows warnings beside the composer", () => {
   render(view({ warnings: ["Refresh the working copy before accepting."] }));
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Refresh the working copy before accepting.",
-  );
+  expect(
+    screen
+      .getByText("Refresh the working copy before accepting.")
+      .closest('[role="status"]'),
+  ).toHaveClass("ui-notice--warning");
 });
 
 it.each([
@@ -635,4 +769,90 @@ it("allows a follow-up draft while stopping remains the only dispatch action", (
   expect(onSend).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Stop response" }));
   expect(onStop).toHaveBeenCalledOnce();
+});
+
+it("shows the work behind a finished answer and a thinking line while running", () => {
+  const turn = {
+    id: "t1",
+    bindingId: "b",
+    clientSubmissionId: "s1",
+    providerTurnId: "p1",
+    state: "completed",
+    error: null,
+    createdAt: "2026-12-16T10:00:00Z",
+    updatedAt: "2026-12-16T10:00:00Z",
+    terminalAt: "2026-12-16T10:00:08Z",
+  };
+  const asked = { ...message(0), turnId: "t1" };
+  const answer = { ...message(1), turnId: "t1" };
+  const ran: TranscriptItem = {
+    ...message(2),
+    id: "tool",
+    turnId: "t1",
+    itemKind: "commandExecution",
+    payload: {
+      id: "c",
+      command: "ls",
+      commandActions: [],
+      status: "completed",
+    },
+  };
+  const props = {
+    snapshot: {
+      workspace: null,
+      session: { id: "s" },
+      sequence: 1,
+      activeBinding: null,
+      turns: [turn],
+      items: [asked, ran, answer],
+    } as never,
+    renderedItems: [asked, answer],
+    totalItems: 2,
+    transcriptEnd: 2,
+  };
+  const page = render(view(props));
+  const work = screen.getByText("Worked for 8s · ran 1 command");
+  expect(
+    work.compareDocumentPosition(screen.getByText("Message 1")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.queryByText("Thinking…")).toBeNull();
+  page.rerender(view({ ...props, submitting: true, pendingUser: "Next" }));
+  expect(screen.getByText("Thinking…")).toBeInTheDocument();
+});
+
+it("stops a running response with Escape in the message box", () => {
+  onStop.mockClear();
+  const page = render(view({ active: true }));
+  const field = screen.getByRole("textbox", { name: "Message" });
+  expect(screen.getByRole("button", { name: "Stop response" })).toBeEnabled();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(onStop).toHaveBeenCalledOnce();
+  // An open inspector takes Escape first, and nothing stops while idle.
+  page.rerender(view({ active: true, inspectorOpen: true }));
+  fireEvent.keyDown(field, { key: "Escape" });
+  page.rerender(view());
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(onStop).toHaveBeenCalledOnce();
+});
+
+it("brings back the last message with Up in an empty message box", () => {
+  const onDraft = vi.fn();
+  const items = [message(0), message(1), message(2), message(3)];
+  const props = {
+    snapshot,
+    onDraft,
+    renderedItems: items,
+    totalItems: 4,
+    transcriptEnd: 4,
+  };
+  const page = render(view({ ...props, draft: "Typed" }));
+  const field = screen.getByRole("textbox", { name: "Message" });
+  fireEvent.keyDown(field, { key: "ArrowUp" });
+  expect(onDraft).not.toHaveBeenCalled();
+  page.rerender(view(props));
+  fireEvent.keyDown(field, { key: "ArrowUp", shiftKey: true });
+  expect(onDraft).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "ArrowUp" });
+  expect(onDraft).toHaveBeenCalledWith("Message 2");
 });

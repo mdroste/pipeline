@@ -103,6 +103,44 @@ const stepLog = () => within(screen.getByRole("region", { name: "Step log" }));
 describe("RunLogPanel", () => {
   beforeEach(() => invoke.mockReset());
 
+  it("names the last Paper Review steps as the progress view did", async () => {
+    savedRun(
+      [
+        "[14:00:00] [info] Starting review",
+        "[14:00:02] [info] [1:Step: Check Related Comments (group 1 of 2)] Sent to Codex",
+        "[14:01:14] [info] [1] Response complete",
+        "",
+      ].join("\n"),
+    );
+    render(
+      <RunLogPanel
+        runId="r"
+        savedLog
+        provenance={provenance}
+        report={
+          {
+            step_outputs: [
+              {
+                step_id: "auto_synthesis",
+                step_label: "Check Related Comments",
+                phase: "sequential",
+                agent: "codex",
+                raw_text: "{}",
+              },
+            ],
+          } as unknown as PipelineReport
+        }
+        runManifest={manifest}
+      />,
+    );
+    const list = within(await screen.findByRole("region", { name: "Steps" }));
+    expect(
+      await list.findByRole("button", {
+        name: /Validate reviewer feedback \(group 1 of 2\)/,
+      }),
+    ).toBeVisible();
+  });
+
   it("reads the saved log and lists its steps", async () => {
     savedRun();
     renderSaved();
@@ -150,7 +188,7 @@ describe("RunLogPanel", () => {
     expect(stepLog().queryByText("Starting review")).not.toBeInTheDocument();
 
     await user.click(
-      stepLog().getByRole("button", { name: "Saved response in Sources →" }),
+      stepLog().getByRole("button", { name: "Open saved response" }),
     );
     expect(onOpenSource).toHaveBeenCalledWith("artifacts/01_technical.md");
   });
@@ -166,10 +204,15 @@ describe("RunLogPanel", () => {
 
     await user.click(screen.getByRole("radio", { name: "All" }));
     await user.type(
-      screen.getByRole("textbox", { name: "Search the run log" }),
+      screen.getByRole("textbox", { name: "Search the activity log" }),
       "nothing like this",
     );
-    expect(stepLog().getByText("No lines match.")).toBeVisible();
+    expect(stepLog().getByText("No matches.")).toBeVisible();
+    await user.click(stepLog().getByRole("button", { name: "Clear filters" }));
+    expect(
+      screen.getByRole("textbox", { name: "Search the activity log" }),
+    ).toHaveValue("");
+    expect(stepLog().getByText("Sent to Codex")).toBeVisible();
   });
 
   it("uses the live log of a run that just finished, with its request details", async () => {
@@ -250,7 +293,7 @@ describe("RunLogPanel", () => {
       />,
     );
     expect(
-      screen.getByText("This review didn't save a run log."),
+      screen.getByText("This review didn't save an activity log."),
     ).toBeVisible();
   });
 
@@ -260,7 +303,7 @@ describe("RunLogPanel", () => {
     renderSaved();
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Couldn't read the run log.");
+    expect(alert).toHaveTextContent("Couldn't read the activity log.");
     expect(alert).toHaveTextContent("The file is locked.");
     savedRun();
     await user.click(screen.getByRole("button", { name: "Retry" }));

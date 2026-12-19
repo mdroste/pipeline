@@ -435,6 +435,7 @@ pub fn export_archive_without(
     about_you::stage_originals(&mut profile, temporary.path(), &mut budget)?;
     let about_you_note = profile.note();
     let omitted = staged.omitted;
+    let unportable_note = conversation_files::unportable_note(&staged.unportable);
     manifest.conversation_files = staged.files;
     manifest.about_you = profile.files;
     if 2 + session_count * 2
@@ -618,10 +619,14 @@ pub fn export_archive_without(
         .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
         .len();
     let mut portability_note = if omitted > 0 {
-        format!("{note}\n\nSome conversation working files were left out: links, special files, unreadable files, and files too large for a backup.")
+        format!("{note}\n\nSome conversation working files were left out: links, special files, unreadable files, files too large for a backup, and names other computers can't restore.")
     } else {
         note
     };
+    if let Some(names) = unportable_note {
+        portability_note.push_str("\n\n");
+        portability_note.push_str(&names);
+    }
     if let Some(about_you) = about_you_note {
         portability_note.push_str("\n\n");
         portability_note.push_str(&about_you);

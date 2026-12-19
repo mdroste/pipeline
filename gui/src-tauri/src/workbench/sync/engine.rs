@@ -158,6 +158,8 @@ pub fn cycle(
     }
     let root = library_root(&connection, &mut config)?;
     let mut pending = Vec::new();
+    // Routine catching up during a large sync, reported apart from problems.
+    let mut progress = Vec::new();
     // Read and verify new deliveries before committing any incoming data.
     let known = history::known(&connection)?;
     let delivery = transport::read_versions(&root, &known)?;
@@ -167,18 +169,18 @@ pub fn cycle(
     }
     if delivery.deferred > 0 {
         pending_push(
-            &mut pending,
+            &mut progress,
             format!(
                 "{} more revisions will be read from Dropbox in the next sync.",
                 delivery.deferred
             ),
         );
     }
-    // Stored files are copied before the transaction, within one pass's
-    // budget, and each is remembered as it lands: a pass that fails later, or
-    // is stopped, doesn't copy them again.
-    let mut exporter = blobs::Exporter::new(store, &root)?;
-    records::export_files(&mut exporter, &connection)?;
+    // Stored files are copied before the pass, alongside other work (see
+    // `sync::export_files`). The pass holds the database and every
+    // conversation, so it reads no file: a record whose files aren't copied
+    // yet waits for the next pass, or reports why copying them failed.
+    let mut exporter = blobs::Exporter::remembered_only(store, &root)?;
     timing.mark("sync_export");
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -210,7 +212,7 @@ pub fn cycle(
     }
     if captured.deferred > 0 {
         pending_push(
-            &mut pending,
+            &mut progress,
             format!(
                 "{} changed records will be sent in the next sync.",
                 captured.deferred
@@ -219,7 +221,7 @@ pub fn cycle(
     }
     if captured.waiting > 0 {
         pending_push(
-            &mut pending,
+            &mut progress,
             format!(
                 "{} records will sync once their files are copied to Dropbox.",
                 captured.waiting
@@ -467,6 +469,7 @@ pub fn cycle(
             status.pending.push(item);
         }
     }
+    status.progress = progress;
     Ok(status)
 }
 

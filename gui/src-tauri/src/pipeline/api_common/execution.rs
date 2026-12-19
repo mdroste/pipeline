@@ -21,6 +21,8 @@ type StagedPdfKey = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
 struct StagedPdf {
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,
+    /// The copy's page count, read once with `pdfinfo` on the first page view.
+    page_count: std::sync::OnceLock<u32>,
 }
 /// Distinct PDFs kept staged per invocation; others are copied per page.
 const MAX_STAGED_PDFS: usize = 4;
@@ -773,12 +775,26 @@ pub(crate) async fn execute_native_tool(
                     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
                     let path = dir.path().join("input.pdf");
                     std::fs::write(&path, &pdf).map_err(|e| e.to_string())?;
-                    std::sync::Arc::new(StagedPdf { _dir: dir, path })
+                    std::sync::Arc::new(StagedPdf {
+                        _dir: dir,
+                        path,
+                        page_count: std::sync::OnceLock::new(),
+                    })
                 }
             };
             let pages = tempfile::tempdir().map_err(|e| e.to_string())?;
             let output = pages.path().join("pages");
-            let preview = crate::pipeline::extract::render_pdf_page_preview(&staged.path, &output, page as u32)?;
+            // The model reads one page; `has_next` comes from the page count.
+            let preview = crate::pipeline::extract::render_pdf_page_span(
+                &staged.path,
+                &output,
+                page as u32,
+                crate::pipeline::extract::PreviewSpan::Single,
+                staged.page_count.get().copied(),
+            )?;
+            if let Some(count) = preview.page_count {
+                let _ = staged.page_count.set(count);
+            }
             let bytes = read_bytes_limited(&output.join(&preview.name), MAX_PDF_PAGE_IMAGE_BYTES)?;
             Ok((staged, bytes.len(), ToolResult::ImageBatch {
                 metadata: serde_json::json!({"page":page,"has_next":preview.has_next,"next_page":preview.has_next.then_some(page+1),"instruction":"Call ReadPdfPage with file_path and page to inspect another page."}).to_string(),

@@ -1,22 +1,25 @@
-.batch-setup {
-  container: batch-setup / inline-size;
+/* One quiet row per document: name, status, duration, and its report. */
+.batch-page {
+  container: batch-page / inline-size;
 }
-.batch-field {
+.batch-row {
   display: grid;
-  grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr) auto;
+  grid-template-columns: minmax(0, 1fr) 9rem 5rem 7rem;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
 }
-.batch-field :is(input, select, button) {
-  min-height: var(--ui-control-height);
-  border-radius: var(--ui-radius-sm);
+.batch-row-action {
+  justify-self: end;
 }
-@container batch-setup (max-width: 40rem) {
-  .batch-field {
+.batch-row-error {
+  grid-column: 1 / -1;
+}
+@container batch-page (max-width: 36rem) {
+  .batch-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .batch-field > label {
-    grid-column: 1 / -1;
+  .batch-row > :nth-child(3) {
+    display: none;
   }
 }

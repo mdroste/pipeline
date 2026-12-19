@@ -8,6 +8,7 @@ import Select from "./Select";
 import SegmentedControl from "./SegmentedControl";
 import Tooltip from "./Tooltip";
 import IconButton from "./IconButton";
+import Button from "./Button";
 import Sheet from "./Sheet";
 import Skeleton from "./Skeleton";
 import PageHeader from "./PageHeader";
@@ -22,6 +23,26 @@ const anchor = (left: number, top: number, width = 100, height = 30) => ({
 });
 
 describe("computeAnchoredPosition", () => {
+  it("uses the full height for a right-click halfway down a short window", () => {
+    const menu = computeAnchoredPosition(
+      anchor(400, 250, 0, 0),
+      { width: 200, height: 300 },
+      { width: 800, height: 500 },
+    );
+    expect(menu.maxHeight).toBeGreaterThanOrEqual(300);
+    expect(menu.top + 300).toBeLessThanOrEqual(488);
+  });
+
+  it("fits a section menu beside the parent near the lower right corner", () => {
+    expect(
+      computeAnchoredPosition(
+        anchor(780, 670, 200),
+        { width: 200, height: 260 },
+        viewport,
+        "right",
+      ),
+    ).toEqual({ left: 572, top: 528, maxHeight: 776, side: "left" });
+  });
   it("opens to the right of a rail control and stays inside the window", () => {
     const anchor = { left: 8, right: 46, top: 700, bottom: 736, width: 38 };
     const viewport = { width: 1200, height: 760 };
@@ -302,6 +323,36 @@ describe("Select", () => {
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(screen.getByRole("listbox")).toBeInTheDocument();
   });
+  it("groups options under headings and offers a small size", () => {
+    const change = vi.fn();
+    render(
+      <>
+        <span id="theme-help">Applies to every window.</span>
+        <Select
+          label="Theme"
+          size="sm"
+          describedBy="theme-help"
+          value="light"
+          onChange={change}
+          options={[
+            { value: "light", label: "Light" },
+            { value: "harbor", label: "Harbor", group: "Custom themes" },
+            { value: "dusk", label: "Dusk", group: "Custom themes" },
+          ]}
+        />
+      </>,
+    );
+    const trigger = screen.getByRole("combobox", { name: "Theme" });
+    expect(trigger).toHaveClass("ui-select-trigger--sm");
+    expect(trigger).toHaveAccessibleDescription("Applies to every window.");
+    fireEvent.click(trigger);
+    const group = screen.getByRole("group", { name: "Custom themes" });
+    expect(group.querySelectorAll('[role="option"]')).toHaveLength(2);
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: "Harbor" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
+    expect(change).toHaveBeenCalledWith("harbor");
+  });
   it("closes on Tab and returns focus to the trigger", () => {
     render(
       <Select label="Project" value="a" options={options} onChange={vi.fn()} />,
@@ -383,6 +434,52 @@ describe("Tooltip and IconButton", () => {
     fireEvent.mouseEnter(screen.getByRole("button", { name: "Child" }));
     expect(enter).toHaveBeenCalledOnce();
     expect(ref.current).toBe(screen.getByRole("button", { name: "Child" }));
+  });
+  it("sizes icon buttons from the control heights, overridable by class", () => {
+    render(
+      <>
+        <IconButton label="Close">x</IconButton>
+        <IconButton label="Pin" size="sm" className="h-6 w-6">
+          p
+        </IconButton>
+      </>,
+    );
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toHaveClass("ui-icon-button");
+    expect(close.className).not.toMatch(/\bh-[78]\b/);
+    const pin = screen.getByRole("button", { name: "Pin" });
+    expect(pin).toHaveClass("ui-icon-button--sm", "h-6", "w-6");
+  });
+  it("gives Button and Select a themed tooltip instead of a title", () => {
+    vi.useFakeTimers();
+    render(
+      <>
+        <Button tooltip="Saves a copy beside the original">Duplicate</Button>
+        <Select
+          label="Model"
+          tooltip="Used for new conversations"
+          value="a"
+          options={[{ value: "a", label: "Model A" }]}
+          onChange={() => {}}
+        />
+      </>,
+    );
+    const duplicate = screen.getByRole("button", { name: "Duplicate" });
+    expect(duplicate).not.toHaveAttribute("title");
+    fireEvent.mouseEnter(duplicate);
+    act(() => void vi.advanceTimersByTime(400));
+    expect(duplicate).toHaveAccessibleDescription(
+      "Saves a copy beside the original",
+    );
+    fireEvent.mouseLeave(duplicate);
+    const model = screen.getByRole("combobox", { name: "Model" });
+    fireEvent.mouseEnter(model);
+    act(() => void vi.advanceTimersByTime(400));
+    expect(model).toHaveAccessibleDescription("Used for new conversations");
+    fireEvent.pointerDown(model);
+    fireEvent.click(model);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
   });
 });
 

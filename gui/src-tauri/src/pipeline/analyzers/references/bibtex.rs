@@ -273,14 +273,27 @@ pub fn family_names(authors: &str) -> Vec<String> {
         .filter(|author| !author.is_empty() && !author.eq_ignore_ascii_case("others"))
         .map(|author| {
             let author = plain(author);
-            match author.split_once(',') {
-                Some((family, _)) => family.trim().to_string(),
-                None => author
-                    .split_whitespace()
+            // "Lucas Jr., Robert" and "Robert Lucas Jr." name Lucas; "John
+            // Van Reenen" names Van Reenen, as the citation writes it.
+            let mut words: Vec<&str> = match author.split_once(',') {
+                Some((family, _)) => family.split_whitespace().collect(),
+                None => author.split_whitespace().collect(),
+            };
+            while words.len() > 1
+                && words
                     .last()
-                    .unwrap_or_default()
-                    .to_string(),
+                    .is_some_and(|word| super::crossref::name_suffix(word))
+            {
+                words.pop();
             }
+            if author.contains(',') {
+                return words.join(" ");
+            }
+            let mut start = words.len().saturating_sub(1);
+            while start > 0 && super::crossref::name_particle(words[start - 1]) {
+                start -= 1;
+            }
+            words[start..].join(" ")
         })
         .filter(|family| !family.is_empty())
         .collect()
@@ -423,18 +436,53 @@ const CITATION_COMMANDS: &[&str] = &[
     "Possessivecite",
 ];
 
+/// biblatex commands that take several key groups, each with its own
+/// optional notes: `\textcites[see][]{a}[p.~2]{b}`.
+const MULTICITE_COMMANDS: &[&str] = &[
+    "cites",
+    "Cites",
+    "parencites",
+    "Parencites",
+    "footcites",
+    "Footcites",
+    "textcites",
+    "Textcites",
+    "smartcites",
+    "Smartcites",
+    "autocites",
+    "Autocites",
+    "supercites",
+];
+
+/// One key group with up to two optional notes before it.
+const CITATION_GROUP: &str = r"(?:\s*\[[^\]]*\]){0,2}\s*\{([^}]*)\}";
+
 /// Citation keys used by citation commands in LaTeX source. Comments are not
 /// source LaTeX sees, and a macro's `#1` names no key.
 pub fn cited_keys(source: &str) -> Vec<String> {
     let visible = crate::pipeline::extract::latex_without_comments(source);
+    // Multicite commands come first so they claim every group, including the
+    // global `(pre)(post)` notes; leftmost-first matching keeps that order.
     let pattern = regex::Regex::new(&format!(
-        r"\\(?:{})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^}}]*)\}}",
-        CITATION_COMMANDS.join("|")
+        r"\\(?:{multi})\*?(?:\s*\([^)]*\)){{0,2}}((?:{groups})+)|\\(?:{single})\*?{group}",
+        multi = MULTICITE_COMMANDS.join("|"),
+        single = CITATION_COMMANDS.join("|"),
+        groups = CITATION_GROUP.replace("([^}]*)", "(?:[^}]*)"),
+        group = CITATION_GROUP,
     ))
     .expect("valid citation pattern");
+    let group = crate::regex_cache::regex(CITATION_GROUP);
     let mut keys = Vec::new();
     for capture in pattern.captures_iter(&visible) {
-        for key in capture[1].split(',') {
+        let lists: Vec<&str> = match (capture.get(1), capture.get(2)) {
+            (Some(groups), _) => group
+                .captures_iter(groups.as_str())
+                .filter_map(|group| group.get(1).map(|list| list.as_str()))
+                .collect(),
+            (None, Some(list)) => vec![list.as_str()],
+            (None, None) => Vec::new(),
+        };
+        for key in lists.iter().flat_map(|list| list.split(',')) {
             let key = key.trim();
             let usable = !key.is_empty()
                 && key != "*"

@@ -34,7 +34,7 @@ export default function SelectionLockMenu({
         "success",
       );
     } catch (error) {
-      onError(workbenchErrorMessage(error));
+      onError(`Couldn't change the locks. ${workbenchErrorMessage(error)}`);
     }
   }
   return (

@@ -158,8 +158,8 @@ it("coalesces repeated new chat activations while creation is pending", async ()
   expect(router.route).toMatchObject({ sessionId: "one" });
 });
 
-it("leaves a project's saved tab alone when opening its conversation", async () => {
-  renderNavigation();
+it("keeps the saved tab for a conversation and opens Overview on a project click", async () => {
+  const { result } = renderNavigation();
   localStorage.setItem(
     "pipeline.desk.project",
     JSON.stringify({ tab: "reviews", object: null }),
@@ -174,15 +174,51 @@ it("leaves a project's saved tab alone when opening its conversation", async () 
   );
   expect(loadDeskLayout("project").tab).toBe("reviews");
 
-  // Ordinary reopening preserves the working view; an explicit overview wins.
-  await act(() => router.navigate({ page: "workspace", projectId: "project" }));
-  expect(loadDeskLayout("project").tab).toBe("reviews");
-  await act(() =>
-    router.navigate({
-      page: "workspace",
-      projectId: "project",
-      destination: "overview",
-    }),
-  );
+  await act(() => result.current.openWorkspaceProject("project"));
+  expect(router.route).toMatchObject({
+    surface: "project",
+    destination: "overview",
+  });
   expect(loadDeskLayout("project").tab).toBe("overview");
+});
+
+it("leaves Automations without asking while its draft is saved, and never claims to discard it", async () => {
+  const { result } = renderNavigation();
+  await act(() => router.navigate({ page: "tasks" }));
+  await act(() => router.navigate({ page: "home" }));
+  expect(confirmDialog).not.toHaveBeenCalled();
+
+  await act(() => router.navigate({ page: "tasks" }));
+  act(() => result.current.setTasksDirty(true));
+  confirmDialog.mockResolvedValue(true);
+  await act(() => router.navigate({ page: "home" }));
+  expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(
+    "Your automation changes are not saved yet. Leave anyway?",
+    expect.objectContaining({ confirmLabel: "Leave without saving" }),
+  );
+  expect(router.route).toEqual({ page: "home" });
+});
+
+it("checks readiness on leaving Settings only after the window was left during the visit", async () => {
+  const checkDependencies = vi.fn().mockResolvedValue(null);
+  renderHook(() => {
+    const navigation = useAppNavigation();
+    useAppRouteCommits(navigation, checkDependencies, vi.fn());
+    return navigation;
+  });
+  await act(() => router.navigate({ page: "projects" }));
+  // Browsing Settings, or changing a setting (which checks on its own).
+  await act(() => router.navigate({ page: "settings" }));
+  await act(() => router.navigate({ page: "projects" }));
+  expect(checkDependencies).not.toHaveBeenCalled();
+  // Another app had focus, so a tool may have been set up there.
+  await act(() => router.navigate({ page: "settings" }));
+  act(() => void window.dispatchEvent(new Event("blur")));
+  await act(() => router.navigate({ page: "projects" }));
+  expect(checkDependencies).toHaveBeenCalledOnce();
+  // Leaving the window elsewhere does not count toward the next visit.
+  act(() => void window.dispatchEvent(new Event("blur")));
+  await act(() => router.navigate({ page: "settings" }));
+  await act(() => router.navigate({ page: "projects" }));
+  expect(checkDependencies).toHaveBeenCalledOnce();
 });

@@ -89,7 +89,7 @@ it("blocks a cached connection failure and retries without losing the local mode
   await user.click(screen.getByRole("combobox", { name: "Default model" }));
   await user.click(screen.getByRole("option", { name: "two" }));
   expect(onChange).toHaveBeenLastCalledWith(null);
-  await user.click(screen.getByRole("button", { name: "Retry connection" }));
+  await user.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() =>
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ model: "two" }),

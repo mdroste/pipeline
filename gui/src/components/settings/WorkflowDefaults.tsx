@@ -1,5 +1,9 @@
 import { useId } from "react";
-import { providerAvailability } from "../../lib/connections";
+import {
+  permitsUsageFallback,
+  providerAvailability,
+  reviewConnectionId,
+} from "../../lib/connections";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 import {
@@ -18,7 +22,13 @@ import ModelStage from "./ModelStage";
 import AgentDefaultsControl from "../AgentDefaultsControl";
 import DecimalField from "../DecimalField";
 
-import { selectClass, inputClass, SectionHeader, Field } from "./controls";
+import {
+  inputClass,
+  SectionHeader,
+  Field,
+  SettingSelect,
+  Toggle,
+} from "./controls";
 import { SettingRow } from "./SaveState";
 export function ModelDefaultsSection({
   settings,
@@ -40,12 +50,31 @@ export function ModelDefaultsSection({
   const backupOptions = PROVIDERS.filter(
     (provider) => provider !== (settings.preferred_provider || "claude"),
   );
-  const backupStatus = (status: "ready" | "unknown") =>
+  // A Claude subscription default never switches to an API-billed backup, so
+  // prefer one that can take over the default model's calls.
+  const defaultConnection = reviewConnectionId(
+    settings,
+    settings.preferred_provider || "claude",
+  );
+  const backsUpDefault = (provider: string) =>
+    permitsUsageFallback(
+      defaultConnection,
+      reviewConnectionId(settings, provider),
+    );
+  const backupStatus = (status: "ready" | "unknown", eligibleOnly: boolean) =>
     backupOptions.find(
       (provider) =>
+        (!eligibleOnly || backsUpDefault(provider)) &&
         providerAvailability(provider, settings, dependencies) === status,
     );
-  const backupChoice = backupStatus("ready") ?? backupStatus("unknown");
+  const backupChoice =
+    backupStatus("ready", true) ??
+    backupStatus("unknown", true) ??
+    backupStatus("ready", false) ??
+    backupStatus("unknown", false);
+  const backupSkipsDefault =
+    Boolean(usageLimitFallbackAgent) &&
+    !backsUpDefault(usageLimitFallbackAgent);
   const defaultLabel = "Default review model";
   // Stages with their own model, which New review lists as exceptions.
   const exceptionCount = [
@@ -80,10 +109,10 @@ export function ModelDefaultsSection({
       />
       <div className="space-y-0">
         <section className="space-y-5">
-          <div className="divide-y divide-gray-200 dark:divide-neutral-800">
+          <div className="divide-y divide-line">
             <div>
               <ModelStage
-                title="Parallel steps"
+                title="Specialist reviewers"
                 inherited={
                   !settings.default_parallel_agents?.length
                     ? inheritsDefault
@@ -115,8 +144,8 @@ export function ModelDefaultsSection({
                         default_parallel_effort_overrides: {},
                       }),
                   }}
-                  label="Parallel steps"
-                  help="Parallel steps use the default review model. Add a model for a second opinion on each step."
+                  label="Specialist reviewers"
+                  help="Specialist reviewers use the default review model. Add a model for a second opinion from each reviewer."
                   onChange={(next) =>
                     setSettings({
                       ...settings,
@@ -132,15 +161,15 @@ export function ModelDefaultsSection({
               className="settings-stage-exceptions py-3"
               open={exceptionCount > 0}
             >
-              <summary className="cursor-pointer text-sm text-gray-800 dark:text-neutral-200">
+              <summary className="cursor-pointer text-sm text-ink">
                 <span className="font-medium">Stage exceptions</span>
-                <span className="ml-2 text-xs text-gray-500 dark:text-neutral-400">
+                <span className="ml-2 text-xs text-ink-muted">
                   {exceptionCount === 0 ? "None" : `${exceptionCount} set`}
                 </span>
               </summary>
               <div>
                 <ModelStage
-                  title="Document bundle preparation"
+                  title="Reading the document"
                   inherited={
                     !settings.default_orientation_agent
                       ? inheritsDefault
@@ -175,7 +204,7 @@ export function ModelDefaultsSection({
                           default_orientation_effort_overrides: {},
                         }),
                     }}
-                    label="Document bundle preparation"
+                    label="Reading the document"
                     help="Reads the inputs and selects the specialist reviewers."
                     onChange={(next) =>
                       setSettings({
@@ -192,10 +221,10 @@ export function ModelDefaultsSection({
               </div>
               <div>
                 <ModelStage
-                  title="Combine results"
+                  title="Combining reviewer findings"
                   inherited={
                     !settings.default_merge_agent
-                      ? `Same as sequential steps: ${sequentialSummary}`
+                      ? `Same as follow-up steps: ${sequentialSummary}`
                       : undefined
                   }
                   agents={[mergeAgent]}
@@ -214,7 +243,7 @@ export function ModelDefaultsSection({
                     dependencies={dependencies}
                     inherit={{
                       active: !settings.default_merge_agent,
-                      label: "Same as sequential steps",
+                      label: "Same as follow-up steps",
                       onSelect: () =>
                         setSettings({
                           ...settings,
@@ -223,8 +252,8 @@ export function ModelDefaultsSection({
                           default_merge_effort_overrides: {},
                         }),
                     }}
-                    label="Combine results"
-                    help="Choose one model to combine results when a parallel step uses more than one provider."
+                    label="Combining reviewer findings"
+                    help="Choose one model to combine findings when a specialist reviewer uses more than one provider."
                     onChange={(next) =>
                       setSettings({
                         ...settings,
@@ -238,7 +267,7 @@ export function ModelDefaultsSection({
               </div>
               <div>
                 <ModelStage
-                  title="Sequential steps"
+                  title="Follow-up steps"
                   inherited={
                     !settings.default_sequential_agent
                       ? inheritsDefault
@@ -271,8 +300,8 @@ export function ModelDefaultsSection({
                           default_sequential_effort_overrides: {},
                         }),
                     }}
-                    label="Sequential steps"
-                    help="Choose one model for steps that run one at a time."
+                    label="Follow-up steps"
+                    help="Choose one model for steps that run one at a time, after the specialist reviewers."
                     onChange={(next) =>
                       setSettings({
                         ...settings,
@@ -291,36 +320,24 @@ export function ModelDefaultsSection({
               tabIndex={-1}
               className="settings-anchor py-3"
             >
-              <label className="flex items-start gap-2.5 text-sm text-gray-800 dark:text-neutral-200">
-                <input
-                  aria-label="Enable usage-limit fallback"
-                  type="checkbox"
-                  checked={Boolean(usageLimitFallbackAgent)}
-                  disabled={!usageLimitFallbackAgent && !backupChoice}
-                  onChange={(event) =>
-                    setSettings({
-                      ...settings,
-                      usage_limit_fallback_agent: event.target.checked
-                        ? (backupChoice ?? "")
-                        : "",
-                    })
-                  }
-                  className="mt-0.5 rounded border-gray-300 accent-gray-900 dark:border-neutral-700 dark:accent-neutral-200"
-                />
-                <span>
-                  <span className="font-medium">
-                    Continue after an account usage limit
-                  </span>
-                  <span className="mt-0.5 block text-xs leading-5 text-gray-500 dark:text-neutral-400">
-                    If you reach a usage or credit limit, Pipeline retries the
-                    call with your backup provider. Temporary rate limits use
-                    Step retries instead.
-                    {!usageLimitFallbackAgent &&
-                      !backupChoice &&
-                      " Connect a second provider to use a backup."}
-                  </span>
-                </span>
-              </label>
+              <Toggle
+                label="Continue after an account usage limit"
+                description={`If you reach a usage or credit limit, Pipeline retries the call with your backup provider. Temporary rate limits use Step retries instead.${
+                  !usageLimitFallbackAgent && !backupChoice
+                    ? " Connect a second provider to use a backup."
+                    : ""
+                }`}
+                checked={Boolean(usageLimitFallbackAgent)}
+                disabled={!usageLimitFallbackAgent && !backupChoice}
+                onChange={(checked) =>
+                  setSettings({
+                    ...settings,
+                    usage_limit_fallback_agent: checked
+                      ? (backupChoice ?? "")
+                      : "",
+                  })
+                }
+              />
               {usageLimitFallbackAgent && (
                 <div className="mt-4 pl-6">
                   <AgentDefaultsControl
@@ -348,6 +365,13 @@ export function ModelDefaultsSection({
                       })
                     }
                   />
+                  {backupSkipsDefault && (
+                    <p className="mt-2 text-xs leading-5 text-warning">
+                      Claude subscription calls won’t use this backup: only
+                      another subscription, such as a ChatGPT account, can take
+                      over a subscription request.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -371,7 +395,7 @@ function LimitInput({
 }) {
   const descriptionId = useId();
   return (
-    <label className="flex flex-col gap-1 text-ui-label text-gray-600 dark:text-neutral-400">
+    <label className="flex flex-col gap-1 text-ui-label text-ink-muted">
       {label}
       <DecimalField
         aria-label={`Review limit: ${label}`}
@@ -395,7 +419,10 @@ export function WorkflowSection({
 }) {
   return (
     <>
-      <SectionHeader title="Execution" />
+      <SectionHeader
+        title="Limits & speed"
+        description="How much each review may do at once, and when it stops."
+      />
       <div>
         <SettingRow label="Model calls at once" description="Per review.">
           <div className="flex items-center gap-3">
@@ -411,9 +438,9 @@ export function WorkflowSection({
                   max_workers: parseInt(e.target.value, 10),
                 })
               }
-              className="flex-1 accent-gray-900 dark:accent-gray-300"
+              className="flex-1 accent-ink"
             />
-            <span className="w-6 text-center font-mono text-sm text-gray-700 dark:text-neutral-300">
+            <span className="w-6 text-center font-mono text-sm text-ink">
               {settings.max_workers}
             </span>
           </div>
@@ -421,26 +448,23 @@ export function WorkflowSection({
 
         <SettingRow
           label="Step time limit"
-          description="Time limit per model call, including document preparation. Set the PDF-reading limit under PDF extraction."
+          description="Time limit per model call, including reading the document. Set the PDF-reading limit under PDF extraction."
         >
-          <select
-            aria-label="Step time limit"
+          <SettingSelect
+            label="Step time limit"
             value={settings.step_timeout_secs}
-            onChange={(e) =>
-              setSettings({
-                ...settings,
-                step_timeout_secs: parseInt(e.target.value, 10),
-              })
+            onChange={(step_timeout_secs) =>
+              setSettings({ ...settings, step_timeout_secs })
             }
-            className={selectClass}
-          >
-            <option value={600}>10 minutes</option>
-            <option value={1200}>20 minutes</option>
-            <option value={1800}>30 minutes</option>
-            <option value={2700}>45 minutes (default)</option>
-            <option value={3600}>60 minutes</option>
-            <option value={7200}>120 minutes</option>
-          </select>
+            options={[
+              { value: 600, label: "10 minutes" },
+              { value: 1200, label: "20 minutes" },
+              { value: 1800, label: "30 minutes" },
+              { value: 2700, label: "45 minutes (default)" },
+              { value: 3600, label: "60 minutes" },
+              { value: 7200, label: "120 minutes" },
+            ]}
+          />
         </SettingRow>
 
         <SettingRow label="Step retries" description="0 disables retries.">
@@ -457,9 +481,9 @@ export function WorkflowSection({
                   max_retries: parseInt(e.target.value, 10),
                 })
               }
-              className="flex-1 accent-gray-900 dark:accent-gray-300"
+              className="flex-1 accent-ink"
             />
-            <span className="w-6 text-center font-mono text-sm text-gray-700 dark:text-neutral-300">
+            <span className="w-6 text-center font-mono text-sm text-ink">
               {settings.max_retries}
             </span>
           </div>
@@ -469,23 +493,20 @@ export function WorkflowSection({
           label="Reviews at once"
           description="Higher values can reach provider limits sooner."
         >
-          <select
+          <SettingSelect
             id="max-concurrent-reviews"
-            aria-label="Reviews at once"
+            label="Reviews at once"
             value={settings.max_concurrent_reviews ?? 2}
-            onChange={(e) =>
-              setSettings({
-                ...settings,
-                max_concurrent_reviews: parseInt(e.target.value, 10),
-              })
+            onChange={(max_concurrent_reviews) =>
+              setSettings({ ...settings, max_concurrent_reviews })
             }
-            className={selectClass}
-          >
-            <option value={1}>1 (one at a time)</option>
-            <option value={2}>2 (default)</option>
-            <option value={3}>3</option>
-            <option value={4}>4</option>
-          </select>
+            options={[
+              { value: 1, label: "1 (one at a time)" },
+              { value: 2, label: "2 (default)" },
+              { value: 3, label: "3" },
+              { value: 4, label: "4" },
+            ]}
+          />
         </SettingRow>
 
         <div className="pt-3">
@@ -530,7 +551,7 @@ export function WorkflowSection({
         <div className="pt-3" id="review-reader">
           <Field
             label="Document read limits"
-            help="Each page, image or text range counts as one read. Each validation batch gets a fresh allowance. Image size and provider limits still apply. Claude Code uses its own reader."
+            help="Each page, image or text range counts as one read. Each check of the findings gets a fresh allowance. Image size and provider limits still apply. Claude Code uses its own reader."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               {(
@@ -545,7 +566,7 @@ export function WorkflowSection({
               ).map(([key, label, fallback]) => (
                 <label
                   key={key}
-                  className="flex flex-col gap-1 text-ui-label text-gray-600 dark:text-neutral-400"
+                  className="flex flex-col gap-1 text-ui-label text-ink-muted"
                 >
                   {label}
                   <DecimalField

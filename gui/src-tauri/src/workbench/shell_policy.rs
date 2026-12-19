@@ -1,22 +1,10 @@
 //! Stateless subscription command policy for the Workspace Claude Code adapter.
+// Credential and private-store folders stay unreadable even when a project
+// root contains them. A narrower sandbox rule wins over a broader one. Review
+// Claude Code calls deny reads of the same list.
+use crate::agent_runtime::claude::SECRET_PATHS;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-
-/// Credential and private-store folders stay unreadable even when a project
-/// root contains them. A narrower sandbox rule wins over a broader one.
-const SECRET_PATHS: [&str; 11] = [
-    "~/.ssh",
-    "~/.aws",
-    "~/.azure",
-    "~/.gnupg",
-    "~/.netrc",
-    "~/.config",
-    "~/.docker",
-    "~/.kube",
-    "~/.claude",
-    "~/.codex",
-    "~/Library/Keychains",
-];
 
 /// Folders outside the root that a sandboxed command must not read: home and
 /// user folders, mounted volumes, and Pipeline's private store.

@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import type { ExecutionPlanEnvelope } from "../../lib/appRunPreparation";
+import type { RosterEntry } from "../../lib/reviewModelTypes";
+import type { UsageEstimate } from "../../lib/usageEstimate";
+import {
+  batchHeadline,
+  confirmationReasons,
+  estimateHeadline,
+  inputKindLabel,
+  modelSummary,
+  subscriptionPlans,
+} from "./estimateSummary";
+
+const estimate: UsageEstimate = {
+  documentTokens: 1000,
+  callsLow: 18,
+  callsHigh: 30,
+  inputTokensLow: 1,
+  inputTokensHigh: 2,
+  cachedInputTokensLow: 0,
+  cachedInputTokensHigh: 0,
+  outputTokensLow: 1,
+  outputTokensHigh: 2,
+  apiCostLow: 0.4,
+  apiCostHigh: 1.1,
+  unpricedCalls: 0,
+  subscriptionCallsHigh: 0,
+  exceedsCostLimit: false,
+  exceedsCallLimit: false,
+};
+
+function entry(patch: Partial<RosterEntry>): RosterEntry {
+  return {
+    stage: "parallel",
+    label: "Reviewers",
+    step_ids: [],
+    step_labels: [],
+    provider: "codex",
+    transport: "cli",
+    model: { mode: "pinned", model: "gpt-5.2" },
+    effort: "high",
+    source: "review",
+    note: null,
+    ...patch,
+  };
+}
+
+function plan(patch: Partial<ExecutionPlanEnvelope>): ExecutionPlanEnvelope {
+  return {
+    profileId: "paper",
+    profileConfigSnapshotId: "cfg",
+    profileSnapshotId: "run",
+    inputMode: "document",
+    inputInterpretation: "document",
+    variables: [],
+    inputSlots: [],
+    readiness: { deps: [], ready: true },
+    stages: [],
+    usageEstimate: estimate,
+    ...patch,
+  };
+}
+
+describe("estimate summaries", () => {
+  it("leads with calls, then list price or whose plan", () => {
+    expect(estimateHeadline(estimate)).toBe(
+      "About 18–30 model calls · $0.400–$1.10 at API list price",
+    );
+    expect(
+      estimateHeadline(
+        {
+          ...estimate,
+          apiCostLow: null,
+          apiCostHigh: null,
+          subscriptionCallsHigh: 30,
+        },
+        [entry({}), entry({ provider: "claude" })],
+      ),
+    ).toBe(
+      "About 18–30 model calls · counts toward your ChatGPT and Claude plans",
+    );
+  });
+
+  it("leaves the usage-limit backup and API models out of the plan", () => {
+    expect(
+      subscriptionPlans([
+        entry({ stage: "fallback", provider: "claude" }),
+        entry({ provider: "antigravity", transport: "api" }),
+      ]),
+    ).toBe("your plan");
+    expect(
+      modelSummary([
+        entry({}),
+        entry({ stage: "fallback", provider: "claude" }),
+      ]),
+    ).toBe("ChatGPT gpt-5.2 (high)");
+  });
+
+  it("asks for confirmation only for limits, unpriced calls, and left-out files", () => {
+    expect(confirmationReasons([plan({})])).toEqual([]);
+    expect(
+      confirmationReasons([
+        plan({ usageEstimate: { ...estimate, exceedsCallLimit: true } }),
+        plan({ inputNotices: ["3 files won't fit."] }),
+      ]),
+    ).toEqual([
+      expect.stringMatching(/may exceed your limit/),
+      "3 files won't fit.",
+    ]);
+  });
+
+  it("totals a batch and names input kinds in words", () => {
+    expect(batchHeadline([plan({}), plan({})])).toBe(
+      "2 documents · About 36–60 model calls in total · $0.800–$2.20 at API list price",
+    );
+    expect(inputKindLabel("latex_project")).toBe("LaTeX project");
+    expect(inputKindLabel("source_tree")).toBe("Source folder");
+    expect(inputKindLabel("odd_kind")).toBe("Odd kind");
+  });
+});

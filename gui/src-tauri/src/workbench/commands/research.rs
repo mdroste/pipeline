@@ -198,6 +198,17 @@ pub async fn workbench_list_executions(
 }
 
 #[tauri::command]
+pub async fn workbench_execution_summary(
+    workspace_id: String,
+    execution_id: String,
+) -> WorkbenchResult<Option<crate::workbench::research::ResearchExecution>> {
+    run_store(move |store| {
+        crate::workbench::research::project_execution_summary(&store, &workspace_id, &execution_id)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn workbench_cancel_execution(
     request: crate::workbench::research::CancelExecutionRequest,
 ) -> WorkbenchResult<()> {
@@ -520,4 +531,9 @@ pub async fn workbench_document_versions(
         crate::workbench::research::document_versions(&store, &workspace_id, &paper_id)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn workbench_review_project(handoff_id: String) -> WorkbenchResult<Option<String>> {
+    run_store(move |store| crate::workbench::release::review_project(&store, &handoff_id)).await
 }

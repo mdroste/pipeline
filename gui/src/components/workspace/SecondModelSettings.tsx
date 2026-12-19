@@ -148,7 +148,7 @@ export default function SecondModelSettings({
           {(failed || (models && selection.thinkingHint)) && (
             <p className="text-ui-meta text-ink-muted">
               {failed
-                ? "Could not list this connection's models. Automatic still works."
+                ? "Couldn't list this connection's models. Automatic still works."
                 : selection.thinkingHint}
             </p>
           )}

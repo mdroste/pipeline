@@ -5,7 +5,13 @@ import type { ModelCatalog } from "../../lib/reviewModelTypes";
 import { ReviewSaveState } from "./SaveState";
 import ReportIssueLink from "../ReportIssueLink";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import type { ConnectionState } from "../../lib/connectionStatus";
+import ConnectionPill from "./ConnectionPill";
+import Button from "../../ui/Button";
+import Tooltip from "../../ui/Tooltip";
+import Notice from "../../ui/Notice";
 
+/** A provider card's status pill and connection check. */
 export default function ConnectionStatus({
   provider,
   settings,
@@ -54,81 +60,83 @@ export default function ConnectionStatus({
       checkGeneration.current += 1;
     };
   }, [key, subscription, settings.claude_access_mode, settings.local_base_url]);
-  const status = error
-    ? "Connection problem"
+  const state: ConnectionState = error
+    ? "problem"
     : checked
-      ? "Signed in"
+      ? "connected"
       : subscription
         ? dependency?.cli_auth_status === "signed_in"
-          ? "Signed in"
+          ? "connected"
           : dependency?.cli_auth_status === "signed_out"
-            ? "Sign-in required"
-            : "Sign-in not checked"
+            ? "sign-in-needed"
+            : "not-checked"
         : provider !== "local" && !key
-          ? "API key required"
+          ? "api-key-needed"
           : loading
-            ? "Checking…"
+            ? "checking"
             : blocked
-              ? "Saving…"
+              ? "saving"
               : catalog?.warning || catalog?.stale
-                ? "Connection problem"
+                ? "problem"
                 : catalog?.models.length
-                  ? "Connected"
-                  : "Not checked";
+                  ? "connected"
+                  : "not-checked";
+  const check = (
+    <Button
+      disabled={checking || loading || saved.pending || Boolean(saved.error)}
+      onClick={async () => {
+        const generation = ++checkGeneration.current;
+        setChecking(true);
+        setAttempted(true);
+        setError("");
+        setChecked(false);
+        try {
+          if (subscription) {
+            const { readiness: report } = await appClient.executionPlan({
+              variables: null,
+              extraInputs: null,
+              expectedProfileConfigSnapshotId: null,
+              diff: false,
+              paperPath: null,
+              inputInterpretation: null,
+            });
+            if (generation !== checkGeneration.current) return;
+            const dep = report.deps.find(
+              (item) =>
+                item.name ===
+                (provider === "claude" ? "Claude CLI" : "Codex CLI"),
+            );
+            if (!dep?.found)
+              throw new Error(
+                dep?.hint || "The provider command is not installed.",
+              );
+            if (dep.cli_auth_status !== "signed_in")
+              throw new Error(
+                dep.hint ||
+                  "Couldn’t confirm sign-in. Sign in with the provider’s command-line tool.",
+              );
+            setChecked(true);
+          }
+          await onCheck();
+        } catch (cause) {
+          if (generation === checkGeneration.current)
+            setError(workbenchErrorMessage(cause));
+        } finally {
+          if (generation === checkGeneration.current) setChecking(false);
+        }
+      }}
+    >
+      {checking ? "Checking…" : "Check connection"}
+    </Button>
+  );
   return (
     <div className="settings-connection-status">
-      <span role="status" className="settings-status-badge">
-        {status}
-      </span>
-      <button
-        type="button"
-        className="settings-button"
-        title={subscription ? undefined : "This check is free."}
-        disabled={checking || loading || saved.pending || Boolean(saved.error)}
-        onClick={async () => {
-          const generation = ++checkGeneration.current;
-          setChecking(true);
-          setAttempted(true);
-          setError("");
-          setChecked(false);
-          try {
-            if (subscription) {
-              const { readiness: report } = await appClient.executionPlan({
-                variables: null,
-                extraInputs: null,
-                expectedProfileConfigSnapshotId: null,
-                diff: false,
-                paperPath: null,
-                inputInterpretation: null,
-              });
-              if (generation !== checkGeneration.current) return;
-              const dep = report.deps.find(
-                (item) =>
-                  item.name ===
-                  (provider === "claude" ? "Claude CLI" : "Codex CLI"),
-              );
-              if (!dep?.found)
-                throw new Error(
-                  dep?.hint || "The provider command is not installed.",
-                );
-              if (dep.cli_auth_status !== "signed_in")
-                throw new Error(
-                  dep.hint ||
-                    "Could not confirm sign-in. Sign in with the provider’s command-line tool.",
-                );
-              setChecked(true);
-            }
-            await onCheck();
-          } catch (cause) {
-            if (generation === checkGeneration.current)
-              setError(workbenchErrorMessage(cause));
-          } finally {
-            if (generation === checkGeneration.current) setChecking(false);
-          }
-        }}
-      >
-        {checking ? "Checking…" : "Check connection"}
-      </button>
+      <ConnectionPill state={state} live />
+      {subscription ? (
+        check
+      ) : (
+        <Tooltip label="This check is free.">{check}</Tooltip>
+      )}
       {(error ||
         (!subscription &&
           catalog?.warning &&
@@ -136,10 +144,10 @@ export default function ConnectionStatus({
           (attempted ||
             Boolean(key) ||
             (provider === "local" && Boolean(settings.local_model))))) && (
-        <p role="alert" className="settings-error">
-          {error || catalog?.warning}
+        <Notice tone="error" role="alert" className="mt-2">
+          <p>{error || catalog?.warning}</p>
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
     </div>
   );

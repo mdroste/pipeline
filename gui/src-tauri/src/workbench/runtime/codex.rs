@@ -514,12 +514,20 @@ pub(crate) fn ensure_event_bridge(
                                     Box::pin(crate::workbench::conversation_tools::handle(params))
                                         .await
                                 } else {
-                                    run_store(move |store| {
-                                        crate::workbench::research::handle_dynamic_tool_call(
-                                            &store, &params,
-                                        )
-                                    })
-                                    .await
+                                    // The research tools run only for a recorded
+                                    // turn, so wait for setup first, outside any
+                                    // store worker: setup needs one to record it.
+                                    let thread =
+                                        params["threadId"].as_str().unwrap_or_default().to_owned();
+                                    match super::wait_for_thread_setup(&thread).await {
+                                        Ok(()) => run_store(move |store| {
+                                            crate::workbench::research::handle_dynamic_tool_call(
+                                                &store, &params,
+                                            )
+                                        })
+                                        .await,
+                                        Err(error) => Err(error),
+                                    }
                                 };
                                 let mut response = match response {
                                     Ok(value) => value,

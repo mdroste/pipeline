@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { IconName } from "../../ui/icons";
 import { REPORT_WORKSPACE_TABS } from "../../lib/productMetadata";
 import { workspaceSections } from "../../lib/workspaceNavigation";
+import { SHORTCUT_KEYS, comboLabel } from "../app/shortcuts";
 import {
   Code,
   ExternalLink,
@@ -42,7 +43,7 @@ export const BUILTIN_REVIEWS = [
     id: "auto-paper-review",
     name: "Paper Review",
     description:
-      "Assesses the argument, presentation, and contribution. It adds subject and method specialists, combines their comments, and checks them against the paper.",
+      "Assesses the argument, presentation, and contribution. It adds subject and method specialists, checks their comments against the paper, and ranks the findings.",
   },
   {
     id: "slide-review",
@@ -104,7 +105,7 @@ function SetupBody() {
           tag="Billed per call"
           action={
             <Go
-              label="Open Models"
+              label="Open model settings"
               onClick={goSettings && (() => goSettings("providers"))}
             />
           }
@@ -126,16 +127,14 @@ function SetupBody() {
         action={<Go label="Install in Settings" onClick={openPdfSettings} />}
       >
         <p>
-          <strong className="help-ui">
-            Recommended: PaddleOCR-VL Full Parser.
-          </strong>{" "}
-          It reads PDFs on your computer and keeps reading order, equations, and
+          <strong className="help-ui">Recommended: the Full Parser.</strong> It
+          reads PDFs on your computer and keeps reading order, equations, and
           tables. It needs about 4 GB of disk space and no model calls.
         </p>
       </Note>
       <p>
-        When setup is complete, a green dot appears beside <Label>Help</Label>{" "}
-        in the sidebar. Until then, the sidebar shows{" "}
+        When setup is complete, the bottom of the sidebar reads{" "}
+        <Label>System ready</Label>. Until then, it shows{" "}
         <Label>Setup needed</Label>. Select it to see what’s missing.
       </p>
     </>
@@ -152,8 +151,9 @@ function ReviewBody() {
             title: "Add your document",
             body: (
               <>
-                On Home, choose <Label>Review</Label>. Add a PDF, Word,
-                PowerPoint, or LaTeX file, or a LaTeX project folder.
+                Choose <Path items={["Reviews", "New review"]} /> in the
+                sidebar, or <Label>Review a document</Label> on Home. Add a PDF,
+                Word, PowerPoint, or LaTeX file, or a LaTeX project folder.
               </>
             ),
           },
@@ -191,7 +191,7 @@ function ReviewBody() {
         Reviews run in the background while you work. <Label>Activity</Label>,
         at the bottom of the sidebar, lists running and queued reviews. To
         review several documents, select several files, or choose a folder and
-        then <Label>Batch of documents</Label>. Each document gets its own
+        then <Label>Several documents</Label>. Each document gets its own
         report.
       </p>
       <Subhead>Review designs</Subhead>
@@ -233,7 +233,7 @@ function ReportBody() {
         documents, raw model responses, and unverified findings.
       </p>
       <p>
-        <Path items={["Reviews", "History"]} /> lists every report.{" "}
+        <Path items={["Reviews", "Review history"]} /> lists every report.{" "}
         <Label>Resume</Label> continues an interrupted review,{" "}
         <Label>Regenerate</Label> runs it again, and <Label>Compare</Label>{" "}
         shows two reports side by side. <Label>Collections</Label> group reports
@@ -379,7 +379,7 @@ const AUTOMATION_STARTS = [
     "Ask for missing information, then continue the conversation.",
   ],
   [
-    "Start empty",
+    "Custom steps",
     "Build your own sequence of assistant work, reviews, and checks.",
   ],
 ] as const;
@@ -397,10 +397,12 @@ function AutomationsBody() {
       <p>
         Under <Label>When</Label>, run it <Label>Now</Label>,{" "}
         <Label>Later</Label>, <Label>At an interval</Label>, or{" "}
-        <Label>On a schedule</Label>. Automations run while Pipeline is open and
-        the computer is awake. To keep them going after you close the window,
-        turn on <Label>Keep running when the window closes</Label> on the
-        Automations page.
+        <Label>On a schedule</Label>. <Label>When something happens</Label>{" "}
+        starts it after a build, a run, a file change, or new commits in the
+        project. Automations run while Pipeline is open and the computer is
+        awake. To keep them going after you close the window, turn on{" "}
+        <Label>Keep running when the window closes</Label> on the Automations
+        page.
       </p>
       <GoRow>
         <Go label="Open Automations" onClick={go && (() => go("tasks"))} />
@@ -427,7 +429,7 @@ export const GUIDE: HelpTopic[] = [
     title: "Review a draft",
     icon: "review",
     summary:
-      "Several AI reviewers read your document. Pipeline combines their comments and checks each one against your text.",
+      "Several AI reviewers read your document. Pipeline checks their comments against your text and ranks the findings.",
     Body: ReviewBody,
   },
   {
@@ -523,7 +525,7 @@ function DocumentsBody() {
         for one review.
       </p>
       <Options columns={3}>
-        <Option title="PaddleOCR-VL Full Parser" tag="On this computer">
+        <Option title="Full Parser" tag="On this computer">
           Keeps reading order, headings, equations, and tables, even across
           pages. About 4 GB to install.
         </Option>
@@ -551,9 +553,22 @@ function ShortcutsBody() {
       {(
         [
           [
-            [MOD, "K"],
-            "Search projects, conversations, reviews, documents, notes, findings, and files",
+            SHORTCUT_KEYS.search,
+            "Search projects, conversations, reviews, documents, notes, findings, files, and settings",
           ],
+          [
+            SHORTCUT_KEYS.newConversation,
+            "Start a new conversation, in the open project if there is one",
+          ],
+          [SHORTCUT_KEYS.settings, "Open Settings"],
+          [SHORTCUT_KEYS.shortcuts, "Show these keyboard shortcuts"],
+          [SHORTCUT_KEYS.toggleSidebar, "Collapse or expand the sidebar"],
+          [
+            SHORTCUT_KEYS.back,
+            "Go back to the previous place, like your mouse's back button. In a text field or editor, the key stays with the field.",
+          ],
+          [SHORTCUT_KEYS.forward, "Go forward again after going back"],
+          [[MOD, "F"], "Find text in a report, PDF, or notebook"],
           [[MOD, "P"], "Find a file by name in Files"],
           [
             [MOD, "J"],
@@ -564,8 +579,13 @@ function ShortcutsBody() {
             ["Enter"],
             <>
               Send a message. <Path items={["Settings", "Conversations"]} /> can
-              switch this to {MOD}+Enter.
+              switch this to {comboLabel(["mod", "enter"])}.
             </>,
+          ],
+          [["Esc"], "Stop the response while the message box has focus"],
+          [
+            ["↑"],
+            "In an empty message box, bring back your last message to edit",
           ],
           [
             ["Shift", "F10"],
@@ -607,7 +627,7 @@ function BackupBody() {
             description: (
               <>
                 Selected research for a coauthor. Open{" "}
-                <Path items={["Project settings", "Share project"]} />.
+                <Path items={["Project settings", "Sharing"]} />.
               </>
             ),
           },
@@ -687,7 +707,7 @@ function TroubleshootingBody() {
             "A review step fails",
             <>
               Select the step to read its log. Once the report opens, the log is
-              on the <Label>Run log</Label> tab.
+              on the <Label>Activity log</Label> tab.
             </>,
           ],
           [

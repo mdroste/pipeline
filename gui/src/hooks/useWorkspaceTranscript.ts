@@ -9,14 +9,50 @@ import {
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { shownMessages, TRANSCRIPT_WINDOW } from "../lib/workspaceTranscript";
+import {
+  shownMessages,
+  TRANSCRIPT_LIMIT,
+  TRANSCRIPT_WINDOW,
+} from "../lib/workspaceTranscript";
+
+/**
+ * Which messages are mounted. The window is counted from the newest message,
+ * so older pages read in above it leave it in place. Scrolling toward either
+ * end extends it by one step; past the limit, the far end is trimmed.
+ */
+interface TranscriptWindow {
+  /** Messages after the window; 0 while it shows the newest. */
+  fromEnd: number;
+  size: number;
+}
+const LATEST: TranscriptWindow = { fromEnd: 0, size: TRANSCRIPT_WINDOW };
+
+/** One step further back, trimming the newest messages past the limit. */
+function extendEarlier(view: TranscriptWindow): TranscriptWindow {
+  const size = view.size + TRANSCRIPT_WINDOW;
+  return size <= TRANSCRIPT_LIMIT
+    ? { ...view, size }
+    : {
+        fromEnd: view.fromEnd + size - TRANSCRIPT_LIMIT,
+        size: TRANSCRIPT_LIMIT,
+      };
+}
+
+/** One step toward the newest, trimming the oldest messages past the limit. */
+function extendNewer(view: TranscriptWindow): TranscriptWindow {
+  const step = Math.min(TRANSCRIPT_WINDOW, view.fromEnd);
+  return {
+    fromEnd: view.fromEnd - step,
+    size: Math.min(TRANSCRIPT_LIMIT, view.size + step),
+  };
+}
 
 export default function useWorkspaceTranscript(
   snapshot: ConversationSnapshot | null,
   setSnapshot: Dispatch<SetStateAction<ConversationSnapshot | null>>,
   setError: (error: string) => void,
 ) {
-  const [transcriptPage, setTranscriptPage] = useState(0);
+  const [view, setView] = useState<TranscriptWindow>(LATEST);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const loading = useRef(false);
   const current = useRef(snapshot);
@@ -25,33 +61,49 @@ export default function useWorkspaceTranscript(
     () => shownMessages(snapshot?.items ?? [], snapshot?.turns ?? []),
     [snapshot?.items, snapshot?.turns],
   );
-  const maximumPage = Math.max(
-    0,
-    Math.ceil(allRenderedItems.length / TRANSCRIPT_WINDOW) - 1,
-  );
-  useEffect(
-    () => setTranscriptPage((page) => Math.min(page, maximumPage)),
-    [maximumPage],
-  );
-  const transcriptEnd = Math.max(
-    0,
-    allRenderedItems.length - transcriptPage * TRANSCRIPT_WINDOW,
-  );
-  const transcriptStart = Math.max(0, transcriptEnd - TRANSCRIPT_WINDOW);
+  const total = allRenderedItems.length;
+  const fromEnd = Math.min(view.fromEnd, Math.max(0, total - 1));
+  const transcriptEnd = Math.max(0, total - fromEnd);
+  const transcriptStart = Math.max(0, transcriptEnd - view.size);
   const renderedItems = useMemo(
     () => allRenderedItems.slice(transcriptStart, transcriptEnd),
     [allRenderedItems, transcriptStart, transcriptEnd],
   );
+  const viewRef = useRef({ transcriptStart, full: false });
+  viewRef.current = {
+    transcriptStart,
+    full: renderedItems.length >= view.size,
+  };
+  /** Shows the newest messages again, in one window. */
+  const showLatest = () => setView(LATEST);
+  /** Extends the window toward the newest message. */
+  const showNewer = () => setView(extendNewer);
+  /** Shows the window that holds the message at `index`. */
+  const showAround = (index: number) => {
+    if (index >= transcriptStart && index < transcriptEnd) return;
+    // The message sits mid-window, with a full window near either end.
+    const end = Math.min(
+      total,
+      Math.max(
+        index + 1 + Math.floor(TRANSCRIPT_WINDOW / 2),
+        TRANSCRIPT_WINDOW,
+      ),
+    );
+    setView({ fromEnd: total - end, size: TRANSCRIPT_WINDOW });
+  };
   const loadEarlier = async (
     source: "transcript" | "outline" = "transcript",
   ) => {
-    if (source === "transcript" && transcriptStart > 0) {
-      setTranscriptPage((page) => page + 1);
+    if (source === "transcript" && viewRef.current.transcriptStart > 0) {
+      setView(extendEarlier);
       return;
     }
     const before = snapshot?.olderCursor;
     if (!snapshot || !before || loading.current) return;
     const session = snapshot.session.id;
+    // Fill a short window before extending, so a tool-heavy page cannot
+    // shift an unseen boundary message past what is shown.
+    const extend = source === "transcript" && viewRef.current.full;
     loading.current = true;
     setLoadingEarlier(true);
     try {
@@ -75,10 +127,7 @@ export default function useWorkspaceTranscript(
           olderCursor: page.nextCursor,
         };
       });
-      // Fill a short window before advancing, so a tool-heavy page cannot
-      // shift an unseen boundary message past the next displayed window.
-      if (source === "transcript" && renderedItems.length === TRANSCRIPT_WINDOW)
-        setTranscriptPage((value) => value + 1);
+      if (extend) setView(extendEarlier);
     } catch (cause) {
       if (current.current?.session.id === session)
         setError(workbenchErrorMessage(cause));
@@ -98,8 +147,9 @@ export default function useWorkspaceTranscript(
     renderedItems,
     transcriptStart,
     transcriptEnd,
-    transcriptPage,
-    setTranscriptPage,
+    showLatest,
+    showNewer,
+    showAround,
     loadEarlier,
     loadingEarlier,
   };

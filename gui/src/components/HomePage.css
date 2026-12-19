@@ -1,6 +1,7 @@
-/* Home: three starting points as cards on a soft ground, then recent work in
-   grouped panels. Cards and panels sit one step above the ground; icon wells
-   sit one step below the card. */
+/* Home: four starting points as cards on a soft ground, then recent work in
+   grouped panels. Returning researchers see Pick up first and the starting
+   points as one compact row. Cards and panels sit one step above the ground;
+   icon wells sit one step below the card. */
 .home-page {
   container-type: inline-size;
   --home-ground: color-mix(in srgb, var(--ui-sunken) 55%, var(--ui-surface));
@@ -21,16 +22,58 @@
 .home-column {
   max-width: 60rem;
 }
+/* Home's own decorative tones for the conversation and automation cards;
+   status green and amber are not decoration. */
+.home-tone-conversation {
+  background: #fbf1e2;
+  color: #8a4f0c;
+}
+.dark .home-tone-conversation {
+  background: rgb(251 191 36 / 0.12);
+  color: #f2cd8a;
+}
+.home-tone-automate {
+  background: #e6f4f1;
+  color: #0f6b60;
+}
+.dark .home-tone-automate {
+  background: rgb(94 234 212 / 0.12);
+  color: #99e2d6;
+}
 
+.home-setup {
+  margin-bottom: var(--ui-space-6);
+}
 .home-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-space-3);
+}
+/* The compact row: four short cards with their titles only. */
+.home-actions--compact {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--ui-space-2);
+}
+.home-actions--compact .home-action {
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+.home-actions--compact .home-action-well {
+  width: 2rem;
+  height: 2rem;
+}
+.home-actions--compact .home-action-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.home-actions--compact .home-action-hint,
+.home-actions--compact .home-action-arrow {
+  display: none;
 }
 .home-action {
   display: flex;
   align-items: center;
-  gap: 0.875rem;
+  gap: var(--ui-space-3);
   min-width: 0;
   padding: var(--ui-space-4);
   border: 1px solid var(--ui-border);
@@ -68,7 +111,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: var(--ui-space-0-5);
   min-width: 0;
 }
 .home-action-title {
@@ -104,6 +147,17 @@
   gap: var(--ui-space-4);
   min-height: 2rem;
   margin-bottom: var(--ui-space-2);
+}
+.home-label-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-left: auto;
+}
+.home-label-error {
+  margin-bottom: var(--ui-space-2);
+  font-size: var(--ui-text-label);
+  color: var(--ui-danger);
 }
 .home-label {
   font-size: var(--ui-text-body);
@@ -144,7 +198,7 @@
 /* Dividers start at the text, past the icon well. */
 .home-panel > li + li::before {
   position: absolute;
-  z-index: 1;
+  z-index: var(--ui-z-raised);
   top: 0;
   right: 0;
   left: 3.5rem;
@@ -203,7 +257,7 @@
 }
 .home-row-detail {
   font-size: var(--ui-text-label);
-  line-height: 1.35;
+  line-height: var(--ui-leading-snug);
   color: var(--ui-muted);
 }
 .home-row-detail[data-tone="warning"] {
@@ -222,7 +276,7 @@
    moving bar along its bottom edge. */
 .home-pill {
   height: 1.375rem;
-  padding: 0 0.5625rem;
+  padding: 0 var(--ui-space-2);
   border-radius: 999px;
   font-weight: 600;
 }
@@ -306,9 +360,16 @@
   }
 }
 
-/* Cards stack once three no longer fit their titles and hints side by side. */
-@container (max-width: 48rem) {
-  .home-actions {
+/* The compact row wraps to two columns, then cards stack once two no longer
+   fit their titles and hints side by side. */
+@container (max-width: 52rem) {
+  .home-actions--compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 36rem) {
+  .home-actions,
+  .home-actions--compact {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -19,6 +19,7 @@ import type { ProjectMap } from "../../../lib/project-map/types";
 import { studioClient } from "../../../lib/studioClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { Icon } from "../../../ui/icons";
+import Button from "../../../ui/Button";
 import OverviewDialog from "../OverviewDialog";
 import "./ProjectTools.css";
 
@@ -66,11 +67,22 @@ export default function AssistantsMapDialog({
         if (file.text === null || file.truncated || file.approximateText)
           setExisting({
             state: "unreadable",
-            reason: `${AGENTS_FILE} could not be read whole as text, so Pipeline will not change it.`,
+            reason: `${AGENTS_FILE} couldn't be read whole as text, so Pipeline won't change it.`,
           });
         else setExisting({ state: "present", file });
       })
-      .catch(() => live && setExisting({ state: "absent" }));
+      .catch((cause) => {
+        if (!live) return;
+        // Only a missing file is created. Anything else, such as a link or a
+        // file that can't be opened, is left alone and its reason shown.
+        if ((cause as { code?: unknown } | null)?.code === "file_missing")
+          setExisting({ state: "absent" });
+        else
+          setExisting({
+            state: "unreadable",
+            reason: `Couldn't read ${AGENTS_FILE}, so Pipeline won't change it. Use Copy instead to add the block yourself. ${workbenchErrorMessage(cause)}`,
+          });
+      });
     return () => {
       live = false;
     };
@@ -98,7 +110,9 @@ export default function AssistantsMapDialog({
       setWritten(true);
       onWritten();
     } catch (cause) {
-      setError(workbenchErrorMessage(cause));
+      setError(
+        `Couldn't write ${AGENTS_FILE}. ${workbenchErrorMessage(cause)}`,
+      );
     } finally {
       setBusy(false);
     }
@@ -132,17 +146,20 @@ export default function AssistantsMapDialog({
         <p className="assistants-map-where">{where}</p>
         <pre tabIndex={0}>{block}</pre>
         {written ? (
-          <div className="flex gap-2">
-            <p role="status">Written to {AGENTS_FILE}.</p>
-            <button type="button" className="ui-button" onClick={onClose}>
-              Close
-            </button>
+          <div className="flex items-center justify-end gap-2">
+            <p role="status" className="mr-auto">
+              Written to {AGENTS_FILE}.
+            </p>
+            <Button onClick={onClose}>Close</Button>
           </div>
         ) : (
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="ui-button ui-button--primary"
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => void copyText(block, "the block")}>
+              <Icon name="copy" />
+              Copy instead
+            </Button>
+            <Button
+              variant="primary"
               disabled={
                 busy ||
                 existing.state === "reading" ||
@@ -151,15 +168,7 @@ export default function AssistantsMapDialog({
               onClick={() => void write()}
             >
               Write to {AGENTS_FILE}
-            </button>
-            <button
-              type="button"
-              className="ui-button"
-              onClick={() => void copyText(block, "the block")}
-            >
-              <Icon name="copy" />
-              Copy instead
-            </button>
+            </Button>
           </div>
         )}
       </div>

@@ -5,7 +5,7 @@ import { open as openUrl } from "@tauri-apps/plugin-shell";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 
-import InfoButton from "../InfoButton";
+import Notice from "../../ui/Notice";
 import CredentialField from "./CredentialField";
 import LocalServerUrl from "./LocalServerUrl";
 import ConnectionStatus from "./ConnectionStatus";
@@ -14,13 +14,16 @@ import { ReviewSaveFeedback } from "./SaveState";
 
 import WorkflowCodexConnection from "../WorkflowCodexConnection";
 import ChatgptConnection from "../ChatgptConnection";
+import ConnectionPill from "./ConnectionPill";
+import useChatgptAccount from "./useChatgptAccount";
+import { chatgptConnectionState } from "../../lib/connectionStatus";
 
 import {
   SettingsCard,
   ProviderHeader,
   CatalogStatus,
-  selectClass,
   Field,
+  SettingSelect,
 } from "./controls";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 export function LocalProviderSection({
@@ -59,11 +62,10 @@ export function LocalProviderSection({
 
   return (
     <section className="mt-3 space-y-3">
-      <div className="flex items-center gap-1.5">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-neutral-100">
-          Server setup
-        </h3>
-        <InfoButton label="Server setup">
+      {/* Steps needed to finish setup stay in view, not in a popover. */}
+      <div>
+        <h3 className="text-sm font-semibold text-ink">Server setup</h3>
+        <p className="settings-row-description mt-1">
           Connect to an OpenAI-compatible server. With{" "}
           <a
             href="https://ollama.com"
@@ -71,24 +73,24 @@ export function LocalProviderSection({
               e.preventDefault();
               void openOllamaSite();
             }}
-            className="underline cursor-pointer hover:text-gray-700 dark:hover:text-neutral-300"
+            className="cursor-pointer underline hover:text-ink"
           >
             Ollama
           </a>{" "}
-          installed, run <span className="font-mono">ollama pull llama3.3</span>
-          , then select the model below. For LM Studio, llama.cpp, or vLLM,
-          enter that server’s URL. Choose a model that can use tools to work
-          with files and search the web.
-        </InfoButton>
+          installed, run <code>ollama pull llama3.3</code>, then select the
+          model below. For LM Studio, llama.cpp, or vLLM, enter that server’s
+          URL. Choose a model that can use tools to work with files and search
+          the web.
+        </p>
       </div>
       {externalLinkError && (
-        <p role="alert" className="ui-notice ui-notice--error">
-          Could not open ollama.com: {externalLinkError}
-        </p>
+        <Notice tone="error" role="alert">
+          <p>Couldn’t open ollama.com. {externalLinkError}</p>
+        </Notice>
       )}
       <LocalServerUrl settings={settings} setSettings={setSettings} />
       <CredentialField
-        label="Local API Key"
+        label="Local API key"
         settingKey="local_api_key"
         value={settings.local_api_key}
         optional
@@ -139,6 +141,11 @@ export function ProvidersSection({
   ) => Promise<void>;
   dependencies?: DepsReport | null;
 }) {
+  // One reader drives the OpenAI card's pill and the account panel.
+  const chatgpt = useChatgptAccount({
+    onAccountChange: onCodexAccountChange,
+    onStatusChange: onCodexStatusChange,
+  });
   const check = (provider: string) => (
     <ConnectionStatus
       provider={provider}
@@ -162,8 +169,9 @@ export function ProvidersSection({
         />
         {settings.claude_access_mode === "api" ? (
           <CredentialField
-            label="Claude API Key"
+            label="Claude API key"
             settingKey="anthropic_api_key"
+            keyUrl="https://console.anthropic.com/settings/keys"
             value={settings.anthropic_api_key}
             onSave={(value) =>
               setSettings({ ...settings, anthropic_api_key: value })
@@ -192,17 +200,22 @@ export function ProvidersSection({
         <ReviewSaveFeedback />
       </SettingsCard>
       <SettingsCard id="openai-provider">
-        <ProviderHeader name="OpenAI" />
+        <ProviderHeader name="OpenAI">
+          <ConnectionPill
+            live
+            state={chatgptConnectionState(
+              chatgpt.status ?? undefined,
+              chatgpt.pollError,
+            )}
+          />
+        </ProviderHeader>
         <section
           id="workspace-provider"
           tabIndex={-1}
           className="settings-anchor settings-provider-scope"
         >
           <h3>ChatGPT account</h3>
-          <ChatgptConnection
-            onAccountChange={onCodexAccountChange}
-            onStatusChange={onCodexStatusChange}
-          />
+          <ChatgptConnection account={chatgpt} />
         </section>
         <section className="settings-provider-scope">
           <div className="settings-provider-header">
@@ -227,31 +240,36 @@ export function ProvidersSection({
                 <div className="pt-4">
                   <Field
                     label="Reviews connection"
-                    help="Use the legacy CLI only if Codex App Server doesn’t work."
+                    help="Use the older terminal connection only if reviews can’t start with the standard one."
                   >
-                    <select
-                      aria-label="Reviews Codex backend"
-                      className={selectClass}
+                    <SettingSelect
+                      label="Reviews connection"
                       value={settings.codex_backend ?? "app_server"}
-                      onChange={(e) =>
+                      onChange={(codex_backend) =>
                         setSettings({
                           ...settings,
-                          codex_backend: e.target.value as
-                            "legacy_cli" | "app_server",
+                          codex_backend,
                           codex_backend_preference_version: 1,
                         })
                       }
-                    >
-                      <option value="app_server">
-                        Codex App Server (recommended)
-                      </option>
-                      <option value="legacy_cli">Legacy Codex CLI</option>
-                    </select>
+                      options={[
+                        {
+                          value: "app_server",
+                          label: "Standard (recommended)",
+                        },
+                        {
+                          value: "legacy_cli",
+                          label: "Terminal sign-in (older)",
+                        },
+                      ]}
+                    />
                   </Field>
                   {settings.codex_backend === "legacy_cli" && (
                     <p className="settings-row-description mt-3">
                       This uses your terminal’s account. Run{" "}
-                      <code>codex login</code> in a terminal to sign in.
+                      <code>codex login</code> in a terminal to sign in. The
+                      terminal sign-in can read files outside the review’s
+                      selected folders, so use it only with documents you trust.
                     </p>
                   )}
                 </div>
@@ -264,8 +282,9 @@ export function ProvidersSection({
             </>
           ) : (
             <CredentialField
-              label="OpenAI API Key"
+              label="OpenAI API key"
               settingKey="openai_api_key"
+              keyUrl="https://platform.openai.com/api-keys"
               value={settings.openai_api_key}
               onSave={(value) =>
                 setSettings({ ...settings, openai_api_key: value })
@@ -282,8 +301,9 @@ export function ProvidersSection({
           separately.
         </p>
         <CredentialField
-          label="Gemini API Key"
+          label="Gemini API key"
           settingKey="google_api_key"
+          keyUrl="https://aistudio.google.com/apikey"
           value={settings.google_api_key}
           onSave={(value) =>
             setSettings({ ...settings, google_api_key: value })

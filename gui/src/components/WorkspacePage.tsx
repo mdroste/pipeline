@@ -1,17 +1,15 @@
 import { startTiming } from "../lib/performanceTrace";
-import { appEvents } from "../lib/appEvents";
-import { providerName } from "../lib/workspaceProviders";
+import { assistantLabel } from "../lib/secondModel";
 import useSecondModel from "../hooks/workspace/useSecondModel";
 import type { AppRoute } from "../lib/router";
 import { useWorkspacePageController } from "../hooks/useWorkspacePageController";
-import WorkspaceMenu from "./WorkspaceMenu";
 import WorkspaceComposerToolbar from "./workspace/WorkspaceComposerToolbar";
 import VoiceChat from "./workspace/VoiceChat";
 import { isMac } from "../lib/platform";
 import WorkspaceRailNavigation from "./WorkspaceRailNavigation";
+import { renameProject } from "./projectActions";
 import WorkspaceChatList, { ProjectChatsContext } from "./WorkspaceChatList";
 import { useWorkspaceRail } from "./workspace/useWorkspaceRail";
-import { workspaceDestinations } from "../lib/workspaceNavigation";
 import WorkspaceDesk from "./WorkspaceDesk";
 import WorkspaceConversationView from "./WorkspaceConversationView";
 import WorkspaceContextTray from "./WorkspaceContextTray";
@@ -31,13 +29,11 @@ import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import "./WorkspaceNavigation.css";
 import "./WorkspaceInspector.css";
-import RequestCard from "./WorkspaceRequestCard";
+import RequestCard, { requestTitle } from "./WorkspaceRequestCard";
 import WorkspaceBackgroundTurnNotice from "./WorkspaceBackgroundTurnNotice";
 import useComposerFileDrop from "../hooks/useComposerFileDrop";
-import IconButton from "../ui/IconButton";
-import { MenuItem, MenuSeparator } from "../ui/Menu";
-import { Icon } from "../ui/icons";
-import WorkspaceIcon from "./WorkspaceIcon";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
 import WorkspaceComposerMenu from "./WorkspaceComposerMenu";
 import WorkspaceInspectors from "./workspace/WorkspaceInspectors";
 import WorkspaceDialogs from "./workspace/WorkspaceDialogs";
@@ -50,6 +46,10 @@ import useConversationTabs, {
   neighbourTab,
 } from "../hooks/workspace/useConversationTabs";
 import ConversationTabs from "./workspace/ConversationTabs";
+import ConversationHeader from "./workspace/ConversationHeader";
+import type { SourceSummary } from "./workspace/ConversationEmptyState";
+import { accessLabel } from "./workspace/conversationAccess";
+import DeletedProjectNotice from "./workspace/DeletedProjectNotice";
 import {
   AutomationFilesDialog,
   ConversationMenuItems,
@@ -87,13 +87,7 @@ function WorkspacePage({
   onReviewHandoff?: (handoff: ReviewHandoff) => void;
 }) {
   const {
-    layout: {
-      toolPickerOpen,
-      setToolPickerOpen,
-      conversationMenuRef,
-      navigationError,
-      clearNavigationError,
-    },
+    layout: { conversationMenuRef, navigationError, clearNavigationError },
     inspector: {
       inspector,
       harnessEditor,
@@ -199,7 +193,7 @@ function WorkspacePage({
       allRenderedItems,
       transcriptStart,
       transcriptEnd,
-      setTranscriptPage,
+      showNewer,
       loadEarlier,
       loadingEarlier,
       followLatestRef,
@@ -221,7 +215,8 @@ function WorkspacePage({
     sendBoth,
     saveSecondModel,
   });
-  const [conversationFirst, setConversationFirst] = useState(0);
+  // Back, a saved link or a relaunch can still open a deleted project.
+  const deletedProject = currentWorkspace?.archivedAt ? currentWorkspace : null;
   const [automationFilesFor, setAutomationFilesFor] = useState<string | null>(
     null,
   );
@@ -274,6 +269,13 @@ function WorkspacePage({
     },
   });
   const [projectBrief, setProjectBrief] = useState<string | null>(null);
+  // The open conversation's sources, as its tray names them.
+  const [sources, setSources] = useState<{
+    sessionId: string;
+    items: SourceSummary[];
+  } | null>(null);
+  const modelLabel = (id: string) =>
+    models.find((choice) => choice.model === id)?.displayName ?? id;
 
   const [entryTiming] = useState(() => startTiming("workspace-entry"));
   useEffect(() => {
@@ -340,10 +342,6 @@ function WorkspacePage({
   );
   const handOffReview = useCallback(
     (handoff: ReviewHandoff) => paneActions.current.onReviewHandoff?.(handoff),
-    [],
-  );
-  const openConversationFirst = useCallback(
-    () => setConversationFirst((request) => request + 1),
     [],
   );
   const currentSession = snapshot?.session;
@@ -419,9 +417,7 @@ function WorkspacePage({
     onRename: () => void renameSession(session).catch(reportError),
     onGenerateTitle: () =>
       void generateTitle(session).catch((cause) =>
-        setError(
-          `Title could not be generated: ${workbenchErrorMessage(cause)}`,
-        ),
+        setError(`Couldn't generate a title: ${workbenchErrorMessage(cause)}`),
       ),
     onMove: () => {
       setMoveError(null);
@@ -439,24 +435,70 @@ function WorkspacePage({
   // The project's Conversations section. The project pane is memoized, so the
   // list reaches it through context and keeps the page's current actions. It
   // is built only while the section is open, so a streaming reply elsewhere
-  // does not redraw it.
-  const conversationList =
-    workspaceId && destination === "conversations" ? (
+  // does not redraw it, and it keeps its identity while the researcher types.
+  const listActions = useRef({
+    conversationActions,
+    createSession,
+    loadOlderSessions,
+    reportError,
+    selectSession,
+    setShowArchived,
+  });
+  listActions.current = {
+    conversationActions,
+    createSession,
+    loadOlderSessions,
+    reportError,
+    selectSession,
+    setShowArchived,
+  };
+  const conversationList = useMemo(() => {
+    if (!workspaceId || destination !== "conversations") return null;
+    const actions = () => listActions.current;
+    // Each action runs the page's latest closure when it is chosen.
+    const sessionActions = (session: WorkbenchSession) => {
+      const latest = () => actions().conversationActions(session);
+      const reveal = latest().onRevealFiles;
+      return {
+        onRename: () => latest().onRename(),
+        onGenerateTitle: () => latest().onGenerateTitle(),
+        onMove: () => latest().onMove(),
+        onRevealFiles: reveal && (() => latest().onRevealFiles?.()),
+        onArchive: () => latest().onArchive(),
+        onDelete: () => latest().onDelete(),
+      };
+    };
+    return (
       <WorkspaceChatList
         sessions={shownSessions}
         workspaceId={workspaceId}
         sessionId={sessionId}
         hasOlderSessions={hasOlderSessions}
-        onLoadOlderSessions={() => void loadOlderSessions()}
+        onLoadOlderSessions={() => void actions().loadOlderSessions()}
         disabled={contextBusy || harnessEditor}
         showArchived={showArchived}
-        onArchived={setShowArchived}
-        onSelectSession={(id) => void selectSession(id).catch(reportError)}
-        onCreateSession={() => void createSession().catch(reportError)}
-        conversationActions={conversationActions}
+        onArchived={(value) => actions().setShowArchived(value)}
+        onSelectSession={(id) =>
+          void actions().selectSession(id).catch(actions().reportError)
+        }
+        onCreateSession={() =>
+          void actions().createSession().catch(actions().reportError)
+        }
+        conversationActions={sessionActions}
         background={activity}
       />
-    ) : null;
+    );
+  }, [
+    workspaceId,
+    destination,
+    shownSessions,
+    sessionId,
+    hasOlderSessions,
+    contextBusy,
+    harnessEditor,
+    showArchived,
+    activity,
+  ]);
   return (
     <div className="workspace-chat-shell flex h-full min-h-0 min-w-0 bg-surface">
       {rail?.slot &&
@@ -493,6 +535,10 @@ function WorkspacePage({
               dismissRail();
               setProjectDialog(true);
             }}
+            onRenameProject={(id) => {
+              dismissRail();
+              void renameProject(id);
+            }}
             onAllProjects={() => {
               dismissRail();
               onAllProjects?.();
@@ -502,11 +548,6 @@ function WorkspacePage({
           rail.slot,
         )}
       <WorkspaceDialogs
-        workspaceId={workspaceId}
-        destination={destination}
-        toolPickerOpen={toolPickerOpen}
-        navigateProject={navigateProject}
-        setToolPickerOpen={setToolPickerOpen}
         projectDialog={projectDialog}
         setProjectDialog={setProjectDialog}
         projectCreated={projectCreated}
@@ -528,12 +569,6 @@ function WorkspacePage({
           key={workspaceId ?? "unfiled"}
           workspaceId={workspaceId}
           projectName={currentWorkspace?.name}
-          toolLabel={
-            destination === "edits" || destination === "version-control"
-              ? "Changes"
-              : workspaceDestinations[destination].label
-          }
-          onTools={workspaceId ? () => setToolPickerOpen(true) : undefined}
           toolsDisabled={contextBusy || harnessEditor}
           attentionCount={
             visibleRequests.length +
@@ -543,56 +578,52 @@ function WorkspacePage({
           onStop={active ? () => void stopCurrent() : undefined}
           stopping={stopping}
           feedback={
-            navigationError ? (
-              <p role="alert" className="ui-notice ui-notice--error">
-                {navigationError}{" "}
-                <span>
-                  Save the current draft, then choose the destination again.
-                </span>{" "}
-                <button
-                  className="ui-button ui-button--quiet ui-button--sm"
-                  onClick={clearNavigationError}
+            <>
+              {deletedProject && (
+                <DeletedProjectNotice project={deletedProject} />
+              )}
+              {navigationError ? (
+                <Notice
+                  role="alert"
+                  tone="error"
+                  onDismiss={clearNavigationError}
                 >
-                  Dismiss
-                </button>
-              </p>
-            ) : actionError ? (
-              <p role="alert" className="p-3 text-sm text-danger">
-                {actionError}
-                <ReportIssueLink />
-              </p>
-            ) : actionNotice ? (
-              <p role="status" className="p-3 text-sm">
-                {actionNotice}
-              </p>
-            ) : null
+                  {navigationError} Save the current draft, then choose the
+                  destination again.
+                </Notice>
+              ) : actionError ? (
+                <Notice role="alert" tone="error">
+                  {actionError}
+                  <ReportIssueLink />
+                </Notice>
+              ) : actionNotice ? (
+                <Notice role="status">{actionNotice}</Notice>
+              ) : null}
+            </>
           }
           assistantFeedback={
             <>
               {warnings.map((warning) => (
-                <p key={warning} role="status" className="p-3 text-sm">
+                <Notice key={warning} role="status" tone="warning">
                   {warning}
-                </p>
+                </Notice>
               ))}
               {error && (
-                <p role="alert" className="p-3 text-sm text-danger">
-                  {error}{" "}
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() => setError(null)}
-                  >
-                    Dismiss
-                  </button>
+                <Notice
+                  role="alert"
+                  tone="error"
+                  onDismiss={() => setError(null)}
+                  dismissLabel="Dismiss error"
+                >
+                  {error}
                   <ReportIssueLink />
-                </p>
+                </Notice>
               )}
             </>
           }
           assistantRequest={assistantRequest}
           projectRequest={projectRequest}
           resetRequest={resetRequest}
-          conversationFirstRequest={conversationFirst}
           artifacts={
             artifactsOpen && snapshot
               ? {
@@ -600,14 +631,7 @@ function WorkspacePage({
                   onCollapse: collapseArtifacts,
                   content: (
                     <Suspense
-                      fallback={
-                        <p
-                          className="px-4 py-2 text-ui-meta text-ink-muted"
-                          role="status"
-                        >
-                          Loading conversation files…
-                        </p>
-                      }
+                      fallback={<Spinner label="Loading conversation files…" />}
                     >
                       <ConversationArtifacts
                         key={snapshot.session.id}
@@ -632,7 +656,7 @@ function WorkspacePage({
                     <Suspense
                       fallback={
                         <section className="workspace-panel-loading">
-                          Opening project…
+                          <Spinner label="Opening project…" />
                         </section>
                       }
                     >
@@ -652,7 +676,6 @@ function WorkspacePage({
                         snapshot={snapshot}
                         onSnapshot={acceptSnapshot}
                         onConversation={openResearchConversation}
-                        onConversationFirst={openConversationFirst}
                         onProjectBrief={setProjectBrief}
                         onWorkspaceChanged={updateProjectWorkspace}
                         onReviewHandoff={
@@ -666,7 +689,7 @@ function WorkspacePage({
                   <Suspense
                     fallback={
                       <section className="workspace-panel-loading">
-                        Opening agent profiles…
+                        <Spinner label="Opening assistant profiles…" />
                       </section>
                     }
                   >
@@ -705,166 +728,72 @@ function WorkspacePage({
               }
             }}
           >
-            <header className="workspace-chat-header workspace-chat-header-tabs">
-              <button
-                type="button"
-                className="workspace-conversation-browser"
-                aria-label="Browse conversations"
-                title="Browse and search conversations"
-                disabled={contextBusy || harnessEditor}
-                onClick={() =>
-                  appEvents.emit("open-search", { kind: "Conversations" })
-                }
-              >
-                <Icon name="assistant" className="h-4 w-4" />
-                <span>Conversations</span>
-                <Icon name="chevron-down" className="h-3 w-3" />
-              </button>
-              <span className="workspace-conversation-header-space" />
-              {/* The tabs name the conversation on screen. */}
-              <div className="sr-only">
-                {workspaceId ? (
-                  <h2>{snapshot?.session.title ?? DEFAULT_TITLE}</h2>
+            <ConversationHeader
+              title={snapshot?.session.title ?? DEFAULT_TITLE}
+              inProject={Boolean(workspaceId)}
+              disabled={contextBusy || harnessEditor}
+              hasConversation={Boolean(snapshot)}
+              onNewConversation={
+                workspaceId
+                  ? () => void createSession().catch(reportError)
+                  : undefined
+              }
+              files={{
+                id: artifactsId,
+                open: artifactsOpen,
+                available: Boolean(artifactScope),
+                onToggle: () =>
+                  artifactsOpen ? collapseArtifacts() : openArtifacts(null),
+              }}
+              menuRef={conversationMenuRef}
+              onPanel={(panel) =>
+                openInspector(panel, conversationMenuRef.current ?? undefined)
+              }
+              exporting={exporting}
+              onExport={() => void exportCurrent()}
+              archived={snapshot ? Boolean(snapshot.session.archivedAt) : null}
+              onArchive={() =>
+                snapshot &&
+                void archiveSession(snapshot.session).catch(reportError)
+              }
+              tabs={
+                conversationTabs.tabs.length > 0 ? (
+                  <ConversationTabs
+                    tabs={conversationTabs.tabs}
+                    active={sessionId}
+                    working={Boolean(active) || submitting}
+                    running={runningSessions}
+                    disabled={contextBusy || harnessEditor}
+                    onSelect={(id) => {
+                      if (id !== sessionId)
+                        void selectSession(id).catch(reportError);
+                    }}
+                    onClose={closeTab}
+                    onMove={conversationTabs.move}
+                    conversationItems={(id) => {
+                      const session = paneSessions.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      return (
+                        session && (
+                          <ConversationMenuItems
+                            session={session}
+                            onShowAutomationFiles={() =>
+                              setAutomationFilesFor(id)
+                            }
+                            {...conversationActions(session)}
+                          />
+                        )
+                      );
+                    }}
+                  />
                 ) : (
-                  <h1>{snapshot?.session.title ?? DEFAULT_TITLE}</h1>
-                )}
-                {(active || submitting) && (
-                  <p role="status">
-                    {(liveSecond && secondModel.view?.name) ||
-                      providerName(runtime)}{" "}
-                    is working…
-                  </p>
-                )}
-              </div>
-              {workspaceId && (
-                <button
-                  type="button"
-                  className="workspace-conversation-new"
-                  aria-label="New conversation"
-                  disabled={contextBusy || harnessEditor}
-                  onClick={() =>
-                    void createSession().catch((cause) =>
-                      setError(workbenchErrorMessage(cause)),
-                    )
-                  }
-                >
-                  <Icon name="plus" className="h-3.5 w-3.5" />
-                  <span>New</span>
-                </button>
-              )}
-              <IconButton
-                label="Conversation files"
-                size="sm"
-                tooltipSide="bottom"
-                aria-controls={artifactsOpen ? artifactsId : undefined}
-                aria-expanded={artifactsOpen}
-                disabled={!artifactScope}
-                onClick={() =>
-                  artifactsOpen ? collapseArtifacts() : openArtifacts(null)
-                }
-              >
-                <Icon name="folder" />
-              </IconButton>
-              <WorkspaceMenu
-                label="Conversation menu"
-                triggerRef={conversationMenuRef}
-                disabled={!snapshot || contextBusy || harnessEditor}
-              >
-                <MenuItem
-                  onSelect={() =>
-                    appEvents.emit("open-search", { kind: "Conversations" })
-                  }
-                >
-                  Switch conversation…
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem
-                  onSelect={() =>
-                    openInspector(
-                      "outline",
-                      conversationMenuRef.current ?? undefined,
-                    )
-                  }
-                >
-                  Outline
-                </MenuItem>
-                <MenuItem
-                  onSelect={() =>
-                    openInspector(
-                      "context",
-                      conversationMenuRef.current ?? undefined,
-                    )
-                  }
-                >
-                  Context
-                </MenuItem>
-                <MenuItem
-                  onSelect={() =>
-                    openInspector(
-                      "activity",
-                      conversationMenuRef.current ?? undefined,
-                    )
-                  }
-                >
-                  Activity & follow-ups
-                </MenuItem>
-                <MenuSeparator />
-                <MenuItem
-                  disabled={exporting}
-                  onSelect={() => void exportCurrent()}
-                >
-                  {exporting ? "Exporting…" : "Export conversation"}
-                </MenuItem>
-                {snapshot && (
-                  <MenuItem
-                    onSelect={() =>
-                      void archiveSession(snapshot.session).catch((cause) =>
-                        setError(workbenchErrorMessage(cause)),
-                      )
-                    }
-                  >
-                    {snapshot.session.archivedAt
-                      ? "Restore conversation"
-                      : "Archive conversation"}
-                  </MenuItem>
-                )}
-              </WorkspaceMenu>
-              {conversationTabs.tabs.length > 0 ? (
-                <ConversationTabs
-                  tabs={conversationTabs.tabs}
-                  active={sessionId}
-                  working={Boolean(active) || submitting}
-                  running={runningSessions}
-                  disabled={contextBusy || harnessEditor}
-                  onSelect={(id) => {
-                    if (id !== sessionId)
-                      void selectSession(id).catch(reportError);
-                  }}
-                  onClose={closeTab}
-                  onMove={conversationTabs.move}
-                  conversationItems={(id) => {
-                    const session = paneSessions.find(
-                      (candidate) => candidate.id === id,
-                    );
-                    return (
-                      session && (
-                        <ConversationMenuItems
-                          session={session}
-                          onShowAutomationFiles={() =>
-                            setAutomationFilesFor(id)
-                          }
-                          {...conversationActions(session)}
-                        />
-                      )
-                    );
-                  }}
-                />
-              ) : (
-                <span className="workspace-conversation-tabs-empty">
-                  {snapshot?.session.title ?? DEFAULT_TITLE}
-                </span>
-              )}
-            </header>
+                  <span className="workspace-conversation-tabs-empty">
+                    {snapshot?.session.title ?? DEFAULT_TITLE}
+                  </span>
+                )
+              }
+            />
             {/* The brief heads the conversation only when the chat stands
               alone; beside the overview it would repeat what is on screen. */}
             {workspaceId && projectBrief && (
@@ -876,7 +805,9 @@ function WorkspacePage({
               </p>
             )}
             <WorkspaceConversationView
-              assistantName={providerName(runtime)}
+              assistantName={assistantLabel(runtime)}
+              liveModel={model ? modelLabel(model) : undefined}
+              modelName={modelLabel}
               voiceChat={
                 isMac &&
                 snapshot &&
@@ -887,7 +818,7 @@ function WorkspacePage({
                   <VoiceChat
                     key={JSON.stringify([sessionId, runtime, model, effort])}
                     snapshot={snapshot}
-                    assistant={providerName(runtime)}
+                    assistant={assistantLabel(runtime)}
                     busy={Boolean(active || submitting || pendingUser)}
                     onSend={(spokenText, clientSubmissionId) =>
                       send({ spokenText, clientSubmissionId })
@@ -904,10 +835,10 @@ function WorkspacePage({
                 inspector === "settings"
                   ? "Assistant settings"
                   : inspector === "context"
-                    ? "Conversation context"
+                    ? "What the assistant sees"
                     : inspector === "outline"
                       ? "Outline"
-                      : "Activity"
+                      : "Activity and queued messages"
               }
               onCloseInspector={closeInspector}
               inspector={
@@ -974,24 +905,6 @@ function WorkspacePage({
                   onSecondChange={secondModel.change}
                 />
               }
-              composerSetup={
-                snapshot && (
-                  <IconButton
-                    label="Assistant settings"
-                    tooltip={
-                      typeof snapshot.session.overrides.mode === "string"
-                        ? `Assistant settings · ${snapshot.session.overrides.mode === "inspect" ? "Read only" : "Allow edits"}`
-                        : "Assistant settings"
-                    }
-                    disabled={contextBusy || harnessEditor}
-                    onClick={(event) =>
-                      openInspector("settings", event.currentTarget)
-                    }
-                  >
-                    <WorkspaceIcon name="settings" size={18} />
-                  </IconButton>
-                )
-              }
               snapshot={snapshot}
               renderedItems={renderedItems}
               totalItems={allRenderedItems.length}
@@ -1005,20 +918,35 @@ function WorkspacePage({
               transcriptRef={transcriptRef}
               messageRef={messageRef}
               error={error}
+              onDismissError={() => setError(null)}
               notice={notice}
               warnings={warnings}
+              sources={
+                sources?.sessionId === sessionId ? sources.items : undefined
+              }
+              accessLabel={
+                snapshot
+                  ? accessLabel(
+                      snapshot.session.overrides,
+                      runtime,
+                      assistantLabel(runtime),
+                    )
+                  : undefined
+              }
               draft={draft}
               canEditDraft={
                 Boolean(sessionId && snapshot?.session.id === sessionId) &&
                 !submitting &&
-                !contextBusy
+                !contextBusy &&
+                !deletedProject
               }
               disabled={
                 !sessionId ||
                 snapshot?.session.id !== sessionId ||
                 submitting ||
                 Boolean(active) ||
-                contextBusy
+                contextBusy ||
+                Boolean(deletedProject)
               }
               active={Boolean(active)}
               stopping={stopping}
@@ -1026,7 +954,22 @@ function WorkspacePage({
               contextBusy={contextBusy}
               onDraft={editDraft}
               onSend={secondModel.sendMessage}
+              onRetry={(text) => void send({ text })}
               onStop={() => void stopCurrent()}
+              queue={
+                snapshot
+                  ? {
+                      model,
+                      effort,
+                      onDispatch: (value) => {
+                        submittingRef.current = value;
+                        setSubmitting(value);
+                      },
+                      onRefresh: () => hydrate(),
+                      onError: setError,
+                    }
+                  : undefined
+              }
               onNewConversation={
                 sessionId
                   ? undefined
@@ -1034,9 +977,9 @@ function WorkspacePage({
               }
               onLatest={latest}
               onEarlier={() => void loadEarlier()}
-              onNewer={() => setTranscriptPage((v) => Math.max(0, v - 1))}
+              onNewer={showNewer}
               followLatestRef={followLatestRef}
-              requests={
+              background={
                 <>
                   {backgroundNotices.map((item) => (
                     <WorkspaceBackgroundTurnNotice
@@ -1057,16 +1000,25 @@ function WorkspacePage({
                       }
                     />
                   ))}
-                  {visibleRequests.map((request) => (
-                    <RequestCard
-                      key={`${request.epoch}:${String(request.requestId)}`}
-                      event={request}
-                      item={requestItem(request)}
-                      onResolve={resolve}
-                    />
-                  ))}
                 </>
               }
+              requestCount={visibleRequests.length}
+              waitingFor={
+                visibleRequests[0]
+                  ? requestTitle(
+                      visibleRequests[0],
+                      requestItem(visibleRequests[0]),
+                    )
+                  : null
+              }
+              requests={visibleRequests.map((request) => (
+                <RequestCard
+                  key={`${request.epoch}:${String(request.requestId)}`}
+                  event={request}
+                  item={requestItem(request)}
+                  onResolve={resolve}
+                />
+              ))}
               contextTray={
                 <>
                   {snapshot?.workspace && (
@@ -1076,6 +1028,9 @@ function WorkspacePage({
                       sessionId={snapshot.session.id}
                       disabled={contextBusy || Boolean(active) || submitting}
                       onError={setError}
+                      onSources={(id, items) =>
+                        setSources({ sessionId: id, items })
+                      }
                     />
                   )}{" "}
                 </>

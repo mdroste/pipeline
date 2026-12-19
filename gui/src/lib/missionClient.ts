@@ -1,5 +1,10 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  withPlainDetails,
+  withPlainReason,
+  withPlainReasons,
+} from "./workbenchError";
 import type { Json, Scope, TaskEvent } from "./taskTypes";
 import type { OpenResearchObject } from "./deskClient";
 
@@ -212,8 +217,9 @@ export const missionClient = {
       offset,
       workspaceId,
       ...(lookahead ? { lookahead } : {}),
-    }),
-  get: (id: string) => invoke<Mission>("mission_get", { id }),
+    }).then(withPlainReasons),
+  get: (id: string) =>
+    invoke<Mission>("mission_get", { id }).then(withPlainReason),
   accept: (m: Mission, subjectVersion: string) =>
     invoke<Mission>("mission_accept_assessment", {
       id: m.id,
@@ -234,7 +240,7 @@ export const missionClient = {
   ) =>
     invoke<Mission>("mission_answer", { id, questionId, answer, operationId }),
   events: (id: string, after = 0) =>
-    invoke<TaskEvent[]>("mission_events", { id, after }),
+    invoke<TaskEvent[]>("mission_events", { id, after }).then(withPlainDetails),
   methods: (workspaceId: string) =>
     invoke<MissionMethod[]>("mission_methods", { workspaceId }),
   retainMethod: (m: Mission, methodId: string, retained: boolean) =>
@@ -249,19 +255,6 @@ export const missionClient = {
   evidence: (id: string, evidenceId: string) =>
     invoke<Json>("mission_evidence", { id, evidenceId }),
 };
-export const missionState = (state: string) =>
-  ({
-    draft: "Ready to start",
-    queued: "Ready",
-    running: "Working",
-    waiting: "Waiting",
-    paused: "Paused",
-    attention: "Needs your attention",
-    completed: "Criteria assessed as met",
-    exhausted: "Budget reached",
-    stopped: "Stopped",
-    stopping: "Stopping",
-  })[state] ?? state;
 const MISSION_MODES: readonly MissionMode[] = [
   "theory",
   "empirical",

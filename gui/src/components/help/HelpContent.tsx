@@ -9,7 +9,7 @@ import {
 } from "react";
 import PageHeader from "../../ui/PageHeader";
 import { Icon, type IconName } from "../../ui/icons";
-import { router } from "../../lib/router";
+import { router, type HelpSection } from "../../lib/router";
 import { openGetStarted, type GetStartedView } from "../../lib/getStarted";
 import type { ProfileSummary } from "../../lib/workflowTypes";
 import type { AppPage } from "../NavRail";
@@ -25,21 +25,6 @@ const domId = (id: string) => `help-${id}`;
 const SEARCH_HIGHLIGHT = "help-search";
 const findTopic = (root: HTMLElement | null, id: string) =>
   root?.querySelector<HTMLElement>(`[data-help-topic="${id}"]`);
-
-/** The same tints Home gives its starting points. */
-const TONES: Record<string, string> = {
-  review:
-    "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
-  report:
-    "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
-  projects: "bg-blue-50 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
-  automations:
-    "bg-success-soft text-success dark:bg-neutral-400/15 dark:text-neutral-300",
-  "project-example":
-    "bg-blue-50 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
-  example:
-    "bg-violet-50 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
-};
 
 const TOURS: {
   view: GetStartedView;
@@ -84,7 +69,7 @@ const PLACES: { page: AppPage; name: string; hint: string; icon: IconName }[] =
     {
       page: "history",
       name: "Reviews",
-      hint: "New reviews, past reports, and the review designer.",
+      hint: "Past reports, collections, and the review designer.",
       icon: "review",
     },
     {
@@ -121,7 +106,7 @@ const reducedMotion = () =>
 interface Props {
   onNavigate?: (page: AppPage) => void;
   onOpenPdfSettings?: () => void;
-  initialSection?: "privacy";
+  initialSection?: HelpSection;
   builtinProfiles: ProfileSummary[];
   /** Beside the search field, such as a Back button. */
   headerAction?: ReactNode;
@@ -384,9 +369,7 @@ export default function HelpContent({
                     className="help-tour"
                     onClick={() => actions.startTour(tour.view)}
                   >
-                    <span
-                      className={`help-well help-well--lg ${TONES[tour.view] ?? ""}`}
-                    >
+                    <span className="help-well help-well--lg">
                       <Icon name={tour.icon} className="help-well-icon" />
                     </span>
                     <span className="help-tour-title">{tour.title}</span>
@@ -567,7 +550,7 @@ function Chapter({
       hidden={hidden}
     >
       <header className="help-chapter-head">
-        <span className={`help-well help-well--lg ${TONES[topic.id] ?? ""}`}>
+        <span className="help-well help-well--lg">
           <Icon name={topic.icon} className="help-well-icon" />
         </span>
         <div className="min-w-0">

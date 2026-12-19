@@ -7,6 +7,7 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { appEvents } from "../../lib/appEvents";
 import { diagnostics, ScriptContext, type Issue } from "./scriptContext";
 import Figures, { figures, outputs } from "./Figures";
+import { Button, Notice } from "../../ui";
 
 export function IssueLinks({
   workspaceId,
@@ -127,18 +128,24 @@ export default function RunInspection({
     <>
       <IssueLinks workspaceId={workspaceId} path={path} items={issues} />
       {error && (
-        <p role="alert">
-          {error}{" "}
-          <button
-            className="underline"
-            onClick={() => {
-              setError("");
-              setAttempt((n) => n + 1);
-            }}
-          >
-            Retry diagnostics
-          </button>
-        </p>
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn't check the output for errors."
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                setError("");
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Retry
+            </Button>
+          }
+        >
+          {error}
+        </Notice>
       )}
       {batch && (
         <details open={run.outcome === "failed"}>
@@ -152,8 +159,8 @@ export default function RunInspection({
       )}
       {stata && !batch && (
         <p>
-          No batch log retained. Check the expected .log path and output
-          validation.
+          No batch log was saved. Check the expected .log path and the output
+          checks in the run setup.
         </p>
       )}
       <Figures

@@ -9,8 +9,7 @@ it("saves an explicitly edited decision as a proposal with transcript provenance
   render(
     <RememberDecision
       workspaceId="p"
-      conversationId="c"
-      messageId="m"
+      conversationTitle="Sample choice"
       text="Long response"
     />,
   );
@@ -28,7 +27,7 @@ it("saves an explicitly edited decision as a proposal with transcript provenance
         workspaceId: "p",
         state: "proposed",
         pinned: false,
-        body: "Use the balanced sample\n\nSource: conversation c, message m.",
+        body: "Use the balanced sample\n\nFrom the conversation “Sample choice”.",
       }),
     ),
   );

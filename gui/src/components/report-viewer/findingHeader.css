@@ -1,0 +1,57 @@
+/* One finding header for the reader, reports without a finding index, and the
+   Findings detail: a neutral meta line above a title. No accent bar or tint. */
+.reader-finding {
+  margin: 0 0 1.2em;
+}
+.report-content .reader-finding ~ .reader-finding {
+  border-top: 1px solid var(--ui-border);
+  margin-top: 2.6em;
+  padding-top: 2em;
+  scroll-margin-top: 0.25rem;
+}
+.reader-meta,
+.reader-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+.reader-meta {
+  font-family: var(--ui-font-sans);
+  margin-bottom: var(--ui-space-3);
+  font-size: var(--ui-text-label);
+  font-weight: 500;
+  color: var(--ui-muted);
+}
+.reader-position {
+  color: var(--ui-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.reader-topic {
+  padding-left: var(--ui-space-2-5);
+  border-left: 1px solid var(--ui-border-strong);
+}
+.reader-title {
+  text-wrap: balance;
+  font-size: 1.45em;
+  letter-spacing: -0.025em;
+  line-height: var(--ui-leading-tight);
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.reader-actions {
+  margin-left: auto;
+  gap: var(--ui-space-1);
+}
+@media print {
+  .reader-actions {
+    display: none;
+  }
+  .reader-finding {
+    break-after: avoid;
+  }
+  .reader-title {
+    font-weight: bold;
+  }
+}

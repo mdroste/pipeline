@@ -105,12 +105,6 @@
   color: var(--ui-text);
 }
 .pdf-find-submit,
-.pdf-selection-mode button {
-  padding: 4px 8px;
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-text);
-  background: var(--ui-sunken);
-}
 .pdf-find-count {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -122,7 +116,7 @@
   gap: 12px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
   color: var(--ui-text);
   font-size: var(--ui-text-label);
 }
@@ -150,7 +144,7 @@
   min-height: 0;
   flex-shrink: 0;
   border-right: 1px solid var(--ui-border);
-  background: var(--ui-page-soft);
+  background: var(--ui-sunken);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
 }
@@ -161,21 +155,6 @@
   gap: 4px;
   padding: 8px;
   border-bottom: 1px solid var(--ui-border);
-}
-.pdf-sidebar-switch {
-  display: flex;
-  padding: 2px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
-}
-.pdf-sidebar-switch button {
-  padding: 4px 7px;
-  border-radius: var(--ui-radius-sm);
-}
-.pdf-sidebar-switch button[aria-pressed="true"] {
-  background: var(--ui-surface);
-  color: var(--ui-text);
-  box-shadow: var(--ui-shadow-1);
 }
 .pdf-outline {
   overflow: auto;
@@ -241,7 +220,7 @@
   max-width: 110px;
   max-height: 140px;
   background: white;
-  box-shadow: 0 1px 4px #0003;
+  box-shadow: var(--ui-shadow-1);
 }
 .pdf-thumbnail-label {
   max-width: 100%;
@@ -318,8 +297,8 @@
 .pdf-research-selection {
   position: absolute;
   z-index: 6;
-  border: 2px solid #2563eb;
-  background: #3b82f622;
+  border: 2px solid var(--ui-accent);
+  background: var(--ui-sunken);
   pointer-events: none;
 }
 .pdf-region-mode .page {
@@ -347,6 +326,6 @@
 .pdf-passage-fragment {
   position: absolute;
   z-index: 6;
-  background: rgb(59 130 246 / 26%);
+  background: color-mix(in srgb, var(--ui-accent) 26%, transparent);
   pointer-events: none;
 }

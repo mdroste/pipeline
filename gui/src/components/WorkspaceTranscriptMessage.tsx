@@ -11,8 +11,12 @@ import {
 } from "./file-workspace/markdownComponents";
 import { MathErrorBoundary } from "./report-viewer/RenderBoundaries";
 import WorkspaceMessageActions from "./WorkspaceMessageActions";
+import IconButton from "../ui/IconButton";
+import { MessageIcon } from "./workspace/MessageIcons";
 import WorkspaceIcon from "./WorkspaceIcon";
 import RememberDecision from "./RememberDecision";
+import WorkspaceWorkSummary from "./workspace/WorkspaceWorkSummary";
+import type { TurnWork } from "../lib/workspaceActivity";
 import { useRichTextMenu } from "./RichTextMenu";
 import type { MessageMenuTarget } from "./MessageMenuItems";
 import type { ContextMenuController } from "../ui";
@@ -95,7 +99,8 @@ function RichMessage({
 
 /**
  * One saved transcript message. Memoized so that typing in the composer or a
- * streaming response does not re-render every message in the window.
+ * streaming response does not re-render every message in the window. Its
+ * actions appear on hover or focus, and always under the latest answer.
  */
 const TranscriptMessage = memo(function TranscriptMessage({
   id,
@@ -104,34 +109,49 @@ const TranscriptMessage = memo(function TranscriptMessage({
   selected,
   workspaceId,
   conversationId,
+  conversationTitle,
   onMenu,
   onMenuKey,
   note,
   second = false,
+  latest = false,
   actions,
+  onQuote,
+  onEdit,
   onSecondOpinion,
+  work,
 }: {
   id: string;
   text: string;
   role: string;
   selected: boolean;
-  /** Follows the author: who a message is for, or what a second model's is. */
+  /** Follows the author: the model, who a message is for, or what a second model's is. */
   note?: string | null;
   /** Written by the conversation's second model. */
   second?: boolean;
-  /** More actions for this message, after Copy. */
+  /** The newest answer, whose actions stay in view. */
+  latest?: boolean;
+  /** More actions for this answer, after Quote. */
   actions?: ReactNode;
+  /** Puts the message into the message box as a quote. */
+  onQuote?: (text: string) => void;
+  /** Loads this prompt into the message box to send again. */
+  onEdit?: (text: string) => void;
   /** Asks the second model about this answer, from the message menu. */
   onSecondOpinion?: (id: string) => void;
+  /** What the assistant did to write this answer, folded above its text. */
+  work?: TurnWork;
   workspaceId?: string;
   conversationId?: string;
+  /** Names the conversation in a remembered decision's note. */
+  conversationTitle?: string;
   /** The transcript's message menu, shared by every message. */
   onMenu?: ContextMenuController<MessageMenuTarget>["onContextMenu"];
   onMenuKey?: ContextMenuController<MessageMenuTarget>["onMenuKey"];
 }) {
   const user = role === "You";
   const richText = useRichTextMenu();
-  const remembers = Boolean(workspaceId && conversationId);
+  const remembers = Boolean(workspaceId && conversationId) && !user;
   // Rises each time the message menu asks for Remember this decision.
   const [rememberRequest, setRememberRequest] = useState(0);
   const target: MessageMenuTarget = {
@@ -155,7 +175,9 @@ const TranscriptMessage = memo(function TranscriptMessage({
       }}
       aria-label={`${role} message${note ? `, ${note}` : ""}`}
       data-second={second || undefined}
-      className={`workspace-message workspace-message--${user ? "user" : "assistant"}${selected ? " ring-2 ring-blue-300 ring-offset-4 dark:ring-offset-neutral-950" : ""}`}
+      data-latest={latest || undefined}
+      data-selected={selected || undefined}
+      className={`workspace-message workspace-message--${user ? "user" : "assistant"}`}
     >
       <div className="workspace-message-author">
         {!user && (
@@ -166,6 +188,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
         {role}
         {note && <span className="workspace-message-note">· {note}</span>}
       </div>
+      {work && <WorkspaceWorkSummary work={work} />}
       <div
         className="workspace-message-body"
         onContextMenu={richText.onContextMenu}
@@ -173,17 +196,31 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <TranscriptMarkdown text={text} messageId={id} />
       </div>
       {richText.menu}
-      <WorkspaceMessageActions text={text} label={user ? "prompt" : "response"}>
-        {actions}
-        {workspaceId && conversationId && (
-          <RememberDecision
-            workspaceId={workspaceId}
-            conversationId={conversationId}
-            messageId={id}
-            text={text}
-            openRequest={rememberRequest}
-          />
+      <WorkspaceMessageActions
+        text={text}
+        label={user ? "prompt" : "response"}
+        onQuote={onQuote}
+        remember={
+          remembers && (
+            <RememberDecision
+              workspaceId={workspaceId!}
+              conversationTitle={conversationTitle}
+              text={text}
+              openRequest={rememberRequest}
+            />
+          )
+        }
+      >
+        {onEdit && (
+          <IconButton
+            label="Edit and send again"
+            size="sm"
+            onClick={() => onEdit(text)}
+          >
+            <MessageIcon name="edit" />
+          </IconButton>
         )}
+        {actions}
       </WorkspaceMessageActions>
     </article>
   );

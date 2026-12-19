@@ -1,7 +1,8 @@
 import { useState } from "react";
 import useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button, muted } from "./shared";
+import { muted } from "./shared";
+import { Button, EmptyState, Notice } from "../../ui";
 
 export default function AgentFileLocks({
   workspaceId,
@@ -26,16 +27,16 @@ export default function AgentFileLocks({
           <p className={muted}>
             While locks are active, assistant shell commands have read-only
             project access. Assistants can edit other files with their file
-            tools. You can run host execution profiles yourself.
+            tools. You can still run your saved run profiles yourself.
           </p>
           {locks.paths?.length === 0 && (
-            <p className={muted}>No files or folders locked.</p>
+            <EmptyState compact title="No files or folders locked." />
           )}
           {locks.paths?.map((path) => (
             <div className="flex items-center gap-2" key={path}>
               <span className="min-w-0 flex-1 break-all">{path}</span>
-              <button
-                className={button}
+              <Button
+                size="sm"
                 aria-label={"Unlock " + path}
                 onClick={() => {
                   setError("");
@@ -45,16 +46,26 @@ export default function AgentFileLocks({
                 }}
               >
                 Unlock
-              </button>
+              </Button>
             </div>
           ))}
           {(locks.error || error) && (
-            <p role="alert">
-              {locks.error || error}{" "}
-              <button className={button} onClick={locks.reload}>
-                Refresh
-              </button>
-            </p>
+            <Notice
+              tone="error"
+              role="alert"
+              title={
+                error
+                  ? "Couldn't unlock the file."
+                  : "Couldn't load file locks."
+              }
+              action={
+                <Button size="sm" onClick={locks.reload}>
+                  Retry
+                </Button>
+              }
+            >
+              {error || locks.error}
+            </Notice>
           )}
         </div>
       )}

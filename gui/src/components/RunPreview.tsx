@@ -1,15 +1,18 @@
+import { reviewStage, MAX_REVIEW_GROUPS } from "../lib/reviewStages";
 import PreparedModelTable from "./PreparedModelTable";
 import AuthorNoteSummary from "./AuthorNoteSummary";
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { RosterEntry } from "../lib/reviewModelTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
-import useModalDialog from "../hooks/useModalDialog";
+import { buildProgressStages } from "../lib/progressStages";
+import { STAGE_LABELS } from "../lib/stageLabels";
 import {
   adaptiveAgentCount as getAdaptiveAgentCount,
   adaptiveAgentCountLabel,
   adaptiveAgentRange as getAdaptiveAgentRange,
   isAutoReview,
+  reviewStepLabel,
 } from "../lib/autoReview";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 import BatchUsage from "./BatchUsage";
@@ -17,6 +20,14 @@ import type { BatchDocument } from "../lib/batchReview";
 import RunUsageEstimate, { SUMMARY_NOTE, SummaryRow } from "./RunUsageEstimate";
 import type { UsageEstimate } from "../lib/usageEstimate";
 import type { HostCheck } from "../lib/analyzers";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import { inputKindLabel } from "./review-setup/estimateSummary";
+import {
+  selectorLabel,
+  stepResultLabels,
+  toolLabels,
+} from "./review-setup/stepAccess";
 
 export interface RunPreviewPlan {
   profileId: string;
@@ -36,10 +47,9 @@ export interface RunPreviewPlan {
 }
 
 interface Props {
-  batch?: boolean;
+  /** The start is being queued. */
   busy?: boolean;
   error?: string | null;
-  details?: ReactNode;
   extraInputs?: Record<string, string>;
   designName?: string;
   authorNote?: string | null;
@@ -53,9 +63,12 @@ interface Props {
   batchDocuments?: BatchDocument[];
   /** Every review slot is busy, so this one waits in the queue. */
   queued?: boolean;
+  /** Why this start is confirmed here instead of from the summary bar. */
+  confirmReasons?: string[];
   onCancel: () => void;
-  onRun: () => void;
-  /** The containing tutorial owns keyboard focus; the preview looks identical. */
+  /** Starts the prepared review; without it the details only inform. */
+  onRun?: () => void;
+  /** The tutorial draws its own stand-in for the sheet around the details. */
   embedded?: boolean;
 }
 
@@ -71,23 +84,11 @@ function providerList(providers: string[]): string {
   return list.charAt(0).toUpperCase() + list.slice(1);
 }
 
-function selectorLabel(
-  selector: StepConfig["context"]["include"][number],
-  stepLabels: Map<string, string>,
-): string {
-  switch (selector.kind) {
-    case "primary":
-      return `Document ${selector.parts.join(", ")}`;
-    case "survey":
-      return "Document overview";
-    case "named_input":
-      return `Input: ${selector.key}`;
-    case "step":
-      return `${stepLabels.get(selector.step) ?? selector.step} results`;
-  }
-}
-
 function declaredUnits(step: StepConfig): { minimum: number; maximum: number } {
+  if (reviewStage(step) === "checked-findings")
+    return { minimum: 0, maximum: MAX_REVIEW_GROUPS };
+  if (reviewStage(step) === "ranked-findings")
+    return { minimum: 0, maximum: 1 };
   const providers = Math.max(step.agents.length, 1);
   const maximumItems = step.for_each ? Math.max(step.for_each.max, 1) : 1;
   return {
@@ -112,14 +113,14 @@ interface AccessRow {
 
 function fixedAccessRow(
   step: StepConfig,
-  stepLabels: Map<string, string>,
+  stepResults: Map<string, string>,
 ): AccessRow {
   if (step.kind === "analyzer") {
     return {
       id: step.id,
       label: step.label,
-      providers: ["Pipeline check (no model call)"],
-      unitLabel: "runs on this computer",
+      providers: ["Runs on this computer, no model"],
+      unitLabel: "",
       reads: [],
       tools: [],
       conditional: !!step.run_if,
@@ -127,27 +128,33 @@ function fixedAccessRow(
   }
   const units = declaredUnits(step);
   const reads = step.context.include.map((selector) =>
-    selectorLabel(selector, stepLabels),
+    selectorLabel(selector, stepResults),
   );
   return {
     id: step.id,
-    label: step.label,
+    label: reviewStepLabel(step.id, step.label),
     providers: step.agents,
     unitLabel:
-      units.maximum > units.minimum
-        ? `up to ${units.maximum} calls`
-        : `${units.minimum} call${units.minimum === 1 ? "" : "s"}`,
+      reviewStage(step) === "checked-findings"
+        ? `up to ${units.maximum} groups at once`
+        : reviewStage(step) === "ranked-findings"
+          ? "up to 1 call"
+          : units.maximum > units.minimum
+            ? `up to ${units.maximum} calls`
+            : `${units.minimum} call${units.minimum === 1 ? "" : "s"}`,
     reads: reads.length > 0 ? reads : ["Nothing from the document"],
-    tools: step.tools,
+    tools: toolLabels(step.tools),
     conditional: !!step.run_if,
   };
 }
 
+/** Review details: today's preview content (the plan, what each step reads,
+ * the providers, the estimate) shown in New review's side sheet, with the
+ * prepared start in its footer. The caller supplies the sheet; the tutorial
+ * passes `embedded` and gets a stand-in frame. */
 export default function RunPreview({
-  batch = false,
   busy = false,
   error,
-  details,
   extraInputs,
   designName,
   authorNote,
@@ -159,16 +166,24 @@ export default function RunPreview({
   batchCount = 1,
   batchDocuments,
   queued = false,
+  confirmReasons = [],
   onCancel,
   onRun,
   embedded = false,
 }: Props) {
-  const dialogRef = useModalDialog<HTMLDivElement>(() => {
-    if (!busy) onCancel();
-  }, !embedded);
+  const titleId = useId();
   const steps = config.steps.filter((step) => step.enabled);
-  const conditionalSteps = steps.filter((step) => !!step.run_if).length;
   const autoAssembled = isAutoReview(config);
+  const previewSteps = useMemo(
+    () =>
+      autoAssembled && plan.stages.length
+        ? buildProgressStages({
+            state: { kind: "idle" },
+            plan: plan.stages,
+          }).stages.filter((stage) => stage.number != null)
+        : [],
+    [autoAssembled, plan.stages],
+  );
   const adaptiveCount = getAdaptiveAgentCount(config);
   const adaptiveRange = getAdaptiveAgentRange(config);
   const adaptiveCountLabel = adaptiveAgentCountLabel(
@@ -186,14 +201,12 @@ export default function RunPreview({
     adaptiveMaximum * specialistProviders,
   );
   const accessRows = useMemo(() => {
-    const stepLabels = new Map(
-      config.steps.map((step) => [step.id, step.label]),
-    );
+    const stepResults = stepResultLabels(config.steps);
     const rows: AccessRow[] = [];
     if (config.use_orientation) {
       rows.push({
         id: "orientation",
-        label: "Document bundle preparation",
+        label: STAGE_LABELS.orienting,
         providers: plan.orientationAgent ? [plan.orientationAgent] : [],
         unitLabel: autoAssembled ? "1–3 calls" : "1 call",
         reads: [
@@ -213,21 +226,26 @@ export default function RunPreview({
       inserted = true;
       rows.push({
         id: "auto_adaptive_agents",
-        label: "Adaptive agents",
+        label: "Subject and method specialists",
         providers: specialistDonor?.agents ?? [],
         unitLabel: `${adaptiveCallLabel} calls`,
         reads: (specialistDonor?.context.include ?? []).map((selector) =>
-          selectorLabel(selector, stepLabels),
+          selectorLabel(selector, stepResults),
         ),
-        tools:
+        tools: toolLabels(
           specialistDonor?.tools.filter((tool) => tool === "WebSearch") ?? [],
+        ),
       });
     };
     for (const step of steps) {
-      if (step.id === "auto_synthesis" || step.phase === "sequential")
-        insertAdaptiveRows();
-      const row = fixedAccessRow(step, stepLabels);
-      if (autoAssembled && step.id === "auto_synthesis") {
+      if (step.phase === "sequential") insertAdaptiveRows();
+      const row = fixedAccessRow(step, stepResults);
+      if (
+        autoAssembled &&
+        (reviewStage(step) === "checked-findings" ||
+          (step.id === "auto_synthesis" &&
+            !steps.some((s) => reviewStage(s) === "checked-findings")))
+      ) {
         row.reads.push(`Specialist results (${adaptiveCountLabel})`);
       }
       rows.push(row);
@@ -309,251 +327,295 @@ export default function RunPreview({
         .map((check) => [JSON.stringify(check), check]),
     ).values(),
   ].filter((check) => check.networkServices.length > 0);
-  const stepsLabel = (count: number) =>
-    `${count} step${count === 1 ? "" : "s"}`;
+  const batched = !!batchDocuments || batchCount > 1;
+  const stepList = autoAssembled
+    ? previewSteps.map((stage) => ({ id: stage.id, label: stage.label }))
+    : steps.map((step) => ({
+        id: step.id,
+        label: `${reviewStepLabel(step.id, step.label)}${step.run_if ? " (only when needed)" : ""}`,
+      }));
+  const startLabel = busy
+    ? batched || queued
+      ? "Adding…"
+      : "Starting…"
+    : batched
+      ? `Add ${batchCount} ${batchCount === 1 ? "review" : "reviews"} to queue`
+      : queued
+        ? "Add to queue"
+        : "Start review";
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-scrim)] sm:p-5"
-      role="presentation"
-    >
-      <div
-        ref={dialogRef}
-        role={embedded ? "region" : "dialog"}
-        aria-modal={embedded ? undefined : true}
-        data-review-tour="run-preview"
-        aria-labelledby="run-preview-title"
-        tabIndex={-1}
-        className="ui-overlay-frame flex max-h-[100dvh] max-sm:h-full max-sm:!rounded-none sm:max-h-[calc(100dvh-2.5rem)] w-full max-w-3xl flex-col overflow-hidden"
-      >
-        <div className="ui-overlay-body min-h-0 flex-1 overflow-auto">
-          <button
-            type="button"
-            data-autofocus
-            disabled={busy}
-            onClick={onCancel}
-            className="ui-button ui-button--link mb-3"
-          >
-            Back
-          </button>
-          <h1 id="run-preview-title" className="text-xl font-semibold text-ink">
-            {batch ? "Preview batch" : "Ready to start"}
-          </h1>
-          <p className="mt-1 break-words text-ui-label text-ink-muted">
-            {batchCount > 1 ? `${batchCount} documents` : basename(inputPath)} ·{" "}
-            {batchDocuments
+  const body = (
+    <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+      {confirmReasons.length > 0 && (
+        <Notice
+          tone="warning"
+          role="status"
+          title="Check before starting."
+          className="mb-4"
+        >
+          <ul className="list-disc pl-4">
+            {confirmReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      <p id={titleId} className="break-words text-ui-label text-ink">
+        <span className="font-medium">
+          {batchCount > 1 ? `${batchCount} documents` : basename(inputPath)}
+        </span>
+        <span className="text-ink-muted">
+          {" · "}
+          {batchDocuments
+            ? [
+                ...new Set(
+                  allPlans.map((p) =>
+                    inputKindLabel(p.inputInterpretation || p.inputMode),
+                  ),
+                ),
+              ].join(" · ")
+            : inputKindLabel(inputInterpretation)}
+        </span>
+      </p>
+      {!batchDocuments &&
+        plan.inputNotices?.map((notice) => (
+          <p key={notice} className="mt-2 text-xs leading-5 text-warning">
+            {notice}
+          </p>
+        ))}
+      {error && (
+        <Notice tone="error" role="alert" className="mt-3">
+          {error}
+        </Notice>
+      )}
+
+      <dl className="mt-4 space-y-3">
+        {batchDocuments ? (
+          <BatchUsage documents={batchDocuments} />
+        ) : plan.usageEstimate ? (
+          <RunUsageEstimate
+            estimate={plan.usageEstimate}
+            roster={plan.modelRoster}
+            batchCount={batchCount}
+          />
+        ) : (
+          <SummaryRow label="Estimated use">
+            <p className="font-medium">About {workLabel} model calls</p>
+            <p className={SUMMARY_NOTE}>
+              Based on the design. Usage and cost estimates are unavailable.
+            </p>
+          </SummaryRow>
+        )}
+        <SummaryRow label="Review design">
+          {designName || plan.profileId}
+        </SummaryRow>
+        {matchWriting && (
+          <SummaryRow label="Your writing">
+            Editors match your writing
+            <p className={SUMMARY_NOTE}>
+              They receive your style notes and passages from the papers you
+              marked in About you, not your background.
+            </p>
+          </SummaryRow>
+        )}
+        <SummaryRow label="Steps">
+          {stepList.length > 0 ? (
+            <ol
+              aria-label="Review steps"
+              className="list-decimal space-y-1 pl-5 marker:text-ink-muted"
+            >
+              {stepList.map((step) => (
+                <li key={step.id}>{step.label}</li>
+              ))}
+            </ol>
+          ) : (
+            "No steps"
+          )}
+          {autoAssembled && (
+            <p className={SUMMARY_NOTE}>
+              Pipeline selects {adaptiveCountLabel} subject and method
+              specialists for each document.
+            </p>
+          )}
+        </SummaryRow>
+      </dl>
+
+      {authorNote && (
+        <div className="mt-5">
+          <AuthorNoteSummary
+            note={authorNote}
+            batchCount={batchCount}
+            onEdit={onEditAuthorNote}
+          />
+        </div>
+      )}
+      {!authorNote && onEditAuthorNote && (
+        <Button
+          variant="link"
+          size="sm"
+          onClick={onEditAuthorNote}
+          className="mt-3"
+        >
+          Add instructions for reviewers
+        </Button>
+      )}
+
+      <h3 className="mt-5 border-t border-line pt-4 text-ui-body font-semibold text-ink">
+        What will be sent
+      </h3>
+      <dl className="mt-3 space-y-3">
+        {extraInputs &&
+          Object.entries(extraInputs).map(
+            ([key, path]) =>
+              path && (
+                <SummaryRow
+                  key={key}
+                  label={
+                    config.extraction?.extra_inputs?.find(
+                      (slot) => slot.key === key,
+                    )?.label || key
+                  }
+                >
+                  <span className="break-all">{path}</span>
+                </SummaryRow>
+              ),
+          )}
+        <SummaryRow label="Providers">
+          {providerList(
+            batchDocuments
               ? [
                   ...new Set(
-                    allPlans.map((p) => p.inputInterpretation || p.inputMode),
+                    batchDocuments.flatMap(({ plan }) => plan.providers ?? []),
                   ),
                 ]
-                  .join(" · ")
-                  .replaceAll("_", " ")
-              : inputInterpretation.replaceAll("_", " ")}
-          </p>
-          {!batchDocuments &&
-            plan.inputNotices?.map((notice) => (
-              <p key={notice} className="mt-2 text-xs leading-5 text-warning">
-                {notice}
-              </p>
-            ))}
+              : (plan.providers ?? []),
+          ) ||
+            (allPlans.some((p) => !p.providers)
+              ? "Unavailable"
+              : "No model providers")}
 
-          {authorNote && (
-            <div className="mt-5">
-              <AuthorNoteSummary
-                note={authorNote}
-                batchCount={batchCount}
-                onEdit={onEditAuthorNote}
-              />
-            </div>
-          )}
-
-          {error && (
-            <p role="alert" className="ui-notice ui-notice--error mt-3">
-              {error}
+          {!batchDocuments && plan.backupUnavailable && (
+            <p className="mt-1 text-xs leading-5 text-warning">
+              Your backup, {providerList([plan.backupUnavailable])}, isn’t
+              connected. If you reach a usage limit, this review stops.
             </p>
           )}
-          <dl className="mt-6 space-y-4">
-            <SummaryRow label="Review design">
-              {designName || plan.profileId}
-            </SummaryRow>
-            {matchWriting && (
-              <SummaryRow label="Your writing">
-                Editors match your writing
-                <p className={SUMMARY_NOTE}>
-                  They receive your style notes and passages from the papers you
-                  marked in About you, not your background.
-                </p>
-              </SummaryRow>
-            )}
-            <SummaryRow label="Steps">
-              {autoAssembled
-                ? `${stepsLabel(steps.length)} + ${adaptiveCountLabel} specialists chosen for each document`
-                : conditionalSteps > 0
-                  ? `${stepsLabel(steps.length - conditionalSteps)} + ${conditionalSteps} conditional`
-                  : stepsLabel(steps.length)}
-            </SummaryRow>
-          </dl>
-          {details}
-          <h2 className="mt-5 border-t border-line pt-4 text-base font-semibold text-ink">
-            What will be sent
-          </h2>
-          <dl className="mt-3 space-y-3">
-            {extraInputs &&
-              Object.entries(extraInputs).map(
-                ([key, path]) =>
-                  path && (
-                    <SummaryRow
-                      key={key}
-                      label={
-                        config.extraction?.extra_inputs?.find(
-                          (slot) => slot.key === key,
-                        )?.label || key
-                      }
-                    >
-                      <span className="break-all">{path}</span>
-                    </SummaryRow>
-                  ),
-              )}
-            <SummaryRow label="Providers">
-              {providerList(
-                batchDocuments
-                  ? [
-                      ...new Set(
-                        batchDocuments.flatMap(
-                          ({ plan }) => plan.providers ?? [],
-                        ),
-                      ),
-                    ]
-                  : (plan.providers ?? []),
-              ) ||
-                (allPlans.some((p) => !p.providers)
-                  ? "Unavailable"
-                  : "No model providers")}
-
-              {!batchDocuments && plan.backupUnavailable && (
-                <p className="mt-1 text-xs leading-5 text-warning">
-                  Your backup, {providerList([plan.backupUnavailable])}, isn’t
-                  connected. If you reach a usage limit, this review stops.
-                </p>
-              )}
-            </SummaryRow>
-          </dl>
-          {networkChecks.length > 0 && (
-            <section
-              aria-label="Pipeline checks that use the network"
-              className="ui-notice ui-notice--warning mt-5"
-            >
-              <h2 className="text-sm font-semibold text-warning">
-                Lookups outside your AI provider
-              </h2>
-              <ul className="mt-1 space-y-1 text-xs leading-5 text-warning">
-                {networkChecks.map((check) => (
-                  <li key={JSON.stringify(check)}>
-                    <span className="font-medium">{check.stepLabel}</span>{" "}
-                    contacts {check.networkServices.join(" and ")}. Sends:{" "}
-                    {check.networkPayload}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section
-            aria-label="Data and privacy"
-            className="mt-3 text-sm text-ink-muted"
-          >
-            <h2 className="font-medium text-ink">Data and privacy</h2>
-            <p className="mt-1">
-              Each provider receives the document and files its steps can read.
-              Web searches send queries to external services. Reports and
-              supporting files stay on this computer until you delete them.
-            </p>
-          </section>
-          {!batchDocuments && <PreparedModelTable entries={plan.modelRoster} />}
-
-          {!authorNote && onEditAuthorNote && (
-            <button
-              type="button"
-              onClick={onEditAuthorNote}
-              className="mt-5 rounded text-sm text-gray-600 underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-gray-400 dark:text-gray-300"
-            >
-              Add a note from the author
-            </button>
-          )}
-
-          <dl className="mt-5 border-t border-line pt-4 space-y-3">
-            {batchDocuments ? (
-              <BatchUsage documents={batchDocuments} />
-            ) : plan.usageEstimate ? (
-              <RunUsageEstimate
-                estimate={plan.usageEstimate}
-                batchCount={batchCount}
-              />
-            ) : (
-              <SummaryRow label="Estimated use">
-                <p>{workLabel} model calls</p>
-                <p className={SUMMARY_NOTE}>
-                  Based on the design. Usage and cost estimates are unavailable.
-                </p>
-              </SummaryRow>
-            )}
-          </dl>
-
-          <details className="mt-6 border-t border-line py-3">
-            <summary className="cursor-pointer text-ui-label font-medium text-ink">
-              Steps and what each can read
-            </summary>
-            <ul className="mt-2 divide-y divide-line">
-              {accessRows.map((row) => (
-                <li key={row.id} className="py-2.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-                    <p className="text-ui-label font-medium text-ink">
-                      {row.label}
-                    </p>
-                    <p className="text-ui-meta text-ink-muted">
-                      {providerList(row.providers)} · {row.unitLabel}
-                      {row.conditional ? " · conditional" : ""}
-                    </p>
-                  </div>
-                  {row.reads.length > 0 && (
-                    <p className={SUMMARY_NOTE}>
-                      Reads: {row.reads.join(" · ")}
-                    </p>
-                  )}
-                  {row.tools.length > 0 && (
-                    <p className={SUMMARY_NOTE}>
-                      Tools: {row.tools.join(", ")}
-                    </p>
-                  )}
+        </SummaryRow>
+      </dl>
+      {networkChecks.length > 0 && (
+        <section
+          aria-label="Pipeline checks that use the network"
+          className="mt-5"
+        >
+          <Notice tone="warning" title="Lookups outside your AI provider">
+            <ul className="mt-1 space-y-1 text-xs leading-5">
+              {networkChecks.map((check) => (
+                <li key={JSON.stringify(check)}>
+                  <span className="font-medium">{check.stepLabel}</span>{" "}
+                  contacts {check.networkServices.join(" and ")}. Sends:{" "}
+                  {check.networkPayload}
                 </li>
               ))}
             </ul>
-          </details>
-        </div>
+          </Notice>
+        </section>
+      )}
 
-        <footer className="ui-overlay-footer !mt-0 shrink-0 border-t border-line px-4 py-3">
-          <button
-            type="button"
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229)
-                event.preventDefault();
-            }}
-            onClick={onRun}
-            disabled={busy}
-            data-review-tour="start-review"
-            className="ui-button ui-button--primary"
-          >
-            {busy
-              ? "Queueing…"
-              : batch || batchDocuments || batchCount > 1
-                ? `Queue ${batchCount} review${batchCount === 1 ? "" : "s"}`
-                : queued
-                  ? "Add to queue"
-                  : "Start review"}
-          </button>
-        </footer>
-      </div>
+      <section
+        aria-label="Data and privacy"
+        className="mt-4 text-ui-label text-ink-muted"
+      >
+        <h3 className="font-medium text-ink">Data and privacy</h3>
+        <p className="mt-1">
+          Each provider receives the document and files its steps can read. Web
+          searches send queries to external services. Reports and supporting
+          files stay on this computer until you delete them.
+        </p>
+      </section>
+      {!batchDocuments && <PreparedModelTable entries={plan.modelRoster} />}
+
+      <details className="mt-6 border-t border-line py-3">
+        <summary className="cursor-pointer text-ui-label font-medium text-ink">
+          Steps and what each can read
+        </summary>
+        <ul className="mt-2 divide-y divide-line">
+          {accessRows.map((row) => (
+            <li key={row.id} className="py-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                <p className="text-ui-label font-medium text-ink">
+                  {row.label}
+                </p>
+                <p className="text-ui-meta text-ink-muted">
+                  {[
+                    providerList(row.providers),
+                    row.unitLabel,
+                    row.conditional ? "only when needed" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              {row.reads.length > 0 && (
+                <p className={SUMMARY_NOTE}>Reads: {row.reads.join(" · ")}</p>
+              )}
+              {row.tools.length > 0 && (
+                <p className={SUMMARY_NOTE}>Tools: {row.tools.join(", ")}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+  const footer = (
+    <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3">
+      {/* The sheet's own header closes it; the tutorial's stand-in has none. */}
+      {embedded && (
+        <Button disabled={busy} onClick={onCancel}>
+          Close
+        </Button>
+      )}
+      {onRun && (
+        <Button
+          variant="primary"
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229)
+              event.preventDefault();
+          }}
+          onClick={onRun}
+          disabled={busy}
+          data-review-tour="start-review"
+        >
+          {startLabel}
+        </Button>
+      )}
+    </footer>
+  );
+  if (embedded)
+    return (
+      <section
+        role="region"
+        aria-label="Review details"
+        data-review-tour="run-preview"
+        className="fixed inset-y-0 right-0 z-ui-pane-overlay flex w-[min(37.5rem,100%)] flex-col border-l border-line bg-surface text-ink shadow-ui-3"
+      >
+        <header className="ui-overlay-header shrink-0">
+          <h2 className="min-w-0 truncate text-ui-title font-semibold">
+            Review details
+          </h2>
+        </header>
+        {body}
+        {footer}
+      </section>
+    );
+  return (
+    <div
+      className="flex h-full min-h-0 flex-col"
+      data-review-tour="run-preview"
+      aria-describedby={titleId}
+    >
+      {body}
+      {footer}
     </div>
   );
 }

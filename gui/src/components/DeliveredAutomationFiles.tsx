@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { taskClient, type DeliveredFile } from "../lib/taskClient";
-import useModalDialog from "../hooks/useModalDialog";
+import Button from "../ui/Button";
+import Dialog from "../ui/Dialog";
+import EmptyState from "../ui/EmptyState";
+import Notice from "../ui/Notice";
+import Spinner from "../ui/Spinner";
+import { dateTimeLabel } from "../lib/time";
 
 export default function DeliveredAutomationFiles({
   sessionId,
@@ -9,7 +14,6 @@ export default function DeliveredAutomationFiles({
   sessionId: string;
   onClose: () => void;
 }) {
-  const ref = useModalDialog<HTMLDivElement>(onClose, true, true);
   const [files, setFiles] = useState<DeliveredFile[]>([]);
   const [offset, setOffset] = useState(0);
   const [more, setMore] = useState(false);
@@ -49,45 +53,60 @@ export default function DeliveredAutomationFiles({
     }
   }
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/30 p-4">
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Files from automations"
-        tabIndex={-1}
-        className="max-h-[80vh] w-full max-w-lg overflow-auto rounded-lg border border-gray-200 bg-white p-4 shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
-      >
-        <h2 className="mb-3 text-sm font-semibold">Files from automations</h2>
-        {error && <p role="alert">{error}</p>}
-        {!files.length && !loading && !error && (
-          <p>No files have been delivered to this conversation.</p>
-        )}
-        <ul className="space-y-2">
+    <Dialog
+      open
+      onClose={onClose}
+      inertBackground
+      title="Files from automations"
+      bodyClassName="space-y-3"
+    >
+      {error && (
+        <Notice tone="error" role="alert">
+          {error}
+        </Notice>
+      )}
+      {!files.length && !loading && !error && (
+        <EmptyState
+          compact
+          title="No files have been delivered to this conversation yet."
+        />
+      )}
+      {files.length > 0 && (
+        <ul className="divide-y divide-line">
           {files.map((file) => (
-            <li key={file.exchangeId + ":" + file.ordinal}>
-              <button
-                className="mr-2 underline"
+            <li
+              key={file.exchangeId + ":" + file.ordinal}
+              className="flex items-center justify-between gap-3 py-2"
+            >
+              <span
+                id={`delivered-${file.exchangeId}-${file.ordinal}`}
+                className="min-w-0 truncate"
+                title={file.filename}
+              >
+                {file.filename + " · "}
+                <span className="text-ui-meta text-ink-muted">
+                  {dateTimeLabel(file.createdAt)}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                className="shrink-0"
+                aria-describedby={`delivered-${file.exchangeId}-${file.ordinal}`}
                 disabled={saving}
                 onClick={() => void save(file)}
               >
-                Save {file.filename}…
-              </button>{" "}
-              <small>{new Date(file.createdAt).toLocaleString()}</small>
+                Save as…
+              </Button>
             </li>
           ))}
         </ul>
-        {loading && <p role="status">Loading files…</p>}
-        {more && !loading && (
-          <button onClick={() => setOffset(files.length)}>Show more</button>
-        )}
-        <button
-          className="mt-3 rounded border px-2 py-1 text-sm"
-          onClick={onClose}
-        >
-          Close
-        </button>
-      </div>
-    </div>
+      )}
+      {loading && <Spinner inline label="Loading files…" />}
+      {more && !loading && (
+        <Button size="sm" onClick={() => setOffset(files.length)}>
+          Show more
+        </Button>
+      )}
+    </Dialog>
   );
 }

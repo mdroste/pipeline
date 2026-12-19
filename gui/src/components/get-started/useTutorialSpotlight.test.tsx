@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useTutorialSpotlight } from "./useTutorialSpotlight";
+import Select from "../../ui/Select";
+import { chooseOption } from "../../test/selectHelpers";
 
 afterEach(cleanup);
 
@@ -46,4 +49,37 @@ it("leaves the window's caption buttons and title bar usable", () => {
   expect(screen.getByText("App action").closest("[inert]")).not.toBeNull();
   fireEvent.click(screen.getByText("App action"));
   expect(appButton).not.toHaveBeenCalled();
+});
+
+it("lets the target's own list, portaled elsewhere, take clicks", async () => {
+  const user = userEvent.setup();
+  const choose = vi.fn();
+  function Spotlit() {
+    const root = useRef<HTMLDivElement>(null);
+    const coach = useRef<HTMLElement>(null);
+    useTutorialSpotlight(root, coach, "[data-target]", true, 0);
+    return (
+      <div ref={root}>
+        <section ref={coach}>Coach</section>
+        <div data-target>
+          <Select
+            label="Filter"
+            value="all"
+            onChange={choose}
+            options={[
+              { value: "all", label: "All" },
+              { value: "open", label: "Open" },
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+  render(<Spotlit />);
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Filter" }),
+    "Open",
+  );
+  expect(choose).toHaveBeenCalledWith("open");
 });

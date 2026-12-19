@@ -1,16 +1,16 @@
 import { workflowDescription } from "../lib/workflowDescriptions";
 import { useSetupReads } from "./reviewSetupReads";
 import { useState, useEffect, useId } from "react";
+import Select from "../ui/Select";
+import Button from "../ui/Button";
+import Notice from "../ui/Notice";
+import Skeleton from "../ui/Skeleton";
+import Tooltip from "../ui/Tooltip";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
 import ReportIssueLink from "./ReportIssueLink";
 import ReviewWorkflowComparison from "./review-setup/ReviewWorkflowComparison";
-import {
-  adaptiveAgentCount,
-  adaptiveAgentCountLabel,
-  adaptiveAgentRange,
-  isAutoReview,
-} from "../lib/autoReview";
 
 interface Props {
   disabled: boolean;
@@ -57,7 +57,7 @@ export default function WorkflowPanel({
       .catch((caught) => {
         if (stale) return;
         console.error(caught);
-        setError(caught instanceof Error ? caught.message : String(caught));
+        setError(workbenchErrorMessage(caught));
         setLoading(false);
       });
     return () => {
@@ -75,70 +75,67 @@ export default function WorkflowPanel({
       onProfileChange(newConfig);
       setComparing(false);
     } catch (e) {
-      console.error("Failed to switch profile:", e);
-      setSwitchError(e instanceof Error ? e.message : String(e));
+      console.error("Unable to switch profile:", e);
+      setSwitchError(workbenchErrorMessage(e));
     } finally {
       setSwitching(false);
     }
   };
 
   if (loading) {
-    return (
-      <div
-        role="status"
-        className="border-t border-gray-200 pt-4 text-xs text-gray-500 dark:border-line dark:text-gray-400"
-      >
-        Loading review design…
-      </div>
-    );
+    return <Skeleton label="Loading review design…" lines={2} />;
   }
   if (error || !config) {
     return (
-      <div
+      <Notice
+        tone="error"
         role="alert"
-        className="border-t border-gray-200 pt-4 text-xs text-danger dark:border-line"
+        action={
+          <Button
+            size="sm"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          >
+            Retry
+          </Button>
+        }
       >
-        <p>Review design unavailable{error ? `: ${error}` : "."}</p>
-        <button
-          type="button"
-          onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-          className="mt-1 font-medium underline"
-        >
-          Retry
-        </button>
+        Couldn't load the review design{error ? `. ${error}` : "."}
         <ReportIssueLink />
-      </div>
+      </Notice>
     );
   }
 
   const active = profiles.find((p) => p.id === activeId);
   const builtins = profiles.filter((p) => p.builtin);
   const own = profiles.filter((p) => !p.builtin);
-  const option = (p: ProfileSummary) => (
-    <option key={p.id} value={p.id}>
-      {p.invalid ? `${p.name} (needs repair)` : p.name}
-    </option>
+  const option = (p: ProfileSummary, group?: string) => ({
+    value: p.id,
+    label: p.invalid ? `${p.name} (needs repair)` : p.name,
+    group,
+  });
+  const options =
+    own.length > 0
+      ? [
+          ...builtins.map((p) => option(p, "Built-in")),
+          ...own.map((p) => option(p, "Your designs")),
+        ]
+      : profiles.map((p) => option(p));
+  const editButton = (
+    <Button size="sm" variant="link" onClick={onConfigure} disabled={disabled}>
+      {active?.builtin ? "Duplicate to edit" : "Edit design"}
+    </Button>
   );
   return (
     <div className="review-workflow-picker">
-      <label htmlFor={selectId}>Review design</label>
-      <select
-        id={selectId}
+      <label id={selectId}>Review design</label>
+      <Select
+        labelledBy={selectId}
         value={activeId}
-        onChange={(e) => handleSwitch(e.target.value)}
+        options={options}
+        onChange={(id) => void handleSwitch(id)}
         disabled={disabled || switching}
-        title={switching ? "Switching review design" : undefined}
         className="w-full"
-      >
-        {own.length > 0 ? (
-          <>
-            <optgroup label="Built-in">{builtins.map(option)}</optgroup>
-            <optgroup label="Your designs">{own.map(option)}</optgroup>
-          </>
-        ) : (
-          profiles.map(option)
-        )}
-      </select>
+      />
       {profiles.find((p) => p.id === activeId) && (
         <div className="mt-2.5 space-y-1.5 text-ui-meta leading-5 text-ink-muted">
           <p>
@@ -147,50 +144,40 @@ export default function WorkflowPanel({
                 .outcome
             }
           </p>
-          {isAutoReview(config) && (
-            <p>
-              This design selects{" "}
-              {adaptiveAgentCountLabel(
-                adaptiveAgentCount(config),
-                adaptiveAgentRange(config),
-              )}{" "}
-              specialist roles for each document. Model settings choose which
-              models perform those roles.
-            </p>
-          )}
         </div>
       )}
       <div className="review-workflow-actions">
-        <button
-          type="button"
-          className="ui-button ui-button--quiet ui-button--sm"
+        <Button
+          size="sm"
+          variant="quiet"
           aria-label="Compare review designs"
           disabled={disabled || switching}
           onClick={() => setComparing(true)}
         >
           Compare designs
-        </button>
-        <button
-          type="button"
-          onClick={onConfigure}
-          disabled={disabled}
-          title={
-            active?.builtin
-              ? `${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`
-              : undefined
-          }
-          className="ui-button ui-button--link ui-button--sm"
-        >
-          {active?.builtin ? "Duplicate to edit" : "Edit design"}
-        </button>
+        </Button>
+        {active?.builtin ? (
+          <Tooltip
+            label={`${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`}
+          >
+            {editButton}
+          </Tooltip>
+        ) : (
+          editButton
+        )}
       </div>
       {comparing && (
         <ReviewWorkflowComparison
           profiles={profiles}
           activeId={activeId}
-          disabled={disabled || switching}
+          disabled={disabled}
+          switching={switching}
+          error={switchError}
           onSelect={(id) => void handleSwitch(id)}
-          onClose={() => setComparing(false)}
+          onClose={() => {
+            setComparing(false);
+            setSwitchError(null);
+          }}
         />
       )}
       {profiles.find((p) => p.id === activeId)?.invalid && (
@@ -198,17 +185,15 @@ export default function WorkflowPanel({
           {profiles.find((p) => p.id === activeId)?.invalid}
         </p>
       )}
-      {switchError && (
+      {/* While the comparison is open it reports the switch itself. */}
+      {switchError && !comparing && (
         <p role="alert" className="mt-1 text-ui-meta text-danger">
-          Couldn’t switch the review design: {switchError}
+          Couldn’t switch the review design. {switchError}
           <ReportIssueLink />
         </p>
       )}
-      {switching && (
-        <p
-          role="status"
-          className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400"
-        >
+      {switching && !comparing && (
+        <p role="status" className="mt-1 text-ui-meta text-ink-muted">
           Switching review design…
         </p>
       )}

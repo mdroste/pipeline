@@ -469,6 +469,7 @@ fn abandoned_wave_settles_every_unfinished_unit() {
                 step_label: "Finished".into(),
                 phase: "parallel".into(),
                 error: "Provider failed".into(),
+                ..Default::default()
             }
             .into())
         });

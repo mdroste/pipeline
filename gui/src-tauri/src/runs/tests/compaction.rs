@@ -685,9 +685,9 @@ fn pages_a_newer_poppler_renders_differently_still_restore_from_a_verified_pdf()
         restored.assets[0].identity.as_ref().unwrap().sha256,
         crate::runs::short_sha256(&image)
     );
-    assert!(restored.quality.iter().any(|note| note
-        .message
-        .contains("rendered again from the verified PDF")));
+    assert!(restored.quality.iter().any(|note| note.message
+        == "Page images were rendered again from the verified PDF with a different version \
+            of Poppler. They may differ slightly from the originals."));
 
     // A PDF that changed since capture rebuilds nothing.
     let mut tampered = source.clone();

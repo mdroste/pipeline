@@ -273,8 +273,13 @@ pub(super) fn create_folder(store: &Store, ws: &str, path: &str) -> WorkbenchRes
     Ok(json!({ "path": path }))
 }
 pub(super) fn move_entry(store: &Store, ws: &str, from: &str, to: &str) -> WorkbenchResult<Value> {
+    files::relative(from)?;
+    files::relative(to)?;
     research::jobs::ensure_paths_free(ws, &root(store, ws)?, [from, to])?;
-    SafeRoot::open(&root(store, ws)?)?.move_entry(from, to)?;
+    // An assistant lock follows the entry it protects.
+    super::agent_locks::carry_through_move(store, ws, from, to, || {
+        SafeRoot::open(&root(store, ws)?)?.move_entry(from, to)
+    })?;
     Ok(json!({ "from": from, "to": to }))
 }
 /// Copy one file from elsewhere on this computer into the project, as a
@@ -371,9 +376,17 @@ fn drive_type(path: &str) -> u32 {
         GetDriveTypeW(volume.as_ptr())
     }
 }
-pub(super) fn system_trash(path: &Path) -> WorkbenchResult<()> {
+/// Refuses a path whose volume has no Trash, before anything is set aside for
+/// it. Only Windows can tell in advance; elsewhere the Trash itself refuses.
+pub(super) fn ensure_trash_available(path: &Path) -> WorkbenchResult<()> {
     #[cfg(windows)]
     require_recycle_bin(&path.to_string_lossy(), drive_type)?;
+    #[cfg(not(windows))]
+    let _ = path;
+    Ok(())
+}
+pub(super) fn system_trash(path: &Path) -> WorkbenchResult<()> {
+    ensure_trash_available(path)?;
     #[allow(unused_mut)]
     let mut context = trash::TrashContext::default();
     // The default Finder route needs the Automation permission and a prompt.

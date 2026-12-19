@@ -44,7 +44,9 @@ it("reports a run without captured output", async () => {
       run={{ id: "run", outcome: "failed", validation: {} }}
     />,
   );
-  expect(await screen.findByText("No captured output")).toBeInTheDocument();
+  expect(
+    await screen.findByText("No output was captured."),
+  ).toBeInTheDocument();
   expect(screen.queryByLabelText("Standard output")).not.toBeInTheDocument();
 });
 

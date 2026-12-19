@@ -7,7 +7,11 @@ import type {
   PdfArtifactPagePreview,
 } from "../../lib/artifactTypes";
 import { formatBytes } from "./format";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import ReportIssueLink from "../ReportIssueLink";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 export function PdfView({
   runId,
   entry,
@@ -56,9 +60,7 @@ export function PdfView({
       })
       .catch((caught) => {
         if (!live) return;
-        const message =
-          caught instanceof Error ? caught.message : String(caught);
-        setPreviewError(message);
+        setPreviewError(workbenchErrorMessage(caught));
       });
     return () => {
       live = false;
@@ -68,79 +70,69 @@ export function PdfView({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200
-                      bg-white px-4 py-2 dark:border-gray-800 dark:bg-gray-950"
+        className="flex shrink-0 items-center justify-between gap-3 border-b border-line
+                      bg-surface px-4 py-2"
       >
         <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-gray-700 dark:text-gray-200">
-            {entry?.label ?? "PDF artifact"}
+          <p className="truncate text-xs font-medium text-ink">
+            {entry?.label ?? "PDF"}
           </p>
-          <p className="text-ui-meta text-gray-500 dark:text-gray-400">
+          <p className="text-ui-meta text-ink-muted">
             {formatBytes(content.bytes)} · rendered in Pipeline
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
+          <Button
+            size="sm"
             onClick={() => setPage((value) => Math.max(1, value - 1))}
             disabled={!preview?.has_previous}
             aria-label="Previous PDF page"
-            className="rounded border border-gray-300 px-2 py-1 text-ui-label text-gray-600 hover:bg-gray-50
-                       disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:text-gray-300
-                       dark:hover:bg-gray-800"
           >
             Previous
-          </button>
-          <span className="min-w-14 text-center text-xs text-gray-600 dark:text-gray-300">
+          </Button>
+          <span className="min-w-14 text-center text-xs text-ink-muted">
             Page {page}
           </span>
-          <button
-            type="button"
+          <Button
+            size="sm"
             onClick={() => setPage((value) => value + 1)}
             disabled={!preview?.has_next}
             aria-label="Next PDF page"
-            className="rounded border border-gray-300 px-2 py-1 text-ui-label text-gray-600 hover:bg-gray-50
-                       disabled:cursor-default disabled:opacity-40 dark:border-gray-700 dark:text-gray-300
-                       dark:hover:bg-gray-800"
           >
             Next
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto bg-gray-50 p-4 dark:bg-gray-900">
+      <div className="flex-1 min-h-0 overflow-auto bg-sunken p-4">
         {previewError ? (
-          <div
+          <Notice
+            tone="error"
             role="alert"
-            className="mx-auto mt-8 max-w-lg rounded-lg border border-danger bg-danger-soft p-4
-                                       text-sm text-danger   "
+            className="mx-auto mt-8 max-w-lg"
+            title="Couldn’t render this PDF in Pipeline."
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  previewCache.current.delete(page);
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                Retry
+              </Button>
+            }
           >
-            <p className="font-medium">
-              Could not render this PDF in Pipeline.
-            </p>
-            <p className="mt-1 text-xs">{previewError}</p>
-            <button
-              type="button"
-              onClick={() => {
-                previewCache.current.delete(page);
-                setAttempt((value) => value + 1);
-              }}
-              className="mt-3 rounded border border-danger px-2 py-1 text-ui-label hover:bg-danger-soft
-                          "
-            >
-              Retry
-            </button>
+            <p>{previewError}</p>
             <ReportIssueLink />
-          </div>
+          </Notice>
         ) : preview ? (
           <img
             src={`data:image/jpeg;base64,${preview.base64}`}
-            alt={`${entry?.label ?? "PDF artifact"}, page ${preview.page}`}
-            className="mx-auto h-auto max-w-full shadow-sm"
+            alt={`${entry?.label ?? "PDF"}, page ${preview.page}`}
+            className="mx-auto h-auto max-w-full shadow-ui-1"
           />
         ) : (
-          <div className="flex h-full items-center justify-center text-gray-400">
-            <div className="animate-spin h-5 w-5 rounded-full border-2 border-gray-300 border-t-gray-600" />
-          </div>
+          <Spinner label={`Rendering page ${page}…`} />
         )}
       </div>
     </div>

@@ -105,9 +105,8 @@ fn generic_ordinal_id(value: &str) -> bool {
 
 #[cfg(test)]
 mod parity {
-    use super::super::{empty_ledger, sync_ledger, tests::occurrence, ProjectIssue};
+    use super::super::{empty_ledger, sync_ledger, tests::occurrence, ProjectIssue, Unscanned};
     use super::*;
-    use std::collections::HashSet;
     fn matching_issue_index(
         issues: &[ProjectIssue],
         occurrence: &ProjectIssueOccurrence,
@@ -173,8 +172,13 @@ mod parity {
             if let Some(j) = expected {
                 issues[j].occurrences.push(item);
             } else {
-                let mut ledger =
-                    sync_ledger(empty_ledger("p"), "p", vec![item], vec![], &HashSet::new());
+                let mut ledger = sync_ledger(
+                    empty_ledger("p"),
+                    "p",
+                    vec![item],
+                    vec![],
+                    &Unscanned::default(),
+                );
                 issues.push(ledger.issues.remove(0));
             }
         }

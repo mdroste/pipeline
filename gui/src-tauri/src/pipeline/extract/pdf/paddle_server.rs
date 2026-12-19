@@ -358,6 +358,9 @@ pub(in crate::pipeline::extract) fn run_paddle_full_sidecar(
     let environment = sidecar_environment(paths, settings, recognition);
     command.args(arguments);
     crate::engines::apply_managed_environment(&mut command, &environment);
+    if let Some(marker) = crate::run_scope::current().paddle.marker() {
+        command.env("PIPELINE_PADDLE_PAUSE", native_path(&marker));
+    }
     if let Some(parent) = output.parent() {
         command.current_dir(parent);
     }
@@ -392,6 +395,54 @@ mod tests {
             integrity_sha256: "fixture".into(),
             sidecar_sha256: "fixture".into(),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_while_paused_stops_the_parser_and_preserves_cancellation() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mut paths = parser_paths();
+        paths.python = dir.path().join("fake-python");
+        std::fs::write(
+            &paths.python,
+            r#"#!/bin/sh
+echo "pipeline-progress: ready"
+attempts=0
+while [ ! -f "$PIPELINE_PADDLE_PAUSE" ]; do
+    attempts=$((attempts + 1))
+    [ "$attempts" -lt 100 ] || exit 1
+    /bin/sleep 0.05
+done
+echo "pipeline-progress: paused"
+exec /bin/sleep 60
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&paths.python, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let run = crate::run_scope::ActiveScope::begin("cancel-paused-sidecar");
+        let scope = run.scope();
+        let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let _session = scope.paddle_session(&bus, dir.path().join(".pause"));
+        let result = crate::run_scope::enter_blocking(scope.clone(), || {
+            run_paddle_full_sidecar(
+                &paths,
+                &Default::default(),
+                &dir.path().join("input.pdf"),
+                &dir.path().join("output.json"),
+                &dir.path().join("assets"),
+                &built_in(),
+                &[],
+                std::time::Duration::from_secs(5),
+                &mut |message| match message {
+                    "ready" => scope.set_paddle_paused(true).unwrap(),
+                    "paused" => scope.cancel(),
+                    _ => unreachable!(),
+                },
+            )
+        });
+        assert!(scope.is_cancelled());
+        assert_eq!(result.err().as_deref(), Some("Pipeline cancelled"));
     }
 
     fn launched_environment(

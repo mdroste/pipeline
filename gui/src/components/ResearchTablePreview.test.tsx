@@ -28,7 +28,7 @@ it("bounds rows and exposes malformed input", () => {
 });
 it("shows the source text when the table cannot be parsed", () => {
   render(<ResearchTablePreview text={'size\n5" sample'} path="data.csv" />);
-  expect(screen.getByText(/Malformed quoted field/)).toBeVisible();
+  expect(screen.getByText(/Couldn.t read a quoted field/)).toBeVisible();
   expect(screen.getByText(/5" sample/)).toBeVisible();
 });
 it("keeps the first record and labels a clipped table without changing its numbers", () => {

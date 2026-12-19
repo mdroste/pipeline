@@ -16,10 +16,10 @@
 }
 .review-console-workspace[data-position="left"] > .console-panel {
   order: -1;
-  border-right: 1px solid rgb(128 128 128 / 0.25);
+  border-right: 1px solid var(--ui-border);
 }
 .review-console-workspace[data-position="right"] > .console-panel {
-  border-left: 1px solid rgb(128 128 128 / 0.25);
+  border-left: 1px solid var(--ui-border);
 }
 .console-panel {
   min-width: 0;
@@ -37,13 +37,13 @@
   position: absolute;
   z-index: 40;
   pointer-events: none;
-  border: 2px solid #60a5fa;
-  border-radius: 8px;
-  background: rgb(59 130 246 / 0.12);
+  border: 2px solid var(--ui-focus);
+  border-radius: var(--ui-radius-md);
+  background: color-mix(in srgb, var(--ui-text) 8%, transparent);
   display: grid;
   place-content: center;
-  color: #2563eb;
-  font-size: 13px;
+  color: var(--ui-text);
+  font-size: var(--ui-text-label);
   font-weight: 600;
 }
 .console-drop-preview[data-position="left"] {
@@ -63,15 +63,15 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .console-output-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-bottom: 1px solid rgb(128 128 128 / 0.18);
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1-5) var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
 }
 .console-output-toolbar select {
   min-width: 0;
@@ -80,46 +80,38 @@
   background: transparent;
   padding: 3px;
 }
-.console-output-toolbar button {
-  padding: 3px 7px;
-  border: 1px solid rgb(128 128 128 / 0.25);
-  border-radius: 5px;
-}
-.console-output-toolbar button[aria-pressed="true"] {
-  background: rgb(128 128 128 / 0.15);
-}
 .console-output-reader {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px 20px;
+  padding: var(--ui-space-4) var(--ui-space-5);
   overflow-wrap: anywhere;
 }
 .console-output-reader pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--ui-text-meta);
 }
 .console-output-reader h1,
 .console-output-reader h2,
 .console-output-reader h3 {
   font-weight: 600;
-  margin: 12px 0 6px;
-  font-size: 14px;
+  margin: var(--ui-space-3) 0 var(--ui-space-1-5);
+  font-size: var(--ui-text-body);
 }
 .console-output-reader p,
 .console-output-reader ul,
 .console-output-reader ol {
-  margin: 8px 0;
-  line-height: 1.7;
+  margin: var(--ui-space-2) 0;
+  line-height: var(--ui-leading-relaxed);
 }
 .console-output-reader ul,
 .console-output-reader ol {
-  padding-left: 20px;
+  padding-left: var(--ui-space-5);
   list-style: revert;
 }
 .console-output-reader a {
-  color: #3b82f6;
+  color: inherit;
   text-decoration: underline;
 }
 .console-output-reader table {
@@ -130,42 +122,31 @@
 }
 .console-output-reader td,
 .console-output-reader th {
-  border: 1px solid rgb(128 128 128 / 0.25);
-  padding: 5px 8px;
+  border: 1px solid var(--ui-border);
+  padding: var(--ui-space-1) var(--ui-space-2);
 }
 .console-output-reader blockquote {
-  border-left: 2px solid rgb(128 128 128 / 0.3);
-  padding-left: 12px;
+  border-left: 2px solid var(--ui-border-strong);
+  padding-left: var(--ui-space-3);
   opacity: 0.85;
 }
 .console-output-reader details {
-  border: 1px solid rgb(128 128 128 / 0.2);
-  border-radius: 6px;
-  margin: 6px 0;
-  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  margin: var(--ui-space-1-5) 0;
+  padding: var(--ui-space-2) var(--ui-space-2-5);
 }
 .console-output-reader summary {
   cursor: pointer;
   font-weight: 500;
 }
 .console-output-empty {
-  padding: 18px;
-  color: var(--color-ink-muted, #737373);
-  line-height: 1.7;
+  padding: var(--ui-space-4);
+  color: var(--ui-muted);
+  line-height: var(--ui-leading-relaxed);
 }
 
-.console-view-button {
-  padding: 4px 8px;
-  border-radius: 5px;
-  font-size: 12px;
-}
-.console-view-button[aria-pressed="true"] {
-  background: rgb(128 128 128 / 0.14);
-  font-weight: 600;
-}
-.console-output-toolbar button:focus-visible,
-.console-drag-handle:focus-visible,
-.console-view-button:focus-visible {
-  outline: 2px solid #60a5fa;
+.console-drag-handle:focus-visible {
+  outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }

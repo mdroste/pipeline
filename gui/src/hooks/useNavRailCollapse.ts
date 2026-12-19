@@ -1,7 +1,7 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
+  useEffectEvent,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -9,7 +9,12 @@ import { listen } from "@tauri-apps/api/event";
 import { appClient } from "../lib/appClient";
 import { isMac } from "../lib/platform";
 
-import { saveNavRailMode, useNavRailMode } from "../lib/navRailPreferences";
+import {
+  saveNavRailMode,
+  setSessionFold,
+  useNavRailMode,
+  useSessionFold,
+} from "../lib/navRailPreferences";
 import { notify } from "../components/DialogService";
 
 /** Automatic mode follows available window width on every route. */
@@ -26,51 +31,49 @@ function subscribeNarrow(notify: () => void) {
   return () => query?.removeEventListener("change", notify);
 }
 
-/** One device-wide preference; route changes never override an explicit choice. */
+/**
+ * One device-wide mode; route changes never override it. In Automatic the
+ * sidebar folds below the width breakpoint, and the toggle folds or unfolds it
+ * only until the window next crosses that breakpoint, so Automatic keeps
+ * working. In Expanded or Icons the toggle switches between the two and saves.
+ */
 export default function useNavRailCollapse() {
   const mode = useNavRailMode();
+  const fold = useSessionFold();
   const narrow = useSyncExternalStore(
     subscribeNarrow,
     () => narrowQuery()?.matches ?? false,
   );
-  const collapsed = mode === "auto" ? narrow : mode === "collapsed";
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const toggled = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!toggled.current) return;
-    toggled.current = false;
-    toggleRef.current?.focus({ preventScroll: true });
-  }, [collapsed]);
-
-  const flip = useCallback(() => {
+  const collapsed = mode === "auto" ? (fold ?? narrow) : mode === "collapsed";
+  const lastNarrow = useRef(narrow);
+  useEffect(() => {
+    if (lastNarrow.current === narrow) return;
+    lastNarrow.current = narrow;
+    setSessionFold(null);
+  }, [narrow]);
+  // The title bar button stays mounted. Let WebKit retain keyboard focus
+  // without forcing a focus ring and tooltip on pointer clicks.
+  const toggle = useCallback(() => {
+    if (mode === "auto") {
+      setSessionFold(!collapsed);
+      return;
+    }
     try {
       saveNavRailMode(collapsed ? "expanded" : "collapsed");
     } catch {
       notify(
-        "Could not save the sidebar preference. It will reset when Pipeline restarts.",
+        "Couldn't save the sidebar preference. It will reset when Pipeline restarts.",
       );
     }
-  }, [collapsed]);
+  }, [collapsed, mode]);
 
-  const toggle = useCallback(() => {
-    toggled.current = true;
-    flip();
-  }, [flip]);
-
-  const flipFromMenu = useRef(flip);
-  useLayoutEffect(() => {
-    flipFromMenu.current = () => {
-      toggled.current = document.activeElement === toggleRef.current;
-      flip();
-    };
-  }, [flip]);
+  const toggleFromMenu = useEffectEvent(toggle);
 
   useEffect(() => {
     if (!isMac) return;
-    const off = listen("menu:toggle-sidebar", () =>
-      flipFromMenu.current(),
-    ).catch(() => undefined);
+    const off = listen("menu:toggle-sidebar", () => toggleFromMenu()).catch(
+      () => undefined,
+    );
     return () => {
       void off.then((unlisten) => unlisten?.());
     };
@@ -81,5 +84,5 @@ export default function useNavRailCollapse() {
     appClient.setSidebarMenuCollapsed(collapsed).catch(() => undefined);
   }, [collapsed]);
 
-  return { collapsed, toggle, toggleRef };
+  return { collapsed, toggle };
 }

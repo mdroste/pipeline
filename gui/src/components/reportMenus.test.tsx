@@ -109,7 +109,7 @@ describe("report headings and contents", () => {
         }
       />,
     );
-    fireEvent.contextMenu(document.querySelector(".comment-title")!);
+    fireEvent.contextMenu(document.querySelector(".reader-title")!);
     expect(items()).toEqual(["Copy heading text", "Copy section as Markdown"]);
     choose("Copy section as Markdown");
     await waitFor(() =>
@@ -176,39 +176,22 @@ describe("findings", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("button", {
-          name: "accept finding: Standard errors ignore clustering",
-        }),
+        screen.getByRole("button", { name: "Export findings" }),
       ).toBeEnabled(),
     );
     return onOpenEvidence;
   };
 
-  it("mirrors a card's decisions, note and evidence, and copies it", async () => {
+  it("mirrors a card's note and evidence, and copies it", async () => {
     const onOpenEvidence = await loaded();
     const title = screen.getByText("Standard errors ignore clustering");
     fireEvent.contextMenu(title);
     expect(items()).toEqual([
       "View evidence",
-      "Accept",
-      "Reject",
-      "Done",
       "Add a note",
       "Copy finding",
       "Copy evidence quote",
     ]);
-    choose("Accept");
-    expect(
-      screen.getByRole("button", {
-        name: "accept finding: Standard errors ignore clustering",
-      }),
-    ).toHaveAttribute("aria-pressed", "true");
-    fireEvent.contextMenu(title);
-    expect(
-      within(screen.getByRole("menu")).getByRole("menuitemradio", {
-        name: "Accept",
-      }),
-    ).toHaveAttribute("aria-checked", "true");
     choose("Copy finding");
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
@@ -217,7 +200,10 @@ describe("findings", () => {
     );
     fireEvent.contextMenu(title);
     choose("View evidence");
-    expect(onOpenEvidence).toHaveBeenCalledWith(issues[0].evidence?.[0]);
+    expect(onOpenEvidence).toHaveBeenCalledWith(
+      issues[0].evidence?.[0],
+      issues[0],
+    );
     fireEvent.contextMenu(title);
     choose("Add a note");
     await waitFor(() =>
@@ -225,32 +211,6 @@ describe("findings", () => {
         screen.getByRole("textbox", {
           name: "Note for finding: Standard errors ignore clustering",
         }),
-      ).toHaveFocus(),
-    );
-  });
-
-  it("offers the selection's decision inside a selection", async () => {
-    await loaded();
-    for (const issue of issues)
-      fireEvent.click(
-        screen.getByRole("checkbox", {
-          name: `Select finding: ${issue.title}`,
-        }),
-      );
-    fireEvent.contextMenu(screen.getByText("Sample period unclear"));
-    expect(items()).toEqual([
-      "Accept 2 findings…",
-      "Reject 2 findings…",
-      "Mark 2 findings done…",
-      "Copy 2 findings",
-    ]);
-    choose("Reject 2 findings…");
-    expect(screen.getByRole("combobox", { name: "Bulk decision" })).toHaveValue(
-      "reject",
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: "Bulk decision rationale" }),
       ).toHaveFocus(),
     );
   });
@@ -338,6 +298,7 @@ describe("findings", () => {
         issueId: "issue-paper",
         status: "addressed",
         note: "",
+        expectedUpdated: "2026-08-02T00:00:00Z",
       }),
     );
     fireEvent.contextMenu(card);

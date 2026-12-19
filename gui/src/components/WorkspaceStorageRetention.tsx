@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { confirmDialog } from "./DialogService";
 import type { StorageReport, PrunePlan } from "../lib/workbench/releaseTypes";
-const button =
-  "rounded border px-3 py-1.5 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800";
+import { Button, Checkbox } from "../ui";
 const mb = (bytes: number) =>
   `${(bytes / 1_000_000).toFixed(bytes < 1_000_000 ? 2 : 1)} MB`;
 const plural = (count: number, noun: string) =>
@@ -34,12 +33,13 @@ export default function WorkspaceStorageRetention({
         </p>
       )}
       <section>
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-          Disk use
-        </h3>
-        <button
-          type="button"
-          className={`${button} mt-2`}
+        <h3 className="settings-section-title">Disk use</h3>
+        <p className="settings-section-description">
+          See what uses space, then move what you no longer need to Trash.
+        </p>
+        <Button
+          size="sm"
+          className="mt-2"
           disabled={busy}
           onClick={() =>
             onAction(async () => {
@@ -50,10 +50,10 @@ export default function WorkspaceStorageRetention({
           }
         >
           Show disk use
-        </button>
+        </Button>
         {storage && (
           <div className="mt-2 space-y-2 text-xs">
-            <p className="text-gray-600 dark:text-gray-400">{storage.note}</p>
+            <p className="text-ink-muted">{storage.note}</p>
             <table className="w-full text-left">
               <thead>
                 <tr>
@@ -65,13 +65,10 @@ export default function WorkspaceStorageRetention({
               </thead>
               <tbody>
                 {storage.categories.map((c) => (
-                  <tr
-                    key={c.key}
-                    className="border-t align-top dark:border-neutral-800"
-                  >
+                  <tr key={c.key} className="border-t align-top">
                     <td className="py-1 pr-2">
                       {c.label}
-                      <p className="text-gray-500">{c.note}</p>
+                      <p className="text-ink-muted">{c.note}</p>
                     </td>
                     <td className="py-1 pr-2">
                       {c.partial ? "at least " : ""}
@@ -83,23 +80,18 @@ export default function WorkspaceStorageRetention({
                     </td>
                     <td className="py-1">
                       {c.disposable ? (
-                        <input
-                          type="checkbox"
-                          aria-label={`Remove ${c.label}`}
+                        <Checkbox
+                          label={`Remove ${c.label}`}
+                          hideLabel
                           checked={pruneKeys.includes(c.key)}
-                          onChange={(e) => {
+                          onChange={(checked) => {
                             pruneGeneration.current += 1;
                             setPrunePlan(null);
-                            toggle(
-                              pruneKeys,
-                              setPruneKeys,
-                              c.key,
-                              e.target.checked,
-                            );
+                            toggle(pruneKeys, setPruneKeys, c.key, checked);
                           }}
                         />
                       ) : (
-                        <span className="text-gray-500">Kept</span>
+                        <span className="text-ink-muted">Kept</span>
                       )}
                     </td>
                   </tr>
@@ -107,9 +99,8 @@ export default function WorkspaceStorageRetention({
               </tbody>
             </table>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={button}
+              <Button
+                size="sm"
                 disabled={busy || !pruneKeys.length}
                 onClick={() =>
                   onAction(async () => {
@@ -125,10 +116,9 @@ export default function WorkspaceStorageRetention({
                 }
               >
                 Preview deletion
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="sm"
                 disabled={busy || !prunePlan || prunePlan.applied}
                 onClick={() =>
                   onAction(async () => {
@@ -146,18 +136,17 @@ export default function WorkspaceStorageRetention({
                 }
               >
                 Move to Trash
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="sm"
                 disabled={busy || !storage.trash.length}
                 onClick={() =>
                   onAction(async () => {
                     if (
                       !(await confirmDialog(
-                        `Permanently delete ${plural(storage.trash.length, "item")} in Trash? This cannot be undone.`,
+                        `${plural(storage.trash.length, "item")} in Trash will be deleted. This can’t be undone.`,
                         {
-                          title: "Empty Trash",
+                          title: "Permanently delete everything in Trash?",
                           confirmLabel: "Delete permanently",
                           destructive: true,
                         },
@@ -170,7 +159,7 @@ export default function WorkspaceStorageRetention({
                 }
               >
                 Empty Trash
-              </button>
+              </Button>
             </div>
             {prunePlan && !prunePlan.applied && (
               <p>
@@ -180,18 +169,14 @@ export default function WorkspaceStorageRetention({
               </p>
             )}
             {storage.trash.map((t) => (
-              <div
-                key={t.id}
-                className="flex items-center gap-2 border-t pt-1 dark:border-neutral-800"
-              >
+              <div key={t.id} className="flex items-center gap-2 border-t pt-1">
                 <span className="min-w-0 flex-1 truncate">
                   {storage.categories.find((c) => c.key === t.category)
                     ?.label ?? t.category}{" "}
                   · {mb(t.sizeBytes)} · {t.originalPath}
                 </span>
-                <button
-                  type="button"
-                  className={button}
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() =>
                     onAction(async () => {
@@ -201,7 +186,7 @@ export default function WorkspaceStorageRetention({
                   }
                 >
                   Restore
-                </button>
+                </Button>
               </div>
             ))}
           </div>

@@ -208,8 +208,8 @@ export function useManuscriptDocument({
           ? `Reload ${opened.path} from the project and discard your unsaved draft?`
           : `Discard your unsaved draft of ${opened.path}?`,
         {
-          title: "Discard unsaved draft",
-          confirmLabel: reload ? "Discard and reload" : "Discard",
+          title: "Discard unsaved draft?",
+          confirmLabel: reload ? "Discard and reload" : "Discard changes",
           destructive: true,
         },
       ))

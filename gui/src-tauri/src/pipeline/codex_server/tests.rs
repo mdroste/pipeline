@@ -38,6 +38,9 @@ async fn receive_reply(
 // Runs the production submission/event/host-tool code against a scripted
 // transport. No account, installed CLI, network or billable turn is used.
 async fn scenario(mode: &'static str) {
+    const GUARDIAN_ERROR: &str =
+        "Guardian policy changed during startup; retry starting the thread";
+    const OTHER_ERROR: &str = "Guardian policy changed during startup";
     let root = tempfile::tempdir().unwrap();
     let output = tempfile::tempdir().unwrap();
     let (client_io, server_io) = tokio::io::duplex(256 * 1024);
@@ -50,6 +53,8 @@ async fn scenario(mode: &'static str) {
         let (read, mut write) = tokio::io::split(server_io);
         let mut read = BufReader::new(read);
         let mut starts = 0;
+        let mut thread_starts = 0;
+        let mut first_params = None;
         let mut completed = false;
         let mut reads = 0;
         loop {
@@ -77,6 +82,32 @@ async fn scenario(mode: &'static str) {
                     json!({"data":[{"id":"fixture","model":"fixture","displayName":"Fixture","description":"Test","isDefault":true,"defaultReasoningEffort":"high","supportedReasoningEfforts":[{"reasoningEffort":"high","description":"High"}]}],"nextCursor":null})
                 }
                 "thread/start" => {
+                    thread_starts += 1;
+                    if mode == "start_disconnect" {
+                        // The connection drops before thread/start is answered.
+                        return;
+                    }
+                    assert_eq!(
+                        first_params.get_or_insert_with(|| request["params"].clone()),
+                        &request["params"]
+                    );
+                    let rejection = match mode {
+                        "guardian_retry" if thread_starts == 1 => Some(GUARDIAN_ERROR),
+                        "guardian_exhausted" => Some(GUARDIAN_ERROR),
+                        "other_start_error" => Some(OTHER_ERROR),
+                        _ => None,
+                    };
+                    if let Some(message) = rejection {
+                        send(
+                            &mut write,
+                            json!({"id":request["id"],"error":{"code":-32603,"message":message}}),
+                        )
+                        .await;
+                        if mode == "other_start_error" || thread_starts == 3 {
+                            return;
+                        }
+                        continue;
+                    }
                     if mode == "cancel_before_start" {
                         // Hold the reply: the call has a prepared receipt but
                         // cannot possibly submit a turn yet.
@@ -104,6 +135,7 @@ async fn scenario(mode: &'static str) {
                 "turn/start" => {
                     starts += 1;
                     assert_eq!(starts, 1, "an accepted turn must never be submitted twice");
+                    assert_eq!(thread_starts, if mode == "guardian_retry" { 2 } else { 1 });
                     assert_eq!(request["params"]["effort"], "high");
                     assert_eq!(request["params"]["input"][0]["text"], "Review the fixture.");
                     if mode == "lagged_failed" {
@@ -266,12 +298,31 @@ async fn scenario(mode: &'static str) {
         )
     };
     match mode {
-        "success" | "lagged" => {
+        "success" | "lagged" | "guardian_retry" => {
             assert_eq!(result.unwrap().unwrap(), "Report");
             assert_eq!(
                 std::fs::read_to_string(output.path().join("note.txt")).unwrap(),
                 "Evidence"
             );
+        }
+        "guardian_exhausted" | "start_disconnect" => {
+            // Nothing was submitted, so the step's own retries may run.
+            let error = result.unwrap().unwrap_err();
+            let expected = if mode == "guardian_exhausted" {
+                format!("Cannot start Workflow thread: {GUARDIAN_ERROR}")
+            } else {
+                "Cannot start Workflow thread: Codex App Server closed stdout".to_string()
+            };
+            assert_eq!(error, expected);
+            assert!(!crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries());
+        }
+        "other_start_error" => {
+            let error = result.unwrap().unwrap_err();
+            assert_eq!(
+                error,
+                format!("[codex-capability] Cannot start Workflow thread: {OTHER_ERROR}")
+            );
+            assert!(crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries());
         }
         "disconnect" => assert!(crate::pipeline::provider_error::is_non_retryable_error(
             &result.unwrap().unwrap_err()
@@ -325,7 +376,11 @@ async fn scenario(mode: &'static str) {
         serde_json::from_slice(&std::fs::read(records[0].as_ref().unwrap().path()).unwrap())
             .unwrap();
     assert_eq!(record["instructions"], "Review evidence carefully.");
-    if mode == "cancel_before_start" {
+    if matches!(
+        mode,
+        "cancel_before_start" | "guardian_exhausted" | "other_start_error" | "start_disconnect"
+    ) {
+        assert!(record["thread_id"].is_null());
         assert!(record["turn_id"].is_null());
         assert_eq!(record["state"], "not_submitted");
         return;
@@ -370,7 +425,7 @@ async fn scenario(mode: &'static str) {
             record["native_error"]["codexErrorInfo"],
             "usageLimitExceeded"
         );
-    } else if mode == "lagged" {
+    } else if matches!(mode, "lagged" | "guardian_retry") {
         assert_eq!(record["output"], "Report");
         assert!(
             record["state"] == "completed" || record["state"] == "completed_reconciled",
@@ -386,6 +441,27 @@ async fn scenario(mode: &'static str) {
 async fn native_invocation_preserves_tools_instructions_identity_and_usage() {
     scenario("success").await;
 }
+
+#[tokio::test]
+async fn guardian_start_rejection_retries_the_thread_and_submits_one_turn() {
+    scenario("guardian_retry").await;
+}
+
+#[tokio::test]
+async fn guardian_start_rejection_stops_after_three_attempts_and_the_step_can_retry() {
+    scenario("guardian_exhausted").await;
+}
+
+#[tokio::test]
+async fn other_thread_start_errors_fail_immediately() {
+    scenario("other_start_error").await;
+}
+
+#[tokio::test]
+async fn a_connection_lost_during_thread_start_leaves_the_step_retryable() {
+    scenario("start_disconnect").await;
+}
+
 #[tokio::test]
 async fn accepted_disconnect_is_durable_and_not_retryable() {
     scenario("disconnect").await;

@@ -3,6 +3,8 @@
 //! assessor's child identity, the provenance of each retained item, and the
 //! coverage decision. A positive verdict alone cannot satisfy a requirement.
 //! Researcher decisions are written only by explicit UI commands.
+//! An execution receipt imported from a project package ran on the sender's
+//! computer; its origin is `ImportedExecution`, which satisfies no role.
 use super::store::{hash, now, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -101,6 +103,8 @@ pub enum Origin {
     SourceRevision,
     CheckedExecution,
     FailedExecution,
+    /// A receipt copied from a project package: the sender's run, not a check here.
+    ImportedExecution,
     Other,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -202,6 +206,8 @@ fn bounded(s: &str, max: usize) -> bool {
 fn origin(id: &str, v: &Value) -> Origin {
     match v["kind"].as_str() {
         Some("refereeAssessment") => Origin::RefereeAssessment,
+        // Whatever outcome a package reports, its run happened elsewhere.
+        Some("executionReceipt") if v["imported"] == true => Origin::ImportedExecution,
         Some("executionReceipt")
             if v["result"]["passed"] == true
                 && v["result"]["receipt"]["outcome"] == "completed" =>

@@ -59,7 +59,7 @@ const loaded = async (sessionId = "a") => {
   );
   await act(async () => {});
 };
-const sources = () => screen.queryByRole("group", { name: "Selected sources" });
+const sources = () => screen.queryByRole("group", { name: "Sources" });
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.context.mockResolvedValue({ revision: 0, items: [] });
@@ -106,9 +106,7 @@ it("persists an exact passage and its role without replacing it with the current
   await screen.findByRole("button", {
     name: /Source revision-one, used as Referee report/,
   });
-  fireEvent.click(
-    screen.getByLabelText("Remove Source revision-one from context"),
-  );
+  fireEvent.click(screen.getByLabelText("Remove source Source revision-one"));
   await waitFor(() => expect(sources()).not.toBeInTheDocument());
   expect(mocks.saveContext).toHaveBeenLastCalledWith(
     "a",
@@ -198,7 +196,7 @@ it("keeps the row to a few chips and lists the rest on request", async () => {
   expect(screen.queryByText("Source four")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "+2 more" }));
   expect(screen.getByText("Source four")).toBeVisible();
-  fireEvent.click(screen.getByLabelText("Remove Source five from context"));
+  fireEvent.click(screen.getByLabelText("Remove source Source five"));
   await waitFor(() =>
     expect(mocks.saveContext).toHaveBeenCalledWith(
       "a",
@@ -278,9 +276,7 @@ it("opens a source's menu on right-click, with Remove", async () => {
   expect(fireEvent.contextMenu(chip)).toBe(false);
   expect(screen.getByRole("menu", { name: "Role for Paper" })).toBeVisible();
   expect(screen.getByRole("menuitemradio", { name: "Source" })).toBeChecked();
-  fireEvent.click(
-    screen.getByRole("menuitem", { name: "Remove from context" }),
-  );
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove source" }));
   await waitFor(() =>
     expect(mocks.saveContext).toHaveBeenLastCalledWith(
       "a",
@@ -306,15 +302,15 @@ it("keeps the names it could read when one source can't be read", async () => {
     items: next,
   }));
   render(tray());
-  await screen.findByLabelText("Remove Readable paper from context");
+  await screen.findByLabelText("Remove source Readable paper");
   expect(
-    screen.getByLabelText("Remove paper (could not be read) from context"),
+    screen.getByLabelText("Remove source paper (couldn't be read)"),
   ).toBeInTheDocument();
   expect(onError).not.toHaveBeenCalled();
 
   // Reading a source loads its full text, so a change reads only what is new.
   mocks.read.mockClear();
-  fireEvent.click(screen.getByLabelText("Remove Readable paper from context"));
+  fireEvent.click(screen.getByLabelText("Remove source Readable paper"));
   await waitFor(() => expect(mocks.saveContext).toHaveBeenCalled());
   await act(async () => {});
   expect(mocks.read).not.toHaveBeenCalled();
@@ -348,6 +344,6 @@ it("keeps exact versions and passages in selectable details and displays real ca
   fireEvent.click(screen.getByRole("menuitem", { name: "Details…" }));
   const details = await screen.findByRole("dialog", { name: "Source details" });
   expect(details).toHaveTextContent("Version captured-hash");
-  expect(details).toHaveTextContent("Bytes 20–80");
+  expect(details).toHaveTextContent("An excerpt of this source");
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
 });

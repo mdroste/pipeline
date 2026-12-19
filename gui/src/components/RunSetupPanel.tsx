@@ -1,5 +1,5 @@
 import ReviewInputs from "./review-setup/ReviewInputs";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
 import AuthorNoteField from "./AuthorNoteField";
@@ -7,9 +7,14 @@ import { authorNoteLength, AUTHOR_NOTE_MAX_CHARS } from "../lib/authorNote";
 import PaperSelector from "./PaperSelector";
 import WorkflowPanel from "./WorkflowPanel";
 import RunModelChoice from "./RunModelChoice";
-import ReviewWorkflowSteps from "./review-setup/ReviewWorkflowSteps";
+import ReviewSummaryBar from "./review-setup/ReviewSummaryBar";
+import ReviewDetailsSheet from "./review-setup/ReviewDetailsSheet";
+import { useSetupReads } from "./reviewSetupReads";
+import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
 import PageHeader from "../ui/PageHeader";
-import { Icon } from "../ui/icons";
+import Notice from "../ui/Notice";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
 import type { DepsReport } from "../lib/settingsTypes";
 import type {
   PipelineConfig,
@@ -18,6 +23,9 @@ import type {
 } from "../lib/workflowTypes";
 import type { RunModelOverrides } from "../lib/reviewModelTypes";
 import "./RunSetupPanel.css";
+
+/** How long the draft must stay unchanged before New review estimates it. */
+const ESTIMATE_DELAY = 600;
 
 interface Props {
   authorNote: string;
@@ -58,7 +66,12 @@ interface Props {
   onLimits?: () => void;
   focusSection?: "models" | "document" | null;
   onConnectModel?: () => void;
-  onGenerate: () => void;
+  /** Start review: start the prepared plan, confirm it, or prepare it. */
+  onStart: () => void;
+  /** The estimate, Review details and the prepared start. The tutorial and
+   *  tests may leave it out; Details then calls `onDetails`. */
+  summary?: ReviewLaunchSummary;
+  onDetails?: () => void;
   onPaperPathChange: (path: string | null) => void;
   onInputSelectionChange: (selection: PrimaryInputSelection | null) => void;
   onPrivacyDetails: () => void;
@@ -100,7 +113,9 @@ export default function RunSetupPanel({
   onConnectModel,
   onLimits,
   focusSection,
-  onGenerate,
+  onStart,
+  summary,
+  onDetails,
   onPaperPathChange,
   onInputSelectionChange,
   onPrivacyDetails,
@@ -115,23 +130,21 @@ export default function RunSetupPanel({
   const required = inputSlots.filter((slot) => slot.required);
   const optional = inputSlots.filter((slot) => !slot.required);
   const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
-  const reason = preparingRun
-    ? "Preparing preview…"
-    : configLoading
-      ? "Loading review design…"
-      : configError
-        ? typeof configError === "string"
-          ? "Reload the review design to continue."
-          : "Reload the window to reconnect."
-        : missingInput
-          ? "Choose a document to preview this review."
-          : missingSlot
-            ? `Choose ${missingSlot.label || missingSlot.key} to continue.`
-            : noteTooLong
-              ? "Shorten the author note to continue."
-              : !listenersReady
-                ? "Connecting to the review service…"
-                : null;
+  const reason = configLoading
+    ? "Loading review design…"
+    : configError
+      ? typeof configError === "string"
+        ? "Reload the review design to continue."
+        : "Reload the window to reconnect."
+      : missingInput
+        ? "Choose a document to start."
+        : missingSlot
+          ? `Choose ${missingSlot.label || missingSlot.key} to continue.`
+          : noteTooLong
+            ? "Shorten the additional instructions to continue."
+            : !listenersReady
+              ? "Connecting to the review service…"
+              : null;
   const target = configError
     ? typeof configError === "string"
       ? "review-workflow"
@@ -143,6 +156,41 @@ export default function RunSetupPanel({
         : noteTooLong
           ? "review-note"
           : undefined;
+  // The design's name and whether it asks for run options, for the summary.
+  const reads = useSetupReads(configVersion);
+  const [design, setDesign] = useState<{
+    name: string | null;
+    needsOptions: boolean;
+  }>({ name: null, needsOptions: false });
+  useEffect(() => {
+    let live = true;
+    reads
+      .workflow()
+      .then(([config, profiles, active]) => {
+        if (live)
+          setDesign({
+            name:
+              profiles.find((profile) => profile.id === active)?.name ?? null,
+            needsOptions: (config.variables ?? []).length > 0,
+          });
+      })
+      .catch(() => {
+        if (live) setDesign({ name: null, needsOptions: false });
+      });
+    return () => {
+      live = false;
+    };
+  }, [reads]);
+  // Estimate the draft once it has stayed unchanged for a moment.
+  const estimate = useRef(summary?.onEstimate);
+  estimate.current = summary?.onEstimate;
+  const estimateKey = reason ? null : (summary?.estimateKey ?? null);
+  const estimated = !!summary?.prepared || !!summary?.estimate;
+  useEffect(() => {
+    if (!estimateKey || estimated) return;
+    const timer = setTimeout(() => estimate.current?.(), ESTIMATE_DELAY);
+    return () => clearTimeout(timer);
+  }, [estimateKey, estimated]);
   useEffect(() => {
     if (focusSection) {
       document
@@ -167,229 +215,205 @@ export default function RunSetupPanel({
           ?.focus();
     }
   };
+  const batchCount =
+    inputSelection?.interpretation === "batch"
+      ? inputSelection.selectionKind === "folder"
+        ? null
+        : inputSelection.paths.length
+      : 0;
+  const busy = preparingRun;
+  const slotsFull =
+    !!runActivity &&
+    runActivity.running + runActivity.queued >= runActivity.limit;
   return (
-    <div
-      className="ui-page ui-layout-workspace review-setup"
-      data-testid="run-setup-panel"
-    >
-      <PageHeader variant="workspace" title="New review" />
-      <div className="review-setup-grid">
-        <div className="review-setup-column">
-          <section
-            id="review-input"
-            tabIndex={-1}
-            className="review-setup-card"
-            aria-label="Review document"
-          >
-            <h2>Document</h2>
-            {inputMode === "none" ? (
-              <p>This review design runs without a source document.</p>
-            ) : (
-              <PaperSelector
-                key={selectionKey}
-                inputMode={inputMode}
-                selection={inputSelection}
-                onPathChange={onPaperPathChange}
-                onSelectionChange={onInputSelectionChange}
-                disabled={configLoading || preparingRun}
-              />
-            )}
-            {paperPath?.toLowerCase().endsWith(".pdf") &&
-              inputMode !== "none" && (
-                <ReviewPdfOptions
-                  path={paperPath}
-                  value={parallelOverrides}
-                  onChange={onParallelOverridesChange}
+    <div className="review-setup-frame" data-testid="run-setup-panel">
+      <div className="review-setup-scroll">
+        <div className="ui-page ui-layout-workspace review-setup">
+          <PageHeader
+            variant="workspace"
+            title="New review"
+            description="Structured comments on a paper, slides, code, or a replication package."
+          />
+          <div className="review-setup-grid">
+            <div className="review-setup-column">
+              <section
+                id="review-input"
+                tabIndex={-1}
+                className="review-setup-card"
+                aria-label="Review document"
+              >
+                <h2>Document</h2>
+                {inputMode === "none" ? (
+                  <p>This review design runs without a source document.</p>
+                ) : (
+                  <PaperSelector
+                    key={selectionKey}
+                    inputMode={inputMode}
+                    selection={inputSelection}
+                    onPathChange={onPaperPathChange}
+                    onSelectionChange={onInputSelectionChange}
+                    disabled={configLoading || preparingRun}
+                  />
+                )}
+                {paperPath?.toLowerCase().endsWith(".pdf") &&
+                  inputMode !== "none" && (
+                    <ReviewPdfOptions
+                      path={paperPath}
+                      value={parallelOverrides}
+                      onChange={onParallelOverridesChange}
+                      disabled={configLoading || preparingRun}
+                      refreshKey={configVersion}
+                    />
+                  )}
+                {required.length > 0 && onExtraInput && (
+                  <div className="mt-4" id="review-required-inputs">
+                    <ReviewInputs
+                      inputSlots={required}
+                      inputs={extraInputs}
+                      setInput={onExtraInput}
+                      disabled={configLoading || preparingRun}
+                    />
+                  </div>
+                )}
+              </section>
+              <section
+                id="review-workflow"
+                className="review-setup-card"
+                aria-label="Review design"
+              >
+                <WorkflowPanel
                   disabled={configLoading || preparingRun}
+                  onConfigure={() => onConfigureWorkflow()}
+                  onProfileChange={onProfileChange}
                   refreshKey={configVersion}
                 />
-              )}
-            {required.length > 0 && onExtraInput && (
-              <div className="mt-4" id="review-required-inputs">
-                <ReviewInputs
-                  inputSlots={required}
-                  inputs={extraInputs}
-                  setInput={onExtraInput}
-                  disabled={configLoading || preparingRun}
-                />
-              </div>
-            )}
-          </section>
-          <section
-            id="review-workflow"
-            className="review-setup-card"
-            aria-label="Review design"
-          >
-            <WorkflowPanel
-              disabled={configLoading || preparingRun}
-              onConfigure={() => onConfigureWorkflow()}
-              onProfileChange={onProfileChange}
-              refreshKey={configVersion}
-            />
-            {optional.length > 0 && onExtraInput && (
-              <details
-                className="mt-4 text-ui-label"
-                open={optional.some((s) => extraInputs[s.key]) || undefined}
-              >
-                <summary className="cursor-pointer mb-2">
-                  Optional files and folders ({optional.length})
-                </summary>
-                <ReviewInputs
-                  inputSlots={optional}
-                  inputs={extraInputs}
-                  setInput={onExtraInput}
-                  disabled={configLoading || preparingRun}
-                />
-              </details>
-            )}
-          </section>
-          <section
-            id="review-note"
-            className="review-setup-card review-setup-note"
-            aria-label="Review focus"
-          >
-            <AuthorNoteField
-              key={selectionKey}
-              value={authorNote}
-              onChange={onAuthorNoteChange}
-              focusKey={authorNoteFocusKey}
-              disabled={configLoading || preparingRun}
-            />
-            {matchWritingAvailable && onMatchWritingChange && (
-              <label className="mt-3 flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-1"
-                  checked={matchWriting}
-                  disabled={configLoading || preparingRun}
-                  aria-describedby="match-writing-help"
-                  onChange={(event) =>
-                    onMatchWritingChange(event.target.checked)
-                  }
-                />
-                <span>
-                  Match my writing
-                  <span
-                    id="match-writing-help"
-                    className="block text-ui-meta text-ink-muted"
+                {optional.length > 0 && onExtraInput && (
+                  <details
+                    className="mt-4 text-ui-label"
+                    open={optional.some((s) => extraInputs[s.key]) || undefined}
                   >
-                    Use your style notes and writing samples from About you for
-                    suggested edits.
-                  </span>
-                </span>
-              </label>
-            )}
-          </section>
-        </div>
-        <div
-          className="review-setup-column"
-          role="region"
-          aria-label="Review settings"
-          tabIndex={-1}
-          id="review-models"
-        >
-          <RunModelChoice
-            onLimits={onLimits}
-            value={parallelOverrides}
-            disabled={configLoading || preparingRun}
-            dependencies={dependencies}
-            localLlmActive={localLlmActive}
-            refreshKey={configVersion}
-            onChange={onParallelOverridesChange}
-            seed={parallelOverridesSeed}
-            onSeed={onParallelOverridesSeed}
-            onConnectModel={onConnectModel}
-            workflowSteps={
-              <ReviewWorkflowSteps
-                refreshKey={configVersion}
-                inputMode={inputMode}
-                hasInput={!!paperPath}
+                    <summary className="cursor-pointer mb-2">
+                      Optional files and folders ({optional.length})
+                    </summary>
+                    <ReviewInputs
+                      inputSlots={optional}
+                      inputs={extraInputs}
+                      setInput={onExtraInput}
+                      disabled={configLoading || preparingRun}
+                    />
+                  </details>
+                )}
+              </section>
+              <section
+                id="review-note"
+                className="review-setup-card review-setup-note"
+              >
+                <AuthorNoteField
+                  key={selectionKey}
+                  value={authorNote}
+                  onChange={onAuthorNoteChange}
+                  focusKey={authorNoteFocusKey}
+                  disabled={configLoading || preparingRun}
+                />
+                {matchWritingAvailable && onMatchWritingChange && (
+                  <Checkbox
+                    className="mt-3"
+                    label="Match my writing"
+                    description="Use your style notes and writing samples from About you for suggested edits."
+                    checked={matchWriting}
+                    disabled={configLoading || preparingRun}
+                    onChange={(checked) => onMatchWritingChange(checked)}
+                  />
+                )}
+              </section>
+            </div>
+            <div
+              className="review-setup-column"
+              role="region"
+              aria-label="Review settings"
+              tabIndex={-1}
+              id="review-models"
+            >
+              <RunModelChoice
+                onLimits={onLimits}
+                value={parallelOverrides}
                 disabled={configLoading || preparingRun}
-                onConfigure={onConfigureWorkflow}
+                dependencies={dependencies}
+                localLlmActive={localLlmActive}
+                refreshKey={configVersion}
+                onChange={onParallelOverridesChange}
+                seed={parallelOverridesSeed}
+                onSeed={onParallelOverridesSeed}
+                onConnectModel={onConnectModel}
               />
-            }
-          />
+            </div>
+          </div>
+          {(configError || launchError || dependenciesError) && (
+            <div role="alert" className="review-setup-errors">
+              {configError &&
+                (typeof configError === "string" ? (
+                  <Notice
+                    tone="error"
+                    action={
+                      <Button size="sm" onClick={onRetryConfig}>
+                        Retry
+                      </Button>
+                    }
+                  >
+                    Couldn't load the review design. {configError}
+                  </Notice>
+                ) : (
+                  <Notice tone="error">
+                    {configError.message}
+                    <details>
+                      <summary>Error details</summary>
+                      <p>{configError.details}</p>
+                    </details>
+                  </Notice>
+                ))}
+              {launchError && <Notice tone="error">{launchError}</Notice>}
+              {dependenciesError && (
+                <Notice
+                  tone="error"
+                  action={
+                    <Button size="sm" onClick={onRetryDependencies}>
+                      Retry
+                    </Button>
+                  }
+                >
+                  Couldn't check connections and tools. {dependenciesError}
+                </Notice>
+              )}
+            </div>
+          )}
         </div>
       </div>
-      {(configError || launchError || dependenciesError) && (
-        <div role="alert" className="review-setup-errors">
-          {configError && (
-            <div>
-              {typeof configError === "string" ? (
-                <>
-                  <p>Couldn't load the review design. {configError}</p>
-                  <button onClick={onRetryConfig}>Retry review design</button>
-                </>
-              ) : (
-                <>
-                  <p>{configError.message}</p>
-                  <details>
-                    <summary>Error details</summary>
-                    <p>{configError.details}</p>
-                  </details>
-                </>
-              )}
-            </div>
-          )}
-          {launchError && <p>Couldn't prepare the review. {launchError}</p>}
-          {dependenciesError && (
-            <div>
-              <p>Couldn't check connections and tools. {dependenciesError}</p>
-              <button onClick={onRetryDependencies}>Retry check</button>
-            </div>
-          )}
-        </div>
+      <ReviewSummaryBar
+        designName={design.name}
+        summary={summary}
+        reason={reason}
+        onReason={target ? focusTarget : undefined}
+        batchCount={batchCount}
+        needsOptions={design.needsOptions}
+        runActivity={runActivity}
+        busy={busy}
+        onStart={onStart}
+        onDetails={summary?.onDetails ?? onDetails ?? (() => undefined)}
+        onPrivacy={onPrivacyDetails}
+      />
+      {summary && (
+        <ReviewDetailsSheet
+          summary={summary}
+          designName={design.name}
+          reason={reason}
+          queued={slotsFull}
+          busy={busy}
+          refreshKey={configVersion}
+          inputMode={inputMode}
+          hasInput={!!paperPath}
+          onConfigure={onConfigureWorkflow}
+        />
       )}
-      <footer className="review-setup-footer">
-        <div className="min-w-0 flex-1 space-y-1">
-          {reason ? (
-            <p
-              id="review-preview-reason"
-              role="status"
-              className="text-ui-meta text-ink-muted"
-            >
-              {target ? (
-                <button
-                  className="underline underline-offset-2"
-                  onClick={focusTarget}
-                >
-                  {reason}
-                </button>
-              ) : (
-                reason
-              )}
-            </p>
-          ) : (
-            <p className="text-ui-meta text-ink-muted" role="status">
-              Preview shows what will be sent.
-            </p>
-          )}
-          {runActivity && runActivity.running + runActivity.queued > 0 && (
-            <p className="text-xs text-ink-muted">
-              {runActivity.running} running · {runActivity.queued} queued.{" "}
-              {runActivity.running + runActivity.queued >= runActivity.limit
-                ? "This review will join the queue after you confirm."
-                : "You can start another review."}
-            </p>
-          )}
-        </div>
-        <div className="review-preview-actions">
-          <button onClick={onPrivacyDetails} className="review-privacy-link">
-            Data and privacy
-          </button>
-          <button
-            type="button"
-            onClick={onGenerate}
-            data-review-tour="preview"
-            disabled={!!reason}
-            aria-describedby={reason ? "review-preview-reason" : undefined}
-            className="ui-button ui-button--primary review-preview-button"
-          >
-            {preparingRun ? "Preparing preview…" : "Preview"}
-            <Icon name="arrow" className="h-4 w-4" />
-          </button>
-        </div>
-      </footer>
     </div>
   );
 }

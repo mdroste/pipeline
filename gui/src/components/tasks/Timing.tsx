@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import {
+  describeTrigger,
   intervalUnit,
   localZone as zone,
   scheduledTime,
@@ -14,6 +15,7 @@ import {
   readLocalDateTime,
 } from "../../lib/localDateTime";
 import { NumberField } from "./NumberField";
+import Select from "../../ui/Select";
 import { EventTiming, eventNote, startingEvent } from "./EventTiming";
 
 export function Timing({
@@ -21,12 +23,15 @@ export function Timing({
   onChange,
   workspaceId,
   recurringOnly = false,
+  legendHidden = false,
 }: {
   value: Trigger;
   onChange: (trigger: Trigger) => void;
   /** The project of the chosen conversation, which event timing watches. */
   workspaceId?: string | null;
   recurringOnly?: boolean;
+  /** Setup's When section already names the fieldset on screen. */
+  legendHidden?: boolean;
 }) {
   const [times, setTimes] = useState<number[]>([]);
   const [error, setError] = useState("");
@@ -35,6 +40,7 @@ export function Timing({
     value.kind === "interval" ? intervalUnit(value.seconds) : 86400,
   );
   const zoneList = useId();
+  const hintId = useId();
   const zones = useMemo(
     () =>
       [
@@ -87,11 +93,12 @@ export function Timing({
   }, [value]);
   return (
     <fieldset className="task-timing">
-      <legend>When</legend>
+      <legend className={legendHidden ? "sr-only" : undefined}>When</legend>
       <div className="task-actions" aria-label="Schedule presets">
         {(["hourly", "daily", "weekdays", "weekly"] as const).map((preset) => (
           <button
             type="button"
+            className="ui-button ui-button--sm"
             key={preset}
             onClick={() => {
               const next = schedulePreset(
@@ -114,20 +121,17 @@ export function Timing({
         ))}
       </div>
       <div className="task-timing-fields">
-        <label className="sr-only" htmlFor="task-timing-kind">
-          Start rule
-        </label>
-        <select
-          id="task-timing-kind"
+        <Select<Trigger["kind"]>
+          label="Start rule"
           value={value.kind}
-          onChange={(e) => {
+          onChange={(kind) => {
             const now = Math.floor(Date.now() / 1000);
             onChange(
-              e.target.value === "once"
+              kind === "once"
                 ? { kind: "once", at: now + 3600 }
-                : e.target.value === "interval"
+                : kind === "interval"
                   ? { kind: "interval", seconds: 86400, anchor: now + 86400 }
-                  : e.target.value === "calendar"
+                  : kind === "calendar"
                     ? {
                         kind: "calendar",
                         timezone: zone(),
@@ -135,22 +139,23 @@ export function Timing({
                         minute: 0,
                         weekdays: [0, 1, 2, 3, 4],
                       }
-                    : e.target.value === "event"
+                    : kind === "event"
                       ? startingEvent
                       : { kind: "now" },
             );
           }}
-        >
-          {!recurringOnly && (
-            <>
-              <option value="now">Now</option>
-              <option value="once">Later</option>
-            </>
-          )}
-          <option value="interval">At an interval</option>
-          <option value="calendar">On a schedule</option>
-          <option value="event">When something happens</option>
-        </select>
+          options={[
+            ...(recurringOnly
+              ? []
+              : [
+                  { value: "now" as const, label: "Now" },
+                  { value: "once" as const, label: "Later" },
+                ]),
+            { value: "interval", label: "At an interval" },
+            { value: "calendar", label: "On a schedule" },
+            { value: "event", label: "When something happens" },
+          ]}
+        />
         {value.kind === "event" && (
           <EventTiming
             value={value}
@@ -161,9 +166,10 @@ export function Timing({
         {value.kind === "once" && (
           <>
             <input
+              className="ui-input"
               aria-label="Start date and time"
+              aria-describedby={hintId}
               type="datetime-local"
-              title={localDateTimeHint}
               value={localDateTime(new Date(value.at * 1000))}
               onChange={(e) => {
                 const at = readLocalDateTime(e.target);
@@ -176,6 +182,7 @@ export function Timing({
             />
             <button
               type="button"
+              className="ui-button ui-button--sm"
               onClick={() =>
                 onChange({
                   kind: "once",
@@ -189,7 +196,7 @@ export function Timing({
         )}
         {value.kind === "interval" && (
           <>
-            <label>
+            <label className="task-field">
               Every{" "}
               <NumberField
                 aria-label="Interval amount"
@@ -201,11 +208,11 @@ export function Timing({
                 }
               />{" "}
             </label>
-            <select
-              aria-label="Interval unit"
-              value={unit}
-              onChange={(e) => {
-                const next = Number(e.target.value);
+            <Select
+              label="Interval unit"
+              value={String(unit)}
+              onChange={(choice) => {
+                const next = Number(choice);
                 onChange({
                   ...value,
                   seconds: Math.min(
@@ -215,17 +222,19 @@ export function Timing({
                 });
                 setUnit(next);
               }}
-            >
-              <option value={60}>minutes</option>
-              <option value={3600}>hours</option>
-              <option value={86400}>days</option>
-            </select>
-            <label>
+              options={[
+                { value: "60", label: "minutes" },
+                { value: "3600", label: "hours" },
+                { value: "86400", label: "days" },
+              ]}
+            />
+            <label className="task-field">
               First run{" "}
               <input
+                className="ui-input"
                 aria-label="First run"
+                aria-describedby={hintId}
                 type="datetime-local"
-                title={localDateTimeHint}
                 value={localDateTime(new Date(value.anchor * 1000))}
                 onChange={(e) => {
                   const anchor = readLocalDateTime(e.target);
@@ -242,6 +251,7 @@ export function Timing({
         {value.kind === "calendar" && (
           <>
             <input
+              className="ui-input"
               aria-label="Time of day"
               type="time"
               value={`${String(value.hour).padStart(2, "0")}:${String(value.minute).padStart(2, "0")}`}
@@ -252,6 +262,7 @@ export function Timing({
               }}
             />
             <input
+              className="ui-input"
               aria-label="Time zone"
               list={zoneList}
               value={value.timezone}
@@ -274,6 +285,7 @@ export function Timing({
                   <button
                     key={day}
                     type="button"
+                    className="ui-button ui-button--sm"
                     aria-pressed={value.weekdays.includes(i)}
                     onClick={() =>
                       onChange({
@@ -292,6 +304,11 @@ export function Timing({
           </>
         )}
       </div>
+      {(value.kind === "once" || value.kind === "interval") && (
+        <p className="task-muted" id={hintId}>
+          {localDateTimeHint}
+        </p>
+      )}
       {error ? (
         <p role="alert">{error}</p>
       ) : loading ? (
@@ -301,6 +318,12 @@ export function Timing({
       ) : (
         times.length > 0 && (
           <p className="task-muted">
+            {(value.kind === "interval" || value.kind === "calendar") && (
+              <>
+                <strong>{describeTrigger(value)}</strong>
+                <br />
+              </>
+            )}
             Next:{" "}
             {times
               .map((at) =>

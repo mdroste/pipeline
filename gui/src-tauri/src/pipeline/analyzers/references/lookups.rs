@@ -1,6 +1,9 @@
 //! Crossref lookups for the reference check: picking the candidate that fits a
 //! reference, classifying the match, applying notices only to a record
-//! confirmed as the cited work, and recording what went unchecked.
+//! confirmed as the cited work, and recording what went unchecked. A
+//! bibliography DOI Crossref does not know gets one more lookup joined with
+//! the word after it (a line break in the PDF can cut a DOI), then a search
+//! by the entry's details, before it is reported as not found.
 
 use super::{crossref, LocalChecks, Reference};
 use serde_json::{json, Value};
@@ -189,6 +192,59 @@ fn confirmed_work(reference: &Reference, work: &crossref::Work, by_doi: bool) ->
             .is_some_and(|cited| title_agreement(cited, &work.title) >= STRONG_TITLE)
 }
 
+const UNREGISTERED_DOI: &str = "This DOI is not registered with Crossref. It may belong to another registration agency such as DataCite; check it manually.";
+
+/// Looks a cited DOI up, returning the candidates and whether they came from
+/// the DOI. A bibliography's DOI that Crossref does not know may have been
+/// cut at a line break in the PDF, so the word after it is joined for one
+/// more lookup, and then the entry's details are searched.
+async fn lookup_doi(
+    client: &mut crossref::Client,
+    reference: &mut Reference,
+    doi: &str,
+) -> Result<(Vec<crossref::Work>, bool), crossref::LookupError> {
+    if let Some(work) = client.work(doi).await? {
+        return Ok((vec![work], true));
+    }
+    if reference.origin != "bibliography" {
+        return Ok((Vec::new(), true));
+    }
+    if let Some(joined) = super::bibliography::wrapped_doi(&reference.text, doi) {
+        if let Some(work) = client.work(&joined).await? {
+            reference.doi = Some(joined);
+            return Ok((vec![work], true));
+        }
+    }
+    Ok((client.search(&reference.text).await?, false))
+}
+
+/// A searched record for a reference whose cited DOI Crossref does not know.
+/// A record whose DOI continues the cited one is the same DOI cut short.
+/// Another DOI for a matching work means the cited DOI needs checking.
+fn settle_missing_doi(reference: &mut Reference, work: &crossref::Work, cited: &str) {
+    let found = work.doi.to_ascii_lowercase();
+    if !found.is_empty() && found.starts_with(cited) {
+        reference.doi = Some(found);
+        return;
+    }
+    match reference.status {
+        "matched" | "other_version" => {
+            reference.status = "metadata_mismatch";
+            reference.reason = format!(
+                "The cited DOI is not registered with Crossref, but the reference matches the Crossref record with DOI {}. Check the DOI.",
+                work.doi
+            );
+        }
+        "not_found" => reference.reason = UNREGISTERED_DOI.into(),
+        _ => {
+            reference.reason = format!(
+                "The cited DOI is not registered with Crossref. {}",
+                reference.reason
+            )
+        }
+    }
+}
+
 /// What to say about a notice on a record that may not be the cited work. It
 /// names the record, never the citation.
 fn unconfirmed_notice(flag: &str) -> &'static str {
@@ -222,16 +278,17 @@ pub(super) async fn resolve(
             reference.reason = NOT_ENTRY_SHAPED.into();
             continue;
         }
-        let lookup = match reference.doi.clone() {
-            Some(doi) => client
-                .work(&doi)
-                .await
-                .map(|work| (work.into_iter().collect::<Vec<_>>(), true)),
+        let cited_doi = reference.doi.clone();
+        let lookup = match &cited_doi {
+            Some(doi) => lookup_doi(client, reference, doi).await,
             None => client
                 .search(&reference.text)
                 .await
                 .map(|works| (works, false)),
         };
+        // A cited DOI Crossref does not know, after which the entry's details
+        // were searched instead.
+        let missing_doi = cited_doi.filter(|_| matches!(lookup, Ok((_, false))));
         let (works, by_doi) = match lookup {
             Ok(found) => {
                 failures = 0;
@@ -249,11 +306,14 @@ pub(super) async fn resolve(
         match best_candidate(&works, reference) {
             Some(work) => {
                 classify(reference, work, by_doi);
+                if let Some(cited) = &missing_doi {
+                    settle_missing_doi(reference, work, cited);
+                }
                 confirmed = confirmed_work(reference, work, by_doi);
             }
-            None if by_doi => {
+            None if by_doi || missing_doi.is_some() => {
                 reference.status = "not_found";
-                reference.reason = "This DOI is not registered with Crossref. It may belong to another registration agency such as DataCite; check it manually.".into();
+                reference.reason = UNREGISTERED_DOI.into();
             }
             None => {
                 reference.status = "not_found";

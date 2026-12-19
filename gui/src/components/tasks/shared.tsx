@@ -1,38 +1,32 @@
 import WorkStatus from "../../ui/WorkStatus";
+import { confirmDialog } from "../DialogService";
 import { type Chain, type Step } from "../../lib/taskTypes";
+import { workStatus } from "../../lib/workStatus";
 import { describeStep } from "./language";
-import Badge, { type StatusTone } from "../../ui/Badge";
 
+/** Every automation kind shares one status badge and vocabulary, so the
+ *  list, the detail panes and the Dashboard say the same word. */
 export function Status({ state }: { state: string }) {
   return <WorkStatus state={state} className="task-status" />;
 }
 
-/** Research runtimes supply their own labels; the list shares only visual tone. */
-export function ResearchStatus({
-  state,
-  label,
-}: {
-  state: string;
-  label: string;
-}) {
-  const tones: Record<string, StatusTone> = {
-    running: "running",
-    stopping: "running",
-    awaitingSelection: "attention",
-    attention: "attention",
-    blocked: "attention",
-    partial: "attention",
-    exhausted: "attention",
-    completed: "ok",
-    failed: "error",
-  };
-  return (
-    <Badge
-      kind={tones[state] ?? "idle"}
-      label={label}
-      showLabel
-      className="task-status whitespace-normal"
-    />
+/** What the short status leaves out, such as "Criteria assessed as met",
+ *  shown inline after the badge. */
+export function StatusDetail({ state, kind }: { state: string; kind: string }) {
+  const detail = workStatus(state, kind).detail;
+  return detail ? <span className="task-muted"> · {detail}</span> : null;
+}
+
+/** Stop asks first in every automation detail pane, with the same words. */
+export function confirmStop(name: string) {
+  return confirmDialog(
+    "The current step is cancelled. Finished work stays available. A stopped automation can't be resumed.",
+    {
+      title: `Stop ${name}?`,
+      confirmLabel: "Stop automation",
+      cancelLabel: "Keep running",
+      destructive: true,
+    },
   );
 }
 

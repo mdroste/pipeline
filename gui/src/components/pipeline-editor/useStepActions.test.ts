@@ -150,6 +150,49 @@ describe("edits the designer offers save", () => {
     expect(setConfig).not.toHaveBeenCalled();
   });
 
+  it("builds a ranked review from named steps and only shares selected reports", async () => {
+    let graph: object = {
+      steps: [],
+      extraction: { input_mode: "document" },
+      outputs: {},
+    };
+    for (const [label, output, phase] of [
+      ["Proofs", "review-comments", "parallel"],
+      ["Writing", "review-comments", "parallel"],
+      ["Background", "report", "parallel"],
+      ["Recheck", "checked-findings", "sequential"],
+      ["Decide", "ranked-findings", "sequential"],
+    ] as const) {
+      const { actions: edit, setConfig } = actions(graph);
+      await act(() =>
+        edit.addStep({
+          mode: "guided",
+          phase,
+          label,
+          instructions: "Test the argument.",
+          output,
+          contextPreset: "standard",
+        }),
+      );
+      graph = setConfig.mock.calls[0][0];
+    }
+    const { steps, outputs } = graph as PipelineConfig;
+    expect(steps[3].context.include).toEqual([
+      { kind: "primary", parts: expect.any(Array) },
+      { kind: "step", step: "proofs", parts: ["report"] },
+      { kind: "step", step: "writing", parts: ["report"] },
+    ]);
+    expect(steps[3].output_schema?.["x-pipeline-group-size"]).toBe(14);
+    expect(steps[4].context.include).toEqual([
+      { kind: "step", step: "recheck", parts: ["report"] },
+    ]);
+    expect(steps[4].prompt).toContain("{prior_outputs}");
+    expect(outputs).toMatchObject({
+      primary_step: "decide",
+      findings_step: "decide",
+    });
+  });
+
   it("cuts a long step name to an id that fits", async () => {
     const { label, source, result } = stepEditing.long_label;
     const { actions: edit, setConfig } = actions(source);

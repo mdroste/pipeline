@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
-import { loadWorkspacePins } from "../lib/workspaceNavigation";
+import {
+  loadWorkspacePins,
+  workspaceSections,
+} from "../lib/workspaceNavigation";
 beforeEach(() => localStorage.clear());
 it("exposes seven stable project areas and routes each to its default view", () => {
   const navigate = vi.fn();
@@ -36,6 +39,29 @@ it("exposes seven stable project areas and routes each to its default view", () 
   expect(navigate).toHaveBeenCalledWith("memory");
   fireEvent.click(sections.getByRole("button", { name: /Conversations/ }));
   expect(navigate).toHaveBeenCalledWith("conversations");
+});
+it("shows only the sections it is given and can mark none as current", () => {
+  render(
+    <WorkspaceProjectNavigation
+      sections={workspaceSections.filter(({ id }) => id !== "conversations")}
+      destination={null}
+      disabled={false}
+      onNavigate={vi.fn()}
+    />,
+  );
+  const buttons = within(
+    screen.getByRole("navigation", { name: "Project sections" }),
+  ).getAllByRole("button");
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "Overview",
+    "Documents",
+    "Files",
+    "Reviews",
+    "Changes",
+    "Notes",
+  ]);
+  for (const button of buttons)
+    expect(button).not.toHaveAttribute("aria-current");
 });
 it("rejects corrupt destinations, duplicates, and unsupported preference versions", () => {
   localStorage.setItem(

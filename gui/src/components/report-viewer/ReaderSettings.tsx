@@ -1,8 +1,17 @@
-import { createContext, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import Button from "../../ui/Button";
 import Popover from "../../ui/Popover";
 import IconButton from "../../ui/IconButton";
+import SegmentedControl from "../../ui/SegmentedControl";
 import { Icon } from "../../ui/icons";
 import { useAppPreferences } from "../../lib/appPreferences";
+import { isMac } from "../../lib/platform";
 
 /** How one report reads: its text size, line length and line spacing. */
 export interface ReaderSettings {
@@ -55,7 +64,26 @@ export function useReaderSettingsState(review = false): ReaderSettings {
   );
 }
 
-/** Text size, width and spacing. The labels are the reader's toolbar's. */
+/** One labelled row of the reading settings. */
+function SettingRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className="text-ui-label text-ink-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Text size, width, spacing and typeface. Each choice is a labelled row whose
+ * options keep their names, so the selected one is both visible and announced.
+ */
 export function ReaderSettingsControls({
   settings,
   className = "",
@@ -65,53 +93,73 @@ export function ReaderSettingsControls({
 }) {
   const { fontScale, setFontScale, wideReading, relaxedLeading } = settings;
   return (
-    <div
-      className={`flex max-w-full flex-wrap items-center gap-1 text-xs ${className}`}
-    >
-      <button
-        aria-label="Decrease report text size"
-        onClick={() => setFontScale(Math.max(85, fontScale - 5))}
-        className="rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800"
-      >
-        A−
-      </button>
-      <button
-        aria-label="Reset report text size"
-        onClick={() => setFontScale(null)}
-        className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-      >
-        {fontScale}%
-      </button>
-      <button
-        aria-label="Increase report text size"
-        onClick={() => setFontScale(Math.min(150, fontScale + 5))}
-        className="rounded px-2 py-1 hover:bg-gray-100 dark:hover:bg-gray-800"
-      >
-        A+
-      </button>
+    <div className={`flex min-w-64 flex-col gap-2.5 p-1.5 ${className}`}>
+      <SettingRow label="Text size">
+        <div className="flex items-center gap-0.5">
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-label="Decrease report text size"
+            onClick={() => setFontScale(Math.max(85, fontScale - 5))}
+            className="text-ink"
+          >
+            A−
+          </Button>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-label="Reset report text size"
+            onClick={() => setFontScale(null)}
+            className="tabular-nums"
+          >
+            {fontScale}%
+          </Button>
+          <Button
+            variant="quiet"
+            size="sm"
+            aria-label="Increase report text size"
+            onClick={() => setFontScale(Math.min(150, fontScale + 5))}
+            className="text-ink"
+          >
+            A+
+          </Button>
+        </div>
+      </SettingRow>
+      <SettingRow label="Width">
+        <SegmentedControl
+          label="Text width"
+          value={wideReading ? "wide" : "comfortable"}
+          options={[
+            { value: "comfortable", label: "Comfortable" },
+            { value: "wide", label: "Wide" },
+          ]}
+          onChange={(value) => settings.setWideReading(value === "wide")}
+        />
+      </SettingRow>
+      <SettingRow label="Spacing">
+        <SegmentedControl
+          label="Line spacing"
+          value={relaxedLeading ? "relaxed" : "compact"}
+          options={[
+            { value: "compact", label: "Compact" },
+            { value: "relaxed", label: "Relaxed" },
+          ]}
+          onChange={(value) => settings.setRelaxedLeading(value === "relaxed")}
+        />
+      </SettingRow>
       {settings.serifReading !== undefined && (
-        <button
-          aria-pressed={settings.serifReading}
-          onClick={() => settings.setSerifReading(!settings.serifReading)}
-          className="rounded px-2 py-1 text-ink-muted hover:bg-sunken aria-pressed:bg-sunken"
-        >
-          Serif text
-        </button>
+        <SettingRow label="Typeface">
+          <SegmentedControl
+            label="Report typeface"
+            value={settings.serifReading ? "serif" : "sans"}
+            options={[
+              { value: "sans", label: "Sans serif" },
+              { value: "serif", label: "Serif" },
+            ]}
+            onChange={(value) => settings.setSerifReading(value === "serif")}
+          />
+        </SettingRow>
       )}
-      <button
-        aria-pressed={wideReading}
-        onClick={() => settings.setWideReading(!wideReading)}
-        className="rounded border-l border-gray-200 px-2 py-1 text-gray-500 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-      >
-        {wideReading ? "Comfort width" : "Wide text"}
-      </button>
-      <button
-        aria-pressed={relaxedLeading}
-        onClick={() => settings.setRelaxedLeading(!relaxedLeading)}
-        className="rounded px-2 py-1 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
-      >
-        {relaxedLeading ? "Compact lines" : "Relaxed lines"}
-      </button>
     </div>
   );
 }
@@ -128,7 +176,7 @@ export function ReaderSettingsButtons({
     <>
       <IconButton
         label="Find in report"
-        tooltip="Find in report (Ctrl+F)"
+        tooltip={`Find in report (${isMac ? "⌘F" : "Ctrl+F"})`}
         size="sm"
         onClick={settings.requestFind}
       >
@@ -137,14 +185,14 @@ export function ReaderSettingsButtons({
       <IconButton
         ref={anchor}
         label="Reading settings"
-        tooltip="Text size, width and line spacing"
+        tooltip="Text size, width, spacing and typeface"
         size="sm"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className="font-semibold"
       >
-        <span aria-hidden="true" className="text-[13px]">
+        <span aria-hidden="true" className="text-ui-label">
           Aa
         </span>
       </IconButton>
@@ -154,7 +202,7 @@ export function ReaderSettingsButtons({
         anchorRef={anchor}
         label="Reading settings"
         align="end"
-        className="p-1.5"
+        className="p-2"
       >
         <ReaderSettingsControls settings={settings} />
       </Popover>

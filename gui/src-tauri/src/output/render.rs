@@ -168,7 +168,7 @@ fn models_that_ran(report: &PipelineReport) -> (String, String, String) {
     let mut providers = std::collections::BTreeSet::new();
     let mut models = std::collections::BTreeSet::new();
     let mut efforts = std::collections::BTreeSet::new();
-    for output in report.outputs().iter().filter(|output| !output.skipped) {
+    for output in report.usage_rows().iter().filter(|output| !output.skipped) {
         let mut record =
             |provider: &str, transport: &str, model: &str, basis: &str, effort: Option<&str>| {
                 // Host analyzers record this provider but call no model.
@@ -334,6 +334,7 @@ mod tests {
         PipelineReport {
             orientation: serde_json::Value::Null,
             step_outputs,
+            stage_usage: Vec::new(),
             failed_steps: Vec::new(),
             products: Default::default(),
             quality: Default::default(),

@@ -37,10 +37,12 @@ export type Board = {
   tiles: Tile[];
 };
 export type Layout = { active: string; views: Board[] };
+/** Starter views. A view saved under an older starter name, such as
+ * Discovery, stays as the researcher left it and becomes their own view. */
 const starters: Record<string, Kind[]> = {
   Today: ["attention", "schedule", "chats", "actions"],
   Activity: ["commits", "usage", "chats", "runs"],
-  Discovery: ["discovery", "runs", "chats"],
+  Automations: ["attention", "runs", "schedule"],
 };
 export const tile = (kind: Kind, scope = "follow"): Tile => ({
   id: crypto.randomUUID(),
@@ -54,9 +56,7 @@ export function starter(id: string): Board {
     id,
     name: id,
     projects: [],
-    tiles: starters[id].map((k) =>
-      tile(k, id === "Discovery" && k === "chats" ? "unfiled" : "follow"),
-    ),
+    tiles: starters[id].map((k) => tile(k)),
   };
 }
 export const defaults = (): Layout => ({

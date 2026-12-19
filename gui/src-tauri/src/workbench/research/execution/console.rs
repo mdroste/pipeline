@@ -1,6 +1,9 @@
 //! User-started, transient project interpreters. A command never becomes a
 //! profile or evidence. The normal process runner supervises each interpreter.
 //! Only an explicit continuation carrying the live ID can reuse its namespace.
+//! A command claims one of the two local job places and the project's job slot
+//! while it runs. An idle session holds neither, so builds and profile runs go
+//! ahead between commands, and a command waits for any job in the project.
 use super::{
     artifact, cancelled_executions, launch_manifest, run_profile_process, safe_relative_path,
 };
@@ -58,6 +61,13 @@ struct Session {
     sequence: u32,
     previous: Vec<String>,
     exit: Arc<Mutex<Option<String>>>,
+    /// Held only while a command runs.
+    claim: Option<Claim>,
+}
+/// What a running command holds back from jobs in this and other windows.
+struct Claim {
+    _capacity: tokio::sync::SemaphorePermit<'static>,
+    _slot: fs::File,
 }
 #[derive(Default)]
 struct Registry {
@@ -143,16 +153,8 @@ fn io(error: std::io::Error) -> WorkbenchError {
     WorkbenchError::storage("Could not prepare the interpreter", error)
 }
 
-fn start(
-    ws: &str,
-    root: &Path,
-    language: &str,
-    python: Option<&str>,
-    store: &Store,
-) -> WorkbenchResult<()> {
+fn start(ws: &str, root: &Path, language: &str, python: Option<&str>) -> WorkbenchResult<()> {
     jobs::ensure_project_free(ws)?;
-    let capacity = jobs::reserve_artifact_slot()?;
-    let slot = project::job_slot(store, ws)?;
     let id = new_id("console")?;
     let selected = python.filter(|_| language == "python").map(Path::new);
     if let Some(path) = selected {
@@ -225,6 +227,7 @@ fn start(
             sequence: 0,
             previous: vec![],
             exit: exit.clone(),
+            claim: None,
         },
     );
     let ws = ws.to_string();
@@ -245,7 +248,6 @@ fn start(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&id);
-        drop((capacity, slot));
         live.sessions.remove(&ws);
     });
     Ok(())
@@ -285,8 +287,19 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
             "Choose a nonempty block up to 2 MiB.",
         ));
     }
+    // A busy session already holds the slot, so say that before trying it.
+    if status(ws).is_some_and(|s| s.busy || s.stopping) {
+        return Err(WorkbenchError::conflict(
+            "The session changed or is busy. Check its status and try again.",
+        ));
+    }
+    jobs::ensure_free_for_console(ws)?;
+    let claim = Claim {
+        _capacity: jobs::reserve_artifact_slot()?,
+        _slot: project::job_slot(store, ws)?,
+    };
     if cmd.session_id.is_none() {
-        start(ws, &root, language, cmd.python.as_deref(), store)?;
+        start(ws, &root, language, cmd.python.as_deref())?;
     }
     let mut live = registry();
     let session = live
@@ -333,6 +346,7 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
     }
     session.sequence = step;
     session.state.busy = true;
+    session.claim = Some(claim);
     Ok(Pending {
         ws: ws.clone(),
         id: session.state.id.clone(),
@@ -413,6 +427,7 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
     {
         s.previous = hashes;
         s.state.busy = false;
+        s.claim = None;
         if p.persistent && !s.state.stopping {
             state = Some(s.state.clone());
         }
@@ -429,10 +444,107 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
     })
 }
 
+/// A session with no interpreter behind it, listed until the guard drops, for
+/// tests of what an idle or running session holds back.
+#[cfg(test)]
+pub(crate) struct TestSession {
+    ws: String,
+    pub(crate) id: String,
+}
+#[cfg(test)]
+impl Drop for TestSession {
+    fn drop(&mut self) {
+        registry().sessions.remove(&self.ws);
+    }
+}
+#[cfg(test)]
+pub(crate) fn open_test_session(ws: &str, root: &Path, busy: bool) -> TestSession {
+    let id = new_id("console").unwrap();
+    registry().sessions.insert(
+        ws.into(),
+        Session {
+            state: Status {
+                id: id.clone(),
+                language: "python".into(),
+                interpreter: "python3".into(),
+                busy,
+                stopping: false,
+                progress: None,
+            },
+            root: root.into(),
+            scratch: Arc::new(tempfile::tempdir().unwrap()),
+            sequence: 0,
+            previous: vec![],
+            exit: Arc::new(Mutex::new(None)),
+            claim: None,
+        },
+    );
+    TestSession { ws: ws.into(), id }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::workbench::store::CreateWorkspaceRequest;
+
+    #[test]
+    fn an_idle_session_holds_nothing_and_a_command_claims_the_project_while_it_runs() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("project");
+        fs::create_dir(&folder).unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let ws = store
+            .create_workspace(CreateWorkspaceRequest {
+                name: "Idle console".into(),
+                root: Some(folder.to_string_lossy().into_owned()),
+                operation_id: "idle-console-fixture".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let root = project::root(&store, &ws).unwrap();
+        let session = open_test_session(&ws, &root, false);
+        let command = || Command {
+            workspace_id: ws.clone(),
+            session_id: Some(session.id.clone()),
+            path: "analysis.py".into(),
+            code: "x = 1".into(),
+            line: 1,
+            python: None,
+            persistent: true,
+        };
+
+        // Between commands nothing waits for the session, builds included.
+        assert!(!jobs::workspace_busy(&ws));
+        jobs::ensure_project_idle(&ws, "testing").unwrap();
+        drop(project::job_slot(&store, &ws).unwrap());
+        assert!(jobs::ensure_project_free(&ws).is_err());
+
+        // A job in the project keeps the next command waiting, by name.
+        let job = jobs::hold_folder_for_test(&ws, &root);
+        let refused = submit(&store, command()).err().unwrap();
+        assert!(refused.message.contains("\"Test job\""), "{refused:?}");
+        drop(job);
+
+        let pending = submit(&store, command()).unwrap();
+        assert!(jobs::workspace_busy(&ws));
+        let refused = jobs::ensure_project_idle(&ws, "testing").unwrap_err();
+        assert_eq!(
+            refused.message,
+            "The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, before testing."
+        );
+        assert!(project::job_slot(&store, &ws).is_err());
+
+        // The interpreter answers, and the session lets go of the project.
+        let step = pending.step;
+        fs::write(pending.dir.path().join(format!("{step}.log")), "done\n").unwrap();
+        fs::write(pending.dir.path().join(format!("{step}.ok")), "").unwrap();
+        let result = finish(pending).unwrap();
+        assert!(result.success, "{}", result.output);
+        assert!(result.session.is_some_and(|s| !s.busy));
+        assert!(!jobs::workspace_busy(&ws));
+        drop(project::job_slot(&store, &ws).unwrap());
+    }
     fn exercise(path: &str, source: &str, second: &str, fail: &str) {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("project");

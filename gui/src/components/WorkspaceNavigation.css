@@ -22,7 +22,7 @@
 .workspace-picker-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: var(--ui-z-popover);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -55,13 +55,13 @@
   flex: 1 1 auto;
   min-height: 8rem;
   overflow: auto;
-  padding: 0 0.375rem 0.375rem;
+  padding: 0 var(--ui-space-1-5) var(--ui-space-1-5);
 }
 .workspace-picker-results button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-space-3);
+  gap: var(--ui-space-2);
   width: 100%;
   min-height: var(--ui-control-height);
   padding: var(--ui-space-2) var(--ui-space-3);
@@ -86,40 +86,144 @@
   box-shadow: inset 3px 0 var(--ui-selection-indicator);
 }
 .workspace-picker-results p {
-  padding: 1.25rem 0.75rem;
+  padding: var(--ui-space-5) var(--ui-space-3);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
 }
 .workspace-tool-picker footer {
-  padding: 0.625rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2) var(--ui-space-1)
+    var(--ui-space-4);
   border-top: 1px solid var(--ui-border);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
-.search-filters {
+/* App search: the field, type chips, then results. Its heading is the
+   dialog's accessible name only. */
+.search-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-2)
+    var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border);
+}
+.search-input-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ui-muted);
+}
+.search-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--ui-control-height);
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font-size: var(--ui-text-body);
+  outline: none;
+}
+.search-input::placeholder {
+  color: var(--ui-muted);
+}
+.search-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ui-space-3);
-  padding: 0 var(--ui-space-4) var(--ui-space-3);
-}
-.search-filters label {
-  display: flex;
-  flex: 1 1 10rem;
-  flex-direction: column;
   gap: var(--ui-space-1);
-  min-width: 0;
+  padding: var(--ui-space-2) var(--ui-space-4);
+}
+.search-chip {
+  min-height: var(--ui-control-height-sm);
+  padding: 0 var(--ui-space-2-5);
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-muted);
   font-size: var(--ui-text-meta);
+  font-weight: 500;
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+.search-chip:hover {
+  background: var(--ui-sunken);
+  color: var(--ui-text);
+}
+.search-chip[aria-pressed="true"] {
+  border-color: var(--ui-border-strong);
+  background: var(--ui-raised);
+  box-shadow: var(--ui-shadow-1);
+  color: var(--ui-selection);
+  font-weight: 600;
+}
+.search-chip:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.search-chip--scope {
+  margin-left: auto;
+}
+.search-status {
+  padding: 0 var(--ui-space-4) var(--ui-space-2);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.search-group-label {
+  padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-1);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+}
+.search-result-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
   color: var(--ui-muted);
 }
 .search-result-label {
+  flex: 1;
   min-width: 0;
+}
+.search-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-5) var(--ui-space-3);
+}
+.workspace-picker-results .search-empty p {
+  padding: 0;
+}
+.search-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-4);
+}
+.search-more:empty {
+  display: none;
+}
+.search-details {
+  max-height: 10rem;
+  overflow: auto;
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-top: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-normal);
+}
+.search-details p + p {
+  margin-top: var(--ui-space-2);
 }
 .search-result-preview {
   display: block;
   margin-top: var(--ui-space-1);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
   font-weight: 400;
 }
 .search-coverage {
@@ -137,26 +241,9 @@
 }
 @media (max-height: 650px) {
   .workspace-picker-backdrop {
-    padding-top: 1rem;
+    padding-top: var(--ui-space-4);
   }
   .workspace-tool-picker {
     max-height: calc(100dvh - 2rem);
   }
-}
-
-.search-summary {
-  padding: 0 var(--ui-space-4) var(--ui-space-2);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.search-scope-details {
-  margin-top: var(--ui-space-1);
-}
-.search-scope-details summary {
-  cursor: pointer;
-  width: fit-content;
-}
-.search-scope-details p {
-  margin-block: var(--ui-space-2);
-  line-height: 1.5;
 }

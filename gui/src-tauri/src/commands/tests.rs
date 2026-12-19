@@ -53,6 +53,7 @@ fn write_export_test_run(source: &std::path::Path) {
     let report = PipelineReport {
         orientation: serde_json::Value::Null,
         step_outputs: Vec::new(),
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: crate::models::RunProducts {
             schema_version: 1,

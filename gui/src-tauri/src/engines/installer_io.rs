@@ -1,6 +1,11 @@
 use super::*;
 
 pub(super) static ENGINE_OPERATION_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Counts released engine guards. Installs, repairs, removals, cleanup and
+/// runtime use all hold the guard, so a cached measurement of the managed
+/// runtime folder taken under an older count may be stale.
+pub(super) static ENGINE_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 pub(super) static INSTALL_RUNNING: AtomicBool = AtomicBool::new(false);
 pub(super) static INSTALL_CANCEL: AtomicBool = AtomicBool::new(false);
 pub(super) static INSTALL_CHILD_PID: Mutex<Option<u32>> = Mutex::new(None);
@@ -117,7 +122,12 @@ pub(crate) struct InstallGuard {
 
 pub(super) fn acquire_engine_guard(installing: bool) -> Result<InstallGuard, String> {
     if ENGINE_OPERATION_RUNNING.swap(true, Ordering::SeqCst) {
-        return Err("A managed-engine operation is already running".to_string());
+        // "already running" is what waiting extractions look for.
+        return Err(
+            "PaddleOCR is already running for another review or a setup step. If a review is \
+             paused while it reads a PDF, resume or cancel it, then try again."
+                .to_string(),
+        );
     }
     if installing {
         INSTALL_RUNNING.store(true, Ordering::SeqCst);
@@ -250,6 +260,8 @@ impl Drop for InstallGuard {
             kill_install_child();
             INSTALL_RUNNING.store(false, Ordering::SeqCst);
         }
+        // Before the gate opens, so nobody sees it free under the old count.
+        ENGINE_GENERATION.fetch_add(1, Ordering::SeqCst);
         ENGINE_OPERATION_RUNNING.store(false, Ordering::SeqCst);
         let _ = std::fs::File::unlock(&self.lock_file);
         // Only once the gate is free, so a waiter never sees it held by
@@ -360,6 +372,55 @@ pub(super) fn archive_link_stays_within_root(entry_path: &Path, link_name: &Path
     true
 }
 
+/// True when the link at `link`, inside `root`, reaches its target
+/// `link_name` through another symlink, or climbs above `root`. A `..` after a
+/// link climbs from the link's target, not from where the link sits, so
+/// [`archive_link_stays_within_root`] cannot follow it. The final component
+/// may itself be a link, as in `python -> python3 -> python3.12`, because each
+/// link is checked on its own. Run it once every link of the archive exists.
+#[cfg(unix)]
+pub(super) fn archive_link_traverses_symlink(root: &Path, link: &Path, link_name: &Path) -> bool {
+    let Ok(relative) = link.strip_prefix(root) else {
+        return true;
+    };
+    let mut current = root.to_path_buf();
+    let mut depth = 0usize;
+    for component in relative.parent().into_iter().flat_map(Path::components) {
+        match component {
+            std::path::Component::Normal(part) => {
+                current.push(part);
+                depth += 1;
+            }
+            std::path::Component::CurDir => {}
+            _ => return true,
+        }
+    }
+    let is_link = |path: &Path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    };
+    for component in link_name.components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                if depth > 0 && is_link(&current) {
+                    return true;
+                }
+                current.push(part);
+                depth += 1;
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if depth == 0 || is_link(&current) {
+                    return true;
+                }
+                current.pop();
+                depth -= 1;
+            }
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => return true,
+        }
+    }
+    false
+}
+
 pub(super) fn path_has_symlink_component(root: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(root) else {
         return true;
@@ -460,7 +521,7 @@ pub(super) fn unpack_python_archive(
         }
     }
     #[cfg(unix)]
-    for (target, link_name) in symlinks {
+    for (target, link_name) in &symlinks {
         if let Some(parent) = target.parent() {
             if path_has_symlink_component(destination, parent) {
                 return Err("Python archive nests content beneath a symlink".to_string());
@@ -468,11 +529,19 @@ pub(super) fn unpack_python_archive(
             std::fs::create_dir_all(parent)
                 .map_err(|error| format!("Failed to extract Python symlink: {error}"))?;
         }
-        if std::fs::symlink_metadata(&target).is_ok() {
+        if std::fs::symlink_metadata(target).is_ok() {
             return Err("Python archive contains a duplicate symlink path".to_string());
         }
-        std::os::unix::fs::symlink(&link_name, &target)
+        std::os::unix::fs::symlink(link_name, target)
             .map_err(|error| format!("Failed to extract Python symlink: {error}"))?;
+    }
+    // The lexical check above cannot see a target that passes through another
+    // link, so check each target again once every link exists.
+    #[cfg(unix)]
+    for (target, link_name) in &symlinks {
+        if archive_link_traverses_symlink(destination, target, link_name) {
+            return Err("Unsafe symlink target in Python archive".to_string());
+        }
     }
     let python = standalone_python(destination);
     if !python.is_file() {
@@ -1070,3 +1139,6 @@ mod uv_receipt_tests {
         );
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

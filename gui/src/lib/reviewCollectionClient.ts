@@ -22,6 +22,14 @@ export const reviewCollectionClient = {
     invoke<void>("restore_trashed_project", args),
   remove: (args: { id: string }) =>
     invoke<void>("permanently_delete_trashed_project", args),
+  /** Finds or creates one project document's Revision list. */
+  trackReviews: (args: {
+    name: string;
+    runIds: string[];
+    workspaceId: string;
+    documentId: string | null;
+    projectRunIds: string[];
+  }) => invoke<Project[]>("track_project_reviews", args),
   overviewLedger: (projectId: string) =>
     invoke<OverviewLedger>("sync_project_issue_ledger", {
       projectId,
@@ -34,10 +42,13 @@ export const reviewCollectionClient = {
     issueId: string;
     status: string;
     note: string;
+    expectedUpdated?: string;
   }) => invoke<ProjectIssueLedger>("update_project_issue", args),
   mergeIssues: (args: {
     projectId: string;
     sourceIssueId: string;
     targetIssueId: string;
+    expectedSourceUpdated?: string;
+    expectedTargetUpdated?: string;
   }) => invoke<ProjectIssueLedger>("merge_project_issues", args),
 };

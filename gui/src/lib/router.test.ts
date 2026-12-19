@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   parseRoute,
   restoreRoute,
@@ -21,6 +21,7 @@ it("serializes and parses every destination round-trip", () => {
     { page: "main" },
     { page: "main", runKey: "run-1730000000000-3" },
     { page: "project-index" },
+    { page: "project-index", conversations: "unfiled" },
     { page: "workspace" },
     {
       page: "workspace",
@@ -79,6 +80,12 @@ it("serializes and parses every destination round-trip", () => {
   expect(parseRoute("#/nowhere")).toBeNull();
   expect(parseRoute("")).toBeNull();
   expect(parseRoute("#/help?section=bogus")).toEqual({ page: "help" });
+  expect(
+    serializeRoute({ page: "project-index", conversations: "unfiled" }),
+  ).toBe("#/projects?conversations=unfiled");
+  expect(parseRoute("#/projects?conversations=bogus")).toEqual({
+    page: "project-index",
+  });
 });
 
 it.each([
@@ -289,5 +296,86 @@ it("opens Automations on a known tab and leaves Active out of the link", () => {
     page: "tasks",
     view: "scheduled",
     create: true,
+  });
+});
+
+it("restarts at a recovery route until the next navigation", () => {
+  router.restartAt({ page: "home" });
+  expect(router.restartRoute).toEqual({ page: "home" });
+  router.apply({ page: "history" });
+  expect(router.restartRoute).toBeNull();
+});
+
+describe("Back and Forward", () => {
+  beforeEach(() => router.installHashSync());
+
+  it("follows Back and Forward, and Forward stops at the newest place", async () => {
+    const forward = vi.spyOn(window.history, "forward");
+    router.apply({ page: "tasks" });
+    router.apply({ page: "dashboard" });
+    router.forward();
+    expect(forward).not.toHaveBeenCalled();
+
+    router.back();
+    await vi.waitFor(() => expect(router.route).toEqual({ page: "tasks" }));
+    expect(window.location.hash).toBe("#/automations");
+
+    router.forward();
+    await vi.waitFor(() => expect(router.route).toEqual({ page: "dashboard" }));
+    expect(forward).toHaveBeenCalledOnce();
+
+    // A new place drops what was ahead.
+    router.back();
+    await vi.waitFor(() => expect(router.route).toEqual({ page: "tasks" }));
+    router.apply({ page: "settings" });
+    router.forward();
+    expect(forward).toHaveBeenCalledOnce();
+    forward.mockRestore();
+  });
+
+  it("returns to the entry it left when the leave guard declines", async () => {
+    router.apply({ page: "tasks" });
+    router.apply({ page: "dashboard" });
+    const guard = vi.fn(async () => false);
+    router.setGuard(guard);
+
+    router.back();
+    await vi.waitFor(() => expect(guard).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/dashboard"));
+    expect(router.route).toEqual({ page: "dashboard" });
+    // Still at the newest place: nothing ahead to step forward to.
+    const forward = vi.spyOn(window.history, "forward");
+    router.forward();
+    expect(forward).not.toHaveBeenCalled();
+    forward.mockRestore();
+    expect(guard).toHaveBeenCalledOnce();
+
+    router.setGuard(null);
+    router.back();
+    await vi.waitFor(() => expect(router.route).toEqual({ page: "tasks" }));
+  });
+
+  it("comes back to where a page moved on its own", async () => {
+    router.apply({
+      page: "workspace",
+      projectId: "p",
+      destination: "overview",
+    });
+    router.remember({
+      page: "workspace",
+      projectId: "p",
+      destination: "files",
+    });
+    expect(window.location.hash).toBe("#/project/p?dest=files");
+    router.apply({ page: "tasks" });
+
+    router.back();
+    await vi.waitFor(() =>
+      expect(router.route).toEqual({
+        page: "workspace",
+        projectId: "p",
+        destination: "files",
+      }),
+    );
   });
 });

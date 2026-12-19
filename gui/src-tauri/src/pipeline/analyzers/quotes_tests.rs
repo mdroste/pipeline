@@ -458,3 +458,32 @@ fn each_cited_source_file_is_read_once_per_run() {
     assert_eq!(evidence[1].verification_status, VERIFIED);
     assert_eq!(evidence[2].verification_status, NOT_FOUND);
 }
+
+#[test]
+fn extracted_ocr_words_and_isolated_greek_symbols_need_a_specific_location() {
+    let doc = bundle(
+        "pdf",
+        vec![node(
+            "n",
+            1,
+            Some(1),
+            r"We choose $ \sigma $ to match the estimate. A missing observation repre-sents an unavailable measurement. The net value is 5-3 in dollars.",
+        )],
+    );
+    for text in [
+        "We choose σ to match the estimate.",
+        "A missing observation represents an unavailable measurement.",
+    ] {
+        let mut item = evidence(text);
+        item.page = Some(1);
+        assert_eq!(check(&doc, &item).status, VERIFIED_NORMALIZED);
+    }
+    for text in [
+        "We choose θ to match the estimate.",
+        "The net value is 53 in dollars.",
+    ] {
+        let mut item = evidence(text);
+        item.page = Some(1);
+        assert_ne!(check(&doc, &item).status, VERIFIED_NORMALIZED);
+    }
+}

@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,15 +32,26 @@ const mocks = vi.hoisted(() => ({
   updateSession: vi.fn(),
   listPapers: vi.fn(),
   surfaceRender: vi.fn(),
+  chatList: vi.fn(),
 }));
 // Memoized like the real surface, so the tests below catch unstable props.
 vi.mock("./WorkspaceProjectSurface", async () => {
-  const { memo } = await import("react");
+  const { memo, useContext } = await import("react");
+  const { ProjectChatsContext } = await import("./WorkspaceChatList");
+  // Draws the Conversations list the page hands over, as the real outlet does.
+  function ChatList() {
+    const list = useContext(ProjectChatsContext);
+    mocks.chatList(list);
+    return list;
+  }
   return {
     default: memo(function Surface() {
       mocks.surfaceRender();
       return (
-        <section aria-label="Project working area">Project content</section>
+        <section aria-label="Project working area">
+          Project content
+          <ChatList />
+        </section>
       );
     }),
   };
@@ -170,6 +182,47 @@ describe("entering a project at a named destination", () => {
   });
 });
 
+it("switches to Overview even when the next project last showed only chat", async () => {
+  const next = { ...workspace, id: "trade", name: "Trade" };
+  mocks.listWorkspaces.mockResolvedValue({ workspaces: [workspace, next] });
+  mocks.listSessions.mockResolvedValue({ sessions: [] });
+  localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
+  localStorage.setItem("pipeline.workspace.view.trade", "assistant");
+  localStorage.setItem(
+    "pipeline.desk.trade",
+    JSON.stringify({
+      tab: "files",
+      object: { kind: "source", id: "s", revision: "r" },
+    }),
+  );
+  render(<WorkspacePage />, { wrapper: RailHost });
+  const sidebar = await screen.findByLabelText("Sidebar");
+  fireEvent.click(
+    await within(sidebar).findByRole("button", {
+      name: "Switch project: Monetary policy",
+    }),
+  );
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "Trade" }));
+  await within(sidebar).findByRole("button", { name: "Switch project: Trade" });
+  expect(
+    within(sidebar).getByRole("button", { name: "Overview" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    await screen.findByRole("region", { name: "Project working area" }),
+  ).toBeVisible();
+  expect(
+    JSON.parse(localStorage.getItem("pipeline.desk.trade")!).object,
+  ).toBeNull();
+  act(() =>
+    appEvents.emit("projects-changed", {
+      updated: { ...next, name: "Trade flows", revision: 2 },
+    }),
+  );
+  expect(
+    screen.getAllByRole("button", { name: "Switch project: Trade flows" }),
+  ).toHaveLength(2);
+});
+
 it("streams a reply without rendering the project pane again", async () => {
   localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");
@@ -218,4 +271,77 @@ it("types in the composer without rendering the project pane again", async () =>
   }
   expect(composer).toHaveValue("Why");
   expect(mocks.surfaceRender).toHaveBeenCalledTimes(renders);
+});
+
+it("types in the composer without drawing the project's Conversations list again", async () => {
+  localStorage.setItem("pipeline.workspace.workspaceId", workspace.id);
+  localStorage.setItem("pipeline.workspace.sessionId", "conversation");
+  render(
+    <WorkspacePage
+      entryRequest={1}
+      entryTarget={{
+        page: "workspace",
+        projectId: workspace.id,
+        surface: "project",
+        destination: "conversations",
+      }}
+    />,
+    { wrapper: RailHost },
+  );
+  await screen.findByRole("region", { name: "Project working area" });
+  await act(async () => {});
+  await waitFor(() => expect(mocks.chatList.mock.lastCall?.[0]).toBeTruthy());
+  // The assistant pane stays mounted beside the project, out of view here.
+  const composer = screen.getByRole("textbox", {
+    name: "Message",
+    hidden: true,
+  });
+  const lists = mocks.chatList.mock.calls.length;
+  for (const value of ["W", "Wh", "Why"]) {
+    fireEvent.change(composer, { target: { value } });
+    await act(async () => {});
+  }
+  expect(composer).toHaveValue("Why");
+  expect(mocks.chatList).toHaveBeenCalledTimes(lists);
+});
+
+it("marks a deleted project opened from a link and keeps sending off until it is restored", async () => {
+  const deleted = { ...workspace, archivedAt: "2026-12-16T09:00:00Z" };
+  mocks.listWorkspaces.mockResolvedValue({ workspaces: [deleted] });
+  snapshot.session.draft = "Next step";
+  const updateWorkspace = vi.fn().mockResolvedValue({
+    record: { ...workspace, archivedAt: null, revision: 2 },
+  });
+  Object.assign(mocks, { updateWorkspace });
+  localStorage.setItem(`pipeline.workspace.view.${workspace.id}`, "assistant");
+  render(
+    <WorkspacePage
+      entryRequest={1}
+      entryTarget={{
+        page: "workspace",
+        projectId: workspace.id,
+        sessionId: "conversation",
+        surface: "chat",
+      }}
+    />,
+    { wrapper: RailHost },
+  );
+  await screen.findByRole("heading", { name: "Policy discussion" });
+  expect(
+    await screen.findByText(
+      "This project is deleted. Restore it to continue its conversations.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByText(/This project is deleted/),
+    ).not.toBeInTheDocument(),
+  );
+  expect(updateWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ workspaceId: workspace.id, archived: false }),
+  );
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
 });

@@ -18,6 +18,8 @@ import {
 import WorkspaceMenu from "../WorkspaceMenu";
 import { Icon } from "../../ui/icons";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import Checkbox from "../../ui/Checkbox";
+import Tooltip from "../../ui/Tooltip";
 
 export default function OverviewAttention({
   rows,
@@ -100,14 +102,11 @@ export default function OverviewAttention({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <label>
-            <input
-              type="checkbox"
-              checked={later}
-              onChange={(event) => setLater(event.target.checked)}
-            />{" "}
-            Include later
-          </label>
+          <Checkbox
+            label="Include later"
+            checked={later}
+            onChange={(checked) => setLater(checked)}
+          />
         </div>
       )}
       {(preview ? visible.slice(0, 3) : visible).map((row) => (
@@ -147,15 +146,16 @@ export default function OverviewAttention({
                 <span>{row.text}</span>
               </button>
               {!onSelect && (
-                <button
-                  type="button"
-                  className="ov-action"
-                  title={row.action.label}
-                  aria-label={row.action.label + " →"}
-                  onClick={() => onAction(row.action)}
-                >
-                  {row.action.label.length > 16 ? "Open" : row.action.label}
-                </button>
+                <Tooltip label={row.action.label}>
+                  <button
+                    type="button"
+                    className="ov-action"
+                    aria-label={row.action.label}
+                    onClick={() => onAction(row.action)}
+                  >
+                    {row.action.label.length > 16 ? "Open" : row.action.label}
+                  </button>
+                </Tooltip>
               )}
             </>
           ) : (
@@ -185,8 +185,8 @@ export default function OverviewAttention({
       {!preview && !visible.length && (
         <p className="overview-meta">
           {later
-            ? "No matching items."
-            : "No matching items due now. Include later to see deferred work."}
+            ? "No matches."
+            : "No matches due now. Include later to see items set aside."}
         </p>
       )}
     </div>

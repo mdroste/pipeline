@@ -1,6 +1,7 @@
 import type { RosterEntry } from "../lib/reviewModelTypes";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
-import { rosterSourceLabel } from "../lib/modelChoice";
+import { rosterSourceLabel, rosterStepLabel } from "../lib/modelChoice";
+import { preparationNote } from "../lib/stageLabels";
 
 /** Render the immutable launch plan, never the current global settings. */
 export default function PreparedModelTable({
@@ -10,9 +11,9 @@ export default function PreparedModelTable({
 }) {
   return (
     <section aria-label="Models in this review" className="mt-6">
-      <h2 className="text-ui-title font-semibold text-ink">
+      <h3 className="text-ui-title font-semibold text-ink">
         Models in this review
-      </h2>
+      </h3>
       {entries ? (
         <div className="mt-2 overflow-x-auto rounded-ui-md border border-line">
           <table className="w-full text-left text-xs">
@@ -35,12 +36,10 @@ export default function PreparedModelTable({
               {entries.map((entry, index) => (
                 <tr key={index}>
                   <th scope="row" className="px-3 py-2 font-medium">
-                    {entry.step_labels.length
-                      ? entry.step_labels.join(", ")
-                      : entry.label}
+                    {rosterStepLabel(entry)}
                     {entry.note && (
                       <span className="mt-1 block font-normal text-ink-muted">
-                        {entry.note}
+                        {preparationNote(entry.note)}
                       </span>
                     )}
                   </th>
@@ -72,8 +71,8 @@ export default function PreparedModelTable({
         </div>
       ) : (
         <p role="status" className="mt-2 text-xs text-ink-muted">
-          Model details are unavailable in this preview. Go back and preview
-          again to check them.
+          Model details are unavailable for this plan. Close the details and
+          start again to check them.
         </p>
       )}
     </section>

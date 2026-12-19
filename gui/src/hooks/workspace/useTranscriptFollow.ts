@@ -21,9 +21,24 @@ interface PagingAnchor {
   height: number;
   top: number;
   lastId: string | undefined;
+  /** The first message in view and its distance below the container's top. */
+  anchorId: string | null;
+  offset: number;
   start: number;
   end: number;
   total: number;
+}
+
+const MESSAGES = '[id^="workspace-message-"]';
+
+/** The first message whose bottom is below the container's top edge. */
+function firstInView(node: HTMLElement) {
+  const top = node.getBoundingClientRect().top;
+  for (const message of node.querySelectorAll<HTMLElement>(MESSAGES)) {
+    const box = message.getBoundingClientRect();
+    if (box.bottom > top) return { id: message.id, offset: box.top - top };
+  }
+  return null;
 }
 
 /**
@@ -31,7 +46,8 @@ interface PagingAnchor {
  * reading gesture (wheel or keys upward, a scrollbar drag, any upward
  * scroll), resumes only when the reader returns to the latest message, and
  * re-pins whenever the transcript or its content changes size while
- * following. Paging keeps the reader next to the messages they left.
+ * following. Extending or trimming the window keeps the message the reader
+ * was looking at where it was.
  */
 export default function useTranscriptFollow({
   transcriptRef,
@@ -91,7 +107,16 @@ export default function useTranscriptFollow({
     paging.current = null;
     if (anchor.start === start && anchor.end === end && anchor.total === total)
       return;
-    if (anchor.direction === "newer") {
+    const found = anchor.anchorId
+      ? node.ownerDocument.getElementById(anchor.anchorId)
+      : null;
+    const kept = found && node.contains(found) ? found : null;
+    if (kept) {
+      // The window grew or was trimmed around the message in view.
+      const offset =
+        kept.getBoundingClientRect().top - node.getBoundingClientRect().top;
+      node.scrollTop += offset - anchor.offset;
+    } else if (anchor.direction === "newer") {
       // The new window begins right after the message the reader left.
       node.scrollTop = 0;
     } else if (lastId === anchor.lastId) {
@@ -99,7 +124,7 @@ export default function useTranscriptFollow({
       node.scrollTop = node.scrollHeight - anchor.height + anchor.top;
     } else {
       // An earlier window ends right before the message the reader left.
-      const messages = node.querySelectorAll('[id^="workspace-message-"]');
+      const messages = node.querySelectorAll(MESSAGES);
       const last = messages[messages.length - 1];
       if (last)
         node.scrollTop +=
@@ -160,12 +185,15 @@ export default function useTranscriptFollow({
   const beforePaging = (direction: PagingAnchor["direction"]) => {
     follow(false);
     const node = transcriptRef.current;
+    const inView = node ? firstInView(node) : null;
     paging.current = node
       ? {
           direction,
           height: node.scrollHeight,
           top: node.scrollTop,
           lastId,
+          anchorId: inView?.id ?? null,
+          offset: inView?.offset ?? 0,
           start,
           end,
           total,

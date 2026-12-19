@@ -6,8 +6,9 @@ import type { ProjectHome, ProjectRecord } from "../projectClient";
 import type { ProjectIssue } from "../reviewCollectionTypes";
 import type { Workspace } from "../workbench/sessionTypes";
 import { block, clip, overviewDay, plural, time } from "./presentation";
-import { listedRunStatus, runFinished } from "../reportPresentation";
+import { runFinished, runStatusLabel } from "../reportPresentation";
 import { severityRank } from "../issues";
+import { oncePerFinding, preferredFinding } from "./revisions";
 
 /** The paper the project treats as the draft, and whether the researcher chose it. */
 export function currentManuscript(data: ProjectHome): {
@@ -141,16 +142,31 @@ export function draftBlock(
       signals.sources?.reviews &&
       (!signals.sources.reviews.complete ||
         signals.sources.reviews.state === "error");
-    const issues = signals.ledgers
-      .flatMap((ledger) => ledger.issues)
-      .filter((issue) => !issue.archived);
+    // A finding kept in two lists (projects affected before each document had
+    // one Revision list) counts once, with the copy the Revision list shows.
+    const issues = oncePerFinding(
+      signals.ledgers
+        .flatMap((ledger) => ledger.issues)
+        .filter((issue) => !issue.archived),
+      (issue) =>
+        issue.occurrence_keys ?? (issue.occurrences ?? []).map((o) => o.key),
+      preferredFinding,
+    );
     if (issues.length) {
       const count = (status: ProjectIssue["status"]) =>
         issues.filter((issue) => issue.status === status).length;
       const regressed = count("regressed");
-      const outstanding = count("open") + regressed;
+      const unselected = issues.filter(
+        (issue) => issue.status === "open" && issue.planned === false,
+      ).length;
+      const outstanding = count("open") + regressed - unselected;
+      // Name only a finding on the revision list, like the count above.
       const worst = issues
-        .filter((issue) => ["open", "regressed"].includes(issue.status))
+        .filter(
+          (issue) =>
+            ["open", "regressed"].includes(issue.status) &&
+            issue.planned !== false,
+        )
         .sort(
           (a, b) =>
             Number(b.status === "regressed") -
@@ -161,11 +177,13 @@ export function draftBlock(
         id: "findings",
         text: outstanding
           ? `${plural(outstanding, "review finding")} outstanding${regressed ? `, ${regressed} regressed` : ""}${partial ? " in loaded collections" : ""}`
-          : partial
-            ? "No outstanding findings in loaded collections"
-            : `All ${plural(issues.length, "review finding")} resolved`,
+          : unselected
+            ? plural(unselected, "new review finding")
+            : partial
+              ? "No outstanding findings in loaded collections"
+              : `All ${plural(issues.length, "review finding")} resolved`,
         detail: [
-          "Across project review collections",
+          "Revision list",
           partial ? "Partial or stale results" : "",
           `${count("addressed")} addressed`,
           `${count("dismissed")} dismissed`,
@@ -210,7 +228,7 @@ export function draftBlock(
       rows.push({
         id: "review",
         text: "No completed review matched to this saved version",
-        detail: `Latest project review: ${listedRunStatus(last.status)} · ${overviewDay(last.created)}. Dates alone do not establish version coverage.`,
+        detail: `Latest project review: ${runStatusLabel(last.status)} · ${overviewDay(last.created)}. Dates alone do not establish version coverage.`,
         attention: true,
         lane: "next",
         action: {
@@ -229,7 +247,7 @@ export function draftBlock(
             ? "Matches this saved version; working edits are separate"
             : "Project review; document identity unavailable",
           last.status === "degraded" ? "Some checks were limited" : "",
-          listedRunStatus(last.status),
+          runStatusLabel(last.status),
           last.failed_steps.length
             ? `${plural(last.failed_steps.length, "step")} failed`
             : "",

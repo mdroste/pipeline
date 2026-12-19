@@ -158,14 +158,22 @@ it("lists the project's used conversations in its Conversations section and open
   // Opened and never used, so it stays out of the list.
   expect(within(list).queryByText("Opened and never used")).toBeNull();
 
-  // The sidebar names the section instead of listing conversations.
+  // The sidebar lists the used conversations below the sections, and its
+  // Show all marks the list as the current place.
   const sidebar = screen.getByLabelText("Sidebar");
+  const recent = within(sidebar).getByRole("navigation", {
+    name: "Conversations",
+  });
+  await within(recent).findByRole("button", { name: "Identification notes" });
   expect(
-    within(sidebar).queryByRole("navigation", { name: "Conversations" }),
+    within(recent).queryByRole("button", { name: "Opened and never used" }),
   ).toBeNull();
   expect(
-    within(sidebar).getByRole("button", { name: "Conversations" }),
+    within(recent).getByRole("button", { name: /^Show all/ }),
   ).toHaveAttribute("aria-current", "page");
+  expect(
+    within(sidebar).queryByRole("button", { name: "Conversations" }),
+  ).toBeNull();
 
   fireEvent.click(within(list).getByText("Identification notes"));
   await waitFor(() =>

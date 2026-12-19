@@ -465,11 +465,25 @@ impl SafeRoot {
                 format!("{folder}/{private}")
             };
             self.move_unchecked(from, &private)?;
-            return self.move_unchecked(&private, to).inspect_err(|_| {
-                let _ = self.move_unchecked(&private, from);
-            });
+            return self.finish_private_rename(&private, from, to);
         }
         self.move_unchecked(from, to)
+    }
+    /// The second half of a case-only rename. Pipeline hides `.pipeline-apply-`
+    /// names everywhere, so an entry that can't reach `to` or return to `from`
+    /// is named in the error rather than left to vanish from Files.
+    fn finish_private_rename(&self, private: &str, from: &str, to: &str) -> WorkbenchResult<()> {
+        let Err(error) = self.move_unchecked(private, to) else {
+            return Ok(());
+        };
+        match self.move_unchecked(private, from) {
+            Ok(()) => Err(error),
+            Err(_) => Err(WorkbenchError::invalid(format!(
+                "Pipeline could not rename {from} to {to} or put it back. It is in the same folder under the hidden name {}. Show hidden files in your file manager to rename it. {}",
+                private.rsplit('/').next().unwrap_or(private),
+                error.message
+            ))),
+        }
     }
     /// `from` and `to` are validated by `move_entry`; `to` may be a private name.
     fn move_unchecked(&self, from: &str, to: &str) -> WorkbenchResult<()> {
@@ -762,6 +776,38 @@ mod tests {
             assert_eq!(fs::read(temp.path().join("Sub/one.txt")).unwrap(), b"one");
             assert!(temp.path().join("made").is_dir());
         }
+    }
+
+    #[test]
+    fn a_rename_that_can_neither_finish_nor_return_names_where_the_entry_is() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir(temp.path().join("sub")).unwrap();
+        let private = "sub/.pipeline-apply-rename_fixture";
+        fs::write(temp.path().join(private), "kept").unwrap();
+        let safe = SafeRoot::open(temp.path()).unwrap();
+
+        // Both names are taken, so the entry stays under its private name.
+        fs::write(temp.path().join("sub/Old.txt"), "other").unwrap();
+        fs::write(temp.path().join("sub/new.txt"), "other").unwrap();
+        let error = safe
+            .finish_private_rename(private, "sub/Old.txt", "sub/new.txt")
+            .unwrap_err();
+        assert!(
+            error
+                .message
+                .contains("under the hidden name .pipeline-apply-rename_fixture"),
+            "{error:?}"
+        );
+        assert_eq!(fs::read(temp.path().join(private)).unwrap(), b"kept");
+
+        // When it can return, it does, and the first error is reported.
+        fs::remove_file(temp.path().join("sub/Old.txt")).unwrap();
+        let error = safe
+            .finish_private_rename(private, "sub/Old.txt", "sub/new.txt")
+            .unwrap_err();
+        assert!(error.message.contains("Already exists"), "{error:?}");
+        assert_eq!(fs::read(temp.path().join("sub/Old.txt")).unwrap(), b"kept");
+        assert!(!temp.path().join(private).exists());
     }
 
     #[test]

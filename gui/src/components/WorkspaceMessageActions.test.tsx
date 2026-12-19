@@ -51,7 +51,7 @@ it("reports denied clipboard access without a false copied state", async () => {
   render(<WorkspaceMessageActions text="Response" label="response" />);
   fireEvent.click(screen.getByRole("button", { name: "Copy response" }));
   await waitFor(() =>
-    expect(screen.getByRole("status")).toHaveTextContent("Could not copy"),
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't copy"),
   );
   expect(screen.queryByText("Copied")).not.toBeInTheDocument();
 });

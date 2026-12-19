@@ -6,7 +6,11 @@ import HighlightedCode from "../HighlightedCode";
 import ReportIssueLink from "../../ReportIssueLink";
 import { useFindBar } from "../../../hooks/useFindBar";
 import IconButton from "../../../ui/IconButton";
+import Button from "../../../ui/Button";
+import Notice from "../../../ui/Notice";
+import Spinner from "../../../ui/Spinner";
 import { Icon } from "../../../ui/icons";
+import { workbenchErrorMessage } from "../../../lib/workbenchError";
 
 type Multiline = string | string[];
 interface NotebookOutput {
@@ -129,7 +133,9 @@ export default function NotebookViewer({
     let live = true;
     load().then(
       (value) => live && setLoaded(value),
-      (e) => live && setError(String(e?.message ?? e)),
+      (e) =>
+        live &&
+        setError(`Couldn't read this notebook. ${workbenchErrorMessage(e)}`),
     );
     return () => {
       live = false;
@@ -155,19 +161,19 @@ export default function NotebookViewer({
   }
   if (error)
     return (
-      <p role="alert" className="file-error">
+      <Notice tone="error" role="alert" className="file-pane-notice">
         {error}
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
   if (text === null && loaded === null)
-    return <p className="file-status">Reading notebook…</p>;
+    return <Spinner label="Reading notebook…" />;
   if (!notebook)
     return (
-      <p role="alert" className="file-error">
-        This notebook could not be read. Use Source to inspect it.
+      <Notice tone="error" role="alert" className="file-pane-notice">
+        Couldn't read this notebook. Use Source to inspect it.
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
   const language =
     notebook.metadata?.language_info?.name ??
@@ -203,7 +209,7 @@ export default function NotebookViewer({
       }}
     >
       {find.open && (
-        <div className="sticky top-0 z-20 h-0">
+        <div className="sticky top-0 z-ui-sticky h-0">
           <div className="ui-overlay-frame absolute right-0 top-0 flex max-w-full flex-wrap items-center gap-1 p-2">
             <input
               autoFocus
@@ -219,31 +225,31 @@ export default function NotebookViewer({
                 if (e.key === "Escape") find.close();
               }}
               placeholder="Find in notebook…"
-              className="w-44 bg-transparent px-1.5 py-0.5 text-sm text-gray-900 focus:outline-none dark:text-gray-100"
+              className="w-44 bg-transparent px-1.5 py-0.5 text-sm text-ink"
             />
-            <span className="min-w-[3rem] text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+            <span className="min-w-[3rem] text-right text-xs tabular-nums text-ink-muted">
               {find.count > 0
                 ? `${find.current + 1}/${find.count}${find.capped ? "+" : ""}`
                 : "0/0"}
             </span>
-            <button
-              aria-label="Previous match"
+            <IconButton
+              size="sm"
+              label="Previous match"
+              tooltip="Previous match (Shift+Enter)"
               onClick={find.prev}
               disabled={find.count === 0}
-              className="px-1 text-gray-500 hover:text-gray-900 disabled:opacity-30 dark:hover:text-gray-100"
-              title="Previous (Shift+Enter)"
             >
-              ↑
-            </button>
-            <button
-              aria-label="Next match"
+              <Icon name="arrow-up" className="h-4 w-4" />
+            </IconButton>
+            <IconButton
+              size="sm"
+              label="Next match"
+              tooltip="Next match (Enter)"
               onClick={find.next}
               disabled={find.count === 0}
-              className="px-1 text-gray-500 hover:text-gray-900 disabled:opacity-30 dark:hover:text-gray-100"
-              title="Next (Enter)"
             >
-              ↓
-            </button>
+              <Icon name="arrow-down" className="h-4 w-4" />
+            </IconButton>
             <IconButton
               label="Close find"
               onClick={find.close}
@@ -260,12 +266,13 @@ export default function NotebookViewer({
         ))}
       </div>
       {cells.length > shown && (
-        <button
-          className="file-notebook-more"
+        <Button
+          size="sm"
+          className="mt-2"
           onClick={() => setShown((old) => old + PAGE)}
         >
           Show more cells ({cells.length - shown} remaining)
-        </button>
+        </Button>
       )}
     </div>
   );

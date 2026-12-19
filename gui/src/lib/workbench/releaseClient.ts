@@ -39,6 +39,9 @@ export async function listProjectReviewLinks(workspaceId: string) {
 }
 
 export const releaseClient = {
+  reviewProject(handoffId: string) {
+    return invoke<string | null>("workbench_review_project", { handoffId });
+  },
   performanceBudgets() {
     return invoke<PerformanceBudget[]>("workbench_performance_budgets");
   },

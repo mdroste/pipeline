@@ -63,7 +63,12 @@ fn evidence_line(id: &str, record: &Value) -> Value {
             .map(str::to_string)
             .or_else(|| record["reference"]["id"].as_str().map(str::to_string)),
         Some("executionReceipt") => Some(format!(
-            "Host execution, {}",
+            "{}, {}",
+            if record["imported"] == true {
+                "Host execution imported from a project package (not run on this computer)"
+            } else {
+                "Host execution"
+            },
             record["result"]["receipt"]["outcome"]
                 .as_str()
                 .unwrap_or("outcome unknown")

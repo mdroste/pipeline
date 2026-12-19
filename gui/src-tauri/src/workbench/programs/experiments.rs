@@ -238,12 +238,63 @@ pub fn prepare(store: &Store, r: Prepare) -> WorkbenchResult<DeskRecord> {
         .map_err(err)?;
     Ok(result)
 }
+/// The grid's run state without its attempts, for the producer and controls.
+fn run_state(store: &Store, id: &str) -> WorkbenchResult<Value> {
+    store.connection()?.query_row("SELECT state,revision,next_index,active_execution_id,reason,authorized_hash FROM experiment_runs WHERE plan_id=?1",[id],|r|Ok(json!({"state":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"nextIndex":r.get::<_,i64>(2)?,"activeExecutionId":r.get::<_,Option<String>>(3)?,"reason":r.get::<_,Option<String>>(4)?,"authorizedHash":r.get::<_,Option<String>>(5)?}))).map_err(err)
+}
+const LOG_TAIL_BYTES: usize = 4 * 1024;
+const RECEIPT_FIELD_BYTES: usize = 32 * 1024;
+/// What a grid keeps of an ended attempt: its outcome, exit status, output
+/// manifest, failure reasons and the end of each log. The complete receipt,
+/// with up to 8 MiB of logs, stays with the run and is read by its execution ID.
+/// Attempts saved by earlier versions hold that complete receipt and are
+/// shortened the same way when read; an exclusion reason or an empty queued
+/// attempt is kept as it is.
+fn attempt_receipt(receipt: Value) -> Value {
+    if receipt.get("inputManifest").is_none() {
+        return receipt;
+    }
+    let tail = |section: &str| {
+        let text = receipt[section].as_str().unwrap_or("");
+        let mut start = text.len().saturating_sub(LOG_TAIL_BYTES);
+        while !text.is_char_boundary(start) {
+            start += 1;
+        }
+        (json!(&text[start..]), text.len())
+    };
+    let bounded = |field: &Value| {
+        if field.to_string().len() > RECEIPT_FIELD_BYTES {
+            json!({"omitted":true,"reason":"Open this run in Local jobs to read it"})
+        } else {
+            field.clone()
+        }
+    };
+    let (stdout_tail, stdout_bytes) = tail("stdout");
+    let (stderr_tail, stderr_bytes) = tail("stderr");
+    json!({
+        "id": receipt["id"],
+        "outcome": receipt["outcome"],
+        "exitStatus": receipt["exitStatus"],
+        "startedAt": receipt["startedAt"],
+        "endedAt": receipt["endedAt"],
+        "snapshotConsistency": receipt["snapshotConsistency"],
+        "outputManifest": bounded(&receipt["outputManifest"]),
+        "failureReasons": bounded(&receipt["validation"]["failureReasons"]),
+        "stdoutTail": stdout_tail,
+        "stdoutBytes": stdout_bytes,
+        "stderrTail": stderr_tail,
+        "stderrBytes": stderr_bytes,
+    })
+}
+fn encoded_attempt(e: &research::ResearchExecution) -> WorkbenchResult<String> {
+    Ok(attempt_receipt(serde_json::to_value(e).map_err(err)?).to_string())
+}
 pub fn status(store: &Store, ws: &str, id: &str) -> WorkbenchResult<Value> {
     let (record, plan): (_, ExperimentPlan) = load(store, ws, id, "experiment_plan")?;
+    let state = run_state(store, id)?;
     let c = store.connection()?;
-    let state:Value=c.query_row("SELECT state,revision,next_index,active_execution_id,reason,authorized_hash FROM experiment_runs WHERE plan_id=?1",[id],|r|Ok(json!({"state":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"nextIndex":r.get::<_,i64>(2)?,"activeExecutionId":r.get::<_,Option<String>>(3)?,"reason":r.get::<_,Option<String>>(4)?,"authorizedHash":r.get::<_,Option<String>>(5)?}))).map_err(err)?;
     let mut q=c.prepare("SELECT ordinal,execution_id,state,result_json FROM experiment_attempts WHERE plan_id=?1 ORDER BY ordinal").map_err(err)?;
-    let attempts=q.query_map([id],|r|Ok(json!({"ordinal":r.get::<_,i64>(0)?,"executionId":r.get::<_,Option<String>>(1)?,"state":r.get::<_,String>(2)?,"receipt":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null)}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let attempts=q.query_map([id],|r|Ok(json!({"ordinal":r.get::<_,i64>(0)?,"executionId":r.get::<_,Option<String>>(1)?,"state":r.get::<_,String>(2)?,"receipt":attempt_receipt(serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null))}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
     Ok(
         json!({"basePlan":desk::record(store,ws,&plan.base_plan_id)?,"record":record,"plan":plan,"run":state,"attempts":attempts}),
     )
@@ -265,8 +316,10 @@ pub fn control(
     }
     match action {
         "start" => {
-            let current = status(store, ws, id)?;
-            if !matches!(current["run"]["state"].as_str(), Some("ready" | "paused")) {
+            if !matches!(
+                run_state(store, id)?["state"].as_str(),
+                Some("ready" | "paused")
+            ) {
                 return Err(WorkbenchError::conflict("Only a ready or explicitly paused family can start; reconcile uncertain attempts first"));
             }
             // Before the grid names this instance, so another open Pipeline
@@ -278,8 +331,7 @@ pub fn control(
                     execution_plan::authorize(store, ws, id, &p.content_hash)?;
                 }
             }
-            let current = status(store, ws, id)?;
-            if current["run"]["state"] == "attention" {
+            if run_state(store, id)?["state"] == "attention" {
                 return Err(WorkbenchError::conflict(
                     "Reconcile the ambiguous attempt before resuming",
                 ));
@@ -290,12 +342,12 @@ pub fn control(
             store.connection()?.execute("UPDATE experiment_runs SET state='paused',revision=revision+1,updated_at=?2 WHERE plan_id=?1 AND state='running'",params![id,desk::now()]).map_err(err)?;
         }
         "cancel" => {
-            let current = status(store, ws, id)?;
-            if let Some(execution) = current["run"]["activeExecutionId"].as_str() {
+            let run = run_state(store, id)?;
+            if let Some(execution) = run["activeExecutionId"].as_str() {
                 // An attempt that already ended needs no stopping, and one with
                 // an unknown outcome must not keep the family from ending.
                 // Nor must an attempt whose record is gone.
-                let attempt = research::get_execution(store, execution).ok();
+                let attempt = research::get_execution_summary(store, execution).ok();
                 if attempt.is_some_and(|a| ["queued", "running"].contains(&a.outcome.as_str())) {
                     research::cancel_execution(
                         store,
@@ -308,19 +360,19 @@ pub fn control(
             store.connection()?.execute("UPDATE experiment_runs SET state='cancelled',revision=revision+1,updated_at=?2 WHERE plan_id=?1",params![id,desk::now()]).map_err(err)?;
         }
         "reconcile" => {
-            reconcile(store, ws, id)?;
+            reconcile(store, id)?;
         }
         "continue_unknown" => {
-            continue_past_unknown(store, ws, id)?;
+            continue_past_unknown(store, id)?;
         }
         _ => return Err(WorkbenchError::invalid("Unknown experiment action")),
     }
     status(store, ws, id)
 }
-fn reconcile(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
-    let current = status(store, ws, id)?;
-    if let Some(execution) = current["run"]["activeExecutionId"].as_str() {
-        let e = research::get_execution(store, execution)?;
+fn reconcile(store: &Store, id: &str) -> WorkbenchResult<()> {
+    let run = run_state(store, id)?;
+    if let Some(execution) = run["activeExecutionId"].as_str() {
+        let e = research::get_execution_summary(store, execution)?;
         if e.outcome == "outcome_unknown" {
             return Err(WorkbenchError::invalid(
                 "Pipeline can't tell whether this run finished. Reconcile it in Local jobs if it offers that. Otherwise continue without this run, or cancel the grid.",
@@ -340,7 +392,7 @@ fn reconcile(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
                 [id],
             )
             .map_err(err)?;
-    } else if current["run"]["state"] == "attention" {
+    } else if run["state"] == "attention" {
         store
             .connection()?
             .execute(
@@ -354,9 +406,9 @@ fn reconcile(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
 /// The researcher's explicit decision to keep an attempt whose outcome can't be
 /// established as unknown and move on. The family pauses at the next
 /// specification and resumes only when they start it again.
-fn continue_past_unknown(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
-    let current = status(store, ws, id)?;
-    let execution = current["run"]["activeExecutionId"]
+fn continue_past_unknown(store: &Store, id: &str) -> WorkbenchResult<()> {
+    let run = run_state(store, id)?;
+    let execution = run["activeExecutionId"]
         .as_str()
         .ok_or_else(|| WorkbenchError::invalid("This grid has no run to set aside"))?;
     let e = research::get_execution(store, execution)?;
@@ -365,17 +417,12 @@ fn continue_past_unknown(store: &Store, ws: &str, id: &str) -> WorkbenchResult<(
             "Only a stopped run with an unknown outcome can be set aside",
         ));
     }
-    let index = current["run"]["nextIndex"].as_i64().unwrap_or(0);
+    let index = run["nextIndex"].as_i64().unwrap_or(0);
     let mut c = store.connection()?;
     let tx = c.transaction().map_err(err)?;
     tx.execute(
         "UPDATE experiment_attempts SET state=?3,result_json=?4 WHERE plan_id=?1 AND ordinal=?2",
-        params![
-            id,
-            index,
-            e.outcome,
-            serde_json::to_string(&e).map_err(err)?
-        ],
+        params![id, index, e.outcome, encoded_attempt(&e)?],
     )
     .map_err(err)?;
     tx.execute("UPDATE experiment_runs SET state='paused',next_index=?2,active_execution_id=NULL,reason=?3,revision=revision+1,updated_at=?4 WHERE plan_id=?1 AND state IN ('attention','paused')",params![id,index+1,format!("Specification {} was set aside with an unknown outcome.",index+1),desk::now()]).map_err(err)?;
@@ -385,7 +432,7 @@ fn continue_past_unknown(store: &Store, ws: &str, id: &str) -> WorkbenchResult<(
 /// back the others.
 pub fn tick_due(store: &Store) -> WorkbenchResult<()> {
     let due: Vec<(String, String)> = {
-        let c = store.connection()?;
+        let c = store.pooled_connection()?;
         let mut q=c.prepare("SELECT d.workspace_id,d.id FROM experiment_runs r JOIN desk_records d ON d.id=r.plan_id WHERE r.state IN ('running','paused','cancelled') AND (r.state='running' OR r.active_execution_id IS NOT NULL) ORDER BY r.updated_at LIMIT 4").map_err(err)?;
         let due = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -434,9 +481,9 @@ fn stopped(store: &Store, id: &str, reason: &str) -> WorkbenchResult<()> {
         .map_err(err)?;
     let mut let_go = true;
     if let Some(active) = active.as_deref().filter(|_| state == "cancelled") {
-        match research::get_execution(store, active) {
+        match research::get_execution_summary(store, active) {
             Ok(e) if ["queued", "running"].contains(&e.outcome.as_str()) => let_go = false,
-            Ok(e) => finish_attempt(store, id, index, &e)?,
+            Ok(_) => finish_attempt(store, id, index, active)?,
             Err(error) if !persistent(&error) => return Err(error),
             Err(_) => {}
         }
@@ -444,18 +491,15 @@ fn stopped(store: &Store, id: &str, reason: &str) -> WorkbenchResult<()> {
     store.connection()?.execute("UPDATE experiment_runs SET active_execution_id=CASE WHEN state='cancelled' AND ?4 THEN NULL ELSE active_execution_id END,state=CASE state WHEN 'cancelled' THEN state ELSE 'attention' END,reason=?2,revision=revision+1,updated_at=?3 WHERE plan_id=?1 AND state IN ('running','paused','cancelled')",params![id,format!("This grid stopped: {reason}"),desk::now(),let_go]).map_err(err)?;
     Ok(())
 }
-/// Saves an ended attempt's receipt and moves the grid past it.
-fn finish_attempt(
-    store: &Store,
-    id: &str,
-    index: i64,
-    e: &research::ResearchExecution,
-) -> WorkbenchResult<()> {
+/// Saves a short account of an ended attempt and moves the grid past it. Only
+/// here is the attempt's complete receipt read.
+fn finish_attempt(store: &Store, id: &str, index: i64, execution: &str) -> WorkbenchResult<()> {
+    let e = &research::get_execution(store, execution)?;
     let mut c = store.connection()?;
     let tx = c.transaction().map_err(err)?;
     tx.execute(
         "UPDATE experiment_attempts SET state=?3,result_json=?4 WHERE plan_id=?1 AND ordinal=?2",
-        params![id, index, e.outcome, serde_json::to_string(e).map_err(err)?],
+        params![id, index, e.outcome, encoded_attempt(e)?],
     )
     .map_err(err)?;
     tx.execute("UPDATE experiment_runs SET next_index=?2,active_execution_id=NULL,revision=revision+1 WHERE plan_id=?1",params![id,index+1]).map_err(err)?;
@@ -465,8 +509,9 @@ fn finish_attempt(
 pub fn tick(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
     let gate = family_gate(store, id);
     let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());
-    let current = status(store, ws, id)?;
-    let state = current["run"]["state"].as_str().unwrap_or("");
+    // Only the run state: the attempts' receipts are not needed to advance.
+    let run = run_state(store, id)?;
+    let state = run["state"].as_str().unwrap_or("");
     if !["running", "paused", "cancelled"].contains(&state) {
         return Ok(());
     }
@@ -490,9 +535,9 @@ pub fn tick(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
         store.connection()?.execute("UPDATE experiment_runs SET state='paused',reason='Pipeline restarted. Review the last receipt and explicitly resume remaining specifications.' WHERE plan_id=?1",[id]).map_err(err)?;
         return Ok(());
     }
-    let mut index = current["run"]["nextIndex"].as_u64().unwrap_or(0) as usize;
-    if let Some(id_run) = current["run"]["activeExecutionId"].as_str() {
-        let e = research::get_execution(store, id_run)?;
+    let mut index = run["nextIndex"].as_u64().unwrap_or(0) as usize;
+    if let Some(id_run) = run["activeExecutionId"].as_str() {
+        let e = research::get_execution_summary(store, id_run)?;
         if ["queued", "running"].contains(&e.outcome.as_str()) {
             if !research::jobs::execution_live(store, id_run)? && state != "cancelled" {
                 attention(store,id,"A prior process may have launched this attempt. Reconcile its receipt before continuing")?;
@@ -506,7 +551,7 @@ pub fn tick(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
             }
             return Ok(());
         }
-        finish_attempt(store, id, index as i64, &e)?;
+        finish_attempt(store, id, index as i64, id_run)?;
         index += 1;
     }
     if state != "running" {
@@ -520,7 +565,7 @@ pub fn tick(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
         store.connection()?.execute("UPDATE experiment_runs SET state='finished',next_index=?2,revision=revision+1 WHERE plan_id=?1",params![id,index as i64]).map_err(err)?;
         return Ok(());
     }
-    if research::jobs::workspace_active(ws) {
+    if research::jobs::workspace_busy(ws) {
         return Ok(());
     }
     let child = plan.specifications[index].plan_id.as_ref().unwrap();

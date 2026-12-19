@@ -156,6 +156,81 @@ fn discard_mentions_the_trash_only_when_a_copy_went_there() {
     assert_eq!(moved.get(), 1);
 }
 
+#[test]
+fn discard_trashes_every_copy_it_can_and_names_each_one_left() {
+    let c = clones();
+    let names = ["a.tex", "b.tex", "c.tex"];
+    for name in names {
+        fs::write(c.mine.join(name), "committed\n").unwrap();
+    }
+    sh(&c.mine, &["add", "a.tex", "b.tex", "c.tex"]);
+    sh(&c.mine, &["commit", "-m", "Three"]);
+    for name in names {
+        fs::write(c.mine.join(name), format!("edited {name}\n")).unwrap();
+    }
+    // The Trash takes only the middle copy.
+    let trashed = std::cell::RefCell::new(Vec::new());
+    let trash = |path: &Path| {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name != "b.tex" {
+            return Err(WorkbenchError::storage("The Trash refused it", "no Trash"));
+        }
+        trashed.borrow_mut().push(name);
+        fs::remove_file(path).map_err(err)
+    };
+    let error = actions_outcome::run_action(
+        &c.mine,
+        Action::Discard {
+            paths: names.map(String::from).to_vec(),
+        },
+        &trash,
+    )
+    .err()
+    .expect("the refused copies are reported");
+    assert_eq!(*trashed.borrow(), ["b.tex"]);
+    for name in names {
+        assert_eq!(
+            fs::read_to_string(c.mine.join(name)).unwrap(),
+            "committed\n"
+        );
+    }
+    // Each refused copy is still in its own folder, and the error names both.
+    let folders: Vec<_> = fs::read_dir(&c.mine)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(".pipeline-apply-"))
+        })
+        .collect();
+    assert_eq!(folders.len(), 2, "{folders:?}");
+    let mut left = Vec::new();
+    for folder in &folders {
+        let held: Vec<_> = fs::read_dir(folder).unwrap().flatten().collect();
+        let name = held[0].file_name().to_string_lossy().into_owned();
+        assert_eq!(
+            fs::read_to_string(held[0].path()).unwrap(),
+            format!("edited {name}\n")
+        );
+        let folder = folder.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(error.message.contains(&folder), "{}", error.message);
+        left.push(name);
+    }
+    left.sort();
+    assert_eq!(left, ["a.tex", "c.tex"]);
+    assert!(
+        error.message.contains("a.tex is still in"),
+        "{}",
+        error.message
+    );
+    assert!(
+        error.message.contains("c.tex is still in"),
+        "{}",
+        error.message
+    );
+}
+
 /// An earlier build's commit: figure outputs land in the program's own folder.
 fn commit_generated_output(c: &super::tests::Clones) -> &'static str {
     const FIGURE: &str = ".pipeline-workbench/generated/a/figure.svg";

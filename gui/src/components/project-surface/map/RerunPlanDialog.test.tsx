@@ -185,7 +185,7 @@ it("keeps each script's result when the map is read again after the run", async 
   const again = await screen.findByRole("dialog");
   expect(
     await within(again).findByText(
-      "No table or figure is behind its code or data, so there is nothing to run.",
+      "Every table and figure is up to date with its code and data.",
     ),
   ).toBeVisible();
   expect(within(again).queryByText("Finished")).toBeNull();
@@ -196,7 +196,7 @@ it("says when there is nothing to run instead of reading forever", async () => {
   const dialog = await screen.findByRole("dialog");
   expect(
     await within(dialog).findByText(
-      "No table or figure is behind its code or data, so there is nothing to run.",
+      "Every table and figure is up to date with its code and data.",
     ),
   ).toBeVisible();
   expect(within(dialog).queryByText("Reading what would run…")).toBeNull();

@@ -1,17 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsPage from "./SettingsPage";
 import ConnectionStatus from "./settings/ConnectionStatus";
 import { makeSettings, catalog } from "../test/settingsFixtures";
 import { PREFERENCES_KEY, readAppPreferences } from "../lib/appPreferences";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   confirm: vi.fn(),
@@ -69,7 +63,7 @@ const view = (props = {}) =>
       {...props}
     />,
   );
-it("opens General with nine categories and persists appearance, editor, startup, and send preferences", async () => {
+it("opens General with ten categories and persists appearance, editor, startup, and send preferences", async () => {
   const user = userEvent.setup();
   view();
   expect(await screen.findByRole("heading", { name: "General" })).toBeVisible();
@@ -77,21 +71,31 @@ it("opens General with nine categories and persists appearance, editor, startup,
     within(
       screen.getByRole("navigation", { name: "Settings categories" }),
     ).getAllByRole("button"),
-  ).toHaveLength(9);
-  await user.selectOptions(screen.getByLabelText("Interface text size"), "125");
-  await user.selectOptions(screen.getByLabelText("Editor font size"), "18");
+  ).toHaveLength(10);
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Interface text size" }),
+    "125%",
+  );
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Editor font size" }),
+    "18 px",
+  );
   await user.click(screen.getByRole("switch", { name: "Wrap long lines" }));
-  await user.selectOptions(
-    screen.getByLabelText("When Pipeline opens"),
-    "home",
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "When Pipeline opens" }),
+    "Show Home overview",
   );
   await user.click(screen.getByRole("button", { name: "Conversations" }));
   const bubbles = screen.getByRole("switch", { name: "Show answer bubbles" });
   expect(bubbles).toBeChecked();
   await user.click(bubbles);
-  await user.selectOptions(
-    screen.getByLabelText("Send message with"),
-    "mod-enter",
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Send message with" }),
+    /\+Enter$/,
   );
   expect(readAppPreferences()).toMatchObject({
     interfaceScale: 125,
@@ -126,7 +130,7 @@ it("finds synonyms, shows current values, and opens an advanced parser control",
 it("leaves partial keys private during search and asks before discarding a credential draft", async () => {
   const user = userEvent.setup();
   view({ initialSection: "providers" });
-  const key = await screen.findByLabelText("Local API Key");
+  const key = await screen.findByLabelText("Local API key");
   await user.type(key, "private-key");
   await user.type(screen.getByRole("searchbox"), "startup");
   expect(screen.queryByText(/private-key/)).not.toBeInTheDocument();
@@ -138,7 +142,7 @@ it("leaves partial keys private during search and asks before discarding a crede
   expect(
     mocks.invoke.mock.calls.some(([name]) => name === "save_settings"),
   ).toBe(false);
-  await user.click(screen.getByRole("button", { name: "Save Local API Key" }));
+  await user.click(screen.getByRole("button", { name: "Save Local API key" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("save_settings", {
       expectedLocalBaseUrl: "http://localhost:11434/v1",
@@ -148,7 +152,7 @@ it("leaves partial keys private during search and asks before discarding a crede
 });
 it("does not persist an empty retention field and only commits valid input", async () => {
   const user = userEvent.setup();
-  view({ initialSection: "storage" });
+  view({ initialSection: "workflow" });
   // The section re-renders as its storage details load; edit once they have.
   await screen.findByText(/2 reports/);
   const input = screen.getByLabelText("Review history size limit in GB");
@@ -226,8 +230,8 @@ it("discards an old sign-in check when the connection changes", async () => {
       },
     }),
   );
-  expect(screen.getByText("API key required")).toBeVisible();
-  expect(screen.queryByText("Signed in")).not.toBeInTheDocument();
+  expect(screen.getByText("API key needed")).toBeVisible();
+  expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   expect(onCheck).not.toHaveBeenCalled();
   expect(
     screen.getByRole("button", { name: "Check connection" }),
@@ -253,8 +257,11 @@ it("keeps the desktop setting off when permission is denied", async () => {
   );
 });
 it("reports local preference write failures without applying the change", async () => {
+  const user = userEvent.setup();
   view();
-  const select = await screen.findByLabelText("Interface text size");
+  const select = await screen.findByRole("combobox", {
+    name: "Interface text size",
+  });
   const setItem = localStorage.setItem.bind(localStorage);
   const write = vi
     .spyOn(localStorage, "setItem")
@@ -263,11 +270,11 @@ it("reports local preference write failures without applying the change", async 
       if (key === PREFERENCES_KEY) throw new Error("full");
       setItem(key, value);
     });
-  fireEvent.change(select, { target: { value: "125" } });
+  await chooseOption(user, select, "125%");
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Could not save this preference",
+    "Couldn’t save this preference",
   );
-  expect(select).toHaveValue("100");
+  expect(selectValue(select)).toBe("100");
   write.mockRestore();
 });
 
@@ -280,8 +287,8 @@ it("reports an unacknowledged API key change in the credential row and retries i
   });
   const user = userEvent.setup();
   view({ initialSection: "providers" });
-  await user.type(await screen.findByLabelText("Local API Key"), "fixture-key");
-  await user.click(screen.getByRole("button", { name: "Save Local API Key" }));
+  await user.type(await screen.findByLabelText("Local API key"), "fixture-key");
+  await user.click(screen.getByRole("button", { name: "Save Local API key" }));
   expect(
     await screen.findByText("API key change could not be saved"),
   ).toBeVisible();

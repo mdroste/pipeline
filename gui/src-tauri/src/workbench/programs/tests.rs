@@ -132,6 +132,7 @@ fn spec(source: ResearchObjectRef) -> assets::AssetSpec {
     }
 }
 
+mod activity;
 mod argument_and_campaign;
 mod followup_and_monitor;
 mod grid;

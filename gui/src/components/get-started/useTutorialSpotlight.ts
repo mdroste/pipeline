@@ -49,6 +49,21 @@ function fullyVisible(element: HTMLElement) {
   return true;
 }
 
+/** Lists and menus opened from a control inside `area`, such as a ui/Select's
+ * options. They are portaled outside the area but belong to it. */
+function ownedLayers(area: HTMLElement | null) {
+  if (!area) return [];
+  return [...area.querySelectorAll<HTMLElement>("[aria-controls]")]
+    .flatMap((control) =>
+      (control.getAttribute("aria-controls") ?? "").split(/\s+/),
+    )
+    .map((id) => (id ? document.getElementById(id) : null))
+    .filter(
+      (layer): layer is HTMLElement =>
+        !!layer?.hasAttribute("data-ui-popover") && !area.contains(layer),
+    );
+}
+
 const intersects = (a: SpotlightRect, b: SpotlightRect) =>
   Math.max(
     0,
@@ -169,8 +184,10 @@ export function useTutorialSpotlight(
       // Include the actual sidebar control in the tutorial's interaction area.
       // Free exploration unlocks the report, while the live app stays isolated.
       // The window can still be moved, minimized, maximized and closed.
+      const area = selector ? (interactive ? target : null) : scope;
       const allowed = [
-        ...(selector ? [coach.current, interactive ? target : null] : [scope]),
+        ...(selector ? [coach.current, area] : [scope]),
+        ...ownedLayers(area),
         ...document.querySelectorAll<HTMLElement>(WINDOW_CONTROLS),
       ].filter((element): element is HTMLElement => element !== null);
       isolate(document.body, allowed, [
@@ -256,6 +273,8 @@ export function useTutorialSpotlight(
     window.addEventListener("resize", schedule);
     document.addEventListener("scroll", schedule, true);
     // Keep all non-target app controls inert, including keyboard activation.
+    // A list opened from the target, such as a Select's options, is the
+    // target's own.
     const block = (event: MouseEvent) => {
       if (
         !(event.target instanceof Node) ||
@@ -267,6 +286,13 @@ export function useTutorialSpotlight(
       )
         return;
       const target = selector ? findTarget() : scope;
+      if (
+        (!selector || interactive) &&
+        ownedLayers(target).some((layer) =>
+          layer.contains(event.target as Node),
+        )
+      )
+        return;
       if ((selector && !interactive) || !target?.contains(event.target)) {
         event.preventDefault();
         event.stopPropagation();

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import AppSearch from "./AppSearch";
+import { makeSettings } from "../test/settingsFixtures";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   paperSearch: vi.fn(),
   fileSearch: vi.fn(),
   messageSearch: vi.fn(),
+  loadSettings: vi.fn(),
   home: vi.fn(),
   links: vi.fn(),
   report: vi.fn(),
@@ -53,6 +55,12 @@ vi.mock("../lib/fileWorkspaceClient", () => ({
 vi.mock("../lib/workbench/messageSearchClient", () => ({
   messageSearchClient: { search: mocks.messageSearch },
 }));
+vi.mock("../lib/settingsClient", () => ({
+  settingsClient: { load: mocks.loadSettings },
+}));
+vi.mock("../lib/engineClient", () => ({
+  engineClient: { list: () => Promise.resolve([]) },
+}));
 
 const props = () => ({
   onClose: vi.fn(),
@@ -61,6 +69,10 @@ const props = () => ({
 });
 
 beforeEach(() => {
+  mocks.loadSettings.mockResolvedValue({
+    settings: makeSettings(),
+    warnings: [],
+  });
   mocks.task.mockResolvedValue({ scope: { workspaceId: null } });
   mocks.paperSearch.mockResolvedValue([]);
   mocks.fileSearch.mockResolvedValue({
@@ -109,6 +121,14 @@ beforeEach(() => {
   ]);
   mocks.listTasks.mockResolvedValue([{ id: "task", name: "Citation check" }]);
 });
+
+const chip = (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  user.click(
+    within(screen.getByRole("group", { name: "Result types" })).getByRole(
+      "button",
+      { name: new RegExp(`^${name}`) },
+    ),
+  );
 
 const search = async (text: string) => {
   const user = userEvent.setup();
@@ -287,6 +307,7 @@ it("opens the exact saved document, note, file, and finding", async () => {
   });
   render(<AppSearch {...props()} />);
   const user = userEvent.setup();
+  await chip(user, "Documents");
   await user.click(
     await screen.findByRole("option", { name: /Trade manuscript/ }),
   );
@@ -297,7 +318,6 @@ it("opens the exact saved document, note, file, and finding", async () => {
       revisionId: "rev-7",
     }),
   );
-  await user.selectOptions(screen.getByLabelText("Type"), "Notes");
   await user.type(
     screen.getByRole("combobox", { name: "Search Pipeline" }),
     "identification",
@@ -309,12 +329,11 @@ it("opens the exact saved document, note, file, and finding", async () => {
     expect.objectContaining({ destination: "memory", noteId: "note-9" }),
   );
   await user.clear(screen.getByRole("combobox", { name: "Search Pipeline" }));
-  await user.selectOptions(screen.getByLabelText("Type"), "Files");
   await user.click(await screen.findByRole("option", { name: /wages.csv/ }));
   expect(mocks.navigate).toHaveBeenLastCalledWith(
     expect.objectContaining({ destination: "files", file: "data/wages.csv" }),
   );
-  await user.selectOptions(screen.getByLabelText("Type"), "Findings");
+  await chip(user, "Reviews");
   await user.type(
     screen.getByRole("combobox", { name: "Search Pipeline" }),
     "spillover explanation",
@@ -340,7 +359,9 @@ it("separates project scope from global actions and discloses unavailable conten
   mocks.home.mockRejectedValue(new Error("offline"));
   render(<AppSearch {...props()} />);
   const user = userEvent.setup();
-  expect(screen.getByLabelText("Scope")).toHaveValue("project");
+  expect(
+    screen.getByRole("button", { name: "This project · Trade paper" }),
+  ).toHaveAttribute("aria-pressed", "true");
   await screen.findByText(/Some sources are unavailable/);
   expect(
     screen.queryByRole("option", { name: /Bartik/ }),
@@ -348,17 +369,23 @@ it("separates project scope from global actions and discloses unavailable conten
   expect(
     screen.queryByRole("option", { name: /Citation check/ }),
   ).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText("Type"), "Notes");
+  await chip(user, "Documents");
   expect(
     await screen.findByText(/No matches in the results loaded so far/),
   ).toBeVisible();
-  await user.selectOptions(screen.getByLabelText("Type"), "Actions");
-  await user.click(
-    screen.getByRole("option", { name: /New reviewSet up a new review/ }),
+  await chip(user, "All");
+  await user.type(
+    screen.getByRole("combobox", { name: "Search Pipeline" }),
+    "new review",
   );
+  // Pages stay available inside This project.
+  await user.click(screen.getByRole("option", { name: /^New reviewPage$/ }));
   expect(mocks.navigate).toHaveBeenLastCalledWith({ page: "main" });
-  await user.selectOptions(screen.getByLabelText("Scope"), "all");
-  await user.selectOptions(screen.getByLabelText("Type"), "Conversations");
+  await user.clear(screen.getByRole("combobox", { name: "Search Pipeline" }));
+  await user.click(
+    screen.getByRole("button", { name: "This project · Trade paper" }),
+  );
+  await chip(user, "Conversations");
   expect(await screen.findByRole("option", { name: /Bartik/ })).toBeVisible();
 });
 
@@ -520,7 +547,7 @@ it("finds conversation messages and opens the conversation at the message", asyn
     20,
     expect.any(AbortSignal),
   );
-  await user.click(screen.getByText("Search details"));
+  await user.click(screen.getByRole("button", { name: "Search details" }));
   expect(
     screen.getByText("Messages searched: newest 1 conversation."),
   ).toBeVisible();
@@ -550,7 +577,7 @@ it("finds conversation messages and opens the conversation at the message", asyn
     expect.stringMatching(/^Standard errors.*or by state.*You · Trade paper/),
   ]);
 
-  await user.selectOptions(screen.getByLabelText("Type"), "Messages");
+  await chip(user, "Conversations");
   await user.click(screen.getByRole("option", { name: answerName }));
   expect(handlers.onOpenConversation).toHaveBeenCalledWith("talk", "answer");
   expect(handlers.onClose).toHaveBeenCalled();
@@ -560,12 +587,12 @@ it("leaves messages out of other result types and says when they could not be se
   mocks.messageSearch.mockRejectedValue(new Error("store busy"));
   render(<AppSearch {...props()} />);
   const user = await search("cluster");
-  await screen.findByText(/Conversation messages could not be searched/);
+  await screen.findByText(/Couldn't search conversation messages/);
   const calls = mocks.messageSearch.mock.calls.length;
-  await user.selectOptions(screen.getByLabelText("Type"), "Documents");
+  await chip(user, "Documents");
   await waitFor(() =>
     expect(
-      screen.queryByText(/Conversation messages could not be searched/),
+      screen.queryByText(/Couldn't search conversation messages/),
     ).not.toBeInTheDocument(),
   );
   expect(mocks.messageSearch).toHaveBeenCalledTimes(calls);
@@ -599,14 +626,62 @@ it("opens with recent work and compact coverage, without borrowing project tools
   });
   render(<AppSearch {...props()} />);
   await screen.findByRole("option", { name: /Z recent project/ });
-  expect(screen.queryByText("Project tools", { selector: "h3" })).toBeNull();
+  expect(screen.queryByText("Project views")).toBeNull();
+  expect(screen.getByText("Recent")).toBeVisible();
   const options = within(screen.getByRole("listbox")).getAllByRole("option");
   expect(options[0]).toHaveTextContent("Z recent project");
-  const coverage = screen.getByText("Search details", {
-    selector: "summary",
-  }).parentElement;
-  expect(coverage).not.toHaveAttribute("open");
+  expect(
+    screen.getByRole("button", { name: "Search details" }),
+  ).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/Enter at least 2 characters/)).toBeNull();
+  // No visible heading: the dialog is named for assistive technology.
+  expect(screen.getByRole("dialog", { name: "Search" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Search" })).toBeNull();
+});
+
+it("finds settings and opens them at the setting", async () => {
+  const handlers = props();
+  render(<AppSearch {...handlers} />);
+  const user = await search("theme");
+  await user.click(
+    await screen.findByRole("option", {
+      name: /^AppearanceSettings · General$/,
+    }),
+  );
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    page: "settings",
+    section: "general",
+    targetId: "general-preferences",
+  });
+});
+
+it("narrows results with type chips and clears them when nothing matches", async () => {
+  render(<AppSearch {...props()} />);
+  const user = await search("Bartik");
+  await screen.findByRole("option", { name: /Bartik/ });
+  await chip(user, "Settings");
+  expect(screen.queryByRole("option", { name: /Bartik/ })).toBeNull();
+  expect(await screen.findByText("No matches.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(
+    within(screen.getByRole("group", { name: "Result types" })).getByRole(
+      "button",
+      { name: "All" },
+    ),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("option", { name: /Bartik/ })).toBeVisible();
+});
+
+it("opens the Conversations chip when another view asks for conversations", async () => {
+  render(<AppSearch {...props()} initialKind="Conversations" />);
+  expect(
+    within(screen.getByRole("group", { name: "Result types" })).getByRole(
+      "button",
+      { name: "Conversations" },
+    ),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(await screen.findByRole("option", { name: /Bartik/ })).toBeVisible();
+  expect(screen.queryByRole("option", { name: /Trade paper/ })).toBeNull();
 });
 
 it("finds tool destinations in older projects from global search", async () => {

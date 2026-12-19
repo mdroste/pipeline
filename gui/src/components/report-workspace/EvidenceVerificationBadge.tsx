@@ -1,56 +1,57 @@
+// What Pipeline's own check of a quoted passage found, as plain colored text.
+// The explanation is a tooltip on a focusable label, so keyboard and pointer
+// readers both reach it; screen readers hear it with the label.
 import type { EvidenceVerificationStatus } from "../../lib/issues";
+import Tooltip from "../../ui/Tooltip";
+import { QUOTE_CHECK_LABELS, quoteCheck } from "./quoteStatus";
 
-const LABELS: Record<
-  EvidenceVerificationStatus,
-  { label: string; detail: string; tone: string }
-> = {
-  verified: {
-    label: "Quote found",
-    detail: "Pipeline found this text where it is cited.",
-    tone: "border-success text-success",
-  },
-  verified_with_normalization: {
-    label: "Quote found",
-    detail:
-      "Quote found at the cited location, allowing for formatting differences or an ellipsis.",
-    tone: "border-success text-success",
-  },
-  partially_verified: {
-    label: "Partial match",
-    detail:
-      "The text appears elsewhere in the document, its location does not exist, or only a close paraphrase was found.",
-    tone: "border-warning text-warning",
-  },
-  not_found: {
-    label: "Quote not found",
-    detail:
-      "Pipeline could not find this text in the extracted document. Check the source before relying on this comment.",
-    tone: "border-danger text-danger",
-  },
-  not_checkable: {
-    label: "Not checkable",
-    detail:
-      "There is no quote to check, it cites an outside source, or the cited file was not saved with the run.",
-    tone: "border-gray-300 text-gray-600 dark:border-gray-700 dark:text-gray-400",
-  },
+const DETAILS: Record<EvidenceVerificationStatus, string> = {
+  verified: "Pipeline found this text where it is cited.",
+  verified_with_normalization:
+    "Pipeline found this text where it is cited, allowing for formatting differences or an ellipsis.",
+  partially_verified:
+    "The text appears elsewhere in the document, its location does not exist, or only a close paraphrase was found.",
+  not_found:
+    "Pipeline could not find this text in the extracted document. Check the source before relying on this finding.",
+  not_checkable:
+    "There is no quote to check, it cites an outside source, or the cited file was not saved with the review.",
 };
 
-/** States what Pipeline's own check of a quoted passage found. */
+const TONES = {
+  found: "text-success",
+  partial: "text-warning",
+  not_found: "text-danger",
+} as const;
+
+/** The result's label and its explanation, for a finding's evidence. */
+export function verificationText(status: EvidenceVerificationStatus): {
+  label: string;
+  detail: string;
+} {
+  const check = quoteCheck(status);
+  return {
+    label: check ? QUOTE_CHECK_LABELS[check] : "Not checkable",
+    detail: `${DETAILS[status]} This checks the quote, not whether the finding is correct.`,
+  };
+}
+
 export function EvidenceVerificationBadge({
   status,
 }: {
   status?: EvidenceVerificationStatus;
 }) {
   if (!status) return null;
-  const { label, detail, tone } = LABELS[status];
-  const title = `${detail} Checks the quote, not the finding’s correctness.`;
+  const { label, detail } = verificationText(status);
+  const check = quoteCheck(status);
   return (
-    <span
-      className={`inline-flex rounded-md border px-1.5 py-0.5 text-ui-meta font-medium ${tone}`}
-      title={title}
-      aria-label={`${label}. ${title}`}
-    >
-      {label}
-    </span>
+    <Tooltip label={detail}>
+      <span
+        tabIndex={0}
+        aria-label={`${label}. ${detail}`}
+        className={`rounded-sm text-ui-meta font-medium ${check ? TONES[check] : "text-ink-muted"}`}
+      >
+        {label}
+      </span>
+    </Tooltip>
   );
 }

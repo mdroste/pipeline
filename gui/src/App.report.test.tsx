@@ -94,12 +94,14 @@ it("opens the next finished report after another one crashed", async () => {
     router.init({ page: "main", runKey: "a" });
     localStorage.setItem("pipeline.ui.route", "#/reviews/run/a");
     render(<App />);
-    expect(await screen.findByText("Something went wrong")).toBeVisible();
+    expect(await screen.findByText("This view stopped working")).toBeVisible();
     await act(async () => {
       await router.navigate({ page: "main", runKey: "b" });
     });
     expect(await screen.findByText("Report run-b")).toBeVisible();
-    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("This view stopped working"),
+    ).not.toBeInTheDocument();
   } finally {
     consoleError.mockRestore();
     localStorage.clear();

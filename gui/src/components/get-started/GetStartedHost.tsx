@@ -1,5 +1,5 @@
 import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
+import { Button, IconButton } from "../../ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   onGetStartedRequest,
@@ -112,11 +112,12 @@ export default function GetStartedHost({
     return pendingSettings ? (
       <aside
         aria-label="Continue setup"
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-xl border border-line bg-raised p-3 text-ui-label shadow-ui-2"
+        className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-ui-md border border-line bg-raised p-3 text-ui-label shadow-ui-2"
       >
         <span>Continue setting up Pipeline.</span>
-        <button
-          className="rounded-md bg-inverse px-3 py-2 text-on-inverse"
+        <Button
+          size="sm"
+          variant="primary"
           onClick={() => {
             setPendingSettings(false);
             saveGetStarted({ pendingSettings: false });
@@ -125,7 +126,7 @@ export default function GetStartedHost({
           }}
         >
           Return to setup
-        </button>
+        </Button>
         <IconButton label="Dismiss setup reminder" onClick={close}>
           <Icon name="close" className="h-4 w-4" />
         </IconButton>

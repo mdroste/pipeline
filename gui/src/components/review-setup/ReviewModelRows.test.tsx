@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import ReviewModelRows from "./ReviewModelRows";
 import { makeSettings } from "../../test/settingsFixtures";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 import type { ModelCatalog, ModelSelection } from "../../lib/reviewModelTypes";
 
 const catalog = {
@@ -56,21 +57,27 @@ it("updates the compact default when changing models or refreshing the catalog w
   const { rerender } = render(<Harness />);
   const thinking = screen.getByLabelText("Team ChatGPT thinking");
   const model = screen.getByLabelText("Team ChatGPT model");
+  expect(selectValue(thinking)).toBe("");
+  expect(thinking).toHaveTextContent("Medium (default)");
+  await user.click(thinking);
   expect(
-    within(thinking).getByRole("option", { name: "Medium (default)" }),
-  ).toHaveValue("");
-  expect(thinking).toHaveAttribute("title", "ChatGPT default thinking: Medium");
-  expect(model).toHaveDisplayValue("Model A (auto)");
-  await user.selectOptions(model, "pinned:model-b");
-  expect(thinking).toHaveDisplayValue("High (default)");
+    within(screen.getByRole("listbox")).getByRole("option", {
+      name: /Medium \(default\)/,
+    }),
+  ).toHaveTextContent("ChatGPT default thinking: Medium");
+  await user.keyboard("{Escape}");
+  expect(model).toHaveTextContent("Model A (auto)");
+  await chooseOption(user, model, "Model B");
+  expect(selectValue(model)).toBe("pinned:model-b");
+  expect(thinking).toHaveTextContent("High (default)");
   expect(saved.effortOverrides).toEqual({});
-  await user.selectOptions(thinking, "low");
+  await chooseOption(user, thinking, "Low");
   expect(saved.effortOverrides).toEqual({ "codex:cli": "low" });
-  await user.selectOptions(thinking, "");
-  await user.selectOptions(model, "inherit");
+  await chooseOption(user, thinking, "High (default)");
+  await chooseOption(user, model, /\(auto\)$/);
   expect(saved).toMatchObject({ modelOverrides: {}, effortOverrides: {} });
   rerender(<Harness live={{ ...catalog, default_model: "model-b" }} />);
-  expect(model).toHaveDisplayValue("Model B (auto)");
-  expect(thinking).toHaveDisplayValue("High (default)");
+  expect(model).toHaveTextContent("Model B (auto)");
+  expect(thinking).toHaveTextContent("High (default)");
   expect(saved).toMatchObject({ modelOverrides: {}, effortOverrides: {} });
 });

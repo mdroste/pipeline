@@ -1,498 +1,196 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BatchPanel from "./BatchPanel";
+import { rememberBatch } from "../lib/reviewBatch";
+import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
 
 const invoke = vi.hoisted(() => vi.fn());
-const open = vi.hoisted(() => vi.fn());
 const listen = vi.hoisted(() => vi.fn());
+const confirmDialog = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open }));
-vi.mock("@tauri-apps/api/event", () => ({
-  listen,
-}));
+vi.mock("@tauri-apps/api/event", () => ({ listen }));
+vi.mock("./DialogService", () => ({ confirmDialog, notify: vi.fn() }));
 
-function setup(inputMode = "document") {
+function run(key: string, patch: Partial<QueuedRun> = {}): QueuedRun {
   return {
-    profileId: "review",
-    profileConfigSnapshotId: "config-exact",
-    profileSnapshotId: "runtime-exact",
-    inputMode,
-    inputInterpretation: "document",
-    variables: [
-      { key: "tone", label: "Tone", kind: "text", default: "neutral" },
-    ],
-    inputSlots: [
-      { key: "rubric", label: "Rubric", mode: "document", required: true },
-    ],
-    readiness: { deps: [], ready: true },
-    stages: [],
+    key,
+    kind: "review",
+    label: `${key}.pdf`,
+    inputPath: `/papers/${key}.pdf`,
+    profileName: "Paper Review",
+    status: "done",
+    stage: null,
+    stageLabel: null,
+    waiting: null,
+    queuedAt: 0,
+    startedAt: 1_000,
+    finishedAt: 121_000,
+    runId: `run-${key}`,
+    error: null,
+    partial: false,
+    resultAvailable: true,
+    ...patch,
   };
 }
 
-function folderSetup() {
-  return {
-    ...setup("document"),
-    configuredInputMode: "folder",
-    inputInterpretation: "document",
-  };
+function mockBackend(jobs: BatchJob[] = []) {
+  invoke.mockImplementation((command: string) => {
+    if (command === "get_batch_status") return Promise.resolve(jobs);
+    if (command === "list_profiles")
+      return Promise.resolve([
+        { id: "review", name: "Paper Review", step_count: 3, builtin: true },
+      ]);
+    if (command === "cancel_pipeline" || command === "cancel_batch")
+      return Promise.resolve();
+    return Promise.reject(new Error(`unexpected command: ${command}`));
+  });
 }
 
-describe("BatchPanel profile semantics", () => {
+describe("BatchPanel", () => {
   beforeEach(() => {
     invoke.mockReset();
-    open.mockReset();
     listen.mockReset();
     listen.mockResolvedValue(() => {});
+    confirmDialog.mockClear();
+    localStorage.clear();
   });
 
-  it("shows a preloaded active workflow while status synchronization continues", () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") {
-        return new Promise(() => {});
-      }
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
+  it("offers New review when there is no batch", async () => {
+    mockBackend();
+    const onNewReview = vi.fn();
+    render(
+      <BatchPanel onOpenRun={vi.fn()} runs={[]} onNewReview={onNewReview} />,
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Batch reviews" }),
+    ).toBeVisible();
+    expect(screen.getByText("No batch yet.")).toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "New review" }));
+    expect(onNewReview).toHaveBeenCalled();
+    // Batches start from New review: no setup form remains here.
+    expect(screen.queryByRole("button", { name: /Add files/ })).toBeNull();
+  });
 
+  it("shows the latest New review batch with plain statuses and its reports", async () => {
+    mockBackend();
+    rememberBatch({ keys: ["a", "b", "c"], startedAt: Date.now() - 60_000 });
+    const onOpenQueuedRun = vi.fn();
     render(
       <BatchPanel
-        onClose={vi.fn()}
         onOpenRun={vi.fn()}
-        preloadedSetup={setup()}
+        onOpenQueuedRun={onOpenQueuedRun}
+        runs={[
+          run("a"),
+          run("b", { status: "failed", error: "Provider refused." }),
+          run("c", { status: "running", finishedAt: null }),
+          run("other"),
+        ]}
       />,
     );
-
-    expect(screen.getByRole("textbox", { name: "Tone" })).toHaveValue(
-      "neutral",
-    );
-    expect(
-      screen.queryByText("Loading active workflow…"),
-    ).not.toBeInTheDocument();
-    expect(invoke).not.toHaveBeenCalledWith(
-      "get_execution_plan",
-      expect.anything(),
-    );
-  });
-
-  it("collects and passes the full active profile options", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(setup());
-      if (command === "start_batch") return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open
-      .mockResolvedValueOnce("/inputs/rubric.pdf")
-      .mockResolvedValueOnce(["/papers/paper.pdf"]);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    const tone = await screen.findByRole("textbox", { name: "Tone" });
-    await user.clear(tone);
-    await user.type(tone, "strict");
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Preview batch" }));
-
-    expect(
-      invoke.mock.calls.some(([command]) => command === "start_batch"),
-    ).toBe(false);
-    await user.click(
-      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
-    );
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("start_batch", {
-        paths: ["/papers/paper.pdf"],
-        variables: { tone: "strict" },
-        extraInputs: { rubric: "/inputs/rubric.pdf" },
-        expectedProfileConfigSnapshotId: "config-exact",
-        expectedProfileSnapshotId: "runtime-exact",
-      });
-    });
-  });
-
-  it("surfaces a file-picker plugin failure without suggesting a setup retry", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(setup());
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open.mockRejectedValueOnce(new Error("dialog plugin unavailable"));
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open the file picker: dialog plugin unavailable",
-    );
-    expect(
-      screen.queryByRole("button", { name: "Retry setup" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("filters a named-input picker to the workflow's allowed types", async () => {
-    const plan = {
-      ...setup(),
-      inputSlots: [
-        {
-          key: "rubric",
-          label: "Rubric",
-          mode: "document",
-          required: true,
-          extensions: ["md", "txt"],
-        },
-      ],
-    };
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(plan);
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open.mockResolvedValue(null);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-
-    expect(open).toHaveBeenCalledWith(
-      expect.objectContaining({
-        filters: [{ name: "Rubric", extensions: ["md", "txt"] }],
-      }),
-    );
-  });
-
-  it("identifies the field when a named-input picker fails", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(setup());
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open.mockRejectedValueOnce(new Error("dialog permission denied"));
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open the file picker for “Rubric”: dialog permission denied",
-    );
-  });
-
-  it("preflights a PDF-capable representative when a mixed batch starts with DOCX", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(setup());
-      if (command === "start_batch") return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open
-      .mockResolvedValueOnce("/inputs/rubric.pdf")
-      .mockResolvedValueOnce(["/papers/first.docx", "/papers/second.pdf"]);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Preview batch" }));
-
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith("get_execution_plan", {
-        variables: { tone: "neutral" },
-        extraInputs: { rubric: "/inputs/rubric.pdf" },
-        expectedProfileConfigSnapshotId: "config-exact",
-        diff: false,
-        paperPath: "/papers/second.pdf",
-        inputInterpretation: "document",
-      }),
-    );
-  });
-
-  it("accepts queued documents for a folder-profile batch", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan")
-        return Promise.resolve(folderSetup());
-      if (command === "start_batch") return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open
-      .mockResolvedValueOnce("/inputs/rubric.pdf")
-      .mockResolvedValueOnce(["/papers/paper.pdf"]);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("button", { name: "Add files…" });
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Preview batch" }));
-
-    await user.click(
-      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
-    );
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith(
-        "start_batch",
-        expect.objectContaining({ paths: ["/papers/paper.pdf"] }),
-      ),
-    );
-  });
-
-  it("gates batch processing only for workflows with no primary input", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan")
-        return Promise.resolve(setup("none"));
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    expect(
-      await screen.findByText("This workflow does not accept batch inputs."),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Add files…" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the exact captured profile and snapshot for a batch", async () => {
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") {
-        return Promise.resolve([
-          {
-            path: "/papers/a.pdf",
-            name: "a.pdf",
-            status: "done",
-            run_id: "run-a",
-            error: null,
-            duration_secs: 1,
-            profile_id: "review",
-            profile_snapshot_id: "batch-snapshot-exact",
-          },
-          { path: "/papers/b.pdf", name: "b.pdf", status: "cancelled" },
-          { path: "/papers/c.pdf", name: "c.pdf", status: "cancelled" },
-        ]);
-      }
-      if (command === "get_execution_plan") return Promise.resolve(setup());
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    expect(await screen.findByText("batch-snapshot-exact")).toBeVisible();
     expect(
       screen.getByRole("heading", {
-        name: "Jobs 3/3 finished · 1 completed · 2 cancelled",
+        level: 1,
+        name: "Batch reviews · 3 documents",
       }),
     ).toBeVisible();
-    expect(screen.getByText(/variables: Tone/)).toBeVisible();
+    expect(screen.getByText(/^Paper Review · started/)).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "1 of 3 reviews finished · 1 failed",
+    );
+    const rows = within(
+      screen.getByRole("list", { name: "Documents in this batch" }),
+    ).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("a.pdf");
+    expect(rows[0]).toHaveTextContent("Finished");
+    expect(rows[0]).toHaveTextContent("2m 0s");
+    expect(rows[1]).toHaveTextContent("Failed");
+    expect(rows[2]).toHaveTextContent("Running");
+    expect(screen.queryByText(/done|pending|snapshot/)).toBeNull();
+    const open = within(rows[0]).getByRole("button", { name: "Open report" });
+    expect(open).not.toHaveClass("text-blue-600");
+    await userEvent.setup().click(open);
+    expect(onOpenQueuedRun).toHaveBeenCalledWith("a");
+    expect(within(rows[1]).getByText("Why b.pdf failed")).toBeVisible();
   });
 
-  it("cleans successful listeners and keeps mutations disabled after partial registration failure", async () => {
-    const cleanups = [vi.fn(), vi.fn()];
-    let registration = 0;
-    listen.mockImplementation(() => {
-      const index = registration++;
-      return index === 1
-        ? Promise.reject(new Error("batch listener denied"))
-        : Promise.resolve(cleanups[index]);
-    });
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "batch listener denied",
+  it("confirms before stopping the reviews still running or waiting", async () => {
+    mockBackend();
+    rememberBatch({ keys: ["a", "b", "c"], startedAt: Date.now() });
+    render(
+      <BatchPanel
+        onOpenRun={vi.fn()}
+        runs={[
+          run("a"),
+          run("b", { status: "running", finishedAt: null }),
+          run("c", { status: "queued", startedAt: null, finishedAt: null }),
+        ]}
+      />,
     );
-    expect(cleanups[0]).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByRole("button", { name: "Preview batch" }),
-    ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Retry setup" })).toBeEnabled();
-  });
-
-  it("rejects a stale profile schema immediately before starting", async () => {
-    let plans = 0;
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") {
-        plans += 1;
-        return plans === 1
-          ? Promise.resolve(setup())
-          : Promise.reject(new Error("profile config snapshot changed"));
-      }
-      if (command === "start_batch") return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open
-      .mockResolvedValueOnce("/inputs/rubric.pdf")
-      .mockResolvedValueOnce(["/papers/paper.pdf"]);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    await screen.findByRole("textbox", { name: "Tone" });
-    await user.click(screen.getByRole("button", { name: "Choose Rubric" }));
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-    await user.click(screen.getByRole("button", { name: "Preview batch" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "profile config snapshot changed",
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent("review its options");
-    expect(invoke).not.toHaveBeenCalledWith("start_batch", expect.anything());
-  });
-
-  it("starts a choice without a usable default unselected, so what is shown is what is sent", async () => {
-    const choiceSetup = {
-      ...setup(),
-      variables: [
-        {
-          key: "approach",
-          label: "Approach",
-          kind: "choice",
-          choices: ["empirical", "theory"],
-          default: "",
-        },
-        {
-          key: "venue",
-          label: "Venue",
-          kind: "choice",
-          choices: ["journal", "conference"],
-          default: "workshop",
-        },
-        {
-          key: "depth",
-          label: "Depth",
-          kind: "choice",
-          choices: ["brief", "full"],
-          default: "full",
-        },
-      ],
-      inputSlots: [],
-    };
-    invoke.mockImplementation((command: string) => {
-      if (command === "get_pipeline_config")
-        return Promise.resolve({
-          steps: [],
-          merge: { enabled: false },
-          use_orientation: false,
-          extraction: { extra_inputs: [] },
-          name: "Review",
-        });
-      if (command === "get_batch_status") return Promise.resolve([]);
-      if (command === "get_execution_plan") return Promise.resolve(choiceSetup);
-      if (command === "start_batch") return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command: ${command}`));
-    });
-    open.mockResolvedValueOnce(["C:\\Users\\Ada\\paper.pdf"]);
-    const user = userEvent.setup();
-    render(<BatchPanel onClose={vi.fn()} onOpenRun={vi.fn()} />);
-
-    const approach = await screen.findByRole("combobox", { name: "Approach" });
-    expect(approach).toHaveValue("");
-    expect(approach).toHaveDisplayValue("Choose…");
-    expect(screen.getByRole("combobox", { name: "Venue" })).toHaveDisplayValue(
-      "Choose…",
-    );
-    expect(screen.getByRole("combobox", { name: "Depth" })).toHaveValue("full");
-
-    await user.selectOptions(approach, "theory");
-    await user.click(screen.getByRole("button", { name: "Add files…" }));
-    expect(screen.getByText("paper.pdf")).toHaveAttribute(
-      "title",
-      "C:\\Users\\Ada\\paper.pdf",
-    );
-    await user.click(screen.getByRole("button", { name: "Preview batch" }));
-    await user.click(
-      await screen.findByRole("button", { name: /Queue \d+ reviews?/ }),
+    const stop = screen.getByRole("button", { name: "Stop batch" });
+    expect(stop).not.toHaveClass("ui-button--danger");
+    await userEvent.setup().click(stop);
+    expect(confirmDialog).toHaveBeenCalledWith(
+      expect.stringContaining("Finished reviews stay in Review history"),
+      expect.objectContaining({
+        title: "Stop this batch?",
+        confirmLabel: "Stop batch",
+      }),
     );
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith(
-        "start_batch",
-        expect.objectContaining({
-          variables: { approach: "theory", venue: "", depth: "full" },
-        }),
+      expect(invoke).toHaveBeenCalledWith("cancel_pipeline", { runKey: "b" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("cancel_pipeline", { runKey: "c" });
+    expect(invoke).not.toHaveBeenCalledWith("cancel_pipeline", {
+      runKey: "a",
+    });
+  });
+
+  it("shows a batch from an earlier version while it runs", async () => {
+    mockBackend([
+      {
+        path: "/papers/old.pdf",
+        name: "old.pdf",
+        status: "running",
+        run_id: null,
+        error: null,
+        duration_secs: 0,
+        profile_id: "review",
+        profile_snapshot_id: "snapshot-123",
+      },
+      {
+        path: "/papers/done.pdf",
+        name: "done.pdf",
+        status: "done",
+        run_id: "run-done",
+        error: null,
+        duration_secs: 42,
+        profile_id: "review",
+      },
+    ]);
+    const onOpenRun = vi.fn();
+    render(<BatchPanel onOpenRun={onOpenRun} runs={[]} />);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Batch reviews · 2 documents",
+      }),
+    ).toBeVisible();
+    expect(await screen.findByText("Paper Review")).toBeVisible();
+    expect(screen.queryByText(/snapshot-123/)).toBeNull();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Open report" }));
+    expect(onOpenRun).toHaveBeenCalledWith("run-done");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Stop batch" }));
+    await waitFor(() =>
+      expect(invoke.mock.calls.map(([command]) => command)).toContain(
+        "cancel_batch",
       ),
     );
   });

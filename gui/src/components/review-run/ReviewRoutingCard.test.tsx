@@ -32,7 +32,7 @@ describe("ReviewRoutingCard", () => {
       within(subjects as HTMLElement).getByRole("listitem"),
     ).toHaveTextContent(/^Macroeconomics$/);
     expect(
-      within(subjects as HTMLElement).getByRole("listitem"),
+      within(subjects as HTMLElement).getByText("Macroeconomics"),
     ).toHaveAttribute("title", "Economics — Macroeconomics");
     const methods = within(card).getByText("Methods").nextElementSibling!;
     expect(

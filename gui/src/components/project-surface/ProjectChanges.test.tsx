@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useEffect, useState } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import ProjectChanges from "./ProjectChanges";
 import type { SurfaceApi, ProjectTab } from "./shared";
@@ -41,44 +41,68 @@ function Changes({ initial = "edits" }: { initial?: ProjectTab }) {
   );
 }
 
+const tab = (name: string | RegExp) => screen.getByRole("button", { name });
+
 it("retains assistant and commit drafts across one Changes navigation", async () => {
   render(<Changes />);
+  // Changes draws the same tabs as every section, in plain words.
+  expect(
+    within(screen.getByRole("navigation", { name: "Changes views" }))
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Assistant edits", "Your changes", "History"]);
   fireEvent.change(screen.getByRole("textbox", { name: "Assistant draft" }), {
     target: { value: "Fix the analysis" },
   });
-  fireEvent.click(screen.getByRole("radio", { name: "Working tree" }));
+  fireEvent.click(tab("Your changes"));
   const message = await screen.findByRole("textbox", {
     name: "Commit message",
   });
   fireEvent.change(message, { target: { value: "Clarify sample" } });
-  fireEvent.click(screen.getByRole("radio", { name: "History" }));
+  fireEvent.click(tab("History"));
   expect(screen.getByLabelText("Git view")).toHaveTextContent("history:true");
   expect(screen.getByRole("textbox", { name: "Commit message" })).toHaveValue(
     "Clarify sample",
   );
-  fireEvent.click(screen.getByRole("radio", { name: "Assistant edits" }));
+  fireEvent.click(tab("Assistant edits"));
   expect(screen.getByRole("textbox", { name: "Assistant draft" })).toHaveValue(
     "Fix the analysis",
   );
   expect(screen.getByLabelText("Git view")).toHaveTextContent("history:false");
-  fireEvent.click(screen.getByRole("radio", { name: "History" }));
+  fireEvent.click(tab("History"));
   fireEvent.click(screen.getByRole("button", { name: "Undo commit" }));
-  expect(screen.getByRole("radio", { name: "Working tree" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  expect(tab("Your changes")).toHaveAttribute("aria-current", "page");
 });
 
-it("opens existing version-control links in the working tree", async () => {
+it("opens existing version-control links on Your changes", async () => {
   render(<Changes initial="version-control" />);
-  expect(screen.getByRole("radio", { name: "Working tree" })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
+  expect(tab("Your changes")).toHaveAttribute("aria-current", "page");
   expect(await screen.findByLabelText("Git view")).toHaveTextContent(
     "changes:true",
   );
   expect(
     screen.queryByRole("textbox", { name: "Assistant draft" }),
   ).not.toBeInTheDocument();
+});
+
+it("counts the folder's changes on the tab once they are known", async () => {
+  const { usePageSession } = await import("../version-control/pageSession");
+  function Seed() {
+    const [, update] = usePageSession("ws");
+    useEffect(() => {
+      update({
+        state: { state: "ready", files: [{}, {}, {}] } as never,
+      });
+    }, [update]);
+    return null;
+  }
+  render(
+    <>
+      <Seed />
+      <Changes />
+    </>,
+  );
+  expect(
+    await screen.findByRole("button", { name: "Your changes (3)" }),
+  ).toBeVisible();
 });

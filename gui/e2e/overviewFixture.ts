@@ -262,7 +262,12 @@ export function overviewFixture(
     if (command === "list_projects")
       return {
         projects: [
-          { id: "reviews", name: "Project reviews", run_ids: ["review"] },
+          {
+            id: "reviews",
+            name: "Project reviews",
+            run_ids: ["review"],
+            revision_list: { workspace_id: workspace.id },
+          },
         ],
         warnings: [],
       };

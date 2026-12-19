@@ -265,9 +265,9 @@ function AskPalette({
             {chosen.map((item) => (
               <li key={item.id}>
                 <span>@{item.label}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${item.label}`}
+                <IconButton
+                  size="sm"
+                  label={`Remove ${item.label}`}
                   onClick={() =>
                     setChosen((current) =>
                       current.filter((picked) => picked.id !== item.id),
@@ -275,7 +275,7 @@ function AskPalette({
                   }
                 >
                   <Icon name="close" />
-                </button>
+                </IconButton>
               </li>
             ))}
           </ul>
@@ -353,7 +353,7 @@ function AskPalette({
           {!entries.length && (
             <p>
               {text.includes("@")
-                ? "Nothing in the map matches that name."
+                ? "Nothing in this project matches that name."
                 : map
                   ? "Type a question to ask it in a new conversation."
                   : "Reading the project…"}
@@ -362,7 +362,7 @@ function AskPalette({
         </div>
         <p className="project-ask-note">
           A question opens as a draft in a new conversation, with the files it
-          names attached. Mentions add what the map knows about them.
+          names attached. Mentions add what Pipeline knows about them.
         </p>
       </div>
     </div>,

@@ -45,6 +45,8 @@ export function useReviewSetup() {
   const [runProfileConfigSnapshotId, setRunProfileConfigSnapshotId] = useState<
     string | null
   >(null);
+  // The whole setup last read, so New review can estimate the draft quietly.
+  const [runProfile, setRunProfile] = useState<RunProfileSnapshot | null>(null);
   const [runConfigLoading, setRunConfigLoading] = useState(true);
   const [runConfigError, setRunConfigError] = useState<
     string | ReviewUpdatesError | null
@@ -91,6 +93,7 @@ export function useReviewSetup() {
       );
       setRunProfileConfigSnapshotId(snapshot.profileConfigSnapshotId);
       setMatchWritingAvailable(snapshot.matchWritingAvailable === true);
+      setRunProfile(snapshot);
       return snapshot;
     },
     [],
@@ -178,6 +181,7 @@ export function useReviewSetup() {
       setSetupInputs({});
       setInputSlots([]);
       setRunProfileConfigSnapshotId(null);
+      setRunProfile(null);
       setParallelOverrides(null);
       setParallelOverridesSeed(null);
       setDepsScope("system");
@@ -221,6 +225,7 @@ export function useReviewSetup() {
     setSelectionKey,
     inputMode,
     runProfileConfigSnapshotId,
+    runProfile,
     runConfigLoading,
     setRunConfigLoading,
     runConfigError,

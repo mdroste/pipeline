@@ -31,6 +31,8 @@ pub fn fingerprint(value: &Value) -> String {
                     // Local import markers, never part of what was sent.
                     "importedFrom",
                     "importedStatus",
+                    // The researcher's local dismissal of an unfinished run.
+                    "dismissedAt",
                 ] {
                     o.remove(key);
                 }
@@ -43,4 +45,18 @@ pub fn fingerprint(value: &Value) -> String {
     strip(&mut v);
     sort_json(&mut v);
     hex(v.to_string().as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fingerprint;
+    use serde_json::json;
+
+    #[test]
+    fn a_local_dismissal_does_not_change_a_runs_identity() {
+        let run =
+            json!({"id": "e1", "outcome": "outcome_unknown", "validation": {"exitCode": null}});
+        let dismissed = json!({"id": "e1", "outcome": "outcome_unknown", "validation": {"exitCode": null, "dismissedAt": "2026-12-16T00:00:00Z"}});
+        assert_eq!(fingerprint(&run), fingerprint(&dismissed));
+    }
 }

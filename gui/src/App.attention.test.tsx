@@ -222,9 +222,7 @@ describe("App attention", () => {
   it("opens the waiting conversation from the Activity tray", async () => {
     waitingInBackground();
     render(<App />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^All activity/ }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Activity/ }));
     fireEvent.click(
       await screen.findByRole("button", {
         name: /A conversation needs your approval/,
@@ -265,7 +263,7 @@ describe("App attention", () => {
       return original(command, ...args);
     });
     render(<App />);
-    const tray = await screen.findByRole("button", { name: /^All activity/ });
+    const tray = await screen.findByRole("button", { name: /^Activity/ });
     await waitFor(() => expect(tray).toHaveTextContent("2 running"));
     fireEvent.click(tray);
     expect(

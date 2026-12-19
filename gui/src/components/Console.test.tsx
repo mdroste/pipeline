@@ -61,6 +61,15 @@ const REQUEST: LlmRequestDetails = {
 };
 
 /** Simulate the reader scrolling the log to `top` in a 200px viewport. */
+/** Shows one model call's log through the Model call list. */
+async function chooseCall(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(screen.getByRole("combobox", { name: "Model call" }));
+  await user.click(screen.getByRole("option", { name }));
+}
+
 function scrollTo(element: Element, top: number) {
   Object.defineProperty(element, "scrollHeight", {
     configurable: true,
@@ -85,17 +94,15 @@ describe("Console", () => {
       <Console logs={[log("done")]} usage={EMPTY_USAGE} active />,
     );
     expect(
-      screen.getByRole("separator", { name: "Resize console" }),
+      screen.getByRole("separator", { name: "Resize activity log" }),
     ).toBeVisible();
     rerender(
       <Console logs={[log("done")]} usage={EMPTY_USAGE} active={false} />,
     );
     expect(
-      screen.queryByRole("separator", { name: "Resize console" }),
+      screen.queryByRole("separator", { name: "Resize activity log" }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: /Completed run console/ }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /Activity log/ })).toBeVisible();
   });
 
   it("surfaces clipboard failures instead of reporting a false success", async () => {
@@ -150,15 +157,11 @@ describe("Console", () => {
 
     expect(screen.getByTestId("console-panel")).toHaveClass(
       "console-panel",
-      "bg-white",
-      "dark:bg-gray-950",
-      "border-gray-200",
-      "dark:border-gray-800",
+      "bg-surface",
+      "border-line",
+      "text-ink",
     );
-    expect(screen.getByText("info line").parentElement).toHaveClass(
-      "text-gray-700",
-      "dark:text-gray-300",
-    );
+    expect(screen.getByText("info line").parentElement).toHaveClass("text-ink");
     expect(screen.getByText("WARNING: careful").parentElement).toHaveClass(
       "text-amber-600",
       "dark:text-yellow-400",
@@ -181,7 +184,10 @@ describe("Console", () => {
         usage={EMPTY_USAGE}
       />,
     );
-    await user.type(screen.getByPlaceholderText("Search…"), "banana");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+      "banana",
+    );
     expect(screen.queryByText("apple pie")).not.toBeInTheDocument();
     expect(screen.getByText("banana split")).toBeInTheDocument();
     expect(screen.getByText("1 lines")).toBeInTheDocument();
@@ -217,9 +223,9 @@ describe("Console", () => {
       />,
     );
     // The jump-to-error control is labelled with the total error count.
-    expect(screen.getByTitle("Scroll to the first error")).toHaveTextContent(
-      "2 errors",
-    );
+    expect(
+      screen.getByRole("button", { name: /^\d+ errors?$/ }),
+    ).toHaveTextContent("2 errors");
   });
 
   it("clears a filter that hides every error when asked for the first error", async () => {
@@ -230,11 +236,16 @@ describe("Console", () => {
         usage={EMPTY_USAGE}
       />,
     );
-    await user.type(screen.getByPlaceholderText("Search…"), "banana");
+    await user.type(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+      "banana",
+    );
     expect(screen.queryByText("ERROR: one")).not.toBeInTheDocument();
-    await user.click(screen.getByTitle("Scroll to the first error"));
+    await user.click(screen.getByRole("button", { name: /^\d+ errors?$/ }));
     expect(screen.getByText("ERROR: one")).toBeVisible();
-    expect(screen.getByPlaceholderText("Search…")).toHaveValue("");
+    expect(
+      screen.getByRole("searchbox", { name: "Search activity" }),
+    ).toHaveValue("");
   });
 
   it("bounds live DOM rows while preserving counts and error navigation", async () => {
@@ -250,7 +261,7 @@ describe("Console", () => {
     expect(screen.queryByText("ERROR: earliest")).not.toBeInTheDocument();
     expect(screen.getByText("line 649")).toBeVisible();
 
-    await user.click(screen.getByTitle("Scroll to the first error"));
+    await user.click(screen.getByRole("button", { name: /^\d+ errors?$/ }));
     expect(screen.getByText("ERROR: earliest")).toBeVisible();
     expect(screen.queryByText("line 649")).not.toBeInTheDocument();
   });
@@ -275,14 +286,14 @@ describe("Console", () => {
     expect(screen.getByText("line 50")).toBeInTheDocument();
     expect(screen.getByText("line 100").parentElement).toBe(reading);
     expect(screen.queryByText("line 654")).not.toBeInTheDocument();
-    const follow = screen.getByRole("button", { name: /Follow/ });
-    expect(follow).toHaveTextContent("↓ Follow · 5 more lines");
+    const follow = screen.getByRole("button", { name: /Jump to newest/ });
+    expect(follow).toHaveTextContent("Jump to newest · 5 more lines");
 
     fireEvent.click(follow);
     expect(screen.getByText("line 654")).toBeInTheDocument();
     expect(screen.queryByText("line 50")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Follow/ }),
+      screen.queryByRole("button", { name: /Jump to newest/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -298,7 +309,7 @@ describe("Console", () => {
         ...Array.from({ length: 650 }, (_, index) => log(`line ${index}`)),
       ];
       const { rerender } = render(<Console logs={logs} usage={EMPTY_USAGE} />);
-      fireEvent.click(screen.getByTitle("Scroll to the first error"));
+      fireEvent.click(screen.getByRole("button", { name: /^\d+ errors?$/ }));
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(scrollIntoView.mock.contexts[0]).toHaveTextContent(
         "ERROR: earliest",
@@ -316,7 +327,7 @@ describe("Console", () => {
       expect(scrollIntoView).toHaveBeenCalledTimes(1);
       expect(screen.getByText("ERROR: earliest")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByTitle("Scroll to the first error"));
+      fireEvent.click(screen.getByRole("button", { name: /^\d+ errors?$/ }));
       expect(scrollIntoView).toHaveBeenCalledTimes(2);
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
@@ -338,11 +349,9 @@ describe("Console", () => {
         active={false}
       />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: /Completed run console/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Activity log/ }));
     expect(screen.queryByText("ERROR: boom")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTitle("Scroll to the first error"));
+    fireEvent.click(screen.getByRole("button", { name: /^\d+ errors?$/ }));
     expect(screen.getByText("ERROR: boom")).toBeVisible();
   });
 
@@ -367,12 +376,12 @@ describe("Console", () => {
       /50,000 logical input tokens equals 2,000 fresh input tokens plus 40,000 cache-read tokens plus 8,000 cache-write tokens/,
     );
     expect(summary).toHaveTextContent(
-      "Run total50k input2k fresh40k cache read8k cache write→ 2k output",
+      "Review total50k input2k fresh40k cache read8k cache write→ 2k output",
     );
-    expect(summary.getAttribute("title")).toContain(
+    expect(summary.getAttribute("aria-label")).toContain(
       "Cache reads and cache writes are subsets of logical input, not additional tokens.",
     );
-    expect(summary.getAttribute("title")).toContain(
+    expect(summary.getAttribute("aria-label")).toContain(
       "Fresh input equals logical input minus cache reads minus cache writes.",
     );
     expect(summary).toHaveAttribute("tabindex", "0");
@@ -380,7 +389,9 @@ describe("Console", () => {
 
   it("resizes vertically by dragging its upper border", () => {
     render(<Console logs={[log("hello")]} usage={EMPTY_USAGE} />);
-    const handle = screen.getByRole("separator", { name: "Resize console" });
+    const handle = screen.getByRole("separator", {
+      name: "Resize activity log",
+    });
     const consoleElement = handle.parentElement;
 
     fireEvent.pointerDown(handle, { button: 0, clientY: 300 });
@@ -394,7 +405,9 @@ describe("Console", () => {
 
   it("supports keyboard resizing from the upper border", () => {
     render(<Console logs={[log("hello")]} usage={EMPTY_USAGE} />);
-    const handle = screen.getByRole("separator", { name: "Resize console" });
+    const handle = screen.getByRole("separator", {
+      name: "Resize activity log",
+    });
     const consoleElement = handle.parentElement;
 
     fireEvent.keyDown(handle, { key: "ArrowUp" });
@@ -418,9 +431,9 @@ describe("Console", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByRole("combobox"), "7");
+    await chooseCall(user, "LLM PDF extraction · Claude");
     const details = screen.getByRole("region", { name: "Request details" });
-    expect(details).toHaveTextContent("ProviderAnthropic · API");
+    expect(details).toHaveTextContent("ProviderAnthropic · API connection");
     expect(details).toHaveTextContent("Modelclaude-sonnet-4-6 · Balanced");
     expect(details).toHaveTextContent("Efforthigh");
     expect(details).toHaveTextContent("ToolsRead");
@@ -489,17 +502,24 @@ describe("Console", () => {
       />,
     );
 
-    const selector = screen.getByRole("combobox");
-    expect(selector).toHaveTextContent("Technical · Codex");
-    expect(selector).not.toHaveTextContent("gpt-5.6");
-    expect(selector).not.toHaveTextContent("logical input");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("combobox", { name: "Model call" }));
+    const calls = screen.getByRole("listbox");
+    expect(calls).toHaveTextContent("Technical · Codex");
+    expect(calls).not.toHaveTextContent("gpt-5.6");
+    expect(calls).not.toHaveTextContent("logical input");
     const summary = screen.getByLabelText(/50,000 logical input tokens/);
-    expect(summary.getAttribute("title")).not.toContain("tool calls");
-    expect(summary.getAttribute("title")).not.toContain("model round trips");
+    expect(summary.getAttribute("aria-label")).not.toContain("tool calls");
+    expect(summary.getAttribute("aria-label")).not.toContain(
+      "model round trips",
+    );
 
-    await userEvent.setup().selectOptions(selector, "8");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("option", { name: "Technical · Codex" }));
     const details = screen.getByRole("region", { name: "Request details" });
-    expect(details).toHaveTextContent("ProviderCodex · CLI");
+    expect(details).toHaveTextContent("ProviderCodex · Account connection");
     expect(details).not.toHaveTextContent("CLI CLI");
     expect(details).toHaveTextContent(
       "Tokens50k input2k fresh40k cache read8k cache write→ 2k output",
@@ -544,15 +564,14 @@ describe("Console", () => {
       />,
     );
 
-    const selector = screen.getByRole("combobox");
-    await user.selectOptions(selector, "3");
+    await chooseCall(user, "Planning the review · Claude");
     let details = screen.getByRole("region", { name: "Request details" });
     expect(details).toHaveTextContent(
       "Modelclaude-opus-5-5 · Claude Code's choice",
     );
     expect(details).toHaveTextContent("EffortClaude Code default");
 
-    await user.selectOptions(selector, "4");
+    await chooseCall(user, "Synthesis · Claude");
     details = screen.getByRole("region", { name: "Request details" });
     expect(details).toHaveTextContent("ModelChosen by Claude Code");
     expect(details).not.toHaveTextContent("Provider default");
@@ -589,15 +608,16 @@ describe("Console", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("combobox", { name: "Model call" }));
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
     ).toEqual([
-      "All sessions (5)",
-      "Document bundle preparation · Claude",
+      "All model calls (5)",
+      "Planning the review · Claude",
       "Technical · Section 2 · Codex",
       "Merge · Technical · Claude",
       "LLM PDF extraction · Claude",
-      "✕ Synthesis · usage-limit fallback · Codex",
+      "Synthesis · usage-limit fallback · CodexError",
     ]);
   });
 
@@ -628,7 +648,7 @@ describe("Console", () => {
       />,
     );
 
-    await user.selectOptions(screen.getByRole("combobox"), "9");
+    await chooseCall(user, "Bounded request · Claude");
     expect(screen.getByText("Preview truncated")).toBeVisible();
     await user.click(screen.getByRole("button", { name: /Prompt/ }));
 
@@ -649,7 +669,9 @@ describe("Console", () => {
     try {
       render(<Console logs={logs} usage={EMPTY_USAGE} active />);
       const panel = screen.getByTestId("console-panel");
-      const handle = screen.getByRole("separator", { name: "Resize console" });
+      const handle = screen.getByRole("separator", {
+        name: "Resize activity log",
+      });
       Object.defineProperty(window, "innerHeight", {
         configurable: true,
         value: 1000,
@@ -680,20 +702,26 @@ describe("Console", () => {
   });
 });
 
-it("uses named tooltip controls for timestamps and copying a line", async () => {
+it("uses the activity log's Times toggle and a named copy control", async () => {
   const user = userEvent.setup();
   const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   render(<Console logs={[log("A line to copy")]} usage={EMPTY_USAGE} />);
-  const timestamps = screen.getByRole("button", {
-    name: "Show console timestamps",
-  });
-  await user.hover(timestamps);
-  expect(await screen.findByRole("tooltip")).toHaveTextContent(
-    "Show console timestamps",
-  );
+  const timestamps = screen.getByRole("button", { name: "Times" });
   expect(timestamps).toHaveAttribute("aria-pressed", "false");
   await user.click(timestamps);
   expect(timestamps).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: "Copy this line" }));
   expect(copy).toHaveBeenCalledWith("A line to copy");
+});
+
+it("says when nothing is logged and when a search matches no line", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<Console logs={[]} usage={EMPTY_USAGE} />);
+  expect(screen.getByText("Nothing logged yet.")).toBeVisible();
+  rerender(<Console logs={[log("apple pie")]} usage={EMPTY_USAGE} />);
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search activity" }),
+    "zebra",
+  );
+  expect(screen.getByText("No lines match.")).toBeVisible();
 });

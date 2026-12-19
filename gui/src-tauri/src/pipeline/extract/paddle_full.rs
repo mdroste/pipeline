@@ -65,8 +65,30 @@ pub(crate) async fn extract_paddle_full(
         .prefix("pipeline_pdf_parser_input_")
         .tempdir()
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
+    let scope = crate::run_scope::current();
+    let session = scope.paddle_session(app, staging_input.path().join(".pause"));
+    let result = parse(
+        app,
+        path,
+        settings,
+        automatic,
+        staging_input.path(),
+        &session,
+    )
+    .await;
+    session.finish(result).await
+}
+
+async fn parse(
+    app: &crate::emit::EventBus,
+    path: &Path,
+    settings: &crate::settings::Settings,
+    automatic: bool,
+    staging_input: &Path,
+    session: &crate::run_scope::paddle::Session<'_>,
+) -> Result<ExtractionResult, String> {
     let source = path.to_path_buf();
-    let input_root = staging_input.path().to_path_buf();
+    let input_root = staging_input.to_path_buf();
     let (staged_pdf, hash) =
         crate::run_scope::spawn_blocking(move || stage_hashed_pdf(&source, &input_root))
             .await
@@ -87,20 +109,27 @@ pub(crate) async fn extract_paddle_full(
         )
     })?;
     full_parser_page_limit(baseline.len(), automatic)?;
+    session.checkpoint().await?;
     // The first resolution each session content-hashes the multi-gigabyte
     // managed runtime: announce it, keep it off the async workers, and let
     // cancellation return immediately (the detached hash finishes in the
     // background and populates the session verification cache harmlessly).
     extraction_log(app, "Verifying the PaddleOCR-VL runtime…");
     let use_gpu = settings.paddle_use_gpu;
-    let (paths, engine_lease) = crate::cancellation::await_or_cancel(
-        crate::engines::acquire_waiting_on_engine_gate(
-            move || crate::engines::paddle_full_parser_lease(use_gpu),
-            |message| extraction_log(app, message),
-        ),
-        None,
-    )
-    .await??;
+    // A review paused before its parse starts must not hold the exclusive
+    // engine gate, which other documents and Settings repairs wait on.
+    let (paths, engine_lease) = session
+        .acquire_unpaused(|| async {
+            crate::cancellation::await_or_cancel(
+                crate::engines::acquire_waiting_on_engine_gate(
+                    move || crate::engines::paddle_full_parser_lease(use_gpu),
+                    |message| extraction_log(app, message),
+                ),
+                None,
+            )
+            .await?
+        })
+        .await?;
     if use_gpu
         && !matches!(
             &paths.recognition,
@@ -114,7 +143,8 @@ pub(crate) async fn extract_paddle_full(
         );
     }
     // A wait for the parser spends none of this document's extraction budget.
-    let started = std::time::Instant::now();
+    session.checkpoint().await?;
+    let started = crate::run_scope::paddle::Clock::start();
     let budget_secs = extraction_budget_secs(
         &paths.recognition,
         baseline.len(),
@@ -194,6 +224,7 @@ pub(crate) async fn extract_paddle_full(
             settings.paddle_full_relevel_titles,
         ),
     );
+    session.checkpoint().await?;
     // The server, when there is one, stays up until extraction returns.
     let (server, recognition) = match &paths.recognition {
         crate::engines::PaddleRecognition::Llama(engine) => {
@@ -239,6 +270,7 @@ pub(crate) async fn extract_paddle_full(
     let output = staged_structure.clone();
     let assets = staged_assets.clone();
     let baselines = baseline.clone().unwrap_or_default();
+    session.checkpoint().await?;
     let timeout = total_timeout
         .checked_sub(started.elapsed())
         .filter(|remaining| !remaining.is_zero())
@@ -279,6 +311,7 @@ pub(crate) async fn extract_paddle_full(
     .await
     .map_err(|error| format!("PaddleOCR-VL full-parser task failed: {error}"))?
     .map_err(|error| recognition_failure(&paths.recognition, server_reason(), error))?;
+    session.checkpoint().await?;
     if !sidecar.status.success() {
         let stderr = String::from_utf8_lossy(&sidecar.stderr);
         let diagnostics = paddle_diagnostic_lines(&stderr, 50).join("\n");
@@ -334,6 +367,7 @@ pub(crate) async fn extract_paddle_full(
 
     // The parse is finished and verified; saving it for reuse and figures is
     // best effort and never costs the review its text.
+    session.checkpoint().await?;
     let staged_path = staging.keep();
     let published = match publish_parser_cache(&root, &fingerprint, &staged_path, &target).await {
         Ok(()) => activate_paddle_full_cache(&root, &fingerprint)

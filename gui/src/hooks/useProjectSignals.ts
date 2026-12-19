@@ -13,17 +13,21 @@ import {
   type SignalSource,
   type SignalState,
 } from "../lib/project-overview/types";
+import { revisionGroups } from "../lib/project-overview/revisions";
 import { reviewsForProject } from "../lib/project-overview/projectPaths";
 
 /** Independently refreshable sources; failed refreshes preserve the last known value. */
 export default function useProjectSignals({
   workspaceId,
+  name,
   root,
   sessionIds,
   enabled,
   stamp,
 }: {
   workspaceId: string;
+  /** Names the revision list shared by folder reviews. */
+  name?: string;
   root: string | null;
   sessionIds: string[];
   enabled: boolean;
@@ -37,6 +41,8 @@ export default function useProjectSignals({
   const loaded = useRef({ at: 0, request: -1, key: "" });
   const sessions = useRef(sessionIds);
   sessions.current = sessionIds;
+  const nameRef = useRef(name);
+  nameRef.current = name;
   const generations = useRef<Record<string, number>>({});
   const mounted = useRef(true);
   const currentKey = `${workspaceId}\n${root ?? ""}`;
@@ -183,16 +189,25 @@ export default function useProjectSignals({
       "reviews",
       "Linked review collections across this project",
       async () => {
+        // Reports and links load even when the collections cannot be read.
         const [allRuns, collections, reviewLinks] = await Promise.all([
           reviewHistoryClient.list(),
-          reviewCollectionClient.list(),
+          reviewCollectionClient.list().catch((error) => ({
+            projects: [],
+            warnings: [workbenchErrorMessage(error)],
+          })),
           listProjectReviewLinks(workspaceId),
         ]);
-        const runs = reviewsForProject(allRuns, root, reviewLinks),
-          ids = new Set(runs.map((run) => run.run_id));
-        const linked = collections.projects.filter((collection) =>
-          collection.run_ids.some((id) => ids.has(id)),
-        );
+        const runs = reviewsForProject(allRuns, root, reviewLinks);
+        const groups = await revisionGroups({
+          workspaceId,
+          projectName: nameRef.current,
+          runs,
+          history: new Set(allRuns.map((run) => run.run_id)),
+          links: reviewLinks,
+          collections: collections.projects,
+        });
+        const linked = groups.collections;
         const ledgers: NonNullable<ProjectSignals["ledgers"]> = [],
           failures: string[] = [];
         // Read every linked collection, with bounded concurrency rather than a silent cap.
@@ -218,15 +233,17 @@ export default function useProjectSignals({
           failed: failures.length,
           total: linked.length,
           warnings: collections.warnings ?? [],
+          untracked: groups.warnings,
           failures,
         };
       },
       ({ runs, ledgers, reviewLinks }) => ({ runs, ledgers, reviewLinks }),
       (value) => ({
-        complete: !value.failed && !value.warnings.length,
+        complete:
+          !value.failed && !value.warnings.length && !value.untracked.length,
         error:
-          value.failed || value.warnings.length
-            ? `${value.total - value.failed} of ${value.total} collections loaded. ${value.failures.join("; ")}${value.warnings.length ? " Collection listing has warnings." : ""}`
+          value.failed || value.warnings.length || value.untracked.length
+            ? `${value.total - value.failed} of ${value.total} collections loaded. ${value.failures.join("; ")}${value.warnings.length ? " Collection listing has warnings." : ""}${value.untracked.length ? ` New findings could not be added: ${value.untracked.join(" ")}` : ""}`
             : undefined,
       }),
     );

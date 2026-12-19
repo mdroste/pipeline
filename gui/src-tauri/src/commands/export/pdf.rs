@@ -13,6 +13,7 @@ const MAX_PROVENANCE: usize = 1024 * 1024;
 const MAX_PDF: u64 = 64 * 1024 * 1024;
 static EXPORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 mod native;
+mod navigation;
 mod pagination;
 pub use native::run_pdf_helper_if_requested;
 
@@ -41,7 +42,9 @@ fn progress(channel: &Channel<PdfProgress>, message: &str) {
     });
 }
 
-fn prepare(request: ReportPdfRequest) -> Result<(String, Vec<PathBuf>), String> {
+/// The rendered document, the files it may not replace, and the file name the
+/// save dialog suggests: "<reviewed file> review.pdf", as the other formats do.
+fn prepare(request: ReportPdfRequest) -> Result<(String, Vec<PathBuf>, String), String> {
     if request.markdown.len() > MAX_MARKDOWN
         || request
             .provenance_markdown
@@ -50,11 +53,14 @@ fn prepare(request: ReportPdfRequest) -> Result<(String, Vec<PathBuf>), String> 
     {
         return Err("This report is too large to export as PDF. Save Markdown instead.".into());
     }
+    let mut stem = formats::document_stem(request.input_path.as_deref().unwrap_or_default());
     let mut protected: Vec<PathBuf> = request.input_path.into_iter().map(PathBuf::from).collect();
     if let Some(run_id) = request.run_id {
         // The same set the other formats protect: for a folder Review the
         // input is the folder, so the reviewed file and named inputs count too.
-        protected.extend(formats::run_protected_inputs(&run_id)?);
+        let (run_protected, run_stem) = formats::run_export_inputs(&run_id)?;
+        protected.extend(run_protected);
+        stem = run_stem;
     }
     Ok((
         native::document(&build_pdf_report_html(
@@ -62,6 +68,7 @@ fn prepare(request: ReportPdfRequest) -> Result<(String, Vec<PathBuf>), String> 
             request.provenance_markdown.as_deref(),
         )?),
         protected,
+        format!("{stem} review.pdf"),
     ))
 }
 
@@ -133,13 +140,13 @@ pub(super) async fn save(
     let permit = EXPORT
         .try_lock()
         .map_err(|_| "A PDF export is already in progress.")?;
-    let (html, protected) = tokio::task::spawn_blocking(move || prepare(request))
+    let (html, protected, suggested) = tokio::task::spawn_blocking(move || prepare(request))
         .await
         .map_err(|error| format!("Could not prepare PDF export: {error}"))??;
     let chosen = tokio::task::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_file_name("Pipeline review.pdf")
+            .set_file_name(suggested)
             .add_filter("PDF document", &["pdf"])
             .blocking_save_file()
     })

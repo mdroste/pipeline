@@ -5,20 +5,32 @@ import {
 } from "../../lib/workspaceNavigation";
 import "./ProjectPage.css";
 
-/** A project view's scrolling page. The subnav names the view, so the page
- * opens with a line on what it is for instead of repeating the title. */
+/**
+ * A project view's scrolling page, with the one header every view uses. The
+ * tab in the project header names the view, so the page never repeats that
+ * name as a heading: it opens with an optional line on what the view is for
+ * on the left and at most one primary action on the right.
+ */
 export default function ProjectPage({
   view,
+  action,
   children,
 }: {
   view: WorkspaceDestination;
+  /** The view's single primary action, such as Start a review. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const hint = destinationHints[view];
   return (
     <div className="project-page">
       <div className="project-page-body">
-        {hint && <p className="project-page-hint">{hint}</p>}
+        {(hint || action) && (
+          <div className="project-page-head">
+            {hint && <p className="project-page-hint">{hint}</p>}
+            {action && <div className="project-page-action">{action}</div>}
+          </div>
+        )}
         {children}
       </div>
     </div>

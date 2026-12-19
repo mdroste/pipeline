@@ -2,8 +2,17 @@ import type { ReactNode } from "react";
 import "./page.css";
 
 /** The one page header, inside a `.ui-page` container: the page's name, one
- * line on what it is for, and at most one main action. The sidebar already
- * shows the product name, so a page header never repeats it. */
+ * line on what it is for, and at most one main action (put others in a "⋯"
+ * menu beside it). The sidebar already shows the product name, so a page
+ * header never repeats it.
+ *
+ * Titles come in two sizes. "standard" (24px) is for index and setup pages;
+ * "workspace" is the same size over a hairline, for a page that fills its
+ * height with panes; "compact" (20px) puts the title, description and action
+ * on one line for pages whose content needs the room, such as Dashboard with
+ * its scope Select as the action. A heading outside PageHeader uses
+ * .ui-workspace-title or .ui-workspace-title--compact; no page uses another
+ * size. */
 export default function PageHeader({
   title,
   id,

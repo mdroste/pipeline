@@ -4,7 +4,7 @@ use super::adapters::{
     launch_script, parse_adapter, shell_words, stata_mode, validate_adapter_argv,
     waits_for_stata_launcher, StataMode,
 };
-use super::outputs::stata_log_errors;
+use super::outputs::{failure_reasons, stata_log_errors};
 use super::{validate_execution_outputs, ExecutionProfile};
 use serde_json::json;
 
@@ -677,6 +677,96 @@ fn stata_output_validation_records_log_errors_for_direct_profiles() {
     std::fs::write(temp.path().join("main.log"), b"Donn\xe9es pr\xeates\n").unwrap();
     let (passed, valid) = validate_execution_outputs(&profile, "completed");
     assert!(valid, "{passed}");
+}
+
+#[test]
+fn failed_checks_explain_themselves_in_plain_words() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("main.log"),
+        ". use survey, clear\nfile survey.dta not found\nr(601);\n",
+    )
+    .unwrap();
+    let mut profile = ExecutionProfile {
+        is_build: false,
+        entrypoint: None,
+        id: "stata".into(),
+        workspace_id: "workspace".into(),
+        name: "Stata".into(),
+        adapter: "stata".into(),
+        argv: argv(&["stata-mp", "-b", "do", "main.do"]),
+        cwd: temp.path().to_string_lossy().into_owned(),
+        environment: json!({}),
+        inputs: vec![],
+        timeout_seconds: 30,
+        outputs: argv(&["main.log", "results/t1.tex"]),
+        tested_at: None,
+        test_status: None,
+        revision: 1,
+    };
+    let (checks, valid) = validate_execution_outputs(&profile, "completed");
+    assert!(!valid);
+    assert_eq!(
+        failure_reasons(&checks, true, &["old.csv".into()]),
+        [
+            "The command did not write results/t1.tex.",
+            "The Stata log main.log reports r(601): file survey.dta not found",
+            "The command finished without rewriting old.csv, so Pipeline can't confirm it matches the current inputs. Delete the old output and run this again.",
+            "A declared input changed while the command ran, so the results may not match the inputs. If the script writes to one of its inputs, list that file as an output instead.",
+        ]
+    );
+    // Without a log there is nothing to scan, and the reason says how to fix it.
+    profile.outputs = vec![];
+    let (checks, _) = validate_execution_outputs(&profile, "completed");
+    assert!(failure_reasons(&checks, false, &[])[0].contains("No Stata log is listed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fifo_or_link_at_a_declared_log_is_unreadable_and_never_blocks() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let fifo = std::ffi::CString::new(root.join("main.log").to_string_lossy().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    std::fs::write(root.join("real.log"), "r(601);\n").unwrap();
+    symlink(root.join("real.log"), root.join("linked.log")).unwrap();
+    symlink(root.join("main.log"), root.join("fifo-link.log")).unwrap();
+    let profile = ExecutionProfile {
+        is_build: false,
+        entrypoint: None,
+        id: "stata".into(),
+        workspace_id: "workspace".into(),
+        name: "Stata".into(),
+        adapter: "stata".into(),
+        argv: argv(&["stata-mp", "-b", "do", "main.do"]),
+        cwd: root.to_string_lossy().into_owned(),
+        environment: json!({}),
+        inputs: vec![],
+        timeout_seconds: 30,
+        outputs: argv(&["main.log", "linked.log", "fifo-link.log"]),
+        tested_at: None,
+        test_status: None,
+        revision: 1,
+    };
+    // On a thread, so a blocking open fails the test rather than hanging it.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(validate_execution_outputs(&profile, "completed"));
+    });
+    let (checks, valid) = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("checking the outputs blocked on a FIFO");
+    assert!(!valid);
+    let logs = checks["checks"].as_array().unwrap().last().unwrap()["logs"].clone();
+    assert_eq!(logs.as_array().unwrap().len(), 3, "{checks}");
+    assert!(
+        logs.as_array()
+            .unwrap()
+            .iter()
+            .all(|log| log["readable"] == false),
+        "{checks}"
+    );
 }
 
 #[cfg(unix)]

@@ -1,4 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
+import Tooltip from "../../ui/Tooltip";
+import Tag from "../../ui/Tag";
 import type { WorkflowLintWarning } from "../../lib/pipelineHelpers";
 import type { KeyboardEvent, ReactNode } from "react";
 import type {
@@ -24,6 +26,7 @@ const providerNames = (agents: string[]) =>
     .map((agent) => PROVIDER_LABELS[agent as Provider] ?? agent)
     .join(" + ");
 import Button from "../../ui/Button";
+import Switch from "../../ui/Switch";
 import PromptEditor from "../PromptEditor";
 import AdvancedStepOptions from "./AdvancedStepOptions";
 import AnalyzerStepPanel from "./AnalyzerStepPanel";
@@ -35,6 +38,7 @@ import {
   MemoizedCalibrateSection as CalibrateSection,
   MemoizedVariablesEditor as VariablesEditor,
 } from "./ProfileSettingsEditors";
+import Checkbox from "../../ui/Checkbox";
 
 export const MergeEditorPanel = memo(function MergeEditorPanel({
   merge,
@@ -47,31 +51,13 @@ export const MergeEditorPanel = memo(function MergeEditorPanel({
 }) {
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="p-4 border-b border-gray-200 dark:border-gray-700 space-y-3">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            role="switch"
-            aria-label="Cross-agent merge"
-            aria-checked={merge.enabled}
-            onClick={() => onChange({ enabled: !merge.enabled })}
-            className={`w-8 h-5 rounded-full relative transition-colors shrink-0 ${
-              merge.enabled
-                ? "bg-inverse dark:bg-neutral-200"
-                : "bg-gray-300 dark:bg-gray-600"
-            }`}
-          >
-            <div
-              className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform dark:bg-neutral-900 ${
-                merge.enabled ? "translate-x-3.5" : "translate-x-0.5"
-              }`}
-            />
-          </button>
-          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            Cross-agent merge {merge.enabled ? "enabled" : "disabled"}
-          </span>
-        </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+      <div className="p-4 border-b border-line space-y-3">
+        <Switch
+          label="Cross-agent merge"
+          checked={merge.enabled}
+          onChange={(enabled) => onChange({ enabled })}
+        />
+        <p className="text-xs text-ink-muted leading-relaxed">
           When several models run the same step, combine their responses into
           one report.
         </p>
@@ -118,56 +104,41 @@ export function PipelineSettingsEditorPanel({
     <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
       <div className="p-4 space-y-5">
         <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-1">
+          <h3 className="text-sm font-semibold text-ink mb-1">
             Review settings
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-ink-muted">
             Settings that apply to all steps in this review.
           </p>
         </div>
 
         <div className="flex items-start gap-3">
-          <button
-            type="button"
-            role="switch"
-            aria-label="Reuse shared input context"
-            aria-checked={config.context_cache?.enabled ?? false}
-            onClick={() =>
-              onContextCacheChange(!(config.context_cache?.enabled ?? false))
-            }
-            className={`w-8 h-5 rounded-full relative transition-colors shrink-0 mt-0.5 ${
-              config.context_cache?.enabled
-                ? "bg-inverse dark:bg-neutral-200"
-                : "bg-gray-300 dark:bg-gray-600"
-            }`}
-          >
-            <div
-              className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform dark:bg-neutral-900 ${
-                config.context_cache?.enabled
-                  ? "translate-x-3.5"
-                  : "translate-x-0.5"
-              }`}
-            />
-          </button>
+          <Switch
+            label="Reuse shared input context"
+            hideLabel
+            checked={config.context_cache?.enabled ?? false}
+            onChange={onContextCacheChange}
+            className="mt-0.5 shrink-0"
+          />
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+              <span aria-hidden="true" className="text-sm font-medium text-ink">
                 Reuse shared input context
               </span>
-              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-ui-meta font-medium text-blue-600 dark:bg-blue-950/50 dark:text-blue-300">
+              <Tag>
                 {ADAPTIVE_REVIEW_PROFILE_IDS.includes(activeProfile)
                   ? "Built-in default"
                   : "Optional"}
-              </span>
+              </Tag>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-              Prepare the document text and document bundle preparation once for
-              all review steps. Supported providers reuse this material to
-              reduce repeated processing. Paper Review and Slide Review enable
-              this by default; other providers process each call normally.
+            <p className="text-xs text-ink-muted mt-0.5">
+              Prepare the document text and the review plan once for all review
+              steps. Supported providers reuse this material to reduce repeated
+              processing. Paper Review and Slide Review enable this by default;
+              other providers process each call normally.
             </p>
             {config.context_cache?.enabled && (
-              <p className="text-ui-meta text-success mt-1">
+              <p className="text-ui-meta text-ink-muted mt-1">
                 Enabled for this review. Cache reads and writes will appear in
                 token usage.
               </p>
@@ -179,33 +150,38 @@ export function PipelineSettingsEditorPanel({
           variables={config.variables ?? []}
           onChange={onVariablesChange}
         />
-        <CalibrateSection onAppend={onCalibrationAppend} />
+        <CalibrateSection
+          onAppend={onCalibrationAppend}
+          profileId={activeProfile}
+        />
 
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+            <label className="text-sm font-medium text-ink">
               Parallel step context template
             </label>
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onResetParallelTemplate("generic")}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-                title="Include the document bundle preparation, step instructions, and file path."
-              >
-                Reset to generic
-              </button>
-              <button
-                type="button"
-                onClick={() => onResetParallelTemplate("paper")}
-                className="text-ui-label text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100 transition-colors"
-                title="Give reviewers the paper type, guidance on figures, and instructions for identifying problems."
-              >
-                Reset to paper review
-              </button>
+              <Tooltip label="Include the document bundle preparation, step instructions, and file path.">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => onResetParallelTemplate("generic")}
+                >
+                  Reset to generic
+                </Button>
+              </Tooltip>
+              <Tooltip label="Give reviewers the paper type, guidance on figures, and instructions for identifying problems.">
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  onClick={() => onResetParallelTemplate("paper")}
+                >
+                  Reset to paper review
+                </Button>
+              </Tooltip>
             </div>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+          <p className="text-xs text-ink-muted mb-2">
             Wraps each parallel step's prompt. Controls what context the LLM
             receives.
           </p>
@@ -461,10 +437,10 @@ export const StepEditorPanel = memo(function StepEditorPanel({
         className="flex-1 min-h-0 overflow-y-auto p-5"
       >
         <div className="mb-4">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+          <h3 className="text-sm font-semibold text-ink">
             Inputs &amp; dependencies
           </h3>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-xs text-ink-muted">
             Choose exactly what this step can read. Selecting an earlier report
             also makes this step wait for it.
           </p>
@@ -491,91 +467,64 @@ export const StepEditorPanel = memo(function StepEditorPanel({
         className="flex-1 min-h-0 overflow-y-auto p-5"
       >
         <div className="mb-5">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            When it runs
-          </h3>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-ink">When it runs</h3>
+          <p className="mt-1 text-xs text-ink-muted">
             Set timing, conditions, saved results, and steps to repeat for each
             file. Define result formats in Schemas.
           </p>
         </div>
         <div className="mb-5">
-          <label className="block text-ui-label font-medium text-gray-600 dark:text-gray-300 mb-1.5">
+          <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
             When it runs
           </label>
           <div className="flex gap-2">
             {(["parallel", "sequential"] as const).map((phase) => (
-              <button
+              <Button
                 key={phase}
-                type="button"
+                size="sm"
                 aria-pressed={step.phase === phase}
                 onClick={() => onPhaseChange(step.id, phase)}
-                className={`px-3 py-1.5 text-ui-label rounded-full border transition-colors ${
+                className={`rounded-full transition-colors ${
                   step.phase === phase
-                    ? "border-inverse bg-inverse text-on-inverse"
+                    ? "border-selection-indicator bg-selection-soft text-ink"
                     : "border-line bg-surface text-ink-muted hover:border-line-strong"
                 }`}
               >
                 {phase === "parallel"
                   ? "Independently (parallel)"
                   : "After dependencies (sequential)"}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
         <div className="mb-5 space-y-2">
           <div>
-            <h4 className="text-xs font-medium text-gray-600 dark:text-gray-300">
+            <h4 className="text-xs font-medium text-ink-muted">
               Published results
             </h4>
-            <p className="mt-1 text-ui-meta text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-ui-meta text-ink-muted">
               Tell Pipeline which step is the report people read and which
               structured findings Projects tracks.
             </p>
           </div>
-          <label className="flex items-start gap-2 text-ui-label text-gray-700 dark:text-gray-300">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              disabled={!step.enabled || step.phase !== "sequential"}
-              checked={config.outputs?.primary_step === step.id}
-              onChange={(event) =>
-                onOutputRoleChange(
-                  step.id,
-                  "primary_step",
-                  event.target.checked,
-                )
-              }
-            />
-            <span>
-              Use as the primary report
-              <span className="block text-ui-meta text-gray-500 dark:text-gray-400">
-                Use this step’s output as the final report.
-              </span>
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-ui-label text-gray-700 dark:text-gray-300">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              disabled={!step.enabled || step.phase !== "sequential"}
-              checked={config.outputs?.findings_step === step.id}
-              onChange={(event) =>
-                onOutputRoleChange(
-                  step.id,
-                  "findings_step",
-                  event.target.checked,
-                )
-              }
-            />
-            <span>
-              Track findings in the project ledger
-              <span className="block text-ui-meta text-gray-500 dark:text-gray-400">
-                Track this step’s findings across reviews of the document.
-                Pipeline adds the required findings format in Schemas.
-              </span>
-            </span>
-          </label>
+          <Checkbox
+            label="Use as the primary report"
+            description="Use this step’s output as the final report."
+            disabled={!step.enabled || step.phase !== "sequential"}
+            checked={config.outputs?.primary_step === step.id}
+            onChange={(checked) =>
+              onOutputRoleChange(step.id, "primary_step", checked)
+            }
+          />
+          <Checkbox
+            label="Use these findings for project revisions"
+            description="Track this step’s findings across reviews of the document. Pipeline adds the required findings format in Schemas."
+            disabled={!step.enabled || step.phase !== "sequential"}
+            checked={config.outputs?.findings_step === step.id}
+            onChange={(checked) =>
+              onOutputRoleChange(step.id, "findings_step", checked)
+            }
+          />
           {step.phase !== "sequential" && (
             <p className="text-ui-meta text-warning">
               Choose a sequential step for the final report or tracked findings.
@@ -604,40 +553,32 @@ export const StepEditorPanel = memo(function StepEditorPanel({
         className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5"
       >
         <div>
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
-            Model &amp; agents
-          </h3>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <h3 className="text-sm font-semibold text-ink">Model &amp; agents</h3>
+          <p className="mt-1 text-xs text-ink-muted">
             Choose providers and tools, or inherit the review-wide defaults.
           </p>
         </div>
         <div>
-          <label className="block text-ui-label font-medium text-gray-500 mb-1.5">
+          <label className="block text-ui-label font-medium text-ink-muted mb-1.5">
             Tools
           </label>
           {["WebSearch"].map((tool) => {
             const active = step.tools?.includes(tool) ?? false;
             return (
-              <label
+              <Checkbox
                 key={tool}
-                className="flex items-center gap-1.5 text-ui-label text-gray-700 dark:text-gray-300 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={() =>
-                    onUpdate(step.id, {
-                      tools: active
-                        ? (step.tools ?? []).filter(
-                            (candidate) => candidate !== tool,
-                          )
-                        : [...(step.tools ?? []), tool],
-                    })
-                  }
-                  className="rounded"
-                />
-                Web search
-              </label>
+                label="Web search"
+                checked={active}
+                onChange={() =>
+                  onUpdate(step.id, {
+                    tools: active
+                      ? (step.tools ?? []).filter(
+                          (candidate) => candidate !== tool,
+                        )
+                      : [...(step.tools ?? []), tool],
+                  })
+                }
+              />
             );
           })}
         </div>

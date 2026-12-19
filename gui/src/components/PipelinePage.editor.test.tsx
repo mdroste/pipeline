@@ -43,7 +43,7 @@ describe("PipelinePage editor", () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
-    await screen.findByRole("combobox", { name: "Active review design" });
+    await screen.findByRole("combobox", { name: "Review design" });
 
     expect(
       screen.getByRole("region", { name: "Review overview" }),
@@ -51,7 +51,9 @@ describe("PipelinePage editor", () => {
     expect(
       screen.queryByRole("navigation", { name: "Review outline" }),
     ).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Design" }));
+    await user.click(
+      screen.getByRole("button", { name: "More design actions" }),
+    );
     expect(screen.getByRole("menu", { name: "Design actions" })).toBeVisible();
     expect(
       screen.getByRole("menuitem", { name: "Export selected step" }),
@@ -62,14 +64,18 @@ describe("PipelinePage editor", () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "Design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
     await user.click(
       screen.getByRole("menuitem", { name: "New review design…" }),
     );
     expect(screen.getByRole("dialog")).toHaveTextContent("New review design");
     expect(screen.getByRole("dialog")).not.toHaveTextContent(/profile/i);
     await user.keyboard("{Escape}");
-    await user.click(await screen.findByRole("button", { name: "Design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "Rename review design",
@@ -223,7 +229,7 @@ describe("PipelinePage editor", () => {
     );
     await user.click(
       screen.getByRole("checkbox", {
-        name: /Track findings in the project ledger/,
+        name: /Use these findings for project revisions/,
       }),
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -454,7 +460,7 @@ describe("PipelinePage editor", () => {
     await screen.findAllByText("Technical");
 
     await user.click(screen.getByRole("button", { name: "Technical" }));
-    const enabled = screen.getByRole("switch", { name: "Enable Technical" });
+    const enabled = screen.getByRole("switch", { name: "Enabled" });
     await user.click(enabled);
     expect(confirmDialog.mock.calls[0][0]).toBe(
       "Disabling this step removes dependencies or artifact access from 1 downstream step. Continue?",
@@ -592,7 +598,9 @@ describe("PipelinePage editor", () => {
     expect(label).toHaveValue("Technical!");
 
     // A dialog over the editor keeps the workflow unchanged.
-    await user.click(await screen.findByRole("button", { name: "Design" }));
+    await user.click(
+      await screen.findByRole("button", { name: "More design actions" }),
+    );
     await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.keyDown(dialog, { key: "z", metaKey: true });

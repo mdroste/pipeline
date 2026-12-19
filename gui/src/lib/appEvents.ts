@@ -4,6 +4,8 @@
 
 import type { FileLocation } from "./fileLinks";
 import type { OpenResearchObject } from "./deskClient";
+import type { Workspace } from "./workbench/sessionTypes";
+import type { ProjectIssueLedger } from "./reviewCollectionTypes";
 
 /** A file dragged out of a project's file list. `x` and `y` are client pixels. */
 export interface ProjectFileDrag {
@@ -17,8 +19,10 @@ export interface ProjectFileDrag {
 export interface AppEventMap {
   "open-search": { kind?: string };
   "agent-locks-changed": { workspaceId: string; paths: string[] };
-  "projects-changed": Record<string, never>;
+  "projects-changed": { updated?: Workspace };
   "project-notes-changed": { workspaceId: string };
+  /** A Revision list decision or note was saved; every open copy applies it. */
+  "revision-list-changed": { ledger: ProjectIssueLedger };
   "project-pins-changed": Record<string, never>;
   /** Reveal a project destination tab inside an open workspace. */
   "workspace-destination": { workspaceId: string; tab: string };

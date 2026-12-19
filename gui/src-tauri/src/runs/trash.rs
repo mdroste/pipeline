@@ -57,14 +57,30 @@ fn forget_trashed_at(trash: &Path, run_id: &str) {
     let _ = fs::remove_file(trash.join(trashed_at_name(run_id)));
 }
 
-pub(super) fn trash_runs_dir() -> Result<PathBuf, String> {
+fn trash_runs_path() -> Result<PathBuf, String> {
     let runs = runs_dir()?;
     let pipeline = runs
         .parent()
         .ok_or_else(|| "Cannot resolve Pipeline storage directory".to_string())?;
-    let trash = pipeline.join("trash").join("runs");
+    Ok(pipeline.join("trash").join("runs"))
+}
+
+pub(super) fn trash_runs_dir() -> Result<PathBuf, String> {
+    let trash = trash_runs_path()?;
     fs::create_dir_all(&trash).map_err(|error| format!("Cannot create run Trash: {error}"))?;
     Ok(trash)
+}
+
+/// Whether `run_id` is in Trash, where it can still be restored. A run that
+/// Trash deleted permanently, or one that cannot be found, is not. This only
+/// reads: it never creates the Trash folder or dates the run.
+pub fn is_in_trash(run_id: &str) -> bool {
+    trash_runs_path().is_ok_and(|trash| is_in_trash_at(&trash, run_id))
+}
+
+pub(super) fn is_in_trash_at(trash: &Path, run_id: &str) -> bool {
+    validate_run_id(run_id).is_ok()
+        && fs::symlink_metadata(trash.join(run_id)).is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// Move a completed run into recoverable Trash. The move is atomic because

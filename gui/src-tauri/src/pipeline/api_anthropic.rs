@@ -7,7 +7,7 @@ use std::time::Instant;
 
 /// Map a resolved model shorthand to a full Anthropic model ID. An empty
 /// override uses the provider's automatic model.
-fn resolve_model(_settings: &Settings, override_model: Option<&str>) -> String {
+pub(crate) fn resolve_model(_settings: &Settings, override_model: Option<&str>) -> String {
     let raw = override_model
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("");
@@ -156,15 +156,6 @@ fn has_hosted_search(request: &AnthropicRequest) -> bool {
             .and_then(serde_json::Value::as_str)
             .is_some_and(|kind| kind.starts_with("web_search_"))
     })
-}
-
-fn remove_hosted_search(request: &mut AnthropicRequest) {
-    request.tools.retain(|tool| {
-        !tool
-            .get("type")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|kind| kind.starts_with("web_search_"))
-    });
 }
 
 /// Ceiling accepted by every current Claude model, used when a model rejects
@@ -387,28 +378,10 @@ pub async fn call_anthropic_api(
     )
     .await;
     let (text, mut usage) = match result {
+        // The step asked for search; a review must never read as searched
+        // when it was not.
         Err(error) if hosted_search_enabled && hosted_search_capability_error(&error) => {
-            if !clock.has_time_for_request() {
-                return Err(error);
-            }
-            log(
-                app,
-                format!(
-                    "WARNING: {label}: Anthropic rejected hosted web search for this model or organization; retrying once without hosted search"
-                ),
-            );
-            remove_hosted_search(&mut fallback_request);
-            anthropic_tool_loop(
-                app,
-                client,
-                crate::connections::ApiProvider::Anthropic.key(settings)?,
-                fallback_request,
-                clock,
-                label,
-                false,
-                &access,
-            )
-            .await?
+            return Err(web_search_refused("Anthropic", &error));
         }
         Err(error)
             if has_structured_format(fallback_request.output_config.as_ref())
@@ -640,7 +613,7 @@ mod tests {
     }
 
     #[test]
-    fn hosted_search_fallback_is_narrow_and_removes_only_server_tool() {
+    fn hosted_search_refusal_is_narrow_and_stops_the_step() {
         assert!(hosted_search_capability_error(
             "Anthropic API error (HTTP 400): web_search_20250305 is not enabled for this organization"
         ));
@@ -654,7 +627,7 @@ mod tests {
             "Anthropic API error (HTTP 403): permission denied for web_search"
         ));
 
-        let mut request = AnthropicRequest {
+        let request = AnthropicRequest {
             thinking: None,
             model: "model".to_string(),
             max_tokens: 10,
@@ -664,8 +637,16 @@ mod tests {
             output_config: None,
         };
         assert!(has_hosted_search(&request));
-        remove_hosted_search(&mut request);
-        assert!(!has_hosted_search(&request));
-        assert!(request.tools.iter().any(|tool| tool["name"] == "Read"));
+        // A refused search never becomes a plain, unsearched success.
+        let error = web_search_refused(
+            "Anthropic",
+            "Anthropic API error (HTTP 400): web_search_20250305 is not enabled for this organization",
+        );
+        assert!(error.contains("turn off Web search"), "{error}");
+        assert!(
+            error.contains("not enabled for this organization"),
+            "{error}"
+        );
+        assert!(crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries());
     }
 }

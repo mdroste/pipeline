@@ -28,6 +28,8 @@ function plan(
       documentTokens: 2000,
       inputTokensLow: 100,
       inputTokensHigh: 200,
+      cachedInputTokensLow: 0,
+      cachedInputTokensHigh: 0,
       outputTokensLow: 100,
       outputTokensHigh: 200,
       unpricedCalls: 0,
@@ -51,8 +53,20 @@ it("shows the same total and file-specific warning in either document order", ()
     [second, first],
   ]) {
     view.rerender(<BatchUsage documents={documents} />);
-    expect(screen.getByText(/5–7 model calls across 2/)).toBeVisible();
-    expect(screen.getByText(/\$2\.50–\$5\.00/)).toBeVisible();
+    expect(
+      screen.getByText(
+        "About 5–7 model calls across 2 documents · $2.50–$5.00 at API list price",
+      ),
+    ).toBeVisible();
+    const table = screen.getByRole("table");
+    expect(
+      within(table).getByRole("row", { name: /Model calls 1–5 5–7/ }),
+    ).toBeVisible();
+    expect(
+      within(table).getByRole("row", {
+        name: /API list price \$0\.500–\$4\.00 \$2\.50–\$5\.00/,
+      }),
+    ).toBeVisible();
     expect(
       within(
         screen.getByRole("status", { name: "Warnings for long.pdf" }),
@@ -60,7 +74,7 @@ it("shows the same total and file-specific warning in either document order", ()
     ).toBeVisible();
     expect(screen.getByText("Appendix exceeds the input limit.")).toBeVisible();
     expect(
-      screen.getByText(/Limits per review · 20 model calls/),
+      screen.getByText("Limits for each review: 20 model calls."),
     ).toBeVisible();
   }
 });
@@ -73,6 +87,28 @@ it("identifies the failing document during batch preparation", async () => {
   await expect(
     prepareBatchDocuments(["good.pdf", "broken.pdf"], prepare),
   ).rejects.toThrow(/broken.pdf/);
+});
+it("names a missing backup and the input kind in words", () => {
+  render(
+    <BatchUsage
+      documents={[
+        {
+          path: "a.zip",
+          plan: {
+            ...plan(1, 1),
+            inputInterpretation: "latex_project",
+            backupUnavailable: "codex",
+          },
+        },
+      ]}
+    />,
+  );
+  const section = screen
+    .getByText("a.zip", { selector: "p" })
+    .closest("section")!;
+  expect(section).toHaveTextContent("LaTeX project");
+  expect(section).not.toHaveTextContent("latex_project");
+  expect(section).toHaveTextContent("Your backup, ChatGPT, isn't connected.");
 });
 it("identifies different recipients and missing estimates by document", () => {
   render(

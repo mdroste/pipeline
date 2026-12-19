@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VariablePrompt from "./VariablePrompt";
 
@@ -85,7 +85,8 @@ describe("VariablePrompt accessibility", () => {
     await user.click(screen.getByRole("button", { name: "Browse…" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open the file picker for “Rubric”: dialog permission denied",
+      // The named-input picker belongs to review-setup/ReviewInputs.
+      /Could(?: not|n't) open the file picker for “Rubric”: dialog permission denied/,
     );
   });
 
@@ -102,7 +103,7 @@ describe("VariablePrompt accessibility", () => {
     await user.click(screen.getByRole("button", { name: "Browse…" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not open the file picker for “Source data”: dialog unavailable",
+      "Couldn't open the file picker for “Source data”: dialog unavailable",
     );
   });
 });
@@ -122,9 +123,9 @@ describe("VariablePrompt layout", () => {
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "Report options" });
-    expect(dialog).toHaveClass("max-h-[90vh]", "flex", "flex-col");
-    const form = screen.getByLabelText("Value 0").closest(".overflow-y-auto");
-    expect(form).toHaveClass("min-h-0", "flex-1");
+    expect(dialog).toHaveClass("ui-dialog");
+    const form = screen.getByLabelText("Value 0").closest(".ui-dialog-body");
+    expect(dialog).toContainElement(form as HTMLElement);
     const buttons = screen.getByRole("button", { name: "Continue" });
     expect(form).not.toContainElement(buttons);
     expect(form).not.toContainElement(
@@ -160,14 +161,15 @@ describe("VariablePrompt values", () => {
       />,
     );
     const approach = screen.getByRole("combobox", { name: /Approach/ });
-    expect(approach).toHaveValue("");
-    expect(approach).toHaveDisplayValue("Choose…");
+    expect(approach).toHaveTextContent("Choose…");
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
 
-    await user.selectOptions(approach, "theory");
+    await user.click(approach);
     expect(
-      within(approach).queryByRole("option", { name: "Choose…" }),
+      screen.queryByRole("option", { name: "Choose…" }),
     ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: "theory" }));
+    expect(approach).toHaveTextContent("theory");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(onSubmit).toHaveBeenCalledWith(
       { approach: "theory", venue: "" },

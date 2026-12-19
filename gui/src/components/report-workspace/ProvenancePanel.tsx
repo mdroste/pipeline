@@ -1,19 +1,185 @@
+/** The Details tab: headline numbers, how the run was set up, the automatic
+ * checks, time and usage by step, and what became of each reviewer comment.
+ * The report header above already names the document and its status. */
 import AuthorNoteSummary from "../AuthorNoteSummary";
+import IconButton from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { copyText } from "../../lib/clipboard";
+import { fmtTokens } from "../../lib/consolePresentation";
 import {
   formatRunDate,
   formatRunDuration,
-  formatTokens,
-  namedModelSummary,
   type RunProvenance,
 } from "../../lib/runProvenance";
-import { reportStatusDisplay } from "../../lib/reportPresentation";
-import ReviewerDecisions from "./ReviewerDecisions";
+import {
+  reportStatusDisplay,
+  reportStatusSentence,
+} from "../../lib/reportPresentation";
+import { runModels } from "../../lib/stepUsageTable";
 import type { PipelineReport, ReportQuality } from "../../lib/reviewTypes";
+import { DetailHeading, FactRow, Stat } from "./DetailParts";
+import ReportChecks from "./ReportChecks";
+import ReviewerDecisions from "./ReviewerDecisions";
+import StepUsageTable from "./StepUsageTable";
 
-const METADATA_LABEL =
-  "text-ui-meta font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400";
-const METADATA_VALUE =
-  "mt-1 break-words text-sm text-gray-800 dark:text-gray-200";
+function Copyable({
+  value,
+  label,
+  what,
+}: {
+  value: string;
+  label: string;
+  what: string;
+}) {
+  return (
+    <span className="-my-1 flex min-w-0 items-center gap-1">
+      <span
+        className="min-w-0 truncate font-mono text-ui-meta text-ink-muted"
+        title={value}
+      >
+        {value}
+      </span>
+      <IconButton
+        size="sm"
+        label={label}
+        onClick={() => void copyText(value, what)}
+      >
+        <Icon name="copy" className="h-3.5 w-3.5" />
+      </IconButton>
+    </span>
+  );
+}
+
+function SummaryStats({
+  report,
+  provenance,
+  quality,
+}: {
+  report?: PipelineReport;
+  provenance: RunProvenance;
+  quality?: ReportQuality;
+}) {
+  const ledger = quality && quality.schema_version > 0 ? quality : undefined;
+  const completed = ledger?.completed_steps?.length ?? 0;
+  // A step skipped by its condition was not meant to run, so it is counted
+  // apart rather than as a step that did not complete.
+  const skipped = ledger?.skipped_steps?.length ?? 0;
+  const steps = completed + (ledger?.failed_steps?.length ?? 0);
+  const checked = ledger
+    ? ledger.verified_evidence +
+      ledger.partially_verified_evidence +
+      ledger.unverified_evidence
+    : 0;
+  const comments = report?.products?.findings?.paper_review?.comments?.length;
+  const { input_tokens: input, output_tokens: output } = provenance.totals;
+  return (
+    <div className="flex flex-wrap gap-x-10 gap-y-3 border-b border-line pb-5">
+      {!!provenance.duration_secs && (
+        <Stat
+          value={formatRunDuration(provenance.duration_secs)}
+          label="total time"
+        />
+      )}
+      {steps > 0 ? (
+        <Stat
+          value={`${completed} of ${steps}`}
+          label={`steps completed${skipped ? ` · ${skipped} skipped` : ""}`}
+        />
+      ) : (
+        skipped > 0 && (
+          <Stat
+            value={skipped}
+            label={skipped === 1 ? "step skipped" : "steps skipped"}
+          />
+        )
+      )}
+      {!!comments && (
+        <Stat value={comments} label="reviewer comments before combining" />
+      )}
+      {ledger && checked > 0 && (
+        <Stat
+          value={`${ledger.verified_evidence} of ${checked}`}
+          label="checked quotations verified"
+        />
+      )}
+      {input + output > 0 && (
+        <Stat
+          value={`${fmtTokens(input)} → ${fmtTokens(output)}`}
+          label="input → output tokens"
+        />
+      )}
+    </div>
+  );
+}
+
+function RunFacts({
+  provenance,
+  quality,
+}: {
+  provenance: RunProvenance;
+  quality?: ReportQuality;
+}) {
+  const { lines, usesProviderDefault } = runModels(provenance);
+  return (
+    <section aria-labelledby="report-run-heading" className="min-w-0">
+      <DetailHeading id="report-run-heading">Run</DetailHeading>
+      <dl>
+        <FactRow label="Review">{provenance.workflow}</FactRow>
+        {provenance.authors.length > 0 && (
+          <FactRow label="Authors">{provenance.authors.join(", ")}</FactRow>
+        )}
+        <FactRow label="Started">{formatRunDate(provenance.started)}</FactRow>
+        <FactRow label={lines.length > 1 ? "Models" : "Model"}>
+          {lines.length ? (
+            lines.map((line) => (
+              <div key={`${line.model}\u0000${line.provider}`}>
+                {line.model}{" "}
+                <span className="text-ink-muted">· {line.provider}</span>
+              </div>
+            ))
+          ) : (
+            <>
+              {provenance.model_summary}
+              <span className="text-ink-muted">
+                {" "}
+                · {provenance.provider_summary}
+              </span>
+            </>
+          )}
+          {usesProviderDefault && (
+            <div className="mt-0.5 text-ui-meta text-ink-muted">
+              Some steps ran on a model the CLI chose and did not report.
+            </div>
+          )}
+        </FactRow>
+        <FactRow label="Report ID">
+          {provenance.run_id ? (
+            <Copyable
+              value={provenance.run_id}
+              label="Copy report ID"
+              what="report ID"
+            />
+          ) : (
+            "Unsaved"
+          )}
+        </FactRow>
+        {quality && quality.schema_version > 0 && (
+          <FactRow label="Reproducibility">
+            {quality.reproducibility_hash ? (
+              <Copyable
+                value={quality.reproducibility_hash}
+                label="Copy reproducibility hash"
+                what="reproducibility hash"
+              />
+            ) : (
+              "Unavailable"
+            )}
+          </FactRow>
+        )}
+      </dl>
+    </section>
+  );
+}
 
 export default function ProvenancePanel({
   report,
@@ -29,271 +195,55 @@ export default function ProvenancePanel({
   /** The status the report header shows, after checking the report text. */
   status: string;
 }) {
-  const { models, usesProviderDefault } = namedModelSummary(provenance);
-  const fields = [
-    ["Review", provenance.workflow],
-    ["Started", formatRunDate(provenance.started)],
-    ["Duration", formatRunDuration(provenance.duration_secs)],
-    ["Provider", provenance.provider_summary],
-  ];
-  const showCacheWrite = provenance.totals.cache_write_input_tokens > 0;
+  // The header shows a clean completion; anything else is repeated here.
   const display = reportStatusDisplay(status, quality);
+  const statusLine =
+    display.tone === "good"
+      ? ""
+      : [
+          reportStatusSentence(status, display),
+          ...display.notes.map((note) => `${note}.`),
+        ].join(" ");
   const manualChecks = report?.products?.validation_dispositions?.filter(
     (decision) => decision.disposition === "deferred_manual_review",
   );
+  const ledger = quality && quality.schema_version > 0 ? quality : undefined;
 
   return (
     <div className="h-full overflow-y-auto">
       <section
         aria-label="Report details"
-        className="mx-auto max-w-5xl px-8 py-10"
+        className="mx-auto max-w-6xl px-[var(--ui-page-gutter)] py-6"
       >
-        <div className="flex items-start justify-between gap-6">
-          <div>
-            <p className="text-ui-meta font-semibold uppercase tracking-[0.14em] text-gray-500 dark:text-gray-400">
-              {display.heading}
-            </p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-[-0.025em] text-gray-950 dark:text-gray-50">
-              Report details
-            </h2>
-          </div>
-          <span
-            className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-              display.tone === "good"
-                ? "bg-success-soft text-success"
+        {statusLine && (
+          <p
+            className={`mb-5 rounded-ui-sm px-3 py-2 text-ui-label ${
+              display.tone === "bad"
+                ? "bg-danger-soft text-danger"
                 : "bg-warning-soft text-warning"
             }`}
           >
-            {display.label}
-          </span>
-        </div>
-
-        <div className="mt-8 rounded-xl border border-gray-200 dark:border-gray-800">
-          <div className="border-b border-gray-200 px-5 py-4 dark:border-gray-800">
-            <p className="break-words text-base font-semibold text-gray-950 dark:text-gray-50">
-              {provenance.subject}
-            </p>
-            {provenance.authors.length > 0 && (
-              <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                {provenance.authors.join(", ")}
-              </p>
-            )}
-          </div>
-          <dl className="grid gap-x-8 gap-y-4 px-5 py-4 sm:grid-cols-3">
-            {fields.map(([label, value]) => (
-              <div key={label} className="min-w-0">
-                <dt className={METADATA_LABEL}>{label}</dt>
-                <dd className={METADATA_VALUE}>{value}</dd>
-              </div>
-            ))}
-            <div className="min-w-0 sm:col-span-2">
-              <dt className={METADATA_LABEL}>Model</dt>
-              <dd className={METADATA_VALUE}>{models}</dd>
-              {usesProviderDefault && (
-                <dd className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  Some steps ran on a model the CLI chose and did not report.
-                </dd>
-              )}
-            </div>
-          </dl>
-          <p className="break-all border-t border-gray-200 px-5 py-2.5 font-mono text-ui-meta text-gray-500 dark:border-gray-800 dark:text-gray-400">
-            Report ID: {provenance.run_id || "Unsaved"}
+            {statusLine}
           </p>
-        </div>
-
-        {!!manualChecks?.length && (
-          <section
-            aria-labelledby="manual-review-heading"
-            className="mt-6 rounded-xl border border-warning bg-warning-soft px-5 py-4"
-          >
-            <h3
-              id="manual-review-heading"
-              className="text-sm font-semibold text-warning"
-            >
-              Manual review ({manualChecks.length})
-            </h3>
-            <ul className="mt-2 list-disc space-y-2 pl-5 text-sm text-ink">
-              {manualChecks.map((decision) => (
-                <li className="break-words" key={decision.finding_id}>
-                  {decision.reason}
-                </li>
-              ))}
-            </ul>
-          </section>
         )}
-
+        <SummaryStats
+          report={report}
+          provenance={provenance}
+          quality={quality}
+        />
+        <div className="mt-6 flex flex-wrap gap-x-12 gap-y-6 [&>*]:min-w-0 [&>:first-child]:flex-[1_1_22rem] [&>:nth-child(2)]:flex-[1.35_1_28rem]">
+          <RunFacts provenance={provenance} quality={quality} />
+          {(ledger || !!manualChecks?.length) && (
+            <ReportChecks quality={ledger} manualChecks={manualChecks} />
+          )}
+        </div>
+        <StepUsageTable provenance={provenance} report={report} />
         {report && <ReviewerDecisions report={report} />}
-
         {authorNote && (
           <div className="mt-6">
             <AuthorNoteSummary note={authorNote} />
           </div>
         )}
-
-        {quality && quality.schema_version > 0 && (
-          <section aria-labelledby="quality-ledger-heading" className="mt-10">
-            <h3
-              id="quality-ledger-heading"
-              className="text-base font-semibold text-gray-950 dark:text-gray-50"
-            >
-              Document coverage and quotation checks
-            </h3>
-
-            <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                [
-                  "Extraction",
-                  `${quality.recovered_pages} pages · ${quality.recovered_blocks} blocks · ${quality.recovered_assets} assets`,
-                ],
-                [
-                  "Document reading",
-                  `${quality.orientation_included_bytes.toLocaleString()} included · ${quality.orientation_omitted_bytes.toLocaleString()} omitted bytes`,
-                ],
-                [
-                  "Reviewers",
-                  `${quality.completed_steps?.length ?? 0} completed · ${quality.failed_steps?.length ?? 0} failed · ${quality.skipped_steps?.length ?? 0} skipped`,
-                ],
-                [
-                  "Evidence",
-                  `${quality.verified_evidence} verified · ${quality.partially_verified_evidence} partial · ${quality.unverified_evidence} unverified · ${quality.not_checkable_evidence ?? 0} not checkable`,
-                ],
-              ].map(([label, value]) => (
-                <div
-                  key={label}
-                  className="rounded-xl border border-gray-200 p-4 dark:border-gray-800"
-                >
-                  <dt className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                    {label}
-                  </dt>
-                  <dd className="mt-1 text-sm text-gray-800 dark:text-gray-200">
-                    {value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {(quality.limitations?.length ?? 0) > 0 ? (
-              <div className="mt-4 rounded-xl border border-warning bg-warning-soft p-4 text-sm text-warning">
-                <p className="font-semibold">Recorded limitations</p>
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {quality.limitations?.map((limitation, index) => (
-                    <li key={`${index}-${limitation}`}>{limitation}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p className="mt-4 text-sm text-success">
-                No limitations were reported by the automatic checks.
-              </p>
-            )}
-            <p className="mt-3 break-all font-mono text-ui-meta text-gray-500 dark:text-gray-400">
-              Reproducibility hash:{" "}
-              {quality.reproducibility_hash || "Unavailable"}
-            </p>
-          </section>
-        )}
-
-        <div className="mt-10">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h3 className="text-base font-semibold text-gray-950 dark:text-gray-50">
-                Token usage
-              </h3>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Input totals include cached tokens.
-              </p>
-            </div>
-            <div className="flex gap-5 text-right">
-              {[
-                ["Input", provenance.totals.input_tokens],
-                ["Output", provenance.totals.output_tokens],
-                ["Cached", provenance.totals.cached_input_tokens],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <p className="text-ui-meta font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                    {label}
-                  </p>
-                  <p className="text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                    {formatTokens(value as number)}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
-            <table className="w-full min-w-[52rem] border-collapse text-left text-sm">
-              <thead className="bg-gray-50 text-ui-meta uppercase tracking-wide text-gray-500 dark:bg-gray-900 dark:text-gray-400">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Step</th>
-                  <th className="px-4 py-2.5 font-medium">Provider</th>
-                  <th className="px-4 py-2.5 font-medium">Model</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Input</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Output</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Cached</th>
-                  {showCacheWrite && (
-                    <th className="px-4 py-2.5 text-right font-medium">
-                      Cache write
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {provenance.step_usage.length ? (
-                  provenance.step_usage.map((row) => (
-                    <tr key={`${row.step_id}:${row.provider}:${row.model}`}>
-                      <td
-                        className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200"
-                        title={row.step_id}
-                      >
-                        {row.step_label}
-                      </td>
-                      <td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-200">
-                        {row.provider}
-                        {row.transports.length > 0 && (
-                          <span className="ml-2 text-ui-meta font-semibold text-gray-400">
-                            {row.transports.join(" + ")}
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
-                        {row.model}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-gray-300">
-                        {formatTokens(row.input_tokens)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-gray-300">
-                        {formatTokens(row.output_tokens)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-gray-300">
-                        {formatTokens(row.cached_input_tokens)}
-                      </td>
-                      {showCacheWrite && (
-                        <td className="px-4 py-3 text-right tabular-nums text-gray-600 dark:text-gray-300">
-                          {formatTokens(row.cache_write_input_tokens)}
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={showCacheWrite ? 7 : 6}
-                      className="px-4 py-5 text-center text-gray-500 dark:text-gray-400"
-                    >
-                      This provider did not report token usage.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          {!provenance.usage_matches_total && (
-            <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              Totals may include setup and reused results that cannot be
-              assigned to a model.
-            </p>
-          )}
-        </div>
       </section>
     </div>
   );

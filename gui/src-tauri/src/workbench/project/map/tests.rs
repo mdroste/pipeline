@@ -477,12 +477,12 @@ fn says_which_exhibits_are_behind_and_why() {
         Some("code/05_event_study.R")
     );
     assert_eq!(event.state.basis.as_deref(), Some("file_times"));
+    // A loop writes the leave-one-out figure under a file-name pattern, which
+    // cannot say which run wrote this file or whether one still does.
     let leave = exhibit(&map, "fig:placebo_test");
-    assert_eq!(leave.state.state, "behind_data");
-    assert_eq!(
-        leave.state.because.as_deref(),
-        Some("data/derived/panel.dta")
-    );
+    assert_eq!(leave.files[0].producers[0].matched, "pattern");
+    assert_eq!(leave.state.state, "unknown");
+    assert_eq!(leave.state.written_ms, Some(40 * 60_000));
 }
 
 #[test]

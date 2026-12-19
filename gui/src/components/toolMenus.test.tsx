@@ -14,6 +14,7 @@ import Jobs from "./research-studio/Jobs";
 import ResizeHandle from "./ResizeHandle";
 import SplitView from "./SplitView";
 import { selectedStepId } from "../lib/workflowOverview";
+import { selectValue } from "../test/selectHelpers";
 import type { ChangedFile, RepositoryView } from "../lib/versionControlClient";
 import type { RepositoryRemote } from "../lib/repositoryClient";
 import type { Schedule } from "../lib/taskTypes";
@@ -328,7 +329,7 @@ describe("automations and activity", () => {
     mocks.taskList.mockResolvedValue([]);
     mocks.interruptTurn.mockResolvedValue(undefined);
     mocks.invoke.mockImplementation(async (command: string) =>
-      command === "list_runs"
+      command === "list_runs" || command === "automation_list"
         ? []
         : {
             turns: [
@@ -348,7 +349,6 @@ describe("automations and activity", () => {
     const onSession = vi.fn();
     render(
       <ResearchActivity
-        onClose={vi.fn()}
         onSession={onSession}
         onProject={vi.fn()}
         onTasks={vi.fn()}
@@ -357,11 +357,11 @@ describe("automations and activity", () => {
     );
     const title = await screen.findByText("Working conversation");
     fireEvent.contextMenu(title);
-    expect(menuItems()).toEqual(["Open", "Stop turn"]);
+    expect(menuItems()).toEqual(["Open", "Stop response"]);
     choose("Open");
     expect(onSession).toHaveBeenCalledWith("session");
     fireEvent.contextMenu(title);
-    choose("Stop turn");
+    choose("Stop response");
     expect(mocks.interruptTurn).toHaveBeenCalledWith("thread", "turn");
   });
 
@@ -407,7 +407,7 @@ describe("automations and activity", () => {
       "Copy message",
       "Move up",
       "Move down",
-      "Cancel queued message",
+      "Remove from queue",
     ]);
     choose("Move up");
     await waitFor(() =>
@@ -500,8 +500,8 @@ describe("review designs", () => {
       await screen.findByRole("heading", { name: "Revision Response Check" })
     ).closest("article")!;
     fireEvent.contextMenu(card);
-    expect(menuItems()).toEqual(["Add and use design"]);
-    choose("Add and use design");
+    expect(menuItems()).toEqual(["Add design"]);
+    choose("Add design");
     await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith(
         "create_profile",
@@ -565,7 +565,7 @@ describe("logs, steps and jobs", () => {
         cancelled={false}
         stages={stages}
         runElapsed={null}
-        now={0}
+        active
         passTimes={{}}
         latest={{ byPass: new Map(), byStage: new Map() }}
         providers={new Map()}
@@ -679,7 +679,7 @@ describe("resize handles and split view", () => {
     expect(item("Automatic")).toHaveAttribute("aria-checked", "true");
     choose("Stacked");
     expect(
-      screen.getByRole("combobox", { name: "Pane arrangement" }),
-    ).toHaveValue("vertical");
+      selectValue(screen.getByRole("combobox", { name: "Pane arrangement" })),
+    ).toBe("vertical");
   });
 });

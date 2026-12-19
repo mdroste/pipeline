@@ -1,7 +1,6 @@
 import { useAppAppearance } from "./hooks/useAppAppearance";
 import { useAppNotifications } from "./hooks/useAppNotifications";
 import { useAppController } from "./hooks/useAppController";
-import ProviderLimitBanner from "./components/ProviderLimitBanner";
 import {
   Suspense,
   lazy,
@@ -13,13 +12,20 @@ import {
   useState,
 } from "react";
 import ConsoleWorkspace from "./components/console/ConsoleWorkspace";
-import UpdateBanner from "./components/UpdateBanner";
-import WorkspaceBackgroundTurnNotice from "./components/WorkspaceBackgroundTurnNotice";
-import DropboxSyncNotice from "./components/sync/DropboxSyncNotice";
 import NavRail from "./components/NavRail";
 import WindowTitleBar from "./components/WindowTitleBar";
-import { NavRailSlotProvider } from "./components/nav-rail/navRailSlot";
+import {
+  NavRailSlotProvider,
+  useNavRailSlot,
+} from "./components/nav-rail/navRailSlot";
 import ErrorBoundary from "./components/ErrorBoundary";
+import RouteBoundary from "./components/app/RouteBoundary";
+import AppBanners from "./components/app/AppBanners";
+import RouteAnnouncer from "./components/app/RouteAnnouncer";
+import { BannerSlotProvider } from "./components/app/bannerSlot";
+import { navigationKey, routeLocation } from "./components/app/routeLocation";
+import { useHistoryShortcuts } from "./components/app/historyNavigation";
+import { useAppShortcuts } from "./components/app/useAppShortcuts";
 import GetStartedHost from "./components/get-started/GetStartedHost";
 import {
   ExampleReviewSurface,
@@ -36,7 +42,6 @@ import { confirmUpdateRestart } from "./lib/updateRestart";
 import { confirmDialog, notify } from "./components/DialogService";
 import { appEvents } from "./lib/appEvents";
 import type { QueuedRun } from "./lib/reviewTypes";
-import ReportIssueLink from "./components/ReportIssueLink";
 import { workbenchErrorMessage } from "./lib/workbenchError";
 import type { ReviewHandoff } from "./lib/workbench/releaseTypes";
 
@@ -51,7 +56,7 @@ import {
   WorkspacePage,
   PipelinePage,
   ResearchActivity,
-  AboutPage,
+  HelpPage,
   HistoryPage,
   ProjectsPage,
   WorkflowGalleryPage,
@@ -66,7 +71,6 @@ import {
 
 import { reviewSetup, reviewConsole } from "./components/reviewPreload";
 
-const RunPreview = lazy(() => import("./components/RunPreview"));
 const VariablePrompt = lazy(() => import("./components/VariablePrompt"));
 const DepsCheck = lazy(() => import("./components/DepsCheck"));
 
@@ -110,7 +114,6 @@ function AppShell() {
     automatePath,
     automationView,
     createAutomation,
-    openAutomations,
     newAutomation,
     taskEntryRequest,
     setTasksDirty,
@@ -170,16 +173,13 @@ function AppShell() {
   } = setup;
   const {
     launch,
-    runPreview,
-    backFromPreview,
+    summary: reviewSummary,
     launchError,
     launchRetry,
     clearLaunchError,
-    startPreparedLaunch,
-    editPreviewAuthorNote,
     handleNewRun,
     preparingRun,
-    handleGenerate,
+    handleStart,
     handleWorkspaceReviewHandoff,
     openRun,
     rerunReview,
@@ -198,7 +198,6 @@ function AppShell() {
     setNavRailWidth,
     navRailCollapsed,
     toggleNavRail,
-    navRailToggleRef,
     theme,
     handleThemeChange,
   } = appearance;
@@ -227,6 +226,7 @@ function AppShell() {
     usage,
   } = reviewView;
   useAppNotifications(runQueue.runs);
+  useHistoryShortcuts();
   useEffect(() => {
     if (isRunning) reviewConsole.preload();
   }, [isRunning]);
@@ -261,30 +261,22 @@ function AppShell() {
       }),
     [],
   );
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      // Shift+Mod+K is the editor's delete-line, and a handled key is not ours.
-      if (
-        !(event.metaKey || event.ctrlKey) ||
-        event.altKey ||
-        event.shiftKey ||
-        event.defaultPrevented ||
-        event.key.toLowerCase() !== "k"
-      )
-        return;
-      // Another modal owns its keyboard.
-      if (
-        !searchOpen &&
-        document.querySelector('[aria-modal="true"], dialog[open]')
-      )
-        return;
-      event.preventDefault();
+  const rail = useNavRailSlot();
+  useAppShortcuts({
+    searchOpen,
+    toggleSearch: () => {
       setSearchKind("All types");
       setSearchOpen((open) => !open);
-    };
-    window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
-  }, [searchOpen]);
+    },
+    // Inside a project, a new conversation joins it, as New does.
+    newConversation: () =>
+      rail?.workspace?.newConversation
+        ? rail.workspace.newConversation()
+        : newConversation(),
+    openSettings: () => void handleNavigate("settings"),
+    toggleSidebar: toggleNavRail,
+    openShortcuts: () => void openHelp("shortcuts"),
+  });
   // Every destination shares the content scroller below, so open each new
   // page, review, or saved run at the top. A layout effect runs before pages'
   // passive effects, so a page that restores its own offset still wins.
@@ -293,6 +285,13 @@ function AppShell() {
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [page, routeRunKey, historyRunId]);
+  const locationContext = {
+    projectName: rail?.workspace?.projectName,
+    inProject: rail?.workspace ? rail.workspace.projectId !== null : undefined,
+    destination: rail?.workspace?.destination,
+    runLabel: selectedRun?.label,
+  };
+  const location = routeLocation(route, locationContext);
   // Finished reviews not opened since they finished get a marker in the rail.
   const unseenRuns = useMemo(
     () =>
@@ -312,46 +311,42 @@ function AppShell() {
     queued: runQueue.runs.filter((run) => run.status === "queued").length,
     limit: runQueue.limit,
   };
-  const runSlotsFull =
-    runActivity.running + runActivity.queued >= runActivity.limit;
   const cancelReview = async (run: QueuedRun) => {
     if (
       run.status === "running" &&
       !(await confirmDialog(
-        `Cancel the review of ${run.label}? Completed steps stay in Review history and can be resumed.`,
+        run.paddlePaused != null
+          ? `Stop the review of ${run.label}? You’ll lose the unfinished parse. To keep your progress, ${run.paddlePaused ? "leave it paused" : "pause parsing instead"}.`
+          : `Stop the review of ${run.label}? Completed steps stay in Review history and can be resumed.`,
         {
-          title: "Cancel review?",
-          confirmLabel: "Cancel review",
-          cancelLabel: "Keep running",
+          title: "Stop review?",
+          confirmLabel: "Stop review",
+          cancelLabel: run.paddlePaused ? "Keep paused" : "Keep running",
           destructive: true,
         },
       ))
     )
       return;
     await cancelRun(run.key).catch((error: unknown) =>
-      notify(
-        `The review could not be cancelled: ${workbenchErrorMessage(error)}`,
-      ),
+      notify(`Couldn't stop the review. ${workbenchErrorMessage(error)}`),
     );
   };
   const dismissReviews = (key?: string) => {
     void dismissRuns(key).catch((error: unknown) =>
-      notify(`The list could not be updated: ${workbenchErrorMessage(error)}`),
+      notify(`Couldn't update the list. ${workbenchErrorMessage(error)}`),
     );
   };
   // A listed conversation can be gone by the time it is clicked.
   const openConversation = (id: string, messageId?: string) => {
     void openWorkspaceSession(id, messageId).catch((error: unknown) => {
-      notify(
-        `The conversation could not be opened: ${workbenchErrorMessage(error)}`,
-      );
+      notify(`Couldn't open the conversation. ${workbenchErrorMessage(error)}`);
       appEvents.emit("conversations-changed", {});
     });
   };
   const newConversation = () => {
     void startConversation().catch((error: unknown) =>
       notify(
-        `The conversation could not be started: ${workbenchErrorMessage(error)}`,
+        `Couldn't start the conversation. ${workbenchErrorMessage(error)}`,
       ),
     );
   };
@@ -402,7 +397,7 @@ function AppShell() {
   const shell = (
     <div
       data-testid="app-shell"
-      className="relative flex h-screen flex-col overflow-clip bg-gray-50 dark:bg-surface"
+      className="relative flex h-screen flex-col overflow-clip bg-sunken dark:bg-surface"
     >
       {searchOpen && (
         <Suspense fallback={null}>
@@ -461,29 +456,6 @@ function AppShell() {
         </Suspense>
       )}
 
-      {runPreview && (
-        <Suspense fallback={null}>
-          <RunPreview
-            authorNote={runPreview.snapshot.authorNote}
-            matchWriting={
-              runPreview.snapshot.matchWriting === true &&
-              runPreview.plan.matchWritingAvailable === true
-            }
-            busy={preparingRun}
-            onEditAuthorNote={preparingRun ? undefined : editPreviewAuthorNote}
-            extraInputs={runPreview.extraInputs}
-            plan={runPreview.plan}
-            config={runPreview.config}
-            inputPath={runPreview.snapshot.paperPath}
-            batchCount={runPreview.batchDocuments?.length ?? 1}
-            batchDocuments={runPreview.batchDocuments}
-            queued={runSlotsFull}
-            onCancel={backFromPreview}
-            onRun={() => void startPreparedLaunch()}
-          />
-        </Suspense>
-      )}
-
       {/* Invisible window-wide drag strip along the very top edge (macOS).
           Only 6px tall, so it clears the controls in top bars and banners;
           those bars' backgrounds drag the window as well ("deep" regions,
@@ -501,30 +473,13 @@ function AppShell() {
         isMac={isMac}
         isWindows={isWindows}
         onToggleSidebar={toggleNavRail}
-        toggleRef={navRailToggleRef}
+        location={location.trail}
       />
-
-      {closeProtectionUnavailable && (
-        <div
-          role="alert"
-          data-tauri-drag-region={isMac || isWindows ? "deep" : undefined}
-          className={`flex shrink-0 items-center gap-3 border-b border-amber-300 bg-amber-50 py-2 pl-5 text-xs text-amber-900
-                     dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200 ${isWindows ? "pr-[150px]" : "pr-5"}`}
-        >
-          <span className="flex-1">
-            Pipeline cannot warn you about unsaved changes when you quit. Save
-            your review designs and settings first.
-            <ReportIssueLink />
-          </span>
-          <button
-            type="button"
-            onClick={() => setCloseProtectionUnavailable(false)}
-            className="rounded px-2 py-1 font-medium hover:bg-amber-100 dark:hover:bg-amber-900"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <RouteAnnouncer
+        location={location}
+        navigationKey={navigationKey(route, locationContext)}
+        contentRef={contentRef}
+      />
 
       <div className="flex min-h-0 flex-1">
         <NavRail
@@ -534,10 +489,16 @@ function AppShell() {
           activePage={exampleReviewSurface?.page ?? page}
           transientNavigation={!!exampleReviewSurface?.page}
           transientProjectNavigation={exampleReviewSurface?.projectNavigation}
-          hasCurrentRun={hasCurrentRun}
+          batchActive={batchActive}
           runs={runQueue.runs}
           runLimit={runQueue.limit}
           activeRunKey={selectedRun?.key ?? null}
+          newReviewOpen={
+            !exampleReviewSurface?.page &&
+            page === "main" &&
+            state.kind !== "done" &&
+            !hasCurrentRun
+          }
           unseenRuns={unseenRuns}
           onOpenRun={(key) => void openRun(key)}
           onCancelRun={(run) => void cancelReview(run)}
@@ -549,7 +510,6 @@ function AppShell() {
           onNewConversation={newConversation}
           onNewProject={() => void createWorkspaceProject()}
           onNewAutomation={() => void newAutomation()}
-          onOpenAutomationView={(view) => void openAutomations(view)}
           onOpenConversations={() =>
             waitingSession
               ? openConversation(waitingSession)
@@ -587,8 +547,11 @@ function AppShell() {
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <DropboxSyncNotice />
-          <UpdateBanner
+          <AppBanners
+            closeProtectionUnavailable={closeProtectionUnavailable}
+            onDismissCloseProtection={() =>
+              setCloseProtectionUnavailable(false)
+            }
             confirmRestart={() => {
               const unsaved = navigation.unsavedRef.current;
               return confirmUpdateRestart(
@@ -604,37 +567,24 @@ function AppShell() {
                 confirmDialog,
               );
             }}
+            // The Workspace page shows its own notice and the approval itself.
+            waitingConversation={
+              page !== "workspace" && workspaceAttention
+                ? {
+                    title:
+                      workspaceTurns.find(
+                        (turn) => turn.sessionId === waitingSession,
+                      )?.title ?? null,
+                  }
+                : null
+            }
+            onOpenWaitingConversation={() =>
+              waitingSession
+                ? openConversation(waitingSession)
+                : void openWorkspace("chat")
+            }
+            providerLimitNotices={page === "main" ? providerLimitNotices : []}
           />
-          {/* The Workspace page shows its own notice and the approval itself. */}
-          {page !== "workspace" && workspaceAttention && (
-            <div className="px-4 pt-3">
-              <WorkspaceBackgroundTurnNotice
-                title={
-                  workspaceTurns.find(
-                    (turn) => turn.sessionId === waitingSession,
-                  )?.title ?? null
-                }
-                waiting={1}
-                onOpen={() =>
-                  waitingSession
-                    ? openConversation(waitingSession)
-                    : void openWorkspace("chat")
-                }
-              />
-            </div>
-          )}
-          {page === "main" && providerLimitNotices.length > 0 && (
-            <ProviderLimitBanner
-              notices={providerLimitNotices}
-              onOpenSettings={() =>
-                void router.navigate({
-                  page: "settings",
-                  section: "providers",
-                  targetId: "usage-limit-fallback",
-                })
-              }
-            />
-          )}
           <ConsoleWorkspace
             console={
               // A finished report has its own Run log and Sources tabs, and
@@ -664,12 +614,10 @@ function AppShell() {
               data-testid="app-content"
               className={`min-h-0 flex-1 ${page === "settings" ? "overflow-hidden" : "overflow-auto"}`}
             >
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-center h-full text-gray-400">
-                    <div className="animate-spin w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full" />
-                  </div>
-                }
+              {/* A destination that fails to render keeps the shell. */}
+              <RouteBoundary
+                route={route}
+                onHome={() => void handleNavigate("home")}
               >
                 {page === "home" ? (
                   <HomeRoute
@@ -685,7 +633,12 @@ function AppShell() {
                     onNewProject={() => void createWorkspaceProject()}
                     onOpenProject={(id) => void openWorkspaceProject(id)}
                     onNewReview={() => void handleNewRun()}
+                    onNewConversation={newConversation}
+                    onNewAutomation={() => void newAutomation()}
                     onNavigate={(next) => void handleNavigate(next)}
+                    setupNeeded={
+                      !depsLoading && (Boolean(depsError) || !systemReady)
+                    }
                     onSetUp={() => openGetStarted("setup")}
                     onExampleReview={() => openGetStarted("example")}
                     onExampleProject={() => openGetStarted("project-example")}
@@ -748,7 +701,7 @@ function AppShell() {
                     leaveGuardedByShell
                   />
                 ) : page === "help" ? (
-                  <AboutPage
+                  <HelpPage
                     onClose={() => setPage("main")}
                     showBack={false}
                     onNavigate={handleNavigate}
@@ -800,8 +753,6 @@ function AppShell() {
                   <WorkflowGalleryPage onInstalled={handleProfileChange} />
                 ) : page === "activity" ? (
                   <ResearchActivity
-                    asPage
-                    onClose={() => setPage("home")}
                     onSession={openConversation}
                     onProject={(id) => void openActivityProject(id)}
                     onTasks={(id) => void openActivityTask(id)}
@@ -812,6 +763,9 @@ function AppShell() {
                     onClose={() => setPage("main")}
                     showClose={false}
                     onOpenRun={(runId) => void openHistoryRun(runId, null)}
+                    runs={runQueue.runs}
+                    onOpenQueuedRun={(key) => void openRun(key)}
+                    onNewReview={() => void handleNewRun()}
                   />
                 ) : state.kind === "done" ? (
                   // A rendering defect in the finished-run view must not take
@@ -905,7 +859,8 @@ function AppShell() {
                         fromSetup: true,
                       })
                     }
-                    onGenerate={handleGenerate}
+                    onStart={() => void handleStart()}
+                    summary={reviewSummary}
                     onConnectModel={() => void openReviewSettings("providers")}
                     onLimits={() =>
                       void openReviewSettings("workflow", "workflow-execution")
@@ -932,7 +887,7 @@ function AppShell() {
                     onRetryDependencies={() => void checkDependencies()}
                   />
                 )}
-              </Suspense>
+              </RouteBoundary>
             </ExampleReviewSurface>
           </ConsoleWorkspace>
         </main>
@@ -946,12 +901,15 @@ function AppShell() {
   );
 }
 
-/** The sidebar and the Workspace page are siblings joined by this slot. */
+/** The sidebar and the Workspace page are siblings joined by this slot; the
+ * banner slot lets the Activity tray list notices waiting behind a banner. */
 function App() {
   return (
     <ExampleReviewSurfaceProvider>
       <NavRailSlotProvider>
-        <AppShell />
+        <BannerSlotProvider>
+          <AppShell />
+        </BannerSlotProvider>
       </NavRailSlotProvider>
     </ExampleReviewSurfaceProvider>
   );

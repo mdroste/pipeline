@@ -91,29 +91,39 @@ fn adaptive_review_profile(
     orientation_prompt: String,
     orientation_schema: serde_json::Value,
 ) -> ProfileData {
-    let mut steps = configure_artifact_flow(steps, "document", &["auto_validate"]);
-    // Validation checks the consolidated report against the paper itself; it
-    // deliberately does not re-read the raw parallel reports, so materialized
-    // specialist output stays consolidated before it is verified.
-    if let Some(validate) = steps.iter_mut().find(|step| step.id == "auto_validate") {
-        validate.context.include.retain(|selector| match selector {
-            ArtifactSelector::Step { step, .. } => step == "auto_synthesis",
+    // The stock designs have two closing steps. Persist their edges as
+    // ordinary selectors so copies can change either step or its inputs.
+    let [.., collect, publish] = steps.as_slice() else {
+        unreachable!("missing review steps")
+    };
+    let (collector, publisher) = (collect.id.clone(), publish.id.clone());
+    let reader = if crate::findings::review::stage(collect) == Some(crate::findings::review::CHECK)
+    {
+        &collector
+    } else {
+        &publisher
+    };
+    let mut steps = configure_artifact_flow(steps, "document", &[reader]);
+    steps
+        .last_mut()
+        .unwrap()
+        .context
+        .include
+        .retain(|selector| match selector {
+            ArtifactSelector::Step { step, .. } => step == &collector,
             _ => true,
         });
-    }
     let mut profile = ProfileData::new(name, steps, MergeConfig::default());
     profile.context_cache.enabled = true;
-    profile.outputs.primary_step = "auto_validate".to_string();
-    profile.outputs.findings_step = "auto_validate".to_string();
+    profile.outputs.primary_step = publisher.clone();
+    profile.outputs.findings_step = publisher;
     profile.orientation_prompt = orientation_prompt;
     profile.orientation_schema = Some(orientation_schema);
     profile
 }
 
-/// Built-in adaptive paper review. The orientation call selects a bounded set
-/// of allowlisted specialist IDs. The saved profile contains three core
-/// reviewers plus synthesis and validation; selected reviewers are
-/// materialized for the run.
+/// Paper Review adds the specialists selected during orientation to three
+/// fixed reviewers. Checkers and the editor receive their reports in turn.
 pub(super) fn auto_review_profile() -> ProfileData {
     let mut profile = adaptive_review_profile(
         "Paper Review",
@@ -121,7 +131,7 @@ pub(super) fn auto_review_profile() -> ProfileData {
         crate::auto_review::orientation_prompt(),
         crate::auto_review::orientation_schema(),
     );
-    // Consolidation must see every individual model's original comments.
+    // The checking step must see each model's original comments.
     profile.merge.enabled = false;
     profile
 }
@@ -137,7 +147,7 @@ pub(super) fn quick_auto_review_profile() -> ProfileData {
     )
 }
 
-/// Paper Review's reviewers applied to a PDF, PowerPoint, or Beamer slide deck. The
+/// Slide Review uses the original reviewers on PDF, PowerPoint, or Beamer decks. The
 /// router is told the input is a deck, and the schema pins the slide-deck
 /// genre, whose host-owned context is injected into every step at run time.
 pub(super) fn slide_review_profile() -> ProfileData {
@@ -244,6 +254,26 @@ pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData
             // A pre-refresh Paper Review in a backup or an installation
             // upgrading to read-only designs is still a shipped definition.
             saved == stock
+                || (id == PAPER_REVIEW_ID && {
+                    let mut previous = adaptive_review_profile(
+                        "Paper Review",
+                        crate::auto_review::grouped_paper_steps(),
+                        crate::auto_review::orientation_prompt(),
+                        crate::auto_review::orientation_schema(),
+                    );
+                    previous.merge.enabled = false;
+                    serde_json::to_value(previous).ok().as_ref() == Some(&saved)
+                })
+                || (id == PAPER_REVIEW_ID && {
+                    let mut previous = adaptive_review_profile(
+                        "Paper Review",
+                        crate::auto_review::legacy_paper_steps(),
+                        crate::auto_review::orientation_prompt(),
+                        crate::auto_review::orientation_schema(),
+                    );
+                    previous.merge.enabled = false;
+                    serde_json::to_value(previous).ok().as_ref() == Some(&saved)
+                })
                 || (id == PAPER_REVIEW_ID
                     && serde_json::to_value(adaptive_review_profile(
                         "Paper Review",

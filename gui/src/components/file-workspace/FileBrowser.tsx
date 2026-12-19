@@ -1,13 +1,12 @@
 // The folder tree beside the file tabs. Folders load one at a time, so a project
-// of any size opens at once. Adapters without `list` get a tree of their fixed
-// paths. Each change goes through the adapter's owner, and the tree holds no
+// of any size opens at once (useFileTree reads, remembers and polls them).
+// Adapters without `list` get a tree of their fixed paths. Each change goes through the adapter's owner, and the tree holds no
 // file contents. Its one search box finds files by name and opens the first
-// match on Enter. Actions on a row live in that row's menu (FileMenuItems),
-// opened by its three-dot button, a right-click, or the context-menu key; a
-// search result has the same menu, and empty space has one for the top folder.
-// With `onFileDrag`, a file row can also be dragged out, for a conversation to
-// pick it up.
-import { pollFiles } from "./filePolling";
+// match on Enter; FileSearchResults lists matches found inside files. Actions
+// on a row live in that row's menu (FileMenuItems), opened by its three-dot
+// button, a right-click, or the context-menu key; a search result has the same
+// menu, and empty space has one for the top folder. With `onFileDrag`, a file
+// row can also be dragged out (fileDrag), for a conversation to pick it up.
 import useAgentFileLocks from "../../hooks/useAgentFileLocks";
 import {
   memo,
@@ -21,8 +20,6 @@ import {
 import type {
   FileAdapter,
   FileListEntry,
-  FileListing,
-  FileSearchMatch,
   FileSearchResult,
 } from "../../lib/fileWorkspaceClient";
 import { formatFileSize } from "../../lib/fileKinds";
@@ -31,10 +28,8 @@ import {
   baseName,
   invalidEntryName,
   joinPath,
-  listingFromPaths,
   movedPath,
   parentFolder,
-  visibleRows,
 } from "../../lib/fileTree";
 import { unsavedDraftPaths } from "./useFileBuffers";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -42,17 +37,18 @@ import { isMac, SYSTEM_TRASH } from "../../lib/platform";
 import { keepsNativeMenu } from "../../lib/nativeContextMenu";
 import { scriptAdapter } from "../../lib/analysisSetup";
 import { copyText } from "../../lib/clipboard";
-import { followPointerDrag } from "../../lib/pointerDrag";
 import type { ProjectFileDrag } from "../../lib/appEvents";
 import { confirmDialog, notify, promptDialog } from "../DialogService";
 import type { FileLocation } from "../../lib/fileLinks";
 import {
   ContextMenu,
+  EmptyState,
   IconButton,
   Menu,
   MenuGroups,
   MenuItem,
   MenuSeparator,
+  Notice,
   isContextMenuKey,
   useContextMenu,
 } from "../../ui";
@@ -62,24 +58,10 @@ import SelectionLockMenu from "./SelectionLockMenu";
 import FileIcon from "./FileIcon";
 import FileMenuItems from "./FileMenuItems";
 import ReportIssueLink from "../ReportIssueLink";
-
-type Protection = { direct?: string; folder?: string };
-function lockDescription({ direct, folder }: Protection) {
-  if (folder) return "Locked for assistants by folder · " + folder;
-  if (direct) return "Locked for assistants";
-}
-function LockMark({ description }: { description?: string }) {
-  return description ? (
-    <span
-      className="file-lock-mark"
-      role="img"
-      aria-label={description}
-      title={description}
-    >
-      <Icon name="lock" className="h-3 w-3" />
-    </span>
-  ) : null;
-}
+import SearchResults, { LockMark, lockDescription } from "./FileSearchResults";
+import useFileTree from "./useFileTree";
+import { dragFileOut } from "./fileDrag";
+import Tooltip from "../../ui/Tooltip";
 
 /** Names the unsaved drafts a trash would leave without their files. */
 function unsavedNote(drafts: string[]) {
@@ -91,24 +73,9 @@ function unsavedNote(drafts: string[]) {
     : ` ${named}${more} have unsaved changes. Their drafts stay open, but the files go to the ${SYSTEM_TRASH}.`;
 }
 const MAX_FILTERED = 200;
-const MAX_POLLED = 64;
 const MORE_ITEMS =
   "This folder has more than 5,000 items, so only the first 5,000 are listed, folders first. Open the folder on your computer to see the rest.";
 
-function restoredExpanded(id: string): Set<string> {
-  try {
-    const saved = JSON.parse(
-      localStorage.getItem(`pipeline.files.tree.${id}`) ?? "[]",
-    );
-    return new Set(
-      Array.isArray(saved)
-        ? saved.filter((p): p is string => typeof p === "string").slice(0, 200)
-        : [],
-    );
-  } catch {
-    return new Set();
-  }
-}
 /** Memoized: typing in an open file must not re-render every tree row. */
 export default memo(function FileBrowser({
   adapter,
@@ -145,48 +112,14 @@ export default memo(function FileBrowser({
 }) {
   const root = useRef<HTMLDivElement>(null);
   /** Drags a file out of the list, with its name following the pointer. */
-  const dragFile = (path: string, event: React.PointerEvent<HTMLElement>) => {
-    if (
-      !onFileDrag ||
-      event.button !== 0 ||
-      !event.isPrimary ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    )
-      return;
-    if ((event.target as Element).closest(".file-browser-row-menu")) return;
-    const tag = document.createElement("div");
-    tag.className = "file-drag-label";
-    tag.textContent = baseName(path);
-    const report = (phase: ProjectFileDrag["phase"], x = 0, y = 0) =>
-      onFileDrag({ paths: [path], phase, x, y });
-    followPointerDrag(event, {
-      start: () => {
-        document.body.append(tag);
-        return true;
-      },
-      move: (e) => {
-        tag.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 10}px)`;
-        report("move", e.clientX, e.clientY);
-      },
-      end: (drop, e) => {
-        tag.remove();
-        if (drop && e) report("drop", e.clientX, e.clientY);
-        else report("cancel");
-      },
-    });
-  };
-  const [listings, setListings] = useState<Record<string, FileListing>>({});
-  const latest = useRef(listings);
-  latest.current = listings;
-  const [expanded, setExpanded] = useState(() => restoredExpanded(adapter.id));
-  const expandedRef = useRef(expanded);
-  expandedRef.current = expanded;
+  const dragFile = (path: string, event: React.PointerEvent<HTMLElement>) =>
+    dragFileOut(path, event, onFileDrag);
   const [filter, setFilter] = useState("");
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<FileSearchResult | null>(null);
   const [error, setError] = useState("");
+  const { listings, latest, expanded, setExpanded, rows, read, refresh } =
+    useFileTree(adapter, paths, root, setError);
   const [dropping, setDropping] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -199,119 +132,6 @@ export default memo(function FileBrowser({
   );
   const rowMenu = useContextMenu<string>();
   const focusFrame = useRef(0);
-  const stamps = useRef<Record<string, string | null>>({});
-  const fixedPaths = useRef(paths);
-  fixedPaths.current = paths;
-  const read = useCallback(
-    async (directory: string) => {
-      const listing = adapter.list
-        ? await adapter.list(directory)
-        : listingFromPaths(fixedPaths.current, directory);
-      if (listing.stamp !== undefined)
-        stamps.current[directory] = listing.stamp;
-      setListings((old) =>
-        JSON.stringify(old[directory]) === JSON.stringify(listing)
-          ? old
-          : { ...old, [directory]: listing },
-      );
-      return listing;
-    },
-    [adapter],
-  );
-  // Callers build `paths` inline, so only a real change may list folders again,
-  // and only a tree built from it depends on it.
-  const treeKey = adapter.list ? "" : JSON.stringify(paths);
-  const refresh = useCallback(
-    async (directories?: string[]) => {
-      const wanted = directories ?? Object.keys(latest.current);
-      await Promise.all(
-        wanted.map((directory) =>
-          read(directory).catch(() => {
-            // A folder that left the project collapses out of the tree.
-            setListings((old) => {
-              const next = { ...old };
-              delete next[directory];
-              return next;
-            });
-          }),
-        ),
-      );
-    },
-    [read],
-  );
-  useEffect(() => {
-    setError("");
-    void read("").catch((e) => setError(workbenchErrorMessage(e)));
-    for (const directory of expandedRef.current)
-      void read(directory).catch(() => undefined);
-  }, [read, treeKey]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        `pipeline.files.tree.${adapter.id}`,
-        JSON.stringify([...expanded]),
-      );
-    } catch {
-      /* The tree layout is optional. */
-    }
-  }, [expanded, adapter.id]);
-  // Folders change their stamp when an entry is added, removed or renamed.
-  useEffect(() => {
-    const stat = adapter.stat;
-    if (!stat || !adapter.list) return;
-    let running = false;
-    let live = true;
-    const check = async (readStamps: NonNullable<FileAdapter["stat"]>) => {
-      const element = root.current;
-      if (
-        running ||
-        document.visibilityState === "hidden" ||
-        !element ||
-        element.closest("[hidden]")
-      )
-        return;
-      // The folders on screen, not every folder listed this session: a
-      // collapsed folder is read again when it opens.
-      const folders = shownFolders.current
-        .filter((folder) => latest.current[folder])
-        .slice(0, MAX_POLLED);
-      if (!folders.length) return;
-      running = true;
-      try {
-        const result = await readStamps(folders);
-        if (!live) return;
-        // Older adapters without a verified listing stamp still need the
-        // initial reread to close the race with a simultaneous rename.
-        const changed = result.filter(
-          ({ path, stamp }) => stamps.current[path] !== stamp,
-        );
-        for (const { path, stamp } of result) stamps.current[path] = stamp;
-        if (changed.length) await refresh(changed.map((c) => c.path));
-      } catch {
-        /* The next check retries. */
-      } finally {
-        running = false;
-      }
-    };
-    const stop = pollFiles(adapter, check);
-    return () => {
-      live = false;
-      stop();
-    };
-  }, [adapter, read, refresh]);
-  const rows = useMemo(
-    () => visibleRows(listings, expanded),
-    [listings, expanded],
-  );
-  const shownFolders = useRef<string[]>([]);
-  shownFolders.current = [
-    "",
-    ...rows
-      .filter(
-        ({ entry }) => entry.kind === "folder" && expanded.has(entry.path),
-      )
-      .map(({ entry }) => entry.path),
-  ];
   const filtered = useMemo(() => {
     const query = filter.trim().toLowerCase();
     if (!query) return [];
@@ -331,7 +151,9 @@ export default memo(function FileBrowser({
     }
     next.add(path);
     setExpanded(next);
-    void read(path).catch((e) => setError(workbenchErrorMessage(e)));
+    void read(path).catch((e) =>
+      setError(`Couldn't open ${path}. ${workbenchErrorMessage(e)}`),
+    );
   };
   const workingRoot =
     scope && !scope.checkpointId && !scope.revisionId
@@ -364,7 +186,12 @@ export default memo(function FileBrowser({
     selectedEntry?.kind === "folder"
       ? selectedEntry.path
       : parentFolder(selected);
-  const run = async (action: () => Promise<void>, folders: string[]) => {
+  /** Runs one change; a failure reads "Couldn't <what>. <reason>". */
+  const run = async (
+    action: () => Promise<void>,
+    folders: string[],
+    what: string,
+  ) => {
     setError("");
     try {
       await action();
@@ -372,7 +199,7 @@ export default memo(function FileBrowser({
       onChanged?.();
       return true;
     } catch (e) {
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
       return false;
     }
   };
@@ -406,7 +233,9 @@ export default memo(function FileBrowser({
     );
     if (!name) return;
     const path = joinPath(folder, name);
-    if (await run(() => adapter.createFile!(path), [folder])) {
+    if (
+      await run(() => adapter.createFile!(path), [folder], "create the file")
+    ) {
       reveal(path);
       onOpen({ path });
     }
@@ -418,12 +247,20 @@ export default memo(function FileBrowser({
     );
     if (!name) return;
     const path = joinPath(folder, name);
-    if (await run(() => adapter.createFolder!(path), [folder])) reveal(path);
+    if (
+      await run(
+        () => adapter.createFolder!(path),
+        [folder],
+        "create the folder",
+      )
+    )
+      reveal(path);
   };
   const move = async (from: string, to: string) => {
     const moved = await run(
       () => adapter.move!(from, to),
       [parentFolder(from), parentFolder(to)],
+      `move ${baseName(from)}`,
     );
     if (!moved) return;
     onMoved?.(from, to);
@@ -434,6 +271,7 @@ export default memo(function FileBrowser({
         void run(
           () => adapter.move!(to, from),
           [parentFolder(from), parentFolder(to)],
+          "undo the move",
         ).then((undone) => {
           if (undone) {
             onMoved?.(to, from);
@@ -466,13 +304,19 @@ export default memo(function FileBrowser({
     const confirmed = await confirmDialog(
       `Move ${path} to the ${SYSTEM_TRASH}?${folder ? " Everything inside it goes too." : ""}${unsavedNote(drafts)}`,
       {
-        title: `Move to ${SYSTEM_TRASH}`,
+        title: `Move “${baseName(path)}” to the ${SYSTEM_TRASH}?`,
         confirmLabel: `Move to ${SYSTEM_TRASH}`,
         destructive: true,
       },
     );
     if (!confirmed) return;
-    if (await run(() => adapter.trash!(path), [parentFolder(path)])) {
+    if (
+      await run(
+        () => adapter.trash!(path),
+        [parentFolder(path)],
+        `move ${baseName(path)} to the ${SYSTEM_TRASH}`,
+      )
+    ) {
       setSelected("");
       onTrashed?.(path);
     }
@@ -486,7 +330,7 @@ export default memo(function FileBrowser({
         await refresh([folder]);
         onChanged?.();
       } catch (e) {
-        setError(workbenchErrorMessage(e));
+        setError(`Couldn't add the files. ${workbenchErrorMessage(e)}`);
       }
     },
     [adapter, refresh, onChanged],
@@ -539,7 +383,8 @@ export default memo(function FileBrowser({
       const result = await adapter.search(query);
       if (run === searchRun.current) setFound(result);
     } catch (e) {
-      if (run === searchRun.current) setError(workbenchErrorMessage(e));
+      if (run === searchRun.current)
+        setError(`Couldn't search inside files. ${workbenchErrorMessage(e)}`);
     } finally {
       if (run === searchRun.current) setSearching(false);
     }
@@ -778,10 +623,15 @@ export default memo(function FileBrowser({
         )}
       </div>
       {error && (
-        <p role="alert" className="file-error">
+        <Notice
+          tone="error"
+          role="alert"
+          className="file-pane-notice"
+          onDismiss={() => setError("")}
+        >
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {filter.trim() ? (
         <div className="file-browser-list">
@@ -790,39 +640,47 @@ export default memo(function FileBrowser({
               const status = lockDescription(locks.protection(path));
               return (
                 <li key={path}>
-                  <button
-                    className="file-match"
-                    aria-label={path}
-                    aria-description={status}
-                    title={path}
-                    aria-pressed={
-                      workingRoot ? selection.selected.has(path) : undefined
-                    }
-                    onClick={(e) => {
-                      if (!modifiedClick(path, e)) chooseMatch(path);
-                    }}
-                    onPointerDown={(event) => dragFile(path, event)}
-                    onContextMenu={rightClick(path)}
-                    onKeyDown={(event) => {
-                      if (selectionKey(path, event) || !isContextMenuKey(event))
-                        return;
-                      event.preventDefault();
-                      openRowMenu(path, event.currentTarget, null);
-                    }}
-                  >
-                    <FileIcon name={path} />
-                    <span className="file-browser-name">{baseName(path)}</span>
-                    <LockMark description={status} />
-                    <span className="file-match-folder">
-                      {parentFolder(path)}
-                    </span>
-                  </button>
+                  <Tooltip label={path}>
+                    <button
+                      className="file-match"
+                      aria-label={path}
+                      aria-description={status}
+                      aria-pressed={
+                        workingRoot ? selection.selected.has(path) : undefined
+                      }
+                      onClick={(e) => {
+                        if (!modifiedClick(path, e)) chooseMatch(path);
+                      }}
+                      onPointerDown={(event) => dragFile(path, event)}
+                      onContextMenu={rightClick(path)}
+                      onKeyDown={(event) => {
+                        if (
+                          selectionKey(path, event) ||
+                          !isContextMenuKey(event)
+                        )
+                          return;
+                        event.preventDefault();
+                        openRowMenu(path, event.currentTarget, null);
+                      }}
+                    >
+                      <FileIcon name={path} />
+                      <span className="file-browser-name">
+                        {baseName(path)}
+                      </span>
+                      <LockMark description={status} />
+                      <span className="file-match-folder">
+                        {parentFolder(path)}
+                      </span>
+                    </button>
+                  </Tooltip>
                 </li>
               );
             })}
           </ul>
           {!filtered.length && (
-            <p className="file-status">No file names match.</p>
+            <div className="file-status">
+              <EmptyState compact title="No file names match." />
+            </div>
           )}
           {adapter.search && (
             <button
@@ -904,7 +762,9 @@ export default memo(function FileBrowser({
                   className="file-browser-mark"
                   data-open={folder && open}
                 >
-                  {folder && <Icon name="chevron-right" className="h-3 w-3" />}
+                  {folder && (
+                    <Icon name="chevron-right" className="h-3.5 w-3.5" />
+                  )}
                 </span>
                 {folder ? (
                   <span className="file-icon" data-type="folder">
@@ -958,7 +818,9 @@ export default memo(function FileBrowser({
         <p className="file-status">{MORE_ITEMS}</p>
       )}
       {!filter.trim() && listings[""] && !rows.length && (
-        <p className="file-status">This folder is empty.</p>
+        <div className="file-status">
+          <EmptyState compact title="This folder is empty." />
+        </div>
       )}
       <ContextMenu
         menu={rowMenu}
@@ -995,7 +857,9 @@ export default memo(function FileBrowser({
                 onAddToDocuments &&
                 (() =>
                   void onAddToDocuments(menuPath).catch((e) =>
-                    setError(workbenchErrorMessage(e)),
+                    setError(
+                      `Couldn't add ${baseName(menuPath)} to Documents. ${workbenchErrorMessage(e)}`,
+                    ),
                   )),
               run:
                 onRunFile && scriptAdapter(menuPath)
@@ -1031,7 +895,11 @@ export default memo(function FileBrowser({
                 setError("");
                 void locks
                   .set(direct ?? menuPath, !direct)
-                  .catch((e) => setError(workbenchErrorMessage(e)));
+                  .catch((e) =>
+                    setError(
+                      `Couldn't change the lock. ${workbenchErrorMessage(e)}`,
+                    ),
+                  );
               }}
             >
               {direct
@@ -1099,84 +967,3 @@ export default memo(function FileBrowser({
     </div>
   );
 });
-function SearchResults({
-  result,
-  selected,
-  onModifiedClick,
-  onSelectionKey,
-  protection,
-  onOpen,
-  onMenu,
-}: {
-  result: FileSearchResult;
-  selected?: Set<string>;
-  onModifiedClick: (path: string, e: React.MouseEvent<HTMLElement>) => boolean;
-  onSelectionKey: (path: string, e: React.KeyboardEvent) => boolean;
-  protection: (path: string) => Protection;
-  onOpen: (match: FileSearchMatch) => void;
-  onMenu: (
-    path: string,
-    from: HTMLElement,
-    point: { x: number; y: number } | null,
-  ) => void;
-}) {
-  // Online-only files are counted among the skipped ones too.
-  const onlineOnly = result.onlineOnlyFiles;
-  const skipped = Math.max(0, result.skippedFiles - onlineOnly);
-  return (
-    <div className="file-browser-results">
-      <p role="status" className="file-status">
-        {result.matches.length
-          ? `${result.matches.length}${result.truncated ? "+" : ""} matches in ${result.searchedFiles} files`
-          : `No matches in ${result.searchedFiles} files`}
-        {skipped
-          ? ` · ${skipped} ${skipped === 1 ? "file" : "files"} skipped`
-          : ""}
-      </p>
-      {onlineOnly > 0 && (
-        <p className="file-status">
-          {onlineOnly === 1
-            ? "1 online-only file was not searched; make it available offline to include it."
-            : `${onlineOnly} online-only files were not searched; make them available offline to include them.`}
-        </p>
-      )}
-      <ul aria-label="Search results">
-        {result.matches.map((match, index) => (
-          <li key={index}>
-            <button
-              aria-pressed={selected?.has(match.path)}
-              onClick={(event) => {
-                if (!onModifiedClick(match.path, event)) onOpen(match);
-              }}
-              title={match.path}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                onMenu(match.path, event.currentTarget, {
-                  x: event.clientX,
-                  y: event.clientY,
-                });
-              }}
-              onKeyDown={(event) => {
-                if (
-                  onSelectionKey(match.path, event) ||
-                  !isContextMenuKey(event)
-                )
-                  return;
-                event.preventDefault();
-                onMenu(match.path, event.currentTarget, null);
-              }}
-            >
-              <span>
-                {match.path}:{match.line}{" "}
-                <LockMark
-                  description={lockDescription(protection(match.path))}
-                />
-              </span>
-              <code>{match.text}</code>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}

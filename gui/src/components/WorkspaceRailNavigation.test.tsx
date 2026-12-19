@@ -41,6 +41,7 @@ function renderNavigation(
     onCreateSession: vi.fn(),
     onSelectProject: vi.fn(),
     onNewProject: vi.fn(),
+    onRenameProject: vi.fn(),
     onAllProjects: vi.fn(),
     conversationActions: () => ({
       onRename: vi.fn(),
@@ -70,19 +71,64 @@ it("shows the project's sections and opens the overview", async () => {
   expect(props.onNavigate).toHaveBeenCalledWith("overview");
 });
 
-it("keeps a project's conversations in its Conversations section", async () => {
+it("lists a project's recent conversations below its six sections", async () => {
   const user = userEvent.setup();
-  const props = renderNavigation();
-  expect(
-    screen.queryByRole("navigation", { name: "Conversations" }),
-  ).toBeNull();
-  expect(screen.queryByText("Conversation 1")).toBeNull();
-  await user.click(
-    within(
-      screen.getByRole("navigation", { name: "Project sections" }),
-    ).getByRole("button", { name: "Conversations" }),
+  const props = renderNavigation({ sessionId: "5" });
+  const sections = within(
+    screen.getByRole("navigation", { name: "Project sections" }),
   );
+  expect(
+    sections.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Overview", "Documents", "Files", "Reviews", "Changes", "Notes"]);
+
+  const list = within(
+    screen.getByRole("navigation", { name: "Conversations" }),
+  );
+  // The three most recent, plus the open one beside the project view.
+  expect(
+    list
+      .getAllByRole("button", { name: /^Conversation \d$/ })
+      .map((button) => button.textContent),
+  ).toEqual([
+    "Conversation 1",
+    "Conversation 2",
+    "Conversation 3",
+    "Conversation 5",
+  ]);
+  expect(list.getByRole("button", { name: "Conversation 5" })).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  expect(sections.getByRole("button", { name: "Reviews" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  await user.click(list.getByRole("button", { name: "Conversation 2" }));
+  expect(props.onSelectSession).toHaveBeenCalledWith("2");
+  await user.click(list.getByRole("button", { name: "Show all 5" }));
   expect(props.onNavigate).toHaveBeenCalledWith("conversations");
+  await user.click(screen.getByRole("button", { name: "New conversation" }));
+  expect(props.onCreateSession).toHaveBeenCalledOnce();
+});
+
+it("marks the conversation as the current page when it fills the page", () => {
+  renderNavigation({ sessionId: "2", chatOpen: true });
+  expect(
+    screen.getByRole("button", { name: "Conversation 2" }),
+  ).toHaveAttribute("aria-current", "page");
+  for (const button of within(
+    screen.getByRole("navigation", { name: "Project sections" }),
+  ).getAllByRole("button"))
+    expect(button).not.toHaveAttribute("aria-current");
+});
+
+it("marks Show all while the project's conversation list is open", () => {
+  renderNavigation({ destination: "conversations", sessions: [session("1")] });
+  expect(screen.getByRole("button", { name: "Show all 1" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });
 
 it("lists a few unfiled conversations, keeps the open one, and shows the rest on request", async () => {
@@ -110,12 +156,22 @@ it("lists a few unfiled conversations, keeps the open one, and shows the rest on
 });
 
 it("marks a conversation running elsewhere or waiting for approval", () => {
-  renderNavigation({ background: [{ sessionId: "2", waiting: 1 }] });
-  // In a project, the mark sits on the Conversations section.
+  renderNavigation({
+    background: [
+      { sessionId: "2", waiting: 1 },
+      { sessionId: "5", waiting: 0 },
+    ],
+  });
   expect(
     within(
-      screen.getByRole("button", { name: /^Conversations/ }),
+      screen.getByRole("button", { name: /^Conversation 2/ }),
     ).getByLabelText("Needs your approval"),
+  ).toBeVisible();
+  // One past the short list shows on Show all.
+  expect(
+    within(screen.getByRole("button", { name: /^Show all/ })).getByLabelText(
+      "Responding",
+    ),
   ).toBeVisible();
 });
 
@@ -135,6 +191,10 @@ it("switches between active projects and reaches every project", async () => {
   expect(props.onSelectProject).toHaveBeenCalledWith("wages");
 
   await open();
+  await user.click(screen.getByRole("menuitem", { name: "Rename project…" }));
+  expect(props.onRenameProject).toHaveBeenCalledWith("trade");
+
+  await open();
   await user.click(screen.getByRole("menuitem", { name: "Project settings" }));
   expect(props.onNavigate).toHaveBeenCalledWith("project-settings");
 
@@ -149,6 +209,7 @@ it("switches between active projects and reaches every project", async () => {
 
 it("lists unfiled conversations without project controls", () => {
   renderNavigation({ project: null, sessions: [] });
+  expect(screen.getByText("Unfiled conversations")).toBeVisible();
   expect(screen.getByText("No conversations yet.")).toBeVisible();
   expect(
     screen.queryByRole("navigation", { name: "Project sections" }),

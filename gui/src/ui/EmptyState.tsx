@@ -13,16 +13,24 @@ export default function EmptyState({
   description?: string;
   /** A single starting action (a Button or link). */
   action?: ReactNode;
-  /** Inline list version for sidebars and small panes. */
+  /** Inline list version for sidebars and small panes. Its action, if any,
+   * sits under the text. */
   compact?: boolean;
   icon?: ReactNode;
 }) {
   if (compact) {
-    return (
+    const text = (
       <p className="px-1 py-1 text-ui-meta leading-5 text-ink-muted">
         {title}
         {description ? ` ${description}` : ""}
       </p>
+    );
+    if (!action) return text;
+    return (
+      <div>
+        {text}
+        <div className="px-1 pb-1">{action}</div>
+      </div>
     );
   }
   return (

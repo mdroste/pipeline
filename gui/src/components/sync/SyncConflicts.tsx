@@ -6,7 +6,9 @@ import {
 } from "../../lib/dropboxSyncClient";
 import { confirmDialog } from "../DialogService";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { button } from "../../ui/classes";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import { dateTimeLabel } from "../../lib/time";
 
 export default function SyncConflicts({
   conflicts,
@@ -55,13 +57,18 @@ export default function SyncConflicts({
       </h3>
       <p className="text-sm text-ink-muted">
         Both versions are kept. Review each record and choose what to use. Sync
-        never permanently deletes research; archive a project or conversation to
-        hide it on every computer.
+        never permanently deletes research. To hide something on every computer,
+        delete the project (it moves to Deleted projects) or archive the
+        conversation.
       </p>
       {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn't resolve the conflict."
+        >
+          <p>{error}</p>
+        </Notice>
       )}
       {conflicts.map((conflict) => (
         <details
@@ -72,22 +79,19 @@ export default function SyncConflicts({
             {conflict.title}
           </summary>
           <div className="mt-3 space-y-3">
-            <button
-              type="button"
+            <Button
               disabled={disabled}
-              className={button}
               onClick={() => void resolve(conflict, null)}
             >
               Keep this computer
-            </button>
+            </Button>
             {conflict.versions.map((version) => (
               <div
                 key={version.id}
                 className="space-y-2 border-t border-line pt-2"
               >
                 <p className="text-xs font-medium">
-                  {version.deviceName} ·{" "}
-                  {new Date(version.createdAt).toLocaleString()}
+                  {version.deviceName} · {dateTimeLabel(version.createdAt)}
                   {version.deleted ? " · Deleted on that computer" : ""}
                 </p>
                 {!version.deleted && (
@@ -96,10 +100,8 @@ export default function SyncConflicts({
                       {details[version.id] ?? version.preview}
                     </pre>
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
+                      <Button
                         disabled={disabled}
-                        className={button}
                         onClick={async () => {
                           try {
                             const value = await dropboxSyncClient.version(
@@ -114,16 +116,14 @@ export default function SyncConflicts({
                           }
                         }}
                       >
-                        View full record
-                      </button>
-                      <button
-                        type="button"
+                        Open full record
+                      </Button>
+                      <Button
                         disabled={disabled}
-                        className={button}
                         onClick={() => void resolve(conflict, version.id)}
                       >
                         Use version from {version.deviceName}
-                      </button>
+                      </Button>
                     </div>
                   </>
                 )}

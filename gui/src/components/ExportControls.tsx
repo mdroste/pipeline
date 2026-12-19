@@ -1,19 +1,40 @@
+// The report header's Export: one dialog with three purposes. "Read or print"
+// groups the choices by what they make: a copy of the researcher's own
+// manuscript (only the one that matches the reviewed file), the report in
+// each format, and the findings list with the researcher's notes. Sharing and
+// archiving write folders from a saved run. Suggested file names follow
+// lib/reportFileNames. Progress and results show once, in the card under the
+// button (ExportResultCard); the button itself keeps its label.
 import { Icon } from "../ui/icons";
 import IconButton from "../ui/IconButton";
+import Button from "../ui/Button";
+import Checkbox from "../ui/Checkbox";
+import Notice from "../ui/Notice";
+import SegmentedControl from "../ui/SegmentedControl";
 import { reportExportClient } from "../lib/reportExportClient";
-import type {
-  ExportMode,
-  ExportSelection,
-  ExportPackageResult,
-} from "../lib/reportExportClient";
+import type { ExportMode, ExportSelection } from "../lib/reportExportClient";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { Issue } from "../lib/issues";
 import type { PipelineReport } from "../lib/reviewTypes";
+import { reportFindingOrder } from "../lib/reportPresentation";
+import { reportFileName } from "../lib/reportFileNames";
 import ExportDialog from "./ExportDialog";
-import { SHOW_IN_FOLDER } from "../lib/platform";
 import { confirmDialog, notify } from "./DialogService";
-import ReportFormatItems from "./ReportFormatItems";
-import PdfExportResult from "./PdfExportResult";
+import ReportFormatItems, {
+  ExportItem,
+  manuscriptFormat,
+} from "./ReportFormatItems";
+import ExportResultCard, {
+  ExportProgress,
+  type SavedExport,
+} from "./ExportResultCard";
+import { useArtifactLabels } from "./report-viewer/artifactLabels";
+import {
+  findingsMarkdown,
+  parseNotes,
+  readNotes,
+} from "./report-workspace/findingNotes";
 
 interface Props {
   runId?: string | null;
@@ -26,7 +47,16 @@ interface Props {
   extractedText?: string;
   /** Saved input path; enables exports onto the reviewed .docx or PDF. */
   inputPath?: string | null;
+  /** The report's findings, for the findings list with the notes. */
+  findings?: { issues: Issue[]; paperOrder: boolean } | null;
 }
+
+type Purpose = "read" | "share" | "archive";
+const PURPOSES: { value: Purpose; label: string }[] = [
+  { value: "read", label: "Read or print" },
+  { value: "share", label: "Share findings" },
+  { value: "archive", label: "Keep an archive" },
+];
 
 const SAFE_SELECTION: ExportSelection = {
   report: true,
@@ -39,16 +69,49 @@ const SAFE_SELECTION: ExportSelection = {
   supportingArtifacts: false,
 };
 
+const CUSTOM_ITEMS: [keyof ExportSelection, string][] = [
+  ["report", "Full report · Includes unverified findings"],
+  ["verifiedFindings", "Verified findings and limitations"],
+  ["provenance", "Report details with private information removed"],
+  ["workflow", "Saved review design"],
+  ["supportingArtifacts", "Supporting files · May contain private information"],
+  ["sourceDocuments", "Source documents · Sensitive"],
+  ["rawResponses", "Raw reviewer responses · Sensitive"],
+  ["logs", "Activity log · Sensitive"],
+];
+
 const packageName = (mode: ExportMode) =>
   mode === "forensic"
     ? "Complete archive"
     : `${mode[0].toUpperCase()}${mode.slice(1)} package`;
+
+const reason = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
   if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
   if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} KB`;
   return `${bytes} bytes`;
+}
+
+function ExportGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mb-4" aria-label={title}>
+      <h3 className="mb-1 px-3 text-ui-label font-semibold text-ink">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
 }
 
 export default function ExportControls({
@@ -60,15 +123,17 @@ export default function ExportControls({
   report,
   extractedText,
   inputPath,
+  findings = null,
 }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const labels = useArtifactLabels();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [purpose, setPurpose] = useState<"read" | "share" | "archive">("read");
+  const [purpose, setPurpose] = useState<Purpose>("read");
   const [customOpen, setCustomOpen] = useState(false);
   const [selection, setSelection] = useState<ExportSelection>(SAFE_SELECTION);
   const [progress, setProgress] = useState<string | null>(null);
-  const [result, setResult] = useState<ExportPackageResult | null>(null);
-  const [pdfPath, setPdfPath] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedExport | null>(null);
+  const manuscript = runId ? manuscriptFormat(inputPath) : null;
 
   const customSensitive = useMemo(
     () =>
@@ -83,14 +148,35 @@ export default function ExportControls({
   const handleSaveMd = async () => {
     setMenuOpen(false);
     try {
-      const suggestedName = `PIPELINE_REPORT_${new Date().toISOString().slice(0, 10)}.md`;
       const full = await loadFullReport?.();
       await reportExportClient.saveMarkdown({
         markdown: full?.markdown ?? markdown,
-        suggestedName,
+        suggestedName: reportFileName(inputPath, "review", "md"),
       });
     } catch (e: unknown) {
-      notify(`Failed to save: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't save the Markdown file: ${reason(e)}`);
+    }
+  };
+
+  const handleFindings = async () => {
+    if (!findings) return;
+    setMenuOpen(false);
+    try {
+      // The notes as last typed: a save still in flight is waited for, and
+      // notes this window could not save yet are included.
+      const annotations = runId
+        ? parseNotes((await readNotes(runId)).text)
+        : {};
+      await reportExportClient.saveText({
+        content: findingsMarkdown(
+          reportFindingOrder(findings.issues, findings.paperOrder),
+          annotations,
+          labels,
+        ),
+        suggestedName: reportFileName(inputPath, "findings", "md"),
+      });
+    } catch (e: unknown) {
+      notify(`Couldn't export the findings: ${reason(e)}`);
     }
   };
 
@@ -103,15 +189,13 @@ export default function ExportControls({
         provenanceMarkdown: provenanceMarkdown ?? null,
       });
     } catch (e: unknown) {
-      notify(
-        `Failed to open the print view: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      notify(`Couldn't open the print view: ${reason(e)}`);
     }
   };
 
   const handleSavePdf = async () => {
     setMenuOpen(false);
-    setPdfPath(null);
+    setSaved(null);
     setProgress("Preparing PDF…");
     try {
       const full = await loadFullReport?.();
@@ -126,14 +210,9 @@ export default function ExportControls({
           setProgress(message);
         },
       );
-      if (path) {
-        setPdfPath(path);
-        notify("PDF saved.", "success");
-      }
+      if (path) setSaved({ heading: `Saved ${fileName(path)}`, path });
     } catch (e: unknown) {
-      notify(
-        `Failed to save PDF: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      notify(`Couldn't save the PDF: ${reason(e)}`);
     } finally {
       setProgress(null);
     }
@@ -142,7 +221,8 @@ export default function ExportControls({
   const handleLegacyCore = async () => {
     if (!report || extractedText === undefined) return;
     setMenuOpen(false);
-    setProgress("Preparing core report package…");
+    setSaved(null);
+    setProgress("Preparing report files…");
     try {
       const dir = await open({
         directory: true,
@@ -156,14 +236,13 @@ export default function ExportControls({
         extractedText,
         report,
       });
-      notify(
-        "Core report package exported. Existing files were not replaced.",
-        "success",
-      );
+      setSaved({
+        heading: "Saved report files",
+        path: dir,
+        details: ["Existing files were not replaced."],
+      });
     } catch (e: unknown) {
-      notify(
-        `Failed to export core report files: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      notify(`Couldn't export the report files: ${reason(e)}`);
     } finally {
       setProgress(null);
     }
@@ -186,7 +265,7 @@ export default function ExportControls({
       if (!confirmed) return;
     } else if (mode === "custom" && customSensitive) {
       const confirmed = await confirmDialog(
-        "This custom package includes sensitive items, such as the full report with unverified findings, source material, raw responses, logs, or supporting artifacts. Export the selected items?",
+        "This custom package includes sensitive items, such as the full report with unverified findings, source material, raw responses, logs, or supporting files. Export the selected items?",
         {
           title: "Export sensitive custom package",
           confirmLabel: "Export selected items",
@@ -196,7 +275,7 @@ export default function ExportControls({
     }
     const name = packageName(mode);
     setProgress(`Preparing ${name.toLowerCase()}…`);
-    setResult(null);
+    setSaved(null);
     try {
       const destination = await open({
         directory: true,
@@ -211,48 +290,49 @@ export default function ExportControls({
         mode,
         selection: chosen,
       });
-      setResult(next);
+      setSaved({
+        heading: `${packageName(next.mode)} ready · ${next.fileCount} files · ${formatBytes(next.bytes)}`,
+        path: next.exportedPath,
+        code: `SHA-256 ${next.checksum}`,
+      });
       setCustomOpen(false);
-      notify(`${name} exported.`, "success");
     } catch (e: unknown) {
-      notify(
-        `Failed to export package: ${e instanceof Error ? e.message : String(e)}`,
-      );
+      notify(`Couldn't export the package: ${reason(e)}`);
     } finally {
       setProgress(null);
-    }
-  };
-
-  const reveal = async () => {
-    if (!result) return;
-    try {
-      await reportExportClient.reveal({ path: result.exportedPath });
-    } catch (e: unknown) {
-      notify(
-        `Could not reveal the package: ${e instanceof Error ? e.message : String(e)}`,
-      );
     }
   };
 
   const setCustomItem = (key: keyof ExportSelection, checked: boolean) =>
     setSelection((current) => ({ ...current, [key]: checked }));
 
+  const startFormat = (next: string) => {
+    setMenuOpen(false);
+    setSaved(null);
+    setProgress(next);
+  };
+  const finishFormat = (next: SavedExport | null) => {
+    setProgress(null);
+    if (next) setSaved(next);
+  };
+
   return (
     <div className="relative flex flex-col items-end gap-2">
-      <button
+      <Button
         ref={trigger}
-        type="button"
+        size="sm"
         aria-haspopup="dialog"
         aria-expanded={menuOpen}
+        aria-busy={Boolean(progress)}
         onClick={() => {
           setMenuOpen((open) => !open);
           setCustomOpen(false);
         }}
         disabled={Boolean(progress)}
-        className="ui-button ui-button--sm disabled:cursor-wait"
+        className="disabled:cursor-wait"
       >
-        {progress ?? "Export"}
-      </button>
+        Export
+      </Button>
 
       {menuOpen && (
         <ExportDialog
@@ -261,119 +341,105 @@ export default function ExportControls({
             setCustomOpen(false);
           }}
         >
-          <div
-            aria-label="Export purpose"
-            className="mb-5 grid grid-cols-3 gap-2"
-          >
-            {(["read", "share", "archive"] as const).map((value) => (
-              <button
-                key={value}
-                aria-pressed={purpose === value}
-                className="rounded-lg border border-line px-3 py-3 text-sm font-medium aria-pressed:bg-inverse aria-pressed:text-on-inverse"
-                onClick={() => {
-                  setPurpose(value);
-                  setCustomOpen(false);
-                }}
-              >
-                {value === "read"
-                  ? "Read or print"
-                  : value === "share"
-                    ? "Share findings"
-                    : "Keep an archive"}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Export purpose"
+            value={purpose}
+            options={PURPOSES}
+            onChange={(value) => {
+              setPurpose(value);
+              setCustomOpen(false);
+            }}
+            className="mb-5"
+          />
           {purpose === "read" ? (
             <>
-              <button
-                onClick={() => void handleSavePdf()}
-                disabled={Boolean(progress)}
-                className="w-full rounded px-3 py-2 text-left hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-800"
-              >
-                <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">
-                  Save as PDF…
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  A formatted report with equations, ready to read or share.
-                </span>
-              </button>
-              {runId && (
-                <>
-                  {" "}
+              {manuscript && (
+                <ExportGroup title="On your manuscript">
                   <ReportFormatItems
-                    inDialog
-                    runId={runId}
-                    inputPath={inputPath}
+                    runId={runId!}
+                    formats={[manuscript]}
                     busy={Boolean(progress)}
-                    onStart={(next) => {
-                      setMenuOpen(false);
-                      setProgress(next);
-                    }}
-                    onFinish={() => setProgress(null)}
+                    onStart={startFormat}
+                    onFinish={finishFormat}
                   />
-                </>
+                </ExportGroup>
               )}
-              {!runId && report && extractedText !== undefined && (
-                <button
-                  onClick={() => void handleLegacyCore()}
-                  className="w-full rounded px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
-                >
-                  Export current report files…
-                </button>
+              <ExportGroup title="Report">
+                <ExportItem
+                  label="PDF…"
+                  description="A formatted report with equations, ready to read or share."
+                  disabled={Boolean(progress)}
+                  onSelect={() => void handleSavePdf()}
+                />
+                {runId && (
+                  <ReportFormatItems
+                    runId={runId}
+                    formats={["docx", "html"]}
+                    busy={Boolean(progress)}
+                    onStart={startFormat}
+                    onFinish={finishFormat}
+                  />
+                )}
+                <ExportItem
+                  label="Markdown…"
+                  description="The report as plain text with Markdown formatting."
+                  onSelect={() => void handleSaveMd()}
+                />
+                {!runId && report && extractedText !== undefined && (
+                  <ExportItem
+                    label="Report files…"
+                    description="The report, the extracted text, and the report data, in a folder you choose."
+                    onSelect={() => void handleLegacyCore()}
+                  />
+                )}
+                <ExportItem
+                  label="Print…"
+                  description="Opens the report in your system's print dialog."
+                  onSelect={() => void handlePrint()}
+                />
+              </ExportGroup>
+              {findings && findings.issues.length > 0 && (
+                <ExportGroup title="Findings list">
+                  <ExportItem
+                    label="Findings with your notes…"
+                    description="Markdown with every finding, its evidence, and your notes."
+                    onSelect={() => void handleFindings()}
+                  />
+                </ExportGroup>
               )}
-              <button
-                onClick={() => void handleSaveMd()}
-                className="w-full rounded px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
-              >
-                Save Markdown…
-              </button>
-              <button
-                onClick={() => void handlePrint()}
-                className="w-full rounded px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
-              >
-                Print…
-              </button>
+              <p className="px-3 text-ui-meta text-ink-muted">
+                These files contain quotations from the manuscript and
+                model-written text.
+              </p>
             </>
           ) : purpose === "share" ? (
             <>
-              <p className="mb-3 text-sm text-ink-muted">
+              <p className="mb-3 text-ui-body text-ink-muted">
                 Create a folder of verified findings and report details for
                 collaborators.
               </p>
               {runId ? (
-                <>
-                  {" "}
-                  <button
-                    onClick={() =>
-                      void runPackageExport("shareable", SAFE_SELECTION)
-                    }
-                    className="w-full rounded px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-800"
-                  >
-                    <span className="block text-sm font-medium text-gray-900 dark:text-gray-100">
-                      Shareable report
-                    </span>
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      Verified findings, limitations, and report details with
-                      private information removed. Excludes unverified findings,
-                      source documents, and raw model responses.
-                    </span>
-                  </button>
-                </>
+                <ExportItem
+                  label="Shareable report…"
+                  description="Verified findings, limitations, and report details with private information removed. Excludes unverified findings, source documents, and raw model responses."
+                  onSelect={() =>
+                    void runPackageExport("shareable", SAFE_SELECTION)
+                  }
+                />
               ) : (
-                <p>
+                <p className="text-ui-body text-ink-muted">
                   Sharing a findings package is available for saved reviews.
                 </p>
               )}
             </>
           ) : customOpen ? (
             <>
-              {" "}
               <div className="mb-3 flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  <h3 className="text-ui-body font-semibold text-ink">
                     Custom export
                   </h3>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 text-ui-meta text-ink-muted">
                     Choose the types of files to export. Pipeline includes a
                     file list and checksums to help detect changes.
                   </p>
@@ -385,86 +451,56 @@ export default function ExportControls({
                   <Icon name="close" className="h-4 w-4" />
                 </IconButton>
               </div>
-              <div className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
-                {(
-                  [
-                    ["report", "Full report · Includes unverified findings"],
-                    ["verifiedFindings", "Verified findings and limitations"],
-                    [
-                      "provenance",
-                      "Report details with private information removed",
-                    ],
-                    ["workflow", "Saved review design"],
-                    [
-                      "supportingArtifacts",
-                      "Supporting files · May contain private information",
-                    ],
-                    ["sourceDocuments", "Source documents · Sensitive"],
-                    [
-                      "rawResponses",
-                      "Raw responses and step outputs · Sensitive",
-                    ],
-                    ["logs", "Console logs · Sensitive"],
-                  ] as [keyof ExportSelection, string][]
-                ).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={selection[key]}
-                      onChange={(event) =>
-                        setCustomItem(key, event.target.checked)
-                      }
-                    />
-                    {label}
-                  </label>
+              <div className="space-y-2 text-ui-body text-ink">
+                {CUSTOM_ITEMS.map(([key, label]) => (
+                  <Checkbox
+                    key={key}
+                    label={label}
+                    checked={selection[key]}
+                    onChange={(checked) => setCustomItem(key, checked)}
+                  />
                 ))}
               </div>
               {customSensitive && (
-                <p className="mt-3 rounded bg-warning-soft px-2 py-1.5 text-xs text-warning">
+                <Notice tone="warning" className="mt-3">
                   This selection includes private material. Check the files
                   before sharing them.
-                </p>
+                </Notice>
               )}
-              <button
+              <Button
+                variant="primary"
+                block
+                className="mt-4"
                 onClick={() => void runPackageExport("custom", selection)}
                 disabled={!Object.values(selection).some(Boolean)}
-                className="ui-button ui-button--primary mt-4 w-full"
               >
                 Export selected items…
-              </button>
+              </Button>
             </>
           ) : (
             <>
-              <p className="mb-3 text-sm text-ink-muted">
+              <p className="mb-3 text-ui-body text-ink-muted">
                 Keep the full review, or choose which files to include.
               </p>
               {runId ? (
                 <>
-                  <button
-                    onClick={() =>
+                  <ExportItem
+                    label="Complete review archive… · Includes private material"
+                    description="All review files, including source documents, raw responses, logs, and settings."
+                    onSelect={() =>
                       void runPackageExport("forensic", SAFE_SELECTION)
                     }
-                    className="w-full rounded px-3 py-2 text-left hover:bg-gray-100 dark:hover:bg-gray-800"
-                  >
-                    <span className="block text-sm font-medium text-warning">
-                      Complete review archive · Includes private material
-                    </span>
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
-                      All review files, including source documents, raw
-                      responses, logs, and settings.
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setCustomOpen(true);
-                    }}
-                    className="w-full rounded px-3 py-2 text-left text-sm text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
-                  >
-                    Custom selection…
-                  </button>
+                  />
+                  <ExportItem
+                    label="Custom selection…"
+                    description="Choose which kinds of files the archive holds."
+                    onSelect={() => setCustomOpen(true)}
+                  />
                 </>
               ) : (
-                <p>Archives are available for saved reviews.</p>
+                <p className="text-ui-body text-ink-muted">
+                  Archives are available for saved reviews.
+                </p>
               )}
             </>
           )}
@@ -474,45 +510,14 @@ export default function ExportControls({
       {/* Floats over the report so the header keeps its height. */}
       <div
         aria-live="polite"
-        className="absolute right-0 top-full z-30 mt-2 w-[28rem] max-w-[calc(100vw-2rem)] text-right"
+        className="absolute right-0 top-full z-30 mt-2 w-[28rem] max-w-[calc(100vw-2rem)]"
       >
-        {progress && (
-          <p className="text-xs text-gray-500 dark:text-gray-400">{progress}</p>
-        )}
-        {pdfPath && (
-          <PdfExportResult path={pdfPath} onDismiss={() => setPdfPath(null)} />
-        )}
-        {result && (
-          <div className="rounded border border-success bg-success-soft px-3 py-2 text-left text-xs text-success shadow-lg">
-            <div className="flex items-start justify-between gap-3">
-              <p className="font-medium">
-                {packageName(result.mode)} ready · {result.fileCount} files ·{" "}
-                {formatBytes(result.bytes)}
-              </p>
-              <IconButton
-                type="button"
-                label="Dismiss export result"
-                onClick={() => setResult(null)}
-              >
-                <Icon name="close" className="h-4 w-4" />
-              </IconButton>
-            </div>
-            <p className="mt-1 break-all" title={result.exportedPath}>
-              {result.exportedPath}
-            </p>
-            <p
-              className="mt-1 font-mono break-all"
-              title="SHA-256 of checksums.sha256"
-            >
-              SHA-256 {result.checksum}
-            </p>
-            <button
-              onClick={() => void reveal()}
-              className="mt-2 rounded border border-line-strong bg-surface px-2 py-1 hover:bg-sunken dark:bg-transparent text-success border-success hover:bg-success-soft"
-            >
-              {SHOW_IN_FOLDER}
-            </button>
-          </div>
+        {progress ? (
+          <ExportProgress message={progress} />
+        ) : (
+          saved && (
+            <ExportResultCard saved={saved} onDismiss={() => setSaved(null)} />
+          )
         )}
       </div>
     </div>

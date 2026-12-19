@@ -7,6 +7,7 @@ import type { RunsDiskUsage } from "../../lib/reviewTypes";
 
 import ValidatedNumber from "./ValidatedNumber";
 import ReportIssueLink from "../ReportIssueLink";
+import Button from "../../ui/Button";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function RunRetention({
@@ -55,15 +56,14 @@ export function RunRetention({
         return;
       }
       const confirmed = await confirmDialog(
-        "Move reports to Trash?\n\n" +
-          `This will move ${preview.delete_count} completed report${
-            preview.delete_count === 1 ? "" : "s"
-          } (${fmtBytes(preview.delete_bytes)}). ` +
+        `This will move ${preview.delete_count} completed report${
+          preview.delete_count === 1 ? "" : "s"
+        } (${fmtBytes(preview.delete_bytes)}). ` +
           `${preview.remaining_count} report${preview.remaining_count === 1 ? "" : "s"} ` +
           `(${fmtBytes(preview.remaining_bytes)}) will remain.\n\n` +
           "You can restore reports from Trash for 30 days. After that, Pipeline deletes them permanently.",
         {
-          title: "Move old reports to Trash",
+          title: "Move old reports to Trash?",
           confirmLabel: "Move to Trash",
           destructive: true,
         },
@@ -86,8 +86,8 @@ export function RunRetention({
       const detail = workbenchErrorMessage(error);
       setPurgeError(
         purgeStarted
-          ? `Could not move reports to Trash: ${detail}`
-          : `Could not preview cleanup. No reports were moved. ${detail}`,
+          ? `Couldn’t move reports to Trash: ${detail}`
+          : `Couldn’t preview cleanup. No reports were moved. ${detail}`,
       );
     } finally {
       setPurging(false);
@@ -97,11 +97,11 @@ export function RunRetention({
   return (
     <div>
       <div className="mb-1.5 flex items-center gap-1.5">
-        <span className="text-sm font-medium text-gray-700 dark:text-neutral-300">
+        <span className="text-sm font-medium text-ink">
           Saved report limits
         </span>
         {usage && (
-          <span className="ml-auto text-xs font-normal text-gray-500 dark:text-neutral-400">
+          <span className="ml-auto text-xs font-normal text-ink-muted">
             {usage.count} report{usage.count === 1 ? "" : "s"} ·{" "}
             {fmtBytes(usage.bytes)}
             {usage.trash_count > 0 &&
@@ -118,7 +118,7 @@ export function RunRetention({
             setSettings({ ...settings, max_saved_runs: value })
           }
         />
-        <span className="text-xs text-gray-500">reports and</span>
+        <span className="text-xs text-ink-muted">reports and</span>
         <ValidatedNumber
           label="Review history size limit in GB"
           value={
@@ -133,24 +133,18 @@ export function RunRetention({
             })
           }
         />
-        <span className="text-xs text-gray-500">GB</span>
-        <span className="text-xs text-gray-500">0 = no limit</span>
-        <button
+        <span className="text-xs text-ink-muted">GB</span>
+        <span className="text-xs text-ink-muted">0 = no limit</span>
+        <Button
           onClick={purgeNow}
           disabled={
             purging ||
             (settings.max_saved_runs === 0 &&
               settings.max_saved_run_bytes === 0)
           }
-          className="px-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-neutral-600 text-gray-700 dark:text-neutral-300 hover:bg-gray-50 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          title={
-            settings.max_saved_runs === 0 && settings.max_saved_run_bytes === 0
-              ? "Set a limit above 0 to preview cleanup"
-              : "Preview reports beyond these limits"
-          }
         >
           {purging ? "Preparing cleanup…" : "Preview cleanup…"}
-        </button>
+        </Button>
       </div>
       <p className="settings-row-description mt-3">
         After each review, Pipeline keeps the newest reports and moves older
@@ -166,7 +160,7 @@ export function RunRetention({
         </p>
       )}
       {purgeResult && (
-        <p role="status" className="mt-2 text-sm text-success">
+        <p role="status" className="settings-inline-status">
           {purgeResult}
         </p>
       )}

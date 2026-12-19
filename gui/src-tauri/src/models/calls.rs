@@ -105,6 +105,9 @@ pub struct StepCallRecord {
     pub duration_secs: u64,
     #[serde(default)]
     pub input_tokens: u64,
+    /// Largest individual input actually observed, including cache hits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_input_tokens: Option<u64>,
     #[serde(default)]
     pub output_tokens: u64,
     #[serde(default)]
@@ -203,6 +206,61 @@ pub struct StepOutput {
     /// content.
     #[serde(default)]
     pub skipped: bool,
+}
+
+/// A preparation stage before the workflow steps (reading the document,
+/// planning the review): its duration and the model calls it made, if any.
+/// Steps keep their own records in [`StepOutput::calls`], so the two never
+/// double-count.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StageUsage {
+    /// The runtime stage kind the calls ran in: `extracting` or `orienting`.
+    pub stage: String,
+    /// The stage label the run showed, such as "Choosing reviewers".
+    #[serde(default)]
+    pub label: String,
+    /// Wall-clock seconds for the whole stage, including work between calls.
+    #[serde(default)]
+    pub duration_secs: u64,
+    #[serde(default)]
+    pub calls: Vec<StepCallRecord>,
+}
+
+impl StageUsage {
+    /// This stage as a step-shaped usage row: its calls, their summed counts,
+    /// and the stage's own duration. Usage summaries list it before the steps.
+    pub fn as_output(&self) -> StepOutput {
+        let mut output = StepOutput {
+            step_id: self.stage.clone(),
+            step_label: self.label.clone(),
+            phase: self.stage.clone(),
+            duration_secs: self.duration_secs,
+            calls: self.calls.clone(),
+            ..Default::default()
+        };
+        if let Some(first) = self.calls.first() {
+            output.provider = first.provider.clone();
+            output.agent = first.agent.clone();
+            output.model = first.model.clone();
+            output.model_transport = first.model_transport.clone();
+        }
+        for call in &self.calls {
+            output.input_tokens = output.input_tokens.saturating_add(call.input_tokens);
+            output.output_tokens = output.output_tokens.saturating_add(call.output_tokens);
+            output.cached_input_tokens = output
+                .cached_input_tokens
+                .saturating_add(call.cached_input_tokens);
+            output.cache_write_input_tokens = output
+                .cache_write_input_tokens
+                .saturating_add(call.cache_write_input_tokens);
+            output.model_round_trips = output
+                .model_round_trips
+                .saturating_add(call.model_round_trips);
+            output.tool_calls.add_counts(call.tool_calls);
+            output.attempt_count = output.attempt_count.saturating_add(call.attempt_count);
+        }
+        output
+    }
 }
 
 fn default_phase() -> String {

@@ -103,6 +103,7 @@ fn a_change_made_on_both_sides_is_still_a_question() {
     assert_eq!(only_note(&store, &copy).body, "Use basis points");
     let conflict = list_conflicts(&store, &copy).unwrap().remove(0);
     assert_eq!(conflict.object_kind, "note");
+    assert_eq!(conflict.relation, "both_changed");
     assert_eq!(conflict.base.unwrap()["body"], "Use log points");
     assert_eq!(conflict.imported["body"], "Use percent");
     assert_eq!(conflict.local["body"], "Use basis points");
@@ -218,6 +219,12 @@ fn an_older_package_requires_a_decision_but_a_newer_reversion_can_advance() {
     assert_eq!(only_note(&store, &copy).body, "Use percent");
     let r = import_into(&store, &temp.path().join("first.pwex"), &copy, "import-3");
     assert_eq!((r.updated, r.conflicts), (0, 1));
+    // The question says the incoming copy is older than the one received,
+    // so Take imported would undo the sender's later change.
+    let question = list_conflicts(&store, &copy).unwrap().remove(0);
+    assert_eq!(question.relation, "sender_older");
+    assert_eq!(question.title, "Use log points");
+    assert!(question.can_take);
     edit_note(&store, &ws, "Use log points", None, "revert");
     let third = temp.path().join("third.pwex");
     export_to(&store, &ws, &third, selection());
@@ -408,4 +415,54 @@ fn new_project_preview_accepts_generated_ids_and_rejects_a_different_destination
     assert_eq!(count, 1);
     let copy = import_reviewed(&store, request("Chosen"), &preview.preview_token).unwrap();
     assert_eq!(only_note(&store, &copy.workspace_id).body, "Use log points");
+}
+
+/// The same sender project packaged on another of the sender's computers has
+/// another namespace. Inspection still names the project that imported it, so
+/// the panel can merge instead of making a duplicate.
+#[test]
+fn a_package_from_the_senders_other_computer_names_the_earlier_copy() {
+    let (temp, sender, ws, root) = fixture();
+    populate(&sender, &ws, &root);
+    let first = temp.path().join("first.pwex");
+    export_to(&sender, &ws, &first, selection());
+    let recipient = Store::open_at(&temp.path().join("recipient-store")).unwrap();
+    let copy = import_new(&recipient, &first, "import-1").workspace_id;
+
+    // Another computer synced with the sender: same project, new namespace.
+    fs::remove_file(sender.root_path().join("instance.id")).unwrap();
+    edit_note(&sender, &ws, "Use percent", None, "sender-note");
+    let second = temp.path().join("second.pwex");
+    export_to(&sender, &ws, &second, selection());
+    let inspection = inspect_exchange(&recipient, &second.to_string_lossy()).unwrap();
+    assert!(inspection.imported_into.is_empty());
+    assert_eq!(inspection.same_project_into, vec![copy.clone()]);
+
+    // Merging matches the copy's records; the changed note is a question
+    // with no shared version for this computer, not a duplicate.
+    let report = import_into(&recipient, &second, &copy, "import-2");
+    assert_eq!((report.new, report.remapped, report.conflicts), (0, 0, 1));
+    let question = list_conflicts(&recipient, &copy).unwrap().remove(0);
+    assert_eq!(question.relation, "no_shared_version");
+}
+
+#[test]
+fn the_instance_id_is_written_once_and_kept() {
+    let (_temp, store, _ws, _root) = fixture();
+    let ids: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| instance_id(&store).unwrap()))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(ids.iter().all(|id| id == &ids[0]), "{ids:?}");
+    assert_eq!(
+        fs::read_to_string(store.root_path().join("instance.id")).unwrap(),
+        ids[0]
+    );
+    // A damaged file from an older interrupted write is replaced whole.
+    fs::write(store.root_path().join("instance.id"), "12").unwrap();
+    let replaced = instance_id(&store).unwrap();
+    assert_eq!(replaced.len(), 32);
+    assert_eq!(instance_id(&store).unwrap(), replaced);
 }

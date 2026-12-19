@@ -834,7 +834,7 @@ it("selects visible ranges with Shift, omits links and preserves the range after
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Lock selected for assistants" }),
     );
-    await screen.findByText("Folder changed");
+    await screen.findByText(/Folder changed/);
     expect(write).toHaveBeenCalledWith(
       "ws",
       "/project",

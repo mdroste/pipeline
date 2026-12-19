@@ -237,3 +237,42 @@ fn a_save_racing_an_external_edit_retires_its_copy_and_can_be_retried() {
     save_text(&f.store, &f.ws, None, "main.tex", &hash(b"external"), "new").unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
+
+#[test]
+fn a_save_that_landed_is_reported_as_saved_when_removing_its_copy_fails() {
+    let f = fixture();
+    fs::write(f.root.join("notes.md"), "first").unwrap();
+    let opened = editor_file(&f.store, &f.ws, None, "notes.md").unwrap();
+    tasks::FAIL_SAVE_TIDY_UP.with(|fail| fail.set(true));
+    let saved = act(
+        &f,
+        StudioAction::SaveText {
+            checkpoint_id: None,
+            path: "notes.md".into(),
+            expected_hash: opened.hash,
+            content: "second".into(),
+        },
+    );
+    assert!(!tasks::FAIL_SAVE_TIDY_UP.with(|fail| fail.get()));
+    assert_eq!(saved["saved"], true);
+    assert_eq!(saved["hash"], json!(hash(b"second")));
+    assert_eq!(
+        fs::read_to_string(f.root.join("notes.md")).unwrap(),
+        "second"
+    );
+    // The editor's next save starts from the hash it was given.
+    let again = act(
+        &f,
+        StudioAction::SaveText {
+            checkpoint_id: None,
+            path: "notes.md".into(),
+            expected_hash: saved["hash"].as_str().unwrap().into(),
+            content: "third".into(),
+        },
+    );
+    assert_eq!(again["saved"], true);
+    assert_eq!(
+        fs::read_to_string(f.root.join("notes.md")).unwrap(),
+        "third"
+    );
+}

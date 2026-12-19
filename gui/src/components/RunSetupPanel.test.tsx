@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import RunSetupPanel from "./RunSetupPanel";
 import type { PrimaryInputSelection } from "../lib/workflowTypes";
+import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
+import type { PreparedLaunch } from "../lib/appRunPreparation";
 
 vi.mock("./PaperSelector", () => ({
   default: ({ selection }: { selection?: PrimaryInputSelection | null }) => (
@@ -12,6 +14,91 @@ vi.mock("./WorkflowPanel", () => ({ default: () => null }));
 vi.mock("./RunPlanPreview", () => ({ default: () => null }));
 vi.mock("./ReviewPdfOptions", () => ({ default: () => null }));
 vi.mock("./RunModelChoice", () => ({ default: () => null }));
+vi.mock("./RunPreview", () => ({
+  default: ({ onRun }: { onRun?: () => void }) => (
+    <button onClick={onRun}>Start from details</button>
+  ),
+}));
+vi.mock("./review-setup/ReviewWorkflowSteps", () => ({
+  default: () => <p>Design steps</p>,
+}));
+
+const prepared = {
+  snapshot: {
+    profileId: "auto-paper-review",
+    profileConfigSnapshotId: "cfg",
+    inputMode: "document",
+    variables: [],
+    inputSlots: [],
+    paperPath: "/papers/draft.pdf",
+    inputSelection: null,
+  },
+  plan: {
+    profileId: "auto-paper-review",
+    profileConfigSnapshotId: "cfg",
+    profileSnapshotId: "run",
+    inputMode: "document",
+    inputInterpretation: "document",
+    variables: [],
+    inputSlots: [],
+    readiness: { deps: [], ready: true },
+    stages: [],
+    providers: ["codex"],
+    usageEstimate: {
+      documentTokens: 1000,
+      callsLow: 18,
+      callsHigh: 30,
+      inputTokensLow: 100,
+      inputTokensHigh: 200,
+      cachedInputTokensLow: 0,
+      cachedInputTokensHigh: 0,
+      outputTokensLow: 10,
+      outputTokensHigh: 20,
+      unpricedCalls: 0,
+      subscriptionCallsHigh: 30,
+      maxCostUsd: 5,
+      maxMinutes: 60,
+      exceedsCostLimit: false,
+      exceedsCallLimit: false,
+    },
+    modelRoster: [
+      {
+        stage: "parallel",
+        label: "Reviewers",
+        step_ids: [],
+        step_labels: [],
+        provider: "codex",
+        transport: "cli",
+        model: { mode: "pinned", model: "gpt-5.2" },
+        effort: "high",
+        source: "review",
+        note: null,
+      },
+    ],
+  },
+  config: {},
+  parallelOverrides: null,
+} as unknown as PreparedLaunch;
+
+function summary(
+  overrides: Partial<ReviewLaunchSummary> = {},
+): ReviewLaunchSummary {
+  return {
+    prepared: null,
+    estimate: null,
+    estimateKey: null,
+    onEstimate: vi.fn(),
+    onShowReadiness: vi.fn(),
+    detailsOpen: false,
+    confirming: false,
+    confirmReasons: [],
+    onDetails: vi.fn(),
+    onCloseDetails: vi.fn(),
+    onStartPrepared: vi.fn(),
+    onEditAuthorNote: vi.fn(),
+    ...overrides,
+  };
+}
 
 const selection: PrimaryInputSelection = {
   paths: ["/papers/draft.pdf"],
@@ -38,7 +125,7 @@ function panel(props: Partial<Parameters<typeof RunSetupPanel>[0]> = {}) {
       parallelOverrides={null}
       selectionKey={0}
       onConfigureWorkflow={vi.fn()}
-      onGenerate={vi.fn()}
+      onStart={vi.fn()}
       onPaperPathChange={vi.fn()}
       onInputSelectionChange={vi.fn()}
       onPrivacyDetails={vi.fn()}
@@ -65,7 +152,7 @@ describe("RunSetupPanel", () => {
       onExtraInput: vi.fn(),
     };
     const { rerender } = renderPanel(inputs);
-    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeDisabled();
     screen.getByRole("button", { name: "Choose Rubric to continue." }).click();
     expect(screen.getByRole("textbox", { name: /Rubric/ })).toHaveFocus();
     expect(
@@ -77,7 +164,7 @@ describe("RunSetupPanel", () => {
         extraInputs: { rubric: "guide.pdf", context: "examples" },
       }),
     );
-    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Start review" })).toBeEnabled();
     expect(screen.getByRole("textbox", { name: /Background/ })).toHaveValue(
       "examples",
     );
@@ -99,8 +186,7 @@ describe("RunSetupPanel", () => {
 
   it("reports a refused launch without blocking another attempt", () => {
     renderPanel({
-      launchError:
-        "The workflow execution plan could not be prepared: code is invalid",
+      launchError: "Couldn't prepare the review. code is invalid",
     });
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Couldn't prepare the review.");
@@ -109,7 +195,7 @@ describe("RunSetupPanel", () => {
     expect(
       screen.queryByRole("button", { name: "Retry review design" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Preview/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Start review/ })).toBeEnabled();
   });
 
   it("offers Match my writing only when it applies", async () => {
@@ -143,18 +229,18 @@ describe("RunSetupPanel", () => {
     ).toBeDisabled();
   });
 
-  it("still blocks Preview when the workflow setup failed to load", () => {
+  it("still blocks Start review when the workflow setup failed to load", () => {
     renderPanel({ configError: "profile unreadable" });
     expect(
       screen.getByText(/Couldn.t load the review design/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Preview/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
   });
 });
 
 it("prevents launching an over-limit author note without discarding it", () => {
   renderPanel({ authorNote: "x".repeat(4001) });
-  expect(screen.getByRole("button", { name: /Preview/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
   expect(screen.getByRole("textbox")).toHaveValue("x".repeat(4001));
   expect(screen.getByRole("alert")).toHaveTextContent("4,000");
 });
@@ -171,7 +257,7 @@ it("keeps review updates errors separate from design errors and retains diagnost
   expect(screen.getByRole("alert")).toHaveTextContent(
     "Could not receive review updates",
   );
-  expect(screen.getByRole("button", { name: /Preview/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
   expect(
     screen.queryByRole("button", { name: "Retry review design" }),
   ).toBeNull();
@@ -179,4 +265,100 @@ it("keeps review updates errors separate from design errors and retains diagnost
     screen.getByText("event permission denied").closest("details"),
   ).not.toHaveAttribute("open");
   expect(screen.getByText("Error details")).toBeVisible();
+});
+
+describe("summary bar", () => {
+  it("states the estimate, models and limits, and starts from the bar", () => {
+    const onStart = vi.fn();
+    renderPanel({ summary: summary({ prepared }), onStart });
+    const bar = screen.getByRole("region", { name: "This review" });
+    expect(bar).toHaveTextContent(
+      "About 18–30 model calls · counts toward your ChatGPT plan",
+    );
+    expect(bar).toHaveTextContent("ChatGPT gpt-5.2 (high)");
+    expect(bar).toHaveTextContent("Limits: $5.00 · 60 minutes");
+    within(bar)
+      .getByRole("button", { name: /Start review/ })
+      .click();
+    expect(onStart).toHaveBeenCalled();
+  });
+
+  it("estimates the draft once it settles, and opens Details on request", () => {
+    vi.useFakeTimers();
+    try {
+      const onEstimate = vi.fn();
+      const onDetails = vi.fn();
+      renderPanel({
+        summary: summary({ estimateKey: "draft", onEstimate, onDetails }),
+      });
+      expect(
+        screen.getByRole("region", { name: "This review" }),
+      ).toHaveTextContent("Estimating use…");
+      expect(onEstimate).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(700));
+      expect(onEstimate).toHaveBeenCalledTimes(1);
+      screen.getByRole("button", { name: "Details" }).click();
+      expect(onDetails).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names a batch and adds it to the queue instead of starting one review", () => {
+    renderPanel({
+      summary: summary(),
+      inputSelection: {
+        paths: ["/papers/a.pdf", "/papers/b.pdf"],
+        interpretation: "batch",
+        selectionKind: "file",
+      },
+    });
+    expect(
+      screen.getByRole("button", { name: /Add 2 reviews to queue/ }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("region", { name: "This review" }),
+    ).toHaveTextContent("2 documents, each reviewed separately");
+  });
+
+  it("shows Review details with the prepared start in a side sheet", () => {
+    const onStartPrepared = vi.fn();
+    renderPanel({
+      summary: summary({ prepared, detailsOpen: true, onStartPrepared }),
+    });
+    const sheet = screen.getByRole("dialog", { name: "Review details" });
+    within(sheet).getByRole("button", { name: "Start from details" }).click();
+    expect(onStartPrepared).toHaveBeenCalled();
+  });
+
+  it("shows the design's steps in Details before a plan is ready", () => {
+    renderPanel({
+      inputSelection: null,
+      paperPath: null,
+      summary: summary({ detailsOpen: true }),
+    });
+    const sheet = screen.getByRole("dialog", { name: "Review details" });
+    expect(sheet).toHaveTextContent("Choose a document to start.");
+    expect(sheet).toHaveTextContent("Design steps");
+  });
+
+  it("says when a connection stops the estimate", () => {
+    const onShowReadiness = vi.fn();
+    renderPanel({
+      summary: summary({
+        estimateKey: "draft",
+        estimate: {
+          status: "blocked",
+          key: "draft",
+          readiness: { deps: [], ready: false },
+        },
+        onShowReadiness,
+      }),
+    });
+    expect(
+      screen.getByRole("region", { name: "This review" }),
+    ).toHaveTextContent("A connection needs attention.");
+    screen.getByRole("button", { name: "Check connections" }).click();
+    expect(onShowReadiness).toHaveBeenCalled();
+  });
 });

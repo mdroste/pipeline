@@ -43,7 +43,6 @@ export function useWorkspaceChrome(
       : isWorkspaceDestination(savedDestination)
         ? savedDestination
         : "overview";
-  const [toolPickerOpen, setToolPickerOpen] = useState(false);
   const conversationMenuRef = useRef<HTMLButtonElement>(null);
   const [assistantRequest, setAssistantRequest] = useState(0);
 
@@ -106,8 +105,6 @@ export function useWorkspaceChrome(
     resetRequest,
     destination,
     setDestinationState,
-    toolPickerOpen,
-    setToolPickerOpen,
     conversationMenuRef,
     assistantRequest,
     setAssistantRequest,
@@ -142,15 +139,4 @@ export function useWorkspaceSurfacePreference(surface: "chat" | "project") {
   useEffect(() => {
     writeOptionalPreference("pipeline.workspace.surface", surface);
   }, [surface]);
-}
-
-export function useWorkspaceChromeEffects(
-  chrome: WorkspaceChrome,
-  workspaceId: string | null,
-  sessionId: string | null,
-) {
-  const { setToolPickerOpen, surface } = chrome;
-  useEffect(() => {
-    setToolPickerOpen(false);
-  }, [sessionId, workspaceId, surface]);
 }

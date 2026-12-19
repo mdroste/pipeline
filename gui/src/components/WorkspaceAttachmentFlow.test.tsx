@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import { chooseOption } from "../test/selectHelpers";
 import type {
   ConversationSnapshot,
   WorkbenchSession,
@@ -193,9 +195,11 @@ it("moves this chat and its unsent draft into the selected project before import
   });
   fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
   fireEvent.click(screen.getByRole("menuitem", { name: /^Add files/ }));
-  fireEvent.change(await screen.findByRole("combobox", { name: "Project" }), {
-    target: { value: "project" },
-  });
+  await chooseOption(
+    userEvent.setup(),
+    await screen.findByRole("combobox", { name: "Project" }),
+    "Monetary policy",
+  );
   fireEvent.click(
     screen.getByRole("button", { name: "Move conversation and continue" }),
   );

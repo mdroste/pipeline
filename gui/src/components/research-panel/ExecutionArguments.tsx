@@ -1,5 +1,6 @@
 import { readArgvText } from "../../lib/argvText";
-import { button, input } from "../../ui/classes";
+import { input } from "../../ui/classes";
+import { Button, TextField } from "../../ui";
 
 /** Each field is one argument; spaces and Windows paths need no shell quoting. */
 export default function ExecutionArguments({
@@ -17,37 +18,30 @@ export default function ExecutionArguments({
   return (
     <div className="space-y-2">
       {args?.map((arg, index) => (
-        <div className="flex gap-2" key={index}>
-          <label className="min-w-0 flex-1 text-ui-label">
-            {index === 0 ? "Program" : `Argument ${index}`}
-            <input
-              className={input}
-              value={arg}
-              onChange={(event) => set(index, event.target.value)}
-            />
-          </label>
+        <div className="flex items-end gap-2" key={index}>
+          <TextField
+            label={index === 0 ? "Program" : `Argument ${index}`}
+            className="min-w-0 flex-1"
+            value={arg}
+            spellCheck={false}
+            onChange={(event) => set(index, event.target.value)}
+          />
           {index > 0 && (
-            <button
-              type="button"
-              className={button}
+            <Button
               aria-label={`Remove argument ${index}`}
               onClick={() =>
                 onChange(JSON.stringify(args.filter((_, i) => i !== index)))
               }
             >
               Remove
-            </button>
+            </Button>
           )}
         </div>
       ))}
       {args && (
-        <button
-          type="button"
-          className={button}
-          onClick={() => onChange(JSON.stringify([...args, ""]))}
-        >
+        <Button onClick={() => onChange(JSON.stringify([...args, ""]))}>
           Add argument
-        </button>
+        </Button>
       )}
       <details open={!args || undefined}>
         <summary className="text-ui-label">Advanced argument JSON</summary>

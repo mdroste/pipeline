@@ -58,6 +58,10 @@ impl Resource {
 pub(crate) struct SourceMap {
     pub main: PathBuf,
     pub references: HashMap<String, PathBuf>,
+    /// Other top-level documents in a selected folder, by name, so the run
+    /// can say which file it chose and what else was there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_found: Vec<String>,
 }
 
 impl SourceMap {
@@ -105,8 +109,20 @@ fn resolve_with(canonical_root: &Path, root: &Path, relative: &Path) -> Option<P
     (path.starts_with(canonical_root) && path.is_file()).then_some(path)
 }
 
+#[cfg(test)]
 pub(super) fn main_file(root: &Path) -> Option<Option<PathBuf>> {
-    load(root).map(|map| map.ok().and_then(|map| resolve(root, &map.main)))
+    main_choice(root).map(|choice| choice.map(|(main, _, _)| main))
+}
+
+/// A captured project's main file, its name in the project, and the other
+/// documents staging saw beside it. None when `root` was not captured.
+pub(super) fn main_choice(root: &Path) -> Option<Option<(PathBuf, String, Vec<String>)>> {
+    load(root).map(|map| {
+        let map = map.ok()?;
+        let main = resolve(root, &map.main)?;
+        let name = map.main.to_string_lossy().replace('\\', "/");
+        Some((main, name, map.also_found))
+    })
 }
 
 /// What staging left out of a captured project, as extraction quality notes.

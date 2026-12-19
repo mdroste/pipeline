@@ -4,10 +4,12 @@ import {
   systemPromptSource,
 } from "./harnessCopy";
 import { conversationProvider } from "../../lib/workspaceProviders";
-// Read-only view of what the next turn will actually use: the assembled
+// Read-only view of what the next reply will actually use: the assembled
 // developer instructions as labelled host-owned bands, tools, and provenance.
 
 import { memo } from "react";
+import Notice from "../../ui/Notice";
+import Tag from "../../ui/Tag";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 import type {
   EffectiveHarness,
@@ -31,7 +33,7 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
     return module ? moduleName(module) : id;
   };
   const facts: Array<[string, string]> = [
-    ["Agent profile", effective.preset.name],
+    ["Assistant profile", effective.preset.name],
     [
       "Base prompt",
       systemPromptSource(
@@ -48,92 +50,78 @@ function HarnessPreviewPanel({ effective, catalog, snapshot }: Props) {
         ? `${Math.round(effective.contextPreview.length / 1024)} KiB${effective.contextTruncated ? " · truncated at budget" : ""}`
         : "none",
     ],
-    ["Fingerprint", compactHash(effective.fingerprint)],
   ];
   return (
     <div className="space-y-4">
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-ink-muted">
         Settings and instructions for your next message.
       </p>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-gray-200 bg-white p-3 text-xs dark:border-gray-700 dark:bg-gray-900 sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl border border-line bg-surface p-3 text-xs sm:grid-cols-3">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              {label}
-            </dt>
-            <dd
-              className="truncate text-gray-800 dark:text-gray-200"
-              title={value}
-            >
+            <dt className="ui-section-label">{label}</dt>
+            <dd className="truncate text-ink" title={value}>
               {value}
             </dd>
           </div>
         ))}
       </dl>
+      <details className="text-xs text-ink-muted">
+        <summary className="cursor-pointer">Details</summary>
+        <p className="mt-1">
+          Settings ID:{" "}
+          <span className="font-mono">
+            {compactHash(effective.fingerprint)}
+          </span>
+        </p>
+      </details>
       <section>
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          Modules
-        </h3>
+        <h3 className="ui-section-label">Modules</h3>
         <div className="mt-1 flex flex-wrap gap-1">
           {effective.enabledModules.map((id) => (
-            <span
-              key={id}
-              className="rounded bg-success-soft px-2 py-0.5 text-ui-meta text-success"
-            >
+            <Tag key={id} className="text-ink">
               {name(id)}
-            </span>
+            </Tag>
           ))}
           {effective.unavailableModules.map((id) => (
-            <span
-              key={id}
-              className="rounded bg-gray-200 px-2 py-0.5 text-ui-meta text-gray-500 dark:bg-neutral-800"
-            >
-              {name(id)} · unavailable
-            </span>
+            <Tag key={id}>{name(id)} · unavailable</Tag>
           ))}
           {effective.enabledModules.length +
             effective.unavailableModules.length ===
             0 && (
-            <span className="text-ui-meta text-gray-500">
+            <span className="text-ui-meta text-ink-muted">
               No research modules selected.
             </span>
           )}
         </div>
       </section>
       {effective.diagnostics.map((item) => (
-        <p
-          key={item}
-          className="rounded border border-warning bg-warning-soft p-2 text-xs text-warning"
-        >
+        <Notice key={item} tone="warning">
           {harnessDiagnostic(item)}
-        </p>
+        </Notice>
       ))}
       <section className="space-y-2">
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          Developer instructions, in order
-        </h3>
+        <h3 className="ui-section-label">Developer instructions, in order</h3>
         {instructionSections(effective).map((section) => (
           <article
             key={section.id}
-            className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+            className="rounded-xl border border-line bg-surface"
           >
-            <h4 className="border-b border-gray-100 px-3 py-1.5 text-ui-meta font-semibold text-gray-700 dark:border-gray-800 dark:text-gray-300">
+            <h4 className="border-b border-line px-3 py-1.5 text-ui-meta font-semibold text-ink">
               {section.label}
             </h4>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 text-ui-meta leading-relaxed text-gray-700 dark:text-gray-300">
+            <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 text-ui-meta leading-relaxed text-ink">
               {section.text}
             </pre>
           </article>
         ))}
       </section>
-      <section className="text-ui-meta text-gray-500 dark:text-gray-400">
-        <h3 className="text-ui-meta font-semibold uppercase tracking-wide">
-          Other instruction sources
-        </h3>
+      <section className="text-ui-meta text-ink-muted">
+        <h3 className="ui-section-label">Other instruction sources</h3>
         <p className="mt-1">
           {snapshot.activeBinding?.instructionSources.length
             ? snapshot.activeBinding.instructionSources.join(", ")
-            : "None reported by the active thread."}
+            : "None reported by this conversation."}
         </p>
       </section>
     </div>

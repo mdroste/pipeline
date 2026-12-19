@@ -214,8 +214,13 @@ fn adaptive_agents_inherit_the_first_enabled_parallel_reviewers_models() {
     );
     donor.effort_overrides.insert("claude".into(), "max".into());
     let mut raw = workflow(vec![disabled, analyzer, donor]);
+    raw.merge.enabled = true;
     raw.orientation_schema = Some(crate::auto_review::quick_orientation_schema());
     let roster = roster_for(settings_with_exceptions(), raw, None);
+    assert_eq!(
+        find(&roster, "merge").note.as_deref(),
+        Some("Also combines the specialists’ feedback")
+    );
     let adaptive: Vec<_> = roster
         .iter()
         .filter(|entry| entry.stage == "adaptive")
@@ -231,7 +236,7 @@ fn adaptive_agents_inherit_the_first_enabled_parallel_reviewers_models() {
         assert_eq!(entry.model, donor.model);
         assert_eq!(entry.effort, donor.effort);
         assert_eq!(entry.source, donor.source);
-        assert_eq!(entry.label, "Adaptive agents");
+        assert_eq!(entry.label, "Subject and method specialists");
         assert!(entry.step_ids.is_empty() && entry.step_labels.is_empty());
         assert!(entry
             .note
@@ -288,4 +293,46 @@ fn a_review_model_needs_a_known_provider() {
         ..Default::default()
     };
     assert!(apply_model_overrides(&mut settings, &mut config, &unknown).is_err());
+}
+
+/// A Claude subscription call never switches to an API-billed backup, so the
+/// list must not show such a backup as if it would take over.
+#[test]
+fn a_backup_claude_subscription_calls_cannot_use_is_not_listed_as_active() {
+    let raw = workflow(vec![step("synthesis", Phase::Sequential, &[])]);
+    let subscription = Settings {
+        preferred_provider: "claude".into(),
+        claude_access_mode: "subscription".into(),
+        pdf_extractor: "pdftotext".into(),
+        google_api_key: "key".into(),
+        usage_limit_fallback_agent: "antigravity".into(),
+        ..Default::default()
+    };
+    let roster = roster_for(subscription.clone(), raw.clone(), None);
+    assert!(
+        roster.iter().all(|entry| entry.stage != "fallback"),
+        "{roster:#?}"
+    );
+
+    // A ChatGPT subscription backup is eligible.
+    let chatgpt = Settings {
+        usage_limit_fallback_agent: "codex".into(),
+        ..subscription.clone()
+    };
+    let roster = roster_for(chatgpt, raw.clone(), None);
+    assert_eq!(
+        find(&roster, "fallback").note.as_deref(),
+        Some("Only after a usage limit")
+    );
+
+    // With some calls on another provider, the backup serves only those.
+    let mixed = Settings {
+        default_orientation_agent: "local".into(),
+        ..subscription
+    };
+    let roster = roster_for(mixed, raw, None);
+    assert_eq!(
+        find(&roster, "fallback").note.as_deref(),
+        Some("Only after a usage limit, and never for Claude subscription calls")
+    );
 }

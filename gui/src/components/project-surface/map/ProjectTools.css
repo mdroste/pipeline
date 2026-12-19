@@ -50,7 +50,7 @@
 .map-flow-lanes button {
   display: grid;
   width: 100%;
-  gap: 2px;
+  gap: var(--ui-space-0-5);
   padding: var(--ui-space-1) var(--ui-space-2);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-sm);
@@ -102,7 +102,7 @@
   gap: var(--ui-space-2);
   padding: var(--ui-space-2) var(--ui-space-3);
   border-top: 1px solid var(--ui-border);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
   overflow-wrap: anywhere;
   min-width: 0;
 }
@@ -157,7 +157,7 @@
   display: grid;
   gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
 }
 .rerun-plan ol {
   display: grid;
@@ -216,7 +216,7 @@
   display: grid;
   gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
 }
 .earlier-compare h3 {
   margin-bottom: var(--ui-space-1);
@@ -244,7 +244,7 @@
   overflow: auto;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ui-font-mono);
   font-size: var(--ui-text-meta);
 }
 .earlier-lines li {
@@ -296,11 +296,11 @@
 .project-ask-mentions li {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--ui-space-0-5);
   padding: 0 var(--ui-space-1) 0 var(--ui-space-2);
   border-radius: 999px;
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent);
+  background: var(--ui-sunken);
+  color: var(--ui-text);
   font-size: var(--ui-text-meta);
 }
 .project-ask-mentions button {
@@ -311,7 +311,7 @@
   border-radius: 999px;
 }
 .project-ask-mentions button:hover {
-  background: color-mix(in srgb, var(--ui-accent) 15%, transparent);
+  background: var(--ui-border);
 }
 .project-ask-mentions svg {
   width: 0.75rem;
@@ -330,12 +330,12 @@
 }
 .map-list > li {
   display: grid;
-  gap: 2px;
+  gap: var(--ui-space-0-5);
   padding: var(--ui-space-1) var(--ui-space-2);
   border-left: 2px solid transparent;
   border-radius: var(--ui-radius-sm);
   font-size: var(--ui-text-label);
-  line-height: 1.45;
+  line-height: var(--ui-leading-snug);
 }
 .map-list > li[data-tone="attention"] {
   border-left-color: var(--ui-warning);
@@ -367,21 +367,6 @@
 }
 .map-list-meta {
   color: var(--ui-muted);
-}
-.map-list-tag {
-  padding: 0 var(--ui-space-1);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.map-list-tag[data-state="none"] {
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning);
-}
-.map-list-tag[data-state="addressed"] {
-  background: var(--ui-success-soft);
-  color: var(--ui-success);
 }
 .map-theory-alert {
   margin-bottom: var(--ui-space-2);
@@ -416,8 +401,8 @@
   color: var(--ui-text);
 }
 .checks-watch[aria-pressed="true"] {
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent);
+  background: var(--ui-selection-soft);
+  color: var(--ui-selection);
 }
 @media (hover: none) {
   .checks-watch {
@@ -425,18 +410,7 @@
   }
 }
 .watch-notice {
-  display: grid;
-  justify-items: start;
-  gap: var(--ui-space-2);
   margin-bottom: var(--ui-space-4);
-  padding: var(--ui-space-3);
-  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-warning-soft);
-  font-size: var(--ui-text-label);
-}
-.watch-notice h2 {
-  font-weight: 600;
 }
 .watch-notice ul {
   display: grid;
@@ -459,7 +433,7 @@
   display: grid;
   gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
 }
 .assistants-map-where {
   color: var(--ui-muted);
@@ -470,7 +444,7 @@
   padding: var(--ui-space-2) var(--ui-space-3);
   border-radius: var(--ui-radius-md);
   background: var(--ui-sunken);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ui-font-mono);
   font-size: var(--ui-text-meta);
   white-space: pre-wrap;
 }
@@ -500,7 +474,7 @@
   display: grid;
   gap: var(--ui-space-3);
   font-size: var(--ui-text-label);
-  line-height: 1.5;
+  line-height: var(--ui-leading-normal);
 }
 .session-note textarea {
   width: 100%;

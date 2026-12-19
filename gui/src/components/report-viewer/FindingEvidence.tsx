@@ -1,37 +1,18 @@
+// A finding's citations: where each one points, what Pipeline's quote check
+// found, outside links, and the quotation. A citation that opens a page or
+// saved file is a link; one that opens nothing is plain muted text.
 import type { Issue, IssueEvidence } from "../../lib/issues";
 import { doiUrl } from "../../lib/issues";
+import Tooltip from "../../ui/Tooltip";
 import SafeMarkdownLink from "../SafeMarkdownLink";
 import { EvidenceVerificationBadge } from "../report-workspace/EvidenceVerificationBadge";
+import { useArtifactLabels } from "./artifactLabels";
 import { InlineMathText } from "./CompactMarkdown";
-
-/** The label on an evidence chip: its page, file and lines, or what it is. */
-export function evidenceLabel(evidence: IssueEvidence, index: number): string {
-  const lineLabel = evidence.lineStart
-    ? `:${evidence.lineStart}${evidence.lineEnd && evidence.lineEnd !== evidence.lineStart ? `–${evidence.lineEnd}` : ""}`
-    : "";
-  return evidence.page
-    ? `Page ${evidence.page}`
-    : evidence.sourcePath
-      ? `${evidence.sourcePath}${lineLabel}`
-      : evidence.artifactPath
-        ? `${evidence.artifactPath}${lineLabel}`
-        : evidence.description ||
-          evidence.assetId ||
-          evidence.nodeId ||
-          (lineLabel ? `Line ${lineLabel.slice(1)}` : `Source ${index + 1}`);
-}
-
-/** Whether an evidence chip opens something: a page the run saved, or a file. */
-export function opensEvidence(
-  evidence: IssueEvidence,
-  onOpenEvidence: ((evidence: IssueEvidence) => void) | undefined,
-  pagesUnavailable: boolean,
-): boolean {
-  return (
-    !!onOpenEvidence &&
-    ((!!evidence.page && !pagesUnavailable) || !!evidence.artifactPath)
-  );
-}
+import {
+  evidenceIdentifiers,
+  evidenceLabel,
+  opensEvidence,
+} from "./evidenceLabel";
 
 export function FindingEvidence({
   issue,
@@ -40,112 +21,105 @@ export function FindingEvidence({
   panel = false,
 }: {
   issue: Issue;
-  onOpenEvidence?: (evidence: IssueEvidence) => void;
+  onOpenEvidence?: (evidence: IssueEvidence, issue?: Issue) => void;
   pagesUnavailable: boolean;
   panel?: boolean;
 }) {
+  const labels = useArtifactLabels();
+  if (!issue.evidence?.length) return null;
   return (
-    issue.evidence &&
-    issue.evidence.length > 0 && (
-      <div
-        className={
-          panel
-            ? "reader-citations"
-            : "mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-900/70"
-        }
-      >
-        {!panel && (
-          <p className="text-ui-meta font-semibold uppercase tracking-[0.1em] text-gray-500 dark:text-gray-400">
-            Evidence
-          </p>
-        )}
-        <div className="mt-2 space-y-2">
-          {issue.evidence.map((evidence, evidenceIndex) => {
-            const canOpen = opensEvidence(
-              evidence,
-              onOpenEvidence,
-              pagesUnavailable,
-            );
-            const label = evidenceLabel(evidence, evidenceIndex);
-            const location = (
-              <span
-                className={`inline-flex rounded-md border px-2 py-1 text-ui-meta font-medium ${
-                  canOpen
-                    ? "border-gray-300 bg-white text-gray-700 hover:border-gray-400 hover:text-gray-950 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:text-white"
-                    : "border-gray-200 text-gray-500 dark:border-gray-800 dark:text-gray-400"
-                }`}
-              >
-                {label}
-              </span>
-            );
-            return (
-              <div
-                key={`${evidence.page ?? ""}-${evidence.sourcePath ?? ""}-${evidence.nodeId ?? ""}-${evidenceIndex}`}
-                className="text-xs text-gray-600 dark:text-gray-400"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  {canOpen && onOpenEvidence ? (
+    <div className={panel ? "reader-citations" : "mt-4"}>
+      {!panel && (
+        <h4 className="text-ui-label font-semibold text-ink">Evidence</h4>
+      )}
+      <div className="mt-2 space-y-3">
+        {issue.evidence.map((evidence, evidenceIndex) => {
+          const canOpen = opensEvidence(
+            evidence,
+            onOpenEvidence,
+            pagesUnavailable,
+          );
+          const label = evidenceLabel(evidence, evidenceIndex, labels);
+          const identifiers = evidenceIdentifiers(evidence);
+          const pageMissing =
+            !canOpen &&
+            !!evidence.page &&
+            pagesUnavailable &&
+            !evidence.artifactPath;
+          return (
+            <div
+              key={`${evidence.page ?? ""}-${evidence.sourcePath ?? ""}-${evidence.nodeId ?? ""}-${evidenceIndex}`}
+              className="text-ui-label text-ink-muted"
+            >
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                {canOpen && onOpenEvidence ? (
+                  <Tooltip
+                    label={
+                      identifiers
+                        ? `Open ${label} · ${identifiers}`
+                        : `Open ${label}`
+                    }
+                  >
                     <button
                       type="button"
                       aria-label={`View ${label} evidence`}
-                      onClick={() => onOpenEvidence(evidence)}
+                      onClick={() => onOpenEvidence(evidence, issue)}
+                      className="rounded-sm font-medium text-ink underline decoration-line-strong underline-offset-[0.2em] hover:decoration-current"
                     >
-                      {location}
+                      {label}
                     </button>
-                  ) : (
-                    location
-                  )}
-                  <EvidenceVerificationBadge
-                    status={evidence.verificationStatus}
-                  />
-                  {evidence.description && evidence.description !== label && (
-                    <span>
-                      <InlineMathText text={evidence.description} />
-                    </span>
-                  )}
-                  {evidence.nodeId && (
-                    <span className="font-mono text-ui-meta text-gray-400">
-                      {evidence.nodeId}
-                    </span>
-                  )}
-                </div>
-                {(evidence.url ||
-                  evidence.doi ||
-                  evidence.publisher ||
-                  evidence.accessedAt) && (
-                  <p className="mt-1 flex flex-wrap gap-x-2 break-all text-ui-meta">
-                    {evidence.url && (
-                      <SafeMarkdownLink
-                        href={evidence.url}
-                        className="underline underline-offset-2"
-                      >
-                        {evidence.url}
-                      </SafeMarkdownLink>
-                    )}
-                    {evidence.doi && (
-                      <SafeMarkdownLink
-                        href={doiUrl(evidence.doi)}
-                        className="underline underline-offset-2"
-                      >
-                        {doiUrl(evidence.doi)}
-                      </SafeMarkdownLink>
-                    )}
-                    {evidence.publisher && <span>{evidence.publisher}</span>}
-                    {evidence.accessedAt && (
-                      <span>Accessed {evidence.accessedAt}</span>
-                    )}
-                  </p>
+                  </Tooltip>
+                ) : (
+                  <span>
+                    <span>{label}</span>
+                    {pageMissing && <span> · page image not saved</span>}
+                  </span>
                 )}
-                {evidence.quote && (
-                  <blockquote className="mt-1.5 border-l-2 border-gray-300 pl-2 text-ui-meta italic text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                    <InlineMathText text={evidence.quote} verbatim />
-                  </blockquote>
+                <EvidenceVerificationBadge
+                  status={evidence.verificationStatus}
+                />
+                {evidence.description && evidence.description !== label && (
+                  <span>
+                    <InlineMathText text={evidence.description} />
+                  </span>
                 )}
               </div>
-            );
-          })}
-        </div>
+              {(evidence.url ||
+                evidence.doi ||
+                evidence.publisher ||
+                evidence.accessedAt) && (
+                <p className="mt-1 flex flex-wrap gap-x-2 break-all text-ui-meta">
+                  {evidence.url && (
+                    <SafeMarkdownLink
+                      href={evidence.url}
+                      className="underline decoration-line-strong underline-offset-2 hover:decoration-current"
+                    >
+                      {evidence.url}
+                    </SafeMarkdownLink>
+                  )}
+                  {evidence.doi && (
+                    <SafeMarkdownLink
+                      href={doiUrl(evidence.doi)}
+                      className="underline decoration-line-strong underline-offset-2 hover:decoration-current"
+                    >
+                      {doiUrl(evidence.doi)}
+                    </SafeMarkdownLink>
+                  )}
+                  {evidence.publisher && <span>{evidence.publisher}</span>}
+                  {evidence.accessedAt && (
+                    <span>Accessed {evidence.accessedAt}</span>
+                  )}
+                </p>
+              )}
+              {evidence.quote && (
+                <blockquote className="mt-1.5 border-l-2 border-line-strong pl-3 text-ink">
+                  <InlineMathText text={evidence.quote} verbatim />
+                </blockquote>
+              )}
+            </div>
+          );
+        })}
       </div>
-    )
+    </div>
   );
 }

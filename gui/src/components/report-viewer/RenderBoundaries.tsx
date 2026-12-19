@@ -1,3 +1,4 @@
+import Notice from "../../ui/Notice";
 import React from "react";
 import { MAX_RENDER_CHARS } from "./limits";
 import ReportIssueLink from "../ReportIssueLink";
@@ -30,14 +31,12 @@ export class ReportRenderErrorBoundary extends React.Component<
     const truncated = this.props.markdown.length > MAX_RENDER_CHARS;
     return (
       <div className="h-full overflow-auto p-6">
-        <div
-          role="alert"
-          className="mb-4 rounded border border-warning bg-warning-soft px-3 py-2 text-sm text-warning"
-        >
-          This response could not be formatted. Showing the saved text instead.
+        <Notice role="alert" tone="warning" className="mb-4">
+          This response couldn't be formatted, so the saved text is shown
+          instead.
           <ReportIssueLink />
-        </div>
-        <pre className="whitespace-pre-wrap break-words text-xs leading-relaxed text-gray-800 dark:text-gray-200">
+        </Notice>
+        <pre className="whitespace-pre-wrap break-words text-ui-meta leading-relaxed text-ink">
           {this.props.markdown.slice(0, MAX_RENDER_CHARS)}
           {truncated ? "\n\n[Plain-text preview truncated.]" : ""}
         </pre>

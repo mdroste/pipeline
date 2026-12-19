@@ -4,8 +4,8 @@
   flex: none;
   overflow: visible;
   padding: 0;
-  font-size: 0.8125rem;
-  line-height: 1.65;
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-relaxed);
 }
 .console-output-reader.run-output > :first-child {
   margin-top: 0;

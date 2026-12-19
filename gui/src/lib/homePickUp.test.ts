@@ -110,7 +110,7 @@ describe("pickUpEntries", () => {
       entries.map(({ title, detail, warning }) => [title, detail, warning]),
     ).toEqual([
       ["failed.pdf", "Review failed", true],
-      ["partial.pdf", "Finished with errors", true],
+      ["partial.pdf", "Partial result", true],
     ]);
   });
 

@@ -20,11 +20,16 @@ import { confirmDialog, notify } from "../DialogService";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import {
+  Button,
   EmptyState,
   IconButton,
   Menu,
   MenuItem,
   MenuSeparator,
+  Notice,
+  PaneToolbar,
+  Spinner,
+  Tooltip,
 } from "../../ui";
 import { Icon } from "../../ui/icons";
 import ReportViewer from "../ReportViewer";
@@ -192,7 +197,9 @@ export default function FilePane({
       setExtra((old) => old + text);
       setExtraBytes((old) => old + bytes.length);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
+      setLoadError(
+        `Couldn't load more of this file. ${workbenchErrorMessage(e)}`,
+      );
     } finally {
       setLoading(false);
     }
@@ -272,10 +279,10 @@ export default function FilePane({
   const conflict = dirty && file.editable && buffer.status !== "Saved";
   const notice =
     kind === "data"
-      ? { title: "This data file cannot be shown here", type: "Data" }
+      ? { title: "This data file can't be shown here.", type: "Data" }
       : kind === "table"
-        ? { title: "This table cannot be previewed here", type: "Table" }
-        : { title: "Pipeline cannot show this type", type: "Binary" };
+        ? { title: "This table can't be previewed here.", type: "Table" }
+        : { title: "This type of file can't be shown here.", type: "Binary" };
   const binaryNotice = (
     <div className="file-empty">
       <EmptyState
@@ -286,14 +293,10 @@ export default function FilePane({
           (adapter.external || adapter.reveal) && (
             <span className="flex gap-1">
               {adapter.external && (
-                <button className="file-action" onClick={onExternal}>
-                  Open externally
-                </button>
+                <Button onClick={onExternal}>Open externally</Button>
               )}
               {adapter.reveal && (
-                <button className="file-action" onClick={onReveal}>
-                  {SHOW_IN_FOLDER}
-                </button>
+                <Button onClick={onReveal}>{SHOW_IN_FOLDER}</Button>
               )}
             </span>
           )
@@ -308,7 +311,7 @@ export default function FilePane({
       !(await confirmDialog(
         `Reload ${file.path} from the project and discard your unsaved draft?`,
         {
-          title: "Discard unsaved draft",
+          title: "Discard unsaved draft?",
           confirmLabel: "Discard and reload",
           destructive: true,
         },
@@ -323,8 +326,8 @@ export default function FilePane({
   const discard = async () => {
     if (
       await confirmDialog(`Discard your unsaved draft of ${file.path}?`, {
-        title: "Discard unsaved draft",
-        confirmLabel: "Discard",
+        title: "Discard unsaved draft?",
+        confirmLabel: "Discard changes",
         destructive: true,
       })
     )
@@ -422,7 +425,7 @@ export default function FilePane({
   };
   return (
     <div className="file-pane" tabIndex={0}>
-      <div className="file-pane-header">
+      <PaneToolbar>
         <div className="file-crumbs" title={file.path}>
           {folder && <span>{folder.split("/").join(" / ")} /</span>}
           <strong>{name}</strong>
@@ -456,26 +459,27 @@ export default function FilePane({
             />
           )}
         {editOnDemand && file.editable && (
-          <button
-            type="button"
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             onClick={() => {
               if (!editing) setMode("source");
               setEditing(!editing);
             }}
           >
             {editing ? "Done editing" : "Edit"}
-          </button>
+          </Button>
         )}
         {artifact.enabled && (
-          <button
-            type="button"
-            className="file-action"
+          <Button
+            size="sm"
+            variant="quiet"
             disabled={
               artifact.active
                 ? artifact.run?.state === "stopping"
                 : dirty || saving !== null || artifact.busy
             }
+            // Disabled controls show no themed tooltip; the native one says why.
             title={
               dirty && !artifact.active
                 ? "Save changes before running"
@@ -486,21 +490,24 @@ export default function FilePane({
             }
           >
             {artifact.active ? "Stop" : artifact.busy ? "Starting…" : "Run"}
-          </button>
+          </Button>
         )}
         {file.editable && dirty && (
           <>
-            <button className="file-action" onClick={() => void discard()}>
+            <Button size="sm" variant="quiet" onClick={() => void discard()}>
               Discard draft
-            </button>
-            <button
-              className="file-action primary"
-              disabled={saving !== null}
-              title="Command/Ctrl+S"
-              onClick={onSave}
-            >
-              {saving === location.path ? "Saving…" : "Save"}
-            </button>
+            </Button>
+            <Tooltip label="Save (⌘S or Ctrl+S)">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={saving !== null}
+                aria-keyshortcuts="Meta+S Control+S"
+                onClick={onSave}
+              >
+                {saving === location.path ? "Saving…" : "Save"}
+              </Button>
+            </Tooltip>
           </>
         )}
         <IconButton
@@ -548,19 +555,20 @@ export default function FilePane({
             <MenuItem onSelect={onReveal}>{SHOW_IN_FOLDER}</MenuItem>
           )}
         </Menu>
-      </div>
+      </PaneToolbar>
       {file.truncated && (
         <p role="status" className="file-status">
           Showing the first {formatFileSize(shownBytes)} of{" "}
           {formatFileSize(file.bytes)}. Editing is disabled.
           {canLoadMore && (
-            <button
-              className="file-load-more"
+            <Button
+              size="sm"
+              className="ml-2"
               disabled={loading}
               onClick={() => void loadMore()}
             >
-              Load more
-            </button>
+              {loading ? "Loading more…" : "Load more"}
+            </Button>
           )}
         </p>
       )}
@@ -571,26 +579,55 @@ export default function FilePane({
         </p>
       )}
       {loadError && (
-        <p role="alert" className="file-error">
+        <Notice
+          tone="error"
+          role="alert"
+          className="file-pane-notice"
+          action={
+            canLoadMore && (
+              <Button
+                size="sm"
+                disabled={loading}
+                onClick={() => void loadMore()}
+              >
+                Retry
+              </Button>
+            )
+          }
+        >
           {loadError}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       {buffer.status &&
         (conflict ? (
-          <div role="status" className="file-notice">
+          <Notice
+            tone="warning"
+            role="status"
+            className="file-pane-notice"
+            action={
+              <>
+                <Button
+                  size="sm"
+                  disabled={saving !== null}
+                  onClick={onCompare}
+                >
+                  Compare with current file
+                </Button>
+                <Button size="sm" onClick={() => void reload()}>
+                  Reload
+                </Button>
+              </>
+            }
+          >
             {buffer.status}
-            <button disabled={saving !== null} onClick={onCompare}>
-              Compare with current file
-            </button>
-            <button onClick={() => void reload()}>Reload</button>
-          </div>
+          </Notice>
         ) : (
           <p role="status" className="file-status">
             {buffer.status}
           </p>
         ))}
-      <Suspense fallback={<p className="file-status">Loading viewer…</p>}>
+      <Suspense fallback={<Spinner label="Opening viewer…" />}>
         {body()}
       </Suspense>
       <ArtifactRunOutput run={artifact.run} error={artifact.error} />

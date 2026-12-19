@@ -1,10 +1,10 @@
+/** Investigation setup in the shared builder shell: Where, What, When,
+ * Limits, then tools and review under What. "Review automation" prepares a
+ * draft and shows its plan and permissions; the review screen starts it. */
 import {
   clearAutomationDraft,
   useAutomationDraft,
 } from "../../lib/automationDraft";
-import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
-/** Full-width, tabbed setup keeps draft state and validation shared across sections. */
 import { useEffect, useId, useRef, useState } from "react";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { taskClient } from "../../lib/taskClient";
@@ -19,13 +19,20 @@ import {
   type MissionMethod,
   type MissionMode,
 } from "../../lib/missionClient";
-import ReportIssueLink from "../ReportIssueLink";
-import useTabList from "../../hooks/useTabList";
 import { BudgetFields, ToolFields } from "./BuilderOptions";
+import MissionPlan from "./MissionPlan";
+import SelectField from "../tasks/SelectField";
+import {
+  BuilderError,
+  BuilderFooter,
+  BuilderHeading,
+  BuilderSection,
+  DraftStatus,
+  PICKER_LABEL,
+  ReviewScreen,
+  STARTS_ON_START,
+} from "../tasks/BuilderShell";
 import "./Builder.css";
-
-const sections = ["research", "limits", "tools"] as const;
-type Section = (typeof sections)[number];
 
 const draftKey = "pipeline.researchMission.draft.v1";
 interface MissionDraft {
@@ -46,7 +53,11 @@ function forSession(draft: MissionDraft, sessionId: string): MissionDraft {
     },
   };
 }
-function recover(sessionId?: string | null): MissionDraft {
+/** The saved draft, if any. `recovered` is false for a new form. */
+function recover(sessionId?: string | null): {
+  draft: MissionDraft;
+  recovered: boolean;
+} {
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey) ?? "null");
     if (
@@ -54,37 +65,58 @@ function recover(sessionId?: string | null): MissionDraft {
       typeof saved.sessionId === "string" &&
       typeof saved.operationId === "string"
     ) {
+      // An earlier version saved the defaults on open: that is no draft.
+      if (JSON.stringify(saved.definition) === JSON.stringify(newMission()))
+        clearAutomationDraft(draftKey);
       // The conversation it was opened from outranks an earlier draft's.
-      return sessionId && sessionId !== saved.sessionId
-        ? forSession(saved, sessionId)
-        : saved;
+      else
+        return {
+          draft:
+            sessionId && sessionId !== saved.sessionId
+              ? forSession(saved, sessionId)
+              : saved,
+          recovered: true,
+        };
     }
   } catch {
     /* An unavailable local draft does not prevent preparation. */
   }
   return {
-    definition: newMission(),
-    sessionId: sessionId ?? "",
-    operationId: crypto.randomUUID(),
+    draft: {
+      definition: newMission(),
+      sessionId: sessionId ?? "",
+      operationId: crypto.randomUUID(),
+    },
+    recovered: false,
   };
 }
 export default function MissionBuilder({
   initialSessionId,
   onChooseType,
   onDirtyChange,
-  onPrepared,
+  onStarted,
   onClose,
 }: {
   initialSessionId?: string | null;
   onChooseType?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  onPrepared: (m: Mission) => void;
+  onStarted: (m: Mission) => void;
   onClose: () => void;
 }) {
-  const [section, setSection] = useState<Section>("research");
-  const tabs = useTabList(sections, section, setSection);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [draft, setDraft] = useState(() => recover(initialSessionId));
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  // The draft prepared for review, reused while the setup is unchanged.
+  const [prepared, setPrepared] = useState<{
+    operation: string;
+    mission: Mission;
+  } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const [initial] = useState(() => recover(initialSessionId));
+  const [draft, setDraft] = useState(initial.draft);
+  // Nothing is saved until the first edit; a reopened draft keeps saving.
+  const [edited, setEdited] = useState(initial.recovered);
   const [sessions, setSessions] = useState<SessionChoice[]>([]);
   const [choices, setChoices] = useState<MissionChoices | null>(null);
   const [methods, setMethods] = useState<MissionMethod[]>([]);
@@ -94,9 +126,10 @@ export default function MissionBuilder({
   const choiceVersion = useRef(0);
   const blockedId = useId();
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: "nearest" });
-  }, []);
+    const target = reviewing ? reviewHeading : heading;
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView?.({ block: "nearest" });
+  }, [reviewing]);
   useEffect(() => {
     let live = true;
     void Promise.all([taskClient.sessions(), workflowProfileClient.profiles()])
@@ -113,7 +146,13 @@ export default function MissionBuilder({
       live = false;
     };
   }, []);
-  const draftError = useAutomationDraft(draftKey, draft);
+  const draftError = useAutomationDraft(draftKey, draft, edited);
+  // A saved draft survives leaving. Only an unsaved draft or a preparation in
+  // flight would be lost.
+  const dirty = Boolean(draftError) || busy || starting;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
     const version = ++choiceVersion.current;
@@ -136,6 +175,7 @@ export default function MissionBuilder({
     };
   }, [draft.sessionId]);
   function patch(update: Partial<MissionDefinition>) {
+    setEdited(true);
     setDraft((d) => ({
       ...d,
       definition: { ...d.definition, ...update },
@@ -160,6 +200,10 @@ export default function MissionBuilder({
             : "";
   async function prepare() {
     if (blocked || busy) return;
+    if (prepared?.operation === draft.operationId) {
+      setReviewing(true);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -168,21 +212,54 @@ export default function MissionBuilder({
         draft.sessionId,
         draft.operationId,
       );
+      // The prepared draft now holds the setup, as Ready to start.
       clearAutomationDraft(draftKey);
-      onDirtyChange?.(false);
-      onPrepared(m);
+      setPrepared({ operation: draft.operationId, mission: m });
+      setStartError("");
+      setReviewing(true);
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
     }
   }
+  async function start() {
+    if (!prepared) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      const m = await missionClient.control(prepared.mission, "start");
+      onDirtyChange?.(false);
+      onStarted(m);
+    } catch (e) {
+      setStartError(String(e));
+    } finally {
+      setStarting(false);
+    }
+  }
+  if (reviewing && prepared)
+    return (
+      <ReviewScreen
+        type="Investigation"
+        headingRef={reviewHeading}
+        error={startError}
+        busy={starting}
+        note="Keep Pipeline running and this computer awake while it works."
+        onEdit={() => setReviewing(false)}
+        onStart={() => void start()}
+      >
+        <p className="whitespace-pre-wrap break-words">
+          {prepared.mission.definition.objective}
+        </p>
+        <MissionPlan mission={prepared.mission} heading={false} />
+      </ReviewScreen>
+    );
   return (
     <form
-      className="mission-builder"
+      className="mission-builder automation-shell"
       noValidate
-      aria-label="New research automation"
-      onChangeCapture={() => onDirtyChange?.(true)}
+      aria-label="New investigation"
+      onChangeCapture={() => setEdited(true)}
       onSubmit={(e) => {
         e.preventDefault();
         // Reveal an invalid field before asking the browser to focus it.
@@ -190,9 +267,10 @@ export default function MissionBuilder({
           "input:invalid, select:invalid, textarea:invalid",
         );
         if (invalid) {
-          const target = invalid.closest<HTMLElement>("[data-builder-section]")
-            ?.dataset.builderSection;
-          if (target) setSection(target as Section);
+          for (let open: HTMLElement | null = invalid; open;) {
+            if (open instanceof HTMLDetailsElement) open.open = true;
+            open = open.parentElement;
+          }
           requestAnimationFrame(() => {
             invalid.focus();
             invalid.reportValidity();
@@ -202,223 +280,139 @@ export default function MissionBuilder({
         void prepare();
       }}
     >
-      <div className="task-section-heading mission-builder-heading">
-        <h2 ref={heading} tabIndex={-1}>
-          New research automation
-        </h2>
-        <div className="automation-heading-actions">
-          {onChooseType && (
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
-              onClick={onChooseType}
-            >
-              Change type
-            </button>
-          )}
-          <IconButton
-            type="button"
-            onClick={onClose}
-            label="Close research automation builder"
-          >
-            <Icon name="close" className="h-4 w-4" />
-          </IconButton>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
-        <span>Draft saved on this device.</span>
-        <button
-          type="button"
-          className="ui-button ui-button--sm"
-          onClick={() => {
-            clearAutomationDraft(draftKey);
-            onDirtyChange?.(false);
-            onClose();
-          }}
-        >
-          Discard draft
-        </button>
-      </div>
-      {draftError && (
-        <p role="alert" className="task-error">
-          {draftError}
-        </p>
-      )}
-      <fieldset disabled={busy} className="mission-fields">
-        <div className="mission-builder-context">
-          <label>
-            Source conversation
-            <select
-              value={draft.sessionId}
-              onChange={(e) => {
-                const sessionId = e.target.value;
-                setError("");
-                setDraft((old) => forSession(old, sessionId));
-              }}
-            >
-              <option value="">Choose a project conversation</option>
-              {sessions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title} · {s.workspaceName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Starting point
-            <select
+      <BuilderHeading
+        title="Investigate a question"
+        headingRef={heading}
+        onChangeType={onChooseType}
+        onClose={onClose}
+        closeLabel="Close investigation builder"
+      />
+      <DraftStatus
+        shown={edited}
+        recovered={initial.recovered}
+        error={draftError}
+        onDiscard={() => {
+          clearAutomationDraft(draftKey);
+          onDirtyChange?.(false);
+          onClose();
+        }}
+      />
+      <fieldset disabled={busy} className="automation-builder-fields">
+        <BuilderSection title="Where">
+          <SelectField
+            label={PICKER_LABEL}
+            placeholder="Choose a project conversation"
+            value={draft.sessionId}
+            onChange={(sessionId) => {
+              setError("");
+              setEdited(true);
+              setDraft((old) => forSession(old, sessionId));
+            }}
+            options={sessions.map((s) => ({
+              value: s.id,
+              label: `${s.title} · ${s.workspaceName}`,
+            }))}
+          />
+        </BuilderSection>
+        <BuilderSection title="What">
+          <div className="automation-step-row">
+            <label className="task-field">
+              Automation name
+              <input
+                className="ui-input"
+                maxLength={160}
+                value={d.name}
+                onChange={(e) => patch({ name: e.target.value })}
+              />
+            </label>
+            <SelectField<MissionMode>
+              label="Starting point"
               value={d.mode}
-              onChange={(e) =>
-                // Only blank or template text takes the new mode's template.
-                patch(switchMissionMode(d, e.target.value as MissionMode))
-              }
-            >
-              {(
-                [
-                  "theory",
-                  "empirical",
-                  "quantitative",
-                  "literature",
-                  "discovery",
-                  "maintenance",
-                ] as const
-              ).map((v) => (
-                <option key={v} value={v}>
-                  {
-                    {
-                      theory: "Theory investigation",
-                      empirical: "Empirical investigation",
-                      quantitative: "Quantitative model",
-                      literature: "Literature investigation",
-                      discovery: "Research discovery",
-                      maintenance: "Project maintenance",
-                    }[v]
-                  }
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Automation name
-            <input
-              maxLength={160}
-              value={d.name}
-              onChange={(e) => patch({ name: e.target.value })}
+              // Only blank or template text takes the new mode's template.
+              onChange={(mode) => patch(switchMissionMode(d, mode))}
+              options={[
+                { value: "theory", label: "Theory investigation" },
+                { value: "empirical", label: "Empirical investigation" },
+                { value: "quantitative", label: "Quantitative model" },
+                { value: "literature", label: "Literature investigation" },
+                { value: "discovery", label: "Idea generation" },
+                { value: "maintenance", label: "Project maintenance" },
+              ]}
+            />
+          </div>
+          <label className="task-field">
+            Research question and scope
+            <textarea
+              className="ui-input"
+              rows={4}
+              value={d.objective}
+              onChange={(e) => patch({ objective: e.target.value })}
+              maxLength={8000}
             />
           </label>
-        </div>
-        <div
-          className="ui-page-tabs mission-builder-tabs"
-          role="tablist"
-          aria-label="Research automation settings"
-        >
-          {sections.map((id) => (
-            <button key={id} {...tabs.tabProps(id)}>
-              {
-                {
-                  research: "Research",
-                  limits: "Limits",
-                  tools: "Tools & review",
-                }[id]
-              }
-            </button>
-          ))}
-        </div>
-        <div
-          {...tabs.panelProps("research")}
-          hidden={section !== "research"}
-          data-builder-section="research"
-        >
-          <div className="mission-builder-columns">
-            <section className="mission-builder-card mission-builder-stack">
-              <label>
-                Research question and scope
-                <textarea
-                  rows={4}
-                  value={d.objective}
-                  onChange={(e) => patch({ objective: e.target.value })}
-                  maxLength={8000}
-                />
-              </label>
-              <label>
-                Current understanding
-                <textarea
-                  rows={2}
-                  value={d.background}
-                  onChange={(e) => patch({ background: e.target.value })}
-                  placeholder="What is known, what has failed, and any important constraints"
-                  maxLength={16000}
-                />
-              </label>
-            </section>
-            <section className="mission-builder-card mission-builder-stack">
-              <label className="mission-builder-criteria">
-                Completion criteria{" "}
-                <span className="task-muted">One per line</span>
-                <textarea
-                  rows={9}
-                  value={d.criteria.join("\n")}
-                  onChange={(e) =>
-                    patch({ criteria: e.target.value.split("\n") })
-                  }
-                />
-              </label>
-            </section>
+          <label className="task-field">
+            Current understanding
+            <textarea
+              className="ui-input"
+              rows={2}
+              value={d.background}
+              onChange={(e) => patch({ background: e.target.value })}
+              placeholder="What is known, what has failed, and any important constraints"
+              maxLength={16000}
+            />
+          </label>
+          <label className="task-field">
+            <span>
+              Completion criteria{" "}
+              <span className="task-muted">One per line</span>
+            </span>
+            <textarea
+              className="ui-input"
+              rows={5}
+              value={d.criteria.join("\n")}
+              onChange={(e) => patch({ criteria: e.target.value.split("\n") })}
+            />
+          </label>
+          <details className="task-disclosure" data-builder-section="tools">
+            <summary>Tools and review</summary>
+            <ToolFields
+              definition={d}
+              onChange={patch}
+              choices={choices}
+              methods={methods}
+              profiles={profiles}
+            />
+          </details>
+        </BuilderSection>
+        <BuilderSection title="When">
+          <p className="task-muted">{STARTS_ON_START}</p>
+        </BuilderSection>
+        <BuilderSection title="Limits">
+          <div data-builder-section="limits">
+            <BudgetFields definition={d} onChange={patch} />
           </div>
-        </div>
-        <div
-          {...tabs.panelProps("limits")}
-          hidden={section !== "limits"}
-          data-builder-section="limits"
-        >
-          <BudgetFields definition={d} onChange={patch} />
-        </div>
-        <div
-          {...tabs.panelProps("tools")}
-          hidden={section !== "tools"}
-          data-builder-section="tools"
-        >
-          <ToolFields
-            definition={d}
-            onChange={patch}
-            choices={choices}
-            methods={methods}
-            profiles={profiles}
-          />
-        </div>
+        </BuilderSection>
       </fieldset>
-      <footer className="automation-builder-footer mission-builder-footer">
-        <div className="mission-builder-status">
-          {error && (
-            <p role="alert" className="task-error">
-              {error}
-              <ReportIssueLink />
-            </p>
-          )}
-          {blocked ? (
-            <p id={blockedId} className="task-muted">
-              {blocked}
-            </p>
-          ) : (
-            <p className="task-muted">
-              {d.budget.maxRounds} rounds · {d.budget.maxActions} actions ·{" "}
-              {d.budget.activeSeconds / 3600} active hours
-            </p>
-          )}
-          <p className="task-muted">
-            Review the plan and permissions before starting. Keep Pipeline
-            running and this computer awake.
+      <BuilderFooter
+        busy={busy}
+        disabled={Boolean(blocked)}
+        describedBy={blocked ? blockedId : undefined}
+      >
+        <BuilderError
+          title="Couldn't prepare the investigation."
+          error={error}
+        />
+        {blocked ? (
+          <p id={blockedId} className="task-muted">
+            {blocked}
           </p>
-        </div>
-        <button
-          type="submit"
-          className="ui-button ui-button--primary"
-          disabled={busy || Boolean(blocked)}
-          aria-describedby={blocked ? blockedId : undefined}
-        >
-          {busy ? "Preparing…" : "Preview research automation →"}
-        </button>
-      </footer>
+        ) : (
+          <p className="task-muted">
+            {d.budget.maxRounds} rounds · {d.budget.maxActions} actions ·{" "}
+            {d.budget.activeSeconds / 3600} active hours
+          </p>
+        )}
+      </BuilderFooter>
     </form>
   );
 }

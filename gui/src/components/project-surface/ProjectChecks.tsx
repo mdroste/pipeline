@@ -5,12 +5,11 @@ import {
   projectIntegrations,
   type CheckPolicy,
 } from "../../lib/projectIntegrations";
-import {
-  ErrorNotice,
-  Field,
-  Inspect,
-  useAction,
-} from "../research-studio/shared";
+import { Inspect, useAction } from "../research-studio/shared";
+import { plainLabel } from "../research-panel/format";
+import { dateTimeLabel } from "../../lib/time";
+import { Button, Checkbox, TextField } from "../../ui";
+import ActionError from "./ActionError";
 
 export default function ProjectChecks({
   workspaceId,
@@ -25,7 +24,14 @@ export default function ProjectChecks({
   const [revision, setRevision] = useState<number | null>(null);
   const [history, setHistory] = useState<DeskRecord[]>([]);
   const [notice, setNotice] = useState("");
-  const { run, busy, error } = useAction();
+  const action = useAction();
+  const { busy, error } = action;
+  // What the last action was, so a failure can say what didn't happen.
+  const [failed, setFailed] = useState("Couldn't finish this.");
+  const run = (lead: string, work: () => Promise<unknown>) => {
+    setFailed(lead);
+    return action.run(work);
+  };
   const load = async () => {
     const [policies, receipts] = await Promise.all([
       studioClient.records(workspaceId, "check_policy"),
@@ -41,56 +47,46 @@ export default function ProjectChecks({
       <p className="text-xs text-ink-muted">
         Check citation keys in your TeX files and bibliographies.
       </p>
-      <button
-        className="ui-button"
+      <Button
         disabled={busy}
-        onClick={() => void run(load)}
+        onClick={() => void run("Couldn't load the check settings.", load)}
       >
         Configure checks and view history
-      </button>
-      <ErrorNotice error={error} />
+      </Button>
+      <ActionError lead={failed} error={error} />
       {revision !== null && (
         <>
-          <Field label="Checked TeX source">
-            <input
-              className="ui-input"
-              value={policy.sourcePath}
-              onChange={(event) =>
-                setPolicy({ ...policy, sourcePath: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="Bibliographies (one project path per line)">
-            <textarea
-              className="ui-input"
-              value={policy.bibliographies.join("\n")}
-              onChange={(event) =>
-                setPolicy({
-                  ...policy,
-                  bibliographies: event.target.value.split("\n"),
-                })
-              }
-            />
-          </Field>
-          <label className="block text-sm">
-            <input
-              type="checkbox"
-              checked={policy.enabled}
-              onChange={(event) =>
-                setPolicy({ ...policy, enabled: event.target.checked })
-              }
-            />{" "}
-            Check after saving one of these files in Pipeline
-          </label>
+          <TextField
+            label="Checked TeX source"
+            value={policy.sourcePath}
+            onChange={(event) =>
+              setPolicy({ ...policy, sourcePath: event.target.value })
+            }
+          />
+          <TextField
+            multiline
+            label="Bibliographies (one project path per line)"
+            value={policy.bibliographies.join("\n")}
+            onChange={(event) =>
+              setPolicy({
+                ...policy,
+                bibliographies: event.target.value.split("\n"),
+              })
+            }
+          />
+          <Checkbox
+            label="Check after saving one of these files in Pipeline"
+            checked={policy.enabled}
+            onChange={(enabled) => setPolicy({ ...policy, enabled })}
+          />
           <p className="text-xs">
             Checks for missing and duplicate citation keys on this computer. No
             model or network access needed.
           </p>
-          <button
-            className="ui-button"
+          <Button
             disabled={busy}
             onClick={() =>
-              void run(async () => {
+              void run("Couldn't save the check settings.", async () => {
                 const saved = await projectIntegrations.saveCheckPolicy(
                   workspaceId,
                   revision,
@@ -108,12 +104,11 @@ export default function ProjectChecks({
             }
           >
             Save check settings
-          </button>{" "}
-          <button
-            className="ui-button"
+          </Button>{" "}
+          <Button
             disabled={busy || revision === 0}
             onClick={() =>
-              void run(async () => {
+              void run("Couldn't check the saved files.", async () => {
                 await projectIntegrations.runCheck(workspaceId);
                 await load();
                 setNotice("Checked saved files.");
@@ -121,14 +116,14 @@ export default function ProjectChecks({
             }
           >
             Check saved files now
-          </button>
+          </Button>
         </>
       )}
       {history.map((receipt) => (
         <details key={receipt.id}>
           <summary>
-            {String(receipt.body.outcome)} ·{" "}
-            {new Date(receipt.createdAt).toLocaleString()}
+            {plainLabel(String(receipt.body.outcome))} ·{" "}
+            {dateTimeLabel(receipt.createdAt)}
           </summary>
           <Inspect value={receipt.body} label="Input versions and result" />
         </details>

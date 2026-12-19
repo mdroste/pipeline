@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import Notice from "../../ui/Notice";
 import {
   discoveryClient,
   discoveryTerminal,
   type DiscoveryActivity,
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
+import { workStatus } from "../../lib/workStatus";
 
 function duration(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
@@ -13,22 +15,7 @@ function duration(seconds: number) {
   return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
 }
 
-const status = (state: string) =>
-  ({
-    queued: "Waiting to start",
-    starting: "Starting",
-    running: "Running",
-    inProgress: "Running",
-    completed: "Completed",
-    finished: "Completed",
-    recorded: "Recorded",
-    failed: "Failed",
-    cancelled: "Stopped",
-    interrupted: "Interrupted",
-    unknown: "Outcome uncertain",
-    attention: "Needs attention",
-    paused: "Paused",
-  })[state] ?? "Status unavailable";
+const status = (state: string) => workStatus(state, "discovery").label;
 
 export default function Activity({
   run,
@@ -51,8 +38,12 @@ export default function Activity({
 
   useEffect(() => {
     let live = true;
+    let busy = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const hidden = () => document.visibilityState === "hidden";
     async function refresh() {
+      timer = undefined;
+      busy = true;
       try {
         const next = await discoveryClient.activity(run.id);
         if (!live) return;
@@ -67,18 +58,30 @@ export default function Activity({
       } catch (e) {
         if (live) setError(`Activity updates unavailable. ${String(e)}`);
       } finally {
-        if (live && polling) timer = setTimeout(() => void refresh(), 2000);
+        busy = false;
+        // A hidden window stops polling; showing it again reads at once.
+        if (live && polling && !hidden())
+          timer = setTimeout(() => void refresh(), 2000);
       }
     }
+    const shown = () => {
+      if (polling && !busy && timer === undefined && !hidden()) void refresh();
+    };
+    document.addEventListener("visibilitychange", shown);
     void refresh();
     return () => {
       live = false;
       if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
     };
   }, [run.id, run.revision, polling]);
 
+  // Elapsed times, including "Last activity … ago" after the run ends,
+  // advance while the window is on screen.
   useEffect(() => {
-    const timer = setInterval(() => setClock(Date.now()), 1000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setClock(Date.now());
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -129,14 +132,15 @@ export default function Activity({
         )}
       </div>
       {error && (
-        <p className="task-error" role="status">
+        <Notice tone="error" role="status">
           {error}
-        </p>
+        </Notice>
       )}
       {Boolean(run.definition.ideaAgents) && (
         <p className="task-muted">
-          Idea agents · {hasAgents ? completed : (run.completedIdeaAgents ?? 0)}{" "}
-          of {run.definition.ideaAgents} completed
+          Idea assistants ·{" "}
+          {hasAgents ? completed : (run.completedIdeaAgents ?? 0)} of{" "}
+          {run.definition.ideaAgents} completed
         </p>
       )}
       {!!activity?.agents.length && (
@@ -149,7 +153,7 @@ export default function Activity({
           ))}
         </ul>
       )}
-      <details open>
+      <details className="task-disclosure" open>
         <summary>Activity feed</summary>
         {activity?.entries.length ? (
           <ol className="discovery-feed">

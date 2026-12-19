@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
+import Button from "../../ui/Button";
 import Popover from "../../ui/Popover";
+import Tooltip from "../../ui/Tooltip";
 import { Icon } from "../../ui/icons";
 
 export interface ReportAttentionNotices {
@@ -9,17 +11,25 @@ export interface ReportAttentionNotices {
   onSources?: () => void;
 }
 
+const CHIP =
+  "inline-flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full border px-2.5 text-ui-meta font-medium";
+
 /**
  * The header's one place for what needs a reader's attention: the status
  * notes ("2 quotes need checking") as its label, and the report's notices in
- * a popover. Without notices it is plain text.
+ * a popover. When quotes need checking it leads to those findings: directly
+ * without notices, or from the popover with them. Otherwise, without notices,
+ * it is plain text.
  */
 export default function ReportAttention({
   attention,
   notices,
+  onQuotes,
 }: {
   attention: string[];
   notices: ReportAttentionNotices | null;
+  /** Opens Findings at the findings whose quotes need checking. */
+  onQuotes?: () => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -37,12 +47,23 @@ export default function ReportAttention({
   const tone = warning
     ? "border-warning bg-warning-soft text-warning"
     : "border-line bg-sunken text-ink-muted";
+  const focus = "transition-colors hover:brightness-110";
 
   if (!count)
-    return (
-      <span
-        className={`inline-flex h-6 min-w-0 shrink items-center gap-1.5 truncate rounded-full border px-2.5 text-ui-meta font-medium ${tone}`}
-      >
+    return onQuotes ? (
+      <Tooltip label="Show the findings whose quotes need checking">
+        <button
+          type="button"
+          onClick={onQuotes}
+          className={`${CHIP} ${focus} ${tone}`}
+        >
+          <Icon name="warning" className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{label}</span>
+          <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      </Tooltip>
+    ) : (
+      <span className={`${CHIP} truncate ${tone}`}>
         <Icon name="warning" className="h-3.5 w-3.5 shrink-0" />
         <span className="truncate">{label}</span>
       </span>
@@ -50,22 +71,25 @@ export default function ReportAttention({
 
   return (
     <>
-      <button
-        ref={anchor}
-        type="button"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title={`${heading} · ${count} ${count === 1 ? "notice" : "notices"}`}
-        onClick={() => setOpen((value) => !value)}
-        className={`inline-flex h-6 min-w-0 shrink items-center gap-1.5 rounded-full border px-2.5 text-ui-meta font-medium transition-colors hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 ${tone}`}
+      <Tooltip
+        label={`${heading} · ${count} ${count === 1 ? "notice" : "notices"}`}
       >
-        <Icon
-          name={warning ? "warning" : "info"}
-          className="h-3.5 w-3.5 shrink-0"
-        />
-        <span className="truncate">{label}</span>
-        <Icon name="chevron-down" className="h-3 w-3 shrink-0" />
-      </button>
+        <button
+          ref={anchor}
+          type="button"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen((value) => !value)}
+          className={`${CHIP} ${focus} ${tone}`}
+        >
+          <Icon
+            name={warning ? "warning" : "info"}
+            className="h-3.5 w-3.5 shrink-0"
+          />
+          <span className="truncate">{label}</span>
+          <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      </Tooltip>
       <Popover
         open={open}
         onClose={() => setOpen(false)}
@@ -74,6 +98,18 @@ export default function ReportAttention({
         width={380}
         className="p-4"
       >
+        {onQuotes && (
+          <Button
+            size="sm"
+            className="mb-3"
+            onClick={() => {
+              setOpen(false);
+              onQuotes();
+            }}
+          >
+            Show findings with quotes to check
+          </Button>
+        )}
         <p className="font-semibold text-ink">
           {heading} · {count} {count === 1 ? "notice" : "notices"}
         </p>
@@ -83,16 +119,17 @@ export default function ReportAttention({
           ))}
         </ul>
         {notices?.onSources && (
-          <button
-            type="button"
-            className="mt-3 font-medium underline"
+          <Button
+            size="sm"
+            variant="link"
+            className="mt-3"
             onClick={() => {
               setOpen(false);
               notices.onSources?.();
             }}
           >
             Open saved outputs
-          </button>
+          </Button>
         )}
       </Popover>
     </>

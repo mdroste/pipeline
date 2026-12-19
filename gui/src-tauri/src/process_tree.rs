@@ -1,6 +1,6 @@
 //! Process-tree ownership. Review scopes and independent children remain separate.
 mod scoped_child;
-pub(crate) use scoped_child::{ChildRegistration, ScopedChild};
+pub(crate) use scoped_child::{spawn_scoped, ChildRegistration, ScopedChild};
 #[cfg(windows)]
 pub(crate) static CHILD_JOBS: std::sync::Mutex<Vec<(u32, usize)>> =
     std::sync::Mutex::new(Vec::new());
@@ -267,8 +267,58 @@ pub(crate) fn unregister_independent_child_pid(pid: u32) {
 
 /// Force-stop an independently owned process tree. It is deliberately absent
 /// from every run scope, so ordinary Pipeline cancellation cannot reach it.
+/// Call it only while the owner has not reaped the child: on Unix a reaped
+/// PID, and the process-group ID it led, can belong to another process.
 pub(crate) fn kill_independent_process(pid: u32) {
     kill_untracked_process(pid);
+}
+
+/// Whether an owned child has exited, observed without reaping it.
+///
+/// An exited child that is not reaped keeps its PID, and so the ID of the
+/// process group it leads, out of reuse. An owner that polls this can stop
+/// what the exited leader left running with [`kill_independent_process`] and
+/// only then reap it, so the sweep cannot reach an unrelated process.
+#[cfg(unix)]
+pub(crate) fn exited_unreaped(pid: u32) -> std::io::Result<bool> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    loop {
+        // SAFETY: siginfo_t is plain data that waitid only writes into.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            // With WNOHANG, a child that is still running leaves it zeroed.
+            // SAFETY: waitid filled the record for a child state change.
+            return Ok(unsafe { info.si_pid() } != 0);
+        }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+/// Whether an independently owned child has exited. On Unix the child stays
+/// unreaped, as [`exited_unreaped`] describes. On Windows the open child
+/// handle keeps the process ID from reuse, and the job object owns the tree.
+pub(crate) fn child_exited(child: &mut std::process::Child) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        exited_unreaped(child.id())
+    }
+    #[cfg(windows)]
+    {
+        child.try_wait().map(|status| status.is_some())
+    }
 }
 
 /// Terminate subprocesses attributed to one pass without marking the pass as
@@ -338,5 +388,32 @@ fn kill_untracked_process(pid: u32) {
             .args(["/F", "/T", "/PID", &pid.to_string()])
             .creation_flags(0x08000000)
             .status();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn an_exited_child_is_observed_without_being_reaped() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "read line; exit 3"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        assert!(!super::exited_unreaped(pid).unwrap());
+        drop(child.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !super::exited_unreaped(pid).unwrap() {
+            assert!(Instant::now() < deadline, "the child did not exit");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Still unreaped: the PID exists, observing again does not consume
+        // the exit, and the owner's own wait returns the real status.
+        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, 0);
+        assert!(super::child_exited(&mut child).unwrap());
+        assert_eq!(child.wait().unwrap().code(), Some(3));
     }
 }

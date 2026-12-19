@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import AttachProjectPicker from "./AttachProjectPicker";
+import { chooseOption } from "../test/selectHelpers";
 const client = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   createWorkspace: vi.fn(),
@@ -35,7 +36,11 @@ it("moves the existing chat before continuing with its attachment", async () => 
       onBusy={vi.fn()}
     />,
   );
-  await user.selectOptions(await screen.findByRole("combobox"), "project");
+  await chooseOption(
+    user,
+    await screen.findByRole("combobox", { name: "Project" }),
+    "My research",
+  );
   await user.click(
     screen.getByRole("button", { name: "Move conversation and continue" }),
   );

@@ -14,7 +14,7 @@ pub(crate) static DATABASE_GATE: RwLock<()> = RwLock::const_new(());
 
 #[path = "storage_phases.rs"]
 mod phases;
-pub(crate) use phases::run_store_phased;
+pub(crate) use phases::{run_gated_files_then_store, run_store_phased};
 
 pub(crate) async fn run_store<T, F>(operation: F) -> WorkbenchResult<T>
 where

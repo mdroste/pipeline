@@ -84,6 +84,7 @@ fn fallback_records_partition_usage_without_changing_effective_provenance() {
     };
     let primary = resolution("primary-model");
     let fallback_usage = CallUsage {
+        peak_input_tokens: None,
         input_tokens: 11,
         output_tokens: 7,
         cached_input_tokens: 3,
@@ -97,6 +98,7 @@ fn fallback_records_partition_usage_without_changing_effective_provenance() {
         },
     };
     let primary_usage = CallUsage {
+        peak_input_tokens: None,
         input_tokens: 19,
         output_tokens: 5,
         cached_input_tokens: 4,
@@ -215,7 +217,8 @@ fn successful_fallback_merge_is_retained_and_lineage_is_enforced() {
     let mut valid = merge_output(r#"{"findings":[{"id":"b"}]}"#);
     valid.calls[1].role = "usage_limit_fallback_merge".into();
     let mut merged = vec![valid];
-    enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
+    let rejected = enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
+    assert!(rejected.is_empty());
     assert_eq!(finding_ids(&merged[0].raw_text).unwrap(), ["b"]);
     assert!(merged[0]
         .calls
@@ -226,9 +229,12 @@ fn successful_fallback_merge_is_retained_and_lineage_is_enforced() {
         r#"{"findings":[{"id":"b"},{"id":"a"}]}"#,
     ] {
         let mut merged = vec![merge_output(invalid)];
-        enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
+        let rejected = enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
         assert_eq!(merged[0].raw_text, units[0].raw_text);
         assert!(merged[0].calls.iter().any(|c| c.role == "failed_merge"));
+        // The merge response's journal entry is closed as rejected, not accepted.
+        assert_eq!(rejected.keys().collect::<Vec<_>>(), ["s"]);
+        assert!(!rejected["s"].is_empty());
     }
 }
 

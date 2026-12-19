@@ -13,7 +13,6 @@
   flex: none;
   border-bottom: 1px solid var(--ui-border);
 }
-.designer-title-row,
 .designer-toolbar,
 .designer-stage-nav,
 .designer-save,
@@ -25,13 +24,17 @@
   flex-wrap: wrap;
   gap: var(--ui-space-2);
 }
-.designer-title-row,
 .designer-toolbar {
   padding-inline: var(--ui-page-gutter);
   justify-content: space-between;
 }
-.designer-title-row {
-  padding-block: var(--ui-workspace-top, var(--ui-space-6));
+/* The page header and the toolbar share one band above the canvas. */
+.designer-page-head .ui-page-header--workspace {
+  border-bottom: 0;
+  padding-bottom: var(--ui-space-3);
+}
+.designer-notice {
+  margin: 0 var(--ui-page-gutter) var(--ui-space-3);
 }
 /* Give the title the remaining row width. Measure its trigger at the actual
    title font size, with the chevron outside the text. Long names can wrap. */
@@ -39,7 +42,7 @@
   flex: 1 1 16rem;
   min-width: 0;
 }
-:root .designer-title-row .designer-profile {
+:root .designer-page-head .designer-profile {
   width: max-content;
   max-width: 100%;
   padding: 0 var(--ui-space-1);
@@ -47,7 +50,7 @@
   font-size: var(--ui-text-label);
   font-weight: 600;
   letter-spacing: normal;
-  line-height: 1.35;
+  line-height: var(--ui-leading-snug);
   border-color: transparent;
 }
 .designer-profile > span {
@@ -106,7 +109,7 @@
   color: var(--ui-muted);
   background: var(--ui-surface);
   font-size: var(--ui-text-meta);
-  font-weight: 550;
+  font-weight: 600;
 }
 .designer-row {
   display: block;
@@ -128,7 +131,7 @@
 }
 .designer-row[aria-pressed="true"] {
   box-shadow: inset 2px 0 var(--ui-inverse);
-  font-weight: 550;
+  font-weight: 500;
 }
 .designer-step-title.ui-input {
   width: 100%;
@@ -142,7 +145,7 @@
 }
 .designer-step-title.ui-input:hover,
 .designer-step-title.ui-input:focus {
-  border-color: var(--ui-border-strong);
+  border-color: var(--ui-control-border);
 }
 .designer-canvas > div {
   width: 100%;
@@ -157,11 +160,11 @@
 .designer-prompt textarea {
   color: var(--ui-text);
   background: var(--ui-surface);
-  border-color: var(--ui-border-strong);
+  border-color: var(--ui-control-border);
   border-radius: var(--ui-radius-md);
   font-family: inherit;
   font-size: var(--ui-text-body);
-  line-height: 1.65;
+  line-height: var(--ui-leading-relaxed);
 }
 
 .designer-advanced {
@@ -173,7 +176,7 @@
 }
 .designer-advanced summary {
   cursor: pointer;
-  font-weight: 550;
+  font-weight: 500;
 }
 /* A built-in design is read-only: a quiet note under the title says so and
    points to the copy that can be edited. */
@@ -187,7 +190,7 @@
   background: var(--ui-sunken);
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
-  line-height: 1.55;
+  line-height: var(--ui-leading-normal);
 }
 .designer-builtin-note svg {
   margin-top: 0.15rem;

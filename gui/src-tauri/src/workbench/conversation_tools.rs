@@ -316,13 +316,8 @@ pub(crate) async fn handle(input: Value) -> WorkbenchResult<Value> {
     // Native tool requests can race the turn/start acknowledgement. Wait for
     // the owner to attach the immutable snapshots before admitting any work.
     // Only this conversation's setup matters; others start on their own.
-    let ready = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        while super::runtime::thread_in_setup(&thread) {
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
-    });
     tokio::select! {
-        result=ready => result.map_err(|_|WorkbenchError::invalid("Conversation setup has not finished; this tool did not run"))?,
+        result=super::runtime::wait_for_thread_setup(&thread) => result?,
         _=cancel.changed()=>return Err(WorkbenchError::invalid("Conversation stopped before this tool started")),
     }
     let params = input.clone();

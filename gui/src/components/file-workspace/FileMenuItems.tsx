@@ -45,7 +45,9 @@ export default function FileMenuItems({
 }) {
   const file = kind === "file";
   const attempt = (work: Promise<void> | undefined) =>
-    void work?.catch((e) => onError(workbenchErrorMessage(e)));
+    void work?.catch((e) =>
+      onError(`Couldn't open ${path}. ${workbenchErrorMessage(e)}`),
+    );
   const full = adapter.absolutePath?.(path);
   return (
     <MenuGroups

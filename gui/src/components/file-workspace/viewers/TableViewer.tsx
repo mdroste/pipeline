@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FileAdapter, FileTable } from "../../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import ReportIssueLink from "../../ReportIssueLink";
+import { Button, Notice, Select, Spinner } from "../../../ui";
 
 /** Load more stops here, so the page stays usable. */
 const MAX_LOADED_ROWS = 10_000;
@@ -111,7 +112,7 @@ function TablePages({ adapter, path, version }: Props) {
     const changed =
       openedVersion.current !== null && openedVersion.current !== version;
     const read = async () => {
-      if (!adapter.table) throw new Error("This table cannot be read here.");
+      if (!adapter.table) throw new Error("Open it externally instead.");
       let value: FileTable;
       let message = "";
       try {
@@ -144,7 +145,7 @@ function TablePages({ adapter, path, version }: Props) {
       if (current !== run.current) return;
       setTable(null);
       setLoading(false);
-      setError(workbenchErrorMessage(e));
+      setError(`Couldn't read this table. ${workbenchErrorMessage(e)}`);
     });
     return () => {
       run.current++;
@@ -179,19 +180,30 @@ function TablePages({ adapter, path, version }: Props) {
           setLoading(false);
           if ((e as { code?: unknown } | null)?.code === "file_changed")
             setRestarts((value) => value + 1);
-          else setMoreError(workbenchErrorMessage(e));
+          else
+            setMoreError(
+              `Couldn't load more rows. ${workbenchErrorMessage(e)}`,
+            );
         },
       );
   };
   if (error)
     return (
-      <p role="alert" className="file-error">
+      <Notice
+        tone="error"
+        role="alert"
+        className="file-pane-notice"
+        action={
+          <Button size="sm" onClick={() => goTo(null, 0)}>
+            Retry
+          </Button>
+        }
+      >
         {error}
-        <button onClick={() => goTo(null, 0)}>Reload table</button>
         <ReportIssueLink />
-      </p>
+      </Notice>
     );
-  if (!table) return <p className="file-status">Reading table…</p>;
+  if (!table) return <Spinner label="Reading table…" />;
   const last = Math.min(table.totalRows, table.start + table.rows.length);
   const { preview } = table;
   // A delimited file's rows can differ in length. Each row fills the widest one,
@@ -245,15 +257,13 @@ function TablePages({ adapter, path, version }: Props) {
       <div className="file-toolbar" role="toolbar" aria-label="Table view">
         {exploration.button}
         {table.sheets.length > 1 && (
-          <select
-            aria-label="Worksheet"
+          <Select
+            size="sm"
+            label="Worksheet"
             value={table.sheet ?? ""}
-            onChange={(event) => goTo(event.target.value, 0)}
-          >
-            {table.sheets.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
+            onChange={(sheet) => goTo(sheet, 0)}
+            options={table.sheets.map((name) => ({ value: name, label: name }))}
+          />
         )}
         {preview ? (
           <>
@@ -320,10 +330,10 @@ function TablePages({ adapter, path, version }: Props) {
         </p>
       )}
       {moreError && (
-        <p role="alert" className="file-error">
+        <Notice tone="error" role="alert" className="file-pane-notice">
           {moreError}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
       <div className="file-table-scroll" tabIndex={0} ref={scroller}>
         <table aria-label={`Table: ${path}`}>

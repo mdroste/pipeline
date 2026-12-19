@@ -11,6 +11,12 @@ import type {
   TablePreview,
 } from "../../../lib/fileWorkspaceClient";
 
+/** Picks a worksheet in the table's themed Worksheet list. */
+function chooseWorksheet(name: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: "Worksheet" }));
+  fireEvent.click(screen.getByRole("option", { name }));
+}
+
 it("zooms from fit and reports when an image cannot be decoded", () => {
   render(<ImageViewer src="x" alt="plot.png" bytes={2048} />);
   const image = screen.getByRole("img", { name: "plot.png" });
@@ -25,7 +31,9 @@ it("zooms from fit and reports when an image cannot be decoded", () => {
   fireEvent.click(screen.getByRole("button", { name: "Rotate" }));
   expect(image).toHaveStyle({ transform: "rotate(90deg)" });
   fireEvent.error(image);
-  expect(screen.getByRole("alert")).toHaveTextContent("could not be displayed");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn't show this image",
+  );
 });
 
 const notebook = JSON.stringify({
@@ -128,7 +136,9 @@ it("reads large notebooks whole and rejects files that are not notebooks", async
   expect(parseNotebook("{}")).toBeNull();
   expect(parseNotebook("not json")).toBeNull();
   render(<NotebookViewer text="{}" path="b.ipynb" />);
-  expect(screen.getByRole("alert")).toHaveTextContent("could not be read");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Couldn't read this notebook. Use Source",
+  );
 });
 
 it("pages tables, switches sheets and marks missing cells", async () => {
@@ -150,9 +160,7 @@ it("pages tables, switches sheets and marks missing cells", async () => {
   expect(screen.getByText("·")).toHaveAttribute("data-missing", "true");
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText("row 200")).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Worksheet"), {
-    target: { value: "Second" },
-  });
+  chooseWorksheet("Second");
   await waitFor(() =>
     expect(table).toHaveBeenLastCalledWith("a.xlsx", "Second", 0),
   );
@@ -170,6 +178,34 @@ it("explains a table it cannot read", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Rows have different lengths",
   );
+});
+
+it("reads a table again from the top when Retry is pressed", async () => {
+  const table = vi
+    .fn()
+    .mockRejectedValueOnce({ message: "The disk went away" })
+    .mockResolvedValue({
+      sheet: null,
+      sheets: [],
+      columns: ["name"],
+      rows: [["row 0"]],
+      start: 0,
+      pageSize: 200,
+      totalRows: 1,
+    });
+  render(
+    <TableViewer
+      adapter={{ id: "t", read: vi.fn(), table }}
+      path="a.xlsx"
+      version="1"
+    />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't read this table. The disk went away",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("row 0")).toBeVisible();
+  expect(table).toHaveBeenLastCalledWith("a.xlsx", null, 0);
 });
 
 function delimitedPage(
@@ -428,7 +464,7 @@ it.each([false, true])(
     );
     fireEvent.error(screen.getByLabelText("media"));
     expect(screen.getByRole("alert")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByLabelText("media")).toHaveAttribute("src", "broken");
     fireEvent.error(screen.getByLabelText("media"));
     rerender(<MediaViewer src="reloaded" title="media" video={video} />);
@@ -461,9 +497,7 @@ it("reloads a changed workbook at a valid worksheet and row", async () => {
     <TableViewer adapter={adapter} path="book.xlsx" version="1" />,
   );
   await screen.findByText("row 0");
-  fireEvent.change(screen.getByLabelText("Worksheet"), {
-    target: { value: "Second" },
-  });
+  chooseWorksheet("Second");
   await waitFor(() =>
     expect(table).toHaveBeenLastCalledWith("book.xlsx", "Second", 0),
   );
@@ -498,9 +532,7 @@ it("keeps a valid worksheet page on refresh and resets only the page if the shee
   );
   const { rerender } = render(book("1"));
   await screen.findByText("First 0 of 450");
-  fireEvent.change(screen.getByLabelText("Worksheet"), {
-    target: { value: "Second" },
-  });
+  chooseWorksheet("Second");
   await screen.findByText("Second 0 of 450");
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   await screen.findByText("Second 200 of 450");
@@ -511,5 +543,8 @@ it("keeps a valid worksheet page on refresh and resets only the page if the shee
   rerender(book("3"));
   await screen.findByText("Second 0 of 3");
   expect(screen.getByRole("status")).toHaveTextContent("fewer rows");
-  expect(screen.getByLabelText("Worksheet")).toHaveValue("Second");
+  expect(screen.getByLabelText("Worksheet")).toHaveAttribute(
+    "data-value",
+    "Second",
+  );
 });

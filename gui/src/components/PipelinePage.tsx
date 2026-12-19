@@ -1,5 +1,8 @@
 import "../ui/page.css";
 import { useEffect, useRef } from "react";
+import Spinner from "../ui/Spinner";
+import Notice from "../ui/Notice";
+import Button from "../ui/Button";
 import AutoReviewCatalogDialog from "./AutoReviewCatalogDialog";
 
 import StepControls, { StepMenuItems } from "./pipeline-editor/StepControls";
@@ -124,35 +127,27 @@ export default function PipelinePage({
     }
   }, [loading, config, initialStageId, setEditing, setNavigatorView]);
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full text-gray-400">
-        <div className="animate-spin w-6 h-6 border-2 border-gray-300 border-t-gray-600 rounded-full" />
-      </div>
-    );
+    return <Spinner label="Loading the review designer…" />;
   }
   if (loadError || !config) {
     return (
-      <div className="flex items-center justify-center h-full p-8">
-        <div className="max-w-md text-center space-y-4">
-          <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">
-            Review designer could not be loaded
-          </h2>
-          <p className="text-sm text-danger break-words">
+      <div className="flex h-full items-center justify-center p-8">
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn't load the review designer."
+          className="max-w-md"
+          action={
+            <>
+              <Button onClick={retryLoad}>Retry</Button>
+              <Button onClick={onClose}>Close</Button>
+            </>
+          }
+        >
+          <p className="break-words">
             {loadError ?? "This review’s setup was unavailable."}
           </p>
-          <div className="flex justify-center gap-2">
-            <button
-              type="button"
-              onClick={retryLoad}
-              className="ui-button ui-button--primary"
-            >
-              Retry
-            </button>
-            <button type="button" onClick={onClose} className="ui-button">
-              Close
-            </button>
-          </div>
-        </div>
+        </Notice>
       </div>
     );
   }
@@ -169,9 +164,9 @@ export default function PipelinePage({
   return (
     <div className="ui-layout-workspace relative flex h-full min-h-0 min-w-0 flex-col">
       {editor.recoveryWarning && (
-        <div role="alert" className="ui-notice ui-notice--warning">
+        <Notice tone="warning" role="alert">
           {editor.recoveryWarning}
-        </div>
+        </Notice>
       )}
       {/* Prompt dialog */}
       {promptDialog && (

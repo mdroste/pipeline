@@ -5,6 +5,9 @@ import type {
   DocumentBundle,
 } from "../../lib/artifactTypes";
 import { CodeView } from "./ArtifactPreviews";
+import Button from "../../ui/Button";
+import SegmentedControl from "../../ui/SegmentedControl";
+import Tag, { type TagTone } from "../../ui/Tag";
 import { indexedPageForPath, pageSelection } from "./navigation";
 import {
   coalesceEquationNumberNodes,
@@ -12,6 +15,18 @@ import {
   STRUCTURAL_KINDS,
   INITIAL_BUNDLE_NODES,
 } from "./documentBundle";
+/** "list_item" → "List item": an extraction enum in plain words. */
+const plainWords = (value: string | null | undefined) => {
+  const words = (value ?? "").replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
+};
+
+const QUALITY_TONES: Record<string, TagTone> = {
+  error: "error",
+  warning: "attention",
+  warn: "attention",
+};
+
 export function DocumentBundleView({
   text,
   artifacts,
@@ -76,78 +91,80 @@ export function DocumentBundleView({
 
   const summary = [
     ["Pages", bundle.pages?.length ?? 0],
-    ["Blocks", displayNodes.length],
+    ["Passages", displayNodes.length],
     ["Figures", counts.get("figure") ?? 0],
     ["Tables", counts.get("table") ?? 0],
     ["Equations", counts.get("equation") ?? 0],
-    ["Assets", bundle.assets?.length ?? 0],
+    ["Images", bundle.assets?.length ?? 0],
   ] as const;
 
   return (
-    <div className="p-5 space-y-5 text-sm text-gray-800 dark:text-gray-200">
+    <div className="p-5 space-y-5 text-sm text-ink">
       <section>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">
-              Extracted document details
-            </h2>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              Schema {bundle.schema_version} · {bundle.source_kind} · extracted
-              with {bundle.extraction?.method}
-            </p>
-          </div>
-          <code className="rounded bg-gray-100 dark:bg-gray-800 px-2 py-1 text-ui-meta">
-            {bundle.bundle_id}
-          </code>
-        </div>
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
+        <h2 className="text-ui-title font-semibold">
+          Extracted document details
+        </h2>
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
           {summary.map(([label, value]) => (
-            <div
-              key={label}
-              className="rounded-lg border border-gray-200 dark:border-gray-700 p-3"
-            >
-              <div className="text-xl font-semibold">{value}</div>
-              <div className="text-ui-meta uppercase tracking-wide text-gray-500">
-                {label}
-              </div>
+            <div key={label} className="flex items-baseline gap-1.5">
+              <dt className="text-ui-meta text-ink-muted">{label}</dt>
+              <dd className="font-medium tabular-nums">{value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
+        <details className="mt-3 text-ui-meta text-ink-muted">
+          <summary className="cursor-pointer text-ui-label">
+            Technical details
+          </summary>
+          <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+            <dt>Format version</dt>
+            <dd>{bundle.schema_version}</dd>
+            <dt>Source</dt>
+            <dd>{plainWords(bundle.source_kind)}</dd>
+            <dt>Read with</dt>
+            <dd>{bundle.extraction?.method || "Not recorded"}</dd>
+            <dt>Document ID</dt>
+            <dd className="break-all font-mono">{bundle.bundle_id}</dd>
+          </dl>
+        </details>
       </section>
 
       <section className="grid gap-3 lg:grid-cols-2">
-        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Original sources
-          </h3>
+        <div className="rounded-lg border border-line p-3">
+          <h3 className="ui-section-label">Original sources</h3>
           <div className="mt-2 space-y-2">
             {(bundle.origins ?? []).map((origin) => (
               <div key={origin.id}>
                 <div className="font-medium">
-                  {origin.role} · {origin.kind}
+                  {[plainWords(origin.role), plainWords(origin.kind)]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </div>
-                <div className="mt-0.5 break-all font-mono text-ui-meta text-gray-500">
+                <div className="mt-0.5 break-all font-mono text-ui-meta text-ink-muted">
                   {origin.path}
                 </div>
               </div>
             ))}
           </div>
         </div>
-        <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Extraction quality
-          </h3>
+        <div className="rounded-lg border border-line p-3">
+          <h3 className="ui-section-label">Extraction quality</h3>
           {(bundle.quality ?? []).length === 0 ? (
-            <p className="mt-2 text-xs text-success">
+            <p className="mt-2 text-xs text-ink-muted">
               No extraction warnings recorded.
             </p>
           ) : (
             <ul className="mt-2 space-y-2">
               {bundle.quality.map((note, index) => (
                 <li key={`${note.scope}-${index}`} className="text-xs">
-                  <span className="font-medium">
-                    {note.severity} · {note.scope}:
-                  </span>{" "}
+                  <Tag tone={QUALITY_TONES[note.severity] ?? "neutral"}>
+                    {plainWords(note.severity)}
+                  </Tag>{" "}
+                  {note.scope && (
+                    <span className="font-medium">
+                      {plainWords(note.scope)}:
+                    </span>
+                  )}{" "}
                   {note.message}
                 </li>
               ))}
@@ -159,7 +176,7 @@ export function DocumentBundleView({
       <section>
         <h3 className="text-sm font-semibold">Figures and images</h3>
         {visualAssets.length === 0 ? (
-          <p className="mt-2 text-xs text-gray-500">
+          <p className="mt-2 text-xs text-ink-muted">
             {bundle.pages?.length
               ? `${bundle.pages.length} page images are available in Pages. No separate figures or media files were extracted.`
               : "No figures or images were extracted."}
@@ -177,9 +194,9 @@ export function DocumentBundleView({
               const canOpen =
                 manifestArtifact !== undefined || indexedPage !== null;
               return (
-                <button
+                <Button
                   key={asset.id}
-                  type="button"
+                  align="start"
                   disabled={!canOpen}
                   onClick={() =>
                     onSelectArtifact(
@@ -188,32 +205,30 @@ export function DocumentBundleView({
                         : pageSelection(indexedPage),
                     )
                   }
-                  className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 text-left
-                             enabled:hover:border-gray-400 enabled:hover:bg-gray-50 dark:enabled:hover:bg-gray-800
-                             disabled:opacity-60 transition-colors"
+                  className="h-auto flex-col items-stretch gap-0 rounded-lg border-line p-3 font-normal transition-colors enabled:hover:border-line-strong disabled:opacity-60"
                 >
                   <div className="flex justify-between gap-2">
                     <span className="font-medium truncate">{displayLabel}</span>
-                    <span className="text-ui-meta uppercase text-gray-500">
-                      {asset.kind}
+                    <span className="text-ui-meta text-ink-muted">
+                      {plainWords(asset.kind)}
                     </span>
                   </div>
-                  <div className="mt-1 text-ui-meta text-gray-500">
+                  <div className="mt-1 text-ui-meta text-ink-muted">
                     {asset.page ? `Page ${asset.page} · ` : ""}
                     {asset.width && asset.height
                       ? `${asset.width}×${asset.height} · `
                       : ""}
                     {asset.media_type}
                   </div>
-                  <div className="mt-1 truncate font-mono text-ui-meta text-gray-600 dark:text-gray-400">
+                  <div className="mt-1 truncate font-mono text-ui-meta text-ink-muted">
                     {asset.rel_path}
                   </div>
                   {!canOpen && (
-                    <div className="mt-1 text-ui-meta text-warning">
-                      Asset missing from this report
+                    <div className="mt-1 text-ui-meta text-ink-muted">
+                      This image wasn’t saved with the review.
                     </div>
                   )}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -223,72 +238,58 @@ export function DocumentBundleView({
       <section>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Extracted structure</h3>
-          <div
-            className="flex flex-wrap gap-1"
-            aria-label="Document node filters"
-          >
-            {filters.map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                onClick={() => {
-                  setKindFilter(kind);
-                  setNodeLimit(INITIAL_BUNDLE_NODES);
-                }}
-                className={`rounded-full border px-2 py-0.5 text-ui-label ${
-                  kindFilter === kind
-                    ? "ui-selected"
-                    : "border-gray-300 text-gray-600 dark:border-gray-700 dark:text-gray-300"
-                }`}
-              >
-                {kind === "structure"
+          <SegmentedControl
+            label="Passage filters"
+            value={kindFilter}
+            onChange={(kind) => {
+              setKindFilter(kind);
+              setNodeLimit(INITIAL_BUNDLE_NODES);
+            }}
+            options={filters.map((kind) => ({
+              value: kind,
+              label:
+                kind === "structure"
                   ? "Structural"
                   : kind === "all"
                     ? `All (${displayNodes.length})`
-                    : `${kind} (${counts.get(kind) ?? 0})`}
-              </button>
-            ))}
-          </div>
+                    : `${plainWords(kind)} (${counts.get(kind) ?? 0})`,
+            }))}
+          />
         </div>
-        <p className="mt-1 text-xs text-gray-500">
+        <p className="mt-1 text-xs text-ink-muted">
           For the full text, open Readable document.
         </p>
         <div className="mt-3 space-y-2">
           {visibleNodes.map((node) => (
-            <details
-              key={node.id}
-              className="rounded-lg border border-gray-200 dark:border-gray-700"
-            >
+            <details key={node.id} className="rounded-lg border border-line">
               <summary className="cursor-pointer list-none p-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <span className="font-medium">
-                      {node.label || node.kind}
+                      {node.label || plainWords(node.kind)}
                     </span>
                     {node.number && (
-                      <span className="ml-1 text-gray-500">
+                      <span className="ml-1 text-ink-muted">
                         ({node.number})
                       </span>
                     )}
-                    <div className="mt-0.5 text-ui-meta text-gray-500">
+                    <div className="mt-0.5 text-ui-meta text-ink-muted">
                       {node.id}
                       {node.page ? ` · page ${node.page}` : ""} ·{" "}
                       {node.provenance?.method}
                     </div>
                   </div>
-                  <span className="rounded bg-gray-100 dark:bg-gray-800 px-1.5 py-0.5 text-ui-meta uppercase">
-                    {node.kind}
-                  </span>
+                  <Tag>{plainWords(node.kind)}</Tag>
                 </div>
                 {node.text && (
-                  <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-gray-600 dark:text-gray-300">
+                  <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-ink-muted">
                     {node.text.length > 800
                       ? `${node.text.slice(0, 800)}…`
                       : node.text}
                   </p>
                 )}
               </summary>
-              <div className="border-t border-gray-200 dark:border-gray-700 p-3 space-y-3">
+              <div className="border-t border-line p-3 space-y-3">
                 {node.text && (
                   <pre className="whitespace-pre-wrap text-xs font-sans leading-relaxed">
                     {node.text}
@@ -302,9 +303,9 @@ export function DocumentBundleView({
                         ? indexedPageForPath(asset.rel_path, pageArtifacts)
                         : null;
                       return (
-                        <button
+                        <Button
                           key={assetId}
-                          type="button"
+                          size="sm"
                           disabled={
                             !asset ||
                             (!artifactsByPath.has(asset.rel_path) &&
@@ -318,20 +319,19 @@ export function DocumentBundleView({
                                 : pageSelection(indexedPage),
                             )
                           }
-                          className="rounded border border-gray-300 dark:border-gray-600 px-2 py-1 text-ui-label disabled:opacity-50"
                         >
-                          View {asset?.label ?? assetId}
-                        </button>
+                          Open {asset?.label ?? assetId}
+                        </Button>
                       );
                     })}
                   </div>
                 )}
                 {node.representations?.map((representation, index) => (
                   <details key={`${representation.format}-${index}`}>
-                    <summary className="cursor-pointer text-ui-label font-medium text-gray-500">
+                    <summary className="cursor-pointer text-ui-label font-medium text-ink-muted">
                       {representation.format} representation
                     </summary>
-                    <pre className="mt-1 overflow-auto rounded bg-gray-50 dark:bg-gray-900 p-2 text-ui-meta whitespace-pre-wrap">
+                    <pre className="mt-1 overflow-auto rounded bg-sunken p-2 text-ui-meta whitespace-pre-wrap">
                       {formatRepresentation(representation.content)}
                     </pre>
                   </details>
@@ -340,19 +340,16 @@ export function DocumentBundleView({
             </details>
           ))}
           {visibleNodes.length === 0 && (
-            <p className="rounded border border-dashed border-gray-300 dark:border-gray-700 p-4 text-xs text-gray-500">
-              No nodes match this filter.
+            <p className="rounded border border-dashed border-line-strong p-4 text-xs text-ink-muted">
+              No passages match this filter.
             </p>
           )}
           {visibleNodes.length < matchingNodes.length && (
-            <button
-              type="button"
+            <Button
+              block
               onClick={() =>
                 setNodeLimit((limit) => limit + INITIAL_BUNDLE_NODES)
               }
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-ui-label text-gray-500
-                         hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:hover:border-gray-500
-                         dark:hover:text-gray-200"
             >
               Show{" "}
               {Math.min(
@@ -360,7 +357,7 @@ export function DocumentBundleView({
                 matchingNodes.length - visibleNodes.length,
               )}{" "}
               more ({matchingNodes.length - visibleNodes.length} remaining)
-            </button>
+            </Button>
           )}
         </div>
       </section>

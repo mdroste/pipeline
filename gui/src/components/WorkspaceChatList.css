@@ -7,7 +7,7 @@
   margin: var(--ui-space-3) 0 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--ui-page-line);
+  border-top: 1px solid var(--ui-border);
 }
 .workspace-chat-row {
   display: flex;
@@ -15,7 +15,7 @@
   align-items: center;
   gap: var(--ui-space-2);
   padding: var(--ui-row-padding) var(--ui-space-1);
-  border-bottom: 1px solid var(--ui-page-line);
+  border-bottom: 1px solid var(--ui-border);
 }
 .workspace-chat-open {
   flex: 1;
@@ -26,7 +26,7 @@
   display: block;
   color: var(--ui-text);
   font-size: var(--ui-text-label);
-  font-weight: 550;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .workspace-chat-open:hover:not(:disabled) .workspace-chat-title {
@@ -36,7 +36,7 @@
 .workspace-chat-meta {
   display: block;
   margin-top: 0.1875rem;
-  color: var(--ui-page-muted);
+  color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
 .workspace-chat-open:disabled {

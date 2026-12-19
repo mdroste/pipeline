@@ -397,15 +397,59 @@ pub fn title_words(title: &str) -> usize {
     token_set(title).len()
 }
 
+/// Name particles that citations and Crossref records include or leave out
+/// inconsistently: "Van Reenen", "De Loecker", "von Wachter".
+const NAME_PARTICLES: &[&str] = &[
+    "van", "von", "de", "der", "den", "del", "della", "di", "da", "du", "la", "le", "dos", "das",
+    "des", "ter", "ten", "zu",
+];
+/// Generational suffixes, which Crossref keeps out of the family name.
+const NAME_SUFFIXES: &[&str] = &["jr", "sr", "ii", "iii", "iv"];
+
+fn name_word(word: &str) -> String {
+    word.trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// A word that belongs before a family name: `van`, `De`, `von`.
+pub(super) fn name_particle(word: &str) -> bool {
+    NAME_PARTICLES.contains(&name_word(word).as_str())
+}
+
+/// A generational suffix after a family name: `Jr.`, `III`.
+pub(super) fn name_suffix(word: &str) -> bool {
+    NAME_SUFFIXES.contains(&name_word(word).as_str())
+}
+
+/// A family name's distinctive words, without particles and suffixes. A name
+/// made only of such words ("Le") keeps them.
+fn surname_core(family: &str) -> std::collections::HashSet<String> {
+    let tokens = token_set(family);
+    let core: std::collections::HashSet<String> = tokens
+        .iter()
+        .filter(|token| {
+            !NAME_PARTICLES.contains(&token.as_str()) && !NAME_SUFFIXES.contains(&token.as_str())
+        })
+        .cloned()
+        .collect();
+    if core.is_empty() {
+        tokens
+    } else {
+        core
+    }
+}
+
 /// Compare the parsed first authors. An unidentifiable author cannot confirm
 /// a search hit, but is also insufficient to report conflicting metadata.
+/// Particles and suffixes do not decide a match, and a family name that is
+/// part of the other ("Garcia" in "Garcia Lopez") matches it.
 pub fn author_match(work: &Work, family: Option<&str>) -> Option<bool> {
-    let cited = token_set(family?);
-    let found = token_set(work.families.first()?);
+    let cited = surname_core(family?);
+    let found = surname_core(work.families.first()?);
     if cited.is_empty() || found.is_empty() {
         return None;
     }
-    Some(cited == found)
+    Some(cited.is_subset(&found) || found.is_subset(&cited))
 }
 
 /// Working-paper or preprint wording in a reference, used to recognize a

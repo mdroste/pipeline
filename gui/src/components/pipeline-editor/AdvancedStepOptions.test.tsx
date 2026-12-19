@@ -4,6 +4,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { StepConfig } from "../../lib/workflowTypes";
 import AdvancedStepOptions from "./AdvancedStepOptions";
+import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 function artifactFanOutStep(): StepConfig {
   return {
@@ -95,7 +96,7 @@ describe("AdvancedStepOptions artifact fan-out", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Fan-out source type")).toHaveValue(
+    expect(selectValue(screen.getByLabelText("Fan-out source type"))).toBe(
       "artifact",
     );
     fireEvent.change(screen.getByLabelText("Fan-out JSON pointer"), {
@@ -119,6 +120,61 @@ describe("AdvancedStepOptions artifact fan-out", () => {
         max: 7,
         artifact: { step: "synthesis", pointer: "/findings" },
       },
+    });
+  });
+});
+
+describe("AdvancedStepOptions run conditions", () => {
+  it("chooses a condition and its source step from the lists", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <AdvancedStepOptions
+        step={{ ...artifactFanOutStep(), for_each: null }}
+        otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
+        defaultReportStepIds={[]}
+        namedInputs={[]}
+        inputMode="document"
+        surveyEnabled
+        conditionStepIds={["synthesis"]}
+        section="execution"
+        onChange={onChange}
+      />,
+    );
+    const condition = screen.getByRole("combobox", { name: "Run condition" });
+    expect(selectValue(condition)).toBe("none");
+    await chooseOption(
+      user,
+      condition,
+      "An upstream step's output matches a pattern",
+    );
+    expect(onChange).toHaveBeenLastCalledWith({
+      run_if: { kind: "output_matches", step: "synthesis", pattern: "" },
+    });
+    rerender(
+      <AdvancedStepOptions
+        step={{
+          ...artifactFanOutStep(),
+          for_each: null,
+          run_if: { kind: "output_matches", step: "gone", pattern: "" },
+        }}
+        otherSteps={[{ id: "synthesis", label: "Synthesis" }]}
+        defaultReportStepIds={[]}
+        namedInputs={[]}
+        inputMode="document"
+        surveyEnabled
+        conditionStepIds={["synthesis"]}
+        section="execution"
+        onChange={onChange}
+      />,
+    );
+    await chooseOption(
+      user,
+      screen.getByRole("combobox", { name: "Condition source step" }),
+      "Synthesis",
+    );
+    expect(onChange).toHaveBeenLastCalledWith({
+      run_if: { kind: "output_matches", step: "synthesis", pattern: "" },
     });
   });
 });

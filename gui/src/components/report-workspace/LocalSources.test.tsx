@@ -130,3 +130,43 @@ it("adds no notice for a page it can show", () => {
     else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
   }
 });
+
+it("marks a cited quotation in the extracted text and offers a way back", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const onReturn = vi.fn();
+  const { container } = render(
+    <LocalSources
+      ReportViewer={ReportViewer}
+      extractedText={
+        "# Page 1\n\nIntroduction.\n\n# Page 2\n\nThe estimated coefficient changes sign across columns."
+      }
+      report={report}
+      selectionRequest={{ key: 1, page: 2, quote: "coefficient changes sign" }}
+      returnTo={{ label: "Back to finding 4", onReturn }}
+    />,
+  );
+  const mark = await screen.findByText("coefficient changes sign", {
+    selector: "mark",
+  });
+  expect(mark).toHaveClass("report-quote-hit");
+  expect(
+    screen.getByRole("note", { name: "Quoted passage" }),
+  ).toBeInTheDocument();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "Back to finding 4" }));
+  expect(onReturn).toHaveBeenCalledOnce();
+  expect(container.querySelector("nav")).toBeVisible();
+});
+
+it("shows only the extracted text in the compact pane", () => {
+  const { container } = render(
+    <LocalSources
+      ReportViewer={ReportViewer}
+      extractedText="# Page 1\n\nText."
+      report={report}
+      compact
+    />,
+  );
+  expect(container.querySelector("nav")).not.toBeVisible();
+});

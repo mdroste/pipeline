@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
+import { appClient } from "./lib/appClient";
+import { setSessionFold } from "./lib/navRailPreferences";
 import { router } from "./lib/router";
 import { THEME_STORAGE_KEY } from "./lib/theme";
 import { queuedRun } from "./test/queuedRunFixture";
@@ -15,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   runQueue: { limit: 2, runs: [] as ReturnType<typeof queuedRun>[] },
   enqueue: vi.fn(),
   enqueueBatch: vi.fn(),
+  cancelRun: vi.fn(),
   onCloseRequested: vi.fn(),
   setWindowTheme: vi.fn(),
   listen: vi.fn(),
@@ -22,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   workflowInputMode: { value: "document" },
 }));
-const { invoke, enqueue, setWindowTheme } = mocks;
+const { invoke, enqueue, enqueueBatch, setWindowTheme } = mocks;
 const appearance: AppTestAppearance = {
   systemIsDark: false,
   systemThemeListener: undefined,
@@ -67,7 +77,7 @@ vi.mock("./hooks/usePipeline", () => ({
     enqueue: mocks.enqueue,
     enqueueBatch: mocks.enqueueBatch,
     enqueueRerun: vi.fn(),
-    cancel: vi.fn(),
+    cancel: mocks.cancelRun,
     dismiss: vi.fn(),
   }),
 }));
@@ -143,6 +153,8 @@ vi.mock(
 describe("App shell", () => {
   beforeEach(() => {
     reset();
+    // A sidebar fold made with the toggle lasts for the session only.
+    setSessionFold(null);
     platform.isMac = false;
     platform.isWindows = false;
   });
@@ -183,19 +195,35 @@ describe("App shell", () => {
   );
 
   it.each([
-    { name: "macOS", isMac: true, isWindows: false, height: "h-7" },
-    { name: "Windows", isMac: false, isWindows: true, height: "h-8" },
-    { name: "Linux", isMac: false, isWindows: false, height: "h-8" },
+    { name: "macOS (14pt)", center: 14, isWindows: false },
+    { name: "macOS (16pt)", center: 16, isWindows: false },
+    { name: "Windows", center: null, isWindows: true },
+    { name: "Linux", center: null, isWindows: false },
   ])(
     "keeps the $name title bar steady in both sidebar states",
-    async ({ isMac, isWindows, height }) => {
+    async ({ center, isWindows }) => {
+      const isMac = center !== null;
+      const measure = vi
+        .spyOn(appClient, "trafficLightCenter")
+        .mockResolvedValue(center);
       platform.isMac = isMac;
       platform.isWindows = isWindows;
       const user = userEvent.setup();
       render(<App />);
       const bar = screen.getByTestId("window-title-bar");
       const toggle = screen.getByRole("button", { name: "Collapse sidebar" });
-      expect(bar).toHaveClass(height, "shrink-0", "border-b");
+      expect(bar).toHaveClass("shrink-0", "border-b");
+      const checkAlignment = () => {
+        if (center !== null) {
+          expect(bar).toHaveStyle({ height: `${center * 2}px` });
+          expect(toggle).toHaveStyle({ top: `${center}px` });
+          expect(toggle).toHaveClass("-translate-y-1/2");
+        } else {
+          expect(measure).not.toHaveBeenCalled();
+          expect(bar).toHaveClass("h-8");
+        }
+      };
+      await waitFor(checkAlignment);
       expect(bar.parentElement).toHaveClass("flex-col");
       expect(bar.contains(toggle)).toBe(true);
       if (isMac || isWindows) {
@@ -211,7 +239,7 @@ describe("App shell", () => {
 
       await user.click(toggle);
       expect(screen.getByTestId("window-title-bar")).toBe(bar);
-      expect(bar).toHaveClass(height);
+      checkAlignment();
       expect(screen.getByRole("button", { name: "Expand sidebar" })).toBe(
         toggle,
       );
@@ -220,11 +248,41 @@ describe("App shell", () => {
 
       await user.click(toggle);
       expect(screen.getByTestId("window-title-bar")).toBe(bar);
-      expect(bar).toHaveClass(height);
+      checkAlignment();
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       expect(toggle).toHaveFocus();
+      measure.mockRestore();
     },
   );
+
+  it("keeps Mac pointer clicks from forcing focus and describes the next sidebar action on hover", async () => {
+    platform.isMac = true;
+    const user = userEvent.setup();
+    render(<App />);
+    const toggle = screen.getByRole("button", { name: "Collapse sidebar" });
+    expect(toggle).toHaveClass("!h-[24px]", "focus-visible:!-outline-offset-1");
+    await user.hover(toggle);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Collapse sidebar (⌃⌘S)",
+    );
+
+    // WebKit dispatches a mouse click without focusing the button.
+    fireEvent.pointerDown(toggle);
+    fireEvent.click(toggle);
+    expect(toggle).not.toHaveFocus();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.unhover(toggle);
+    await user.hover(toggle);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Expand sidebar (⌃⌘S)",
+    );
+
+    await user.unhover(toggle);
+    act(() => toggle.focus());
+    await user.keyboard("{Enter}");
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
 
   it("supports light, dark, and live system appearance preferences", async () => {
     appearance.systemIsDark = true;
@@ -267,6 +325,104 @@ describe("App shell", () => {
     expect(document.documentElement).not.toHaveClass("dark");
   });
 
+  it("estimates a chosen document in the summary bar and starts it from there", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "Choose test paper" }),
+    );
+    const bar = screen.getByRole("region", { name: "This review" });
+    await waitFor(() => expect(bar).not.toHaveTextContent("Estimating use…"), {
+      timeout: 3000,
+    });
+    const plans = invoke.mock.calls.filter(
+      ([command, args]) => command === "get_execution_plan" && args?.paperPath,
+    ).length;
+    expect(plans).toBeGreaterThan(0);
+    await user.click(within(bar).getByRole("button", { name: "Start review" }));
+    await waitFor(() => expect(enqueue).toHaveBeenCalled());
+    // The estimate's plan starts as prepared: no second plan, no dialog.
+    expect(
+      invoke.mock.calls.filter(
+        ([command, args]) =>
+          command === "get_execution_plan" && args?.paperPath,
+      ),
+    ).toHaveLength(plans);
+    expect(screen.queryByRole("dialog", { name: "Review details" })).toBeNull();
+  });
+
+  it("launches several selected documents as a batch from New review", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Choose two papers" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Add 2 reviews to queue" }),
+    );
+    const details = await screen.findByRole("dialog", {
+      name: "Review details",
+    });
+    expect(within(details).getByText("2 documents")).toBeVisible();
+    expect(
+      invoke.mock.calls
+        .filter(
+          ([command, args]) =>
+            command === "get_execution_plan" && args?.paperPath,
+        )
+        .map(([, args]) => args.paperPath),
+    ).toEqual(["/tmp/a.pdf", "/tmp/b.pdf"]);
+    await user.click(
+      within(details).getByRole("button", { name: "Add 2 reviews to queue" }),
+    );
+
+    await waitFor(() =>
+      expect(enqueueBatch).toHaveBeenCalledWith({
+        authorNote: null,
+        matchWriting: false,
+        expectedProfileSnapshotId: "snapshot-test",
+        paths: ["/tmp/a.pdf", "/tmp/b.pdf"],
+        variables: null,
+        extraInputs: null,
+        expectedProfileConfigSnapshotId: "config-test",
+        runParallelOverrides: {
+          review: { provider: "claude", model: "", effort: "" },
+          agents: [],
+          model_overrides: {},
+          effort_overrides: {},
+          clear_settings_exceptions: true,
+          override_workflow_pins: true,
+        },
+      }),
+    );
+    // Each document is its own queued review in Activity; the Batch page
+    // shows their progress together.
+    expect(await screen.findByText(/^Batch workspace/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Activity/ }));
+    expect(screen.getByRole("button", { name: /^b\.pdf/ })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
+    expect(invoke).not.toHaveBeenCalledWith("start_batch", expect.anything());
+
+    await openTools(user);
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole(
+        "button",
+        { name: "Review history" },
+      ),
+    );
+    expect(await screen.findByText("History workspace")).toBeVisible();
+    // Away from the Batch page, Reviews still leads back to it.
+    expect(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole(
+        "button",
+        { name: "Batch reviews" },
+      ),
+    ).toBeVisible();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("keeps revision reconciliation out of the main run controls", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -276,13 +432,13 @@ describe("App shell", () => {
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Choose test paper" }));
-    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Start review" }));
     expect(
-      await screen.findByRole("dialog", { name: "Ready to start" }),
+      await screen.findByRole("dialog", { name: "Review details" }),
     ).toBeVisible();
     expect(enqueue).not.toHaveBeenCalled();
     await user.click(
-      within(screen.getByRole("dialog", { name: "Ready to start" })).getByRole(
+      within(screen.getByRole("dialog", { name: "Review details" })).getByRole(
         "button",
         { name: "Start review" },
       ),
@@ -330,18 +486,46 @@ describe("App shell", () => {
       await screen.findByRole("heading", { name: "test-paper.pdf" }),
     ).toBeVisible();
     expect(router.route).toEqual({ page: "main", runKey: "test-paper" });
-    await user.click(screen.getByRole("button", { name: /^All activity/ }));
+    await user.click(screen.getByRole("button", { name: /^Activity/ }));
     expect(
       screen.getByRole("button", { name: /^test-paper\.pdf/ }),
     ).toHaveAttribute("aria-current", "page");
     await user.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "New review" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
+  });
+
+  it("confirms before discarding a paused parse and cancels only that review", async () => {
+    const user = userEvent.setup();
+    mocks.cancelRun.mockReset().mockResolvedValue(undefined);
+    mocks.confirmDialog
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    mocks.runQueue.runs = [
+      queuedRun("other", "running"),
+      queuedRun("draft", "running", {
+        stage: "extracting",
+        paddlePaused: true,
+      }),
+    ];
+    render(<App />);
+    await act(async () => {
+      await router.navigate({ page: "main", runKey: "draft" });
+    });
+    const cancel = await screen.findByRole("button", { name: "Stop review" });
+    await user.click(cancel);
+    expect(mocks.confirmDialog).toHaveBeenCalledWith(
+      expect.stringContaining("unfinished parse"),
+      expect.objectContaining({ cancelLabel: "Keep paused" }),
+    );
+    expect(mocks.cancelRun).not.toHaveBeenCalled();
+    await user.click(cancel);
+    expect(mocks.cancelRun).toHaveBeenCalledExactlyOnceWith("draft");
   });
 
   it("keeps batch selection in New run instead of the left navigation", async () => {
     render(<App />);
 
-    await screen.findByRole("button", { name: "Preview" });
+    await screen.findByRole("button", { name: "Start review" });
     expect(
       screen.queryByRole("button", { name: "Batch" }),
     ).not.toBeInTheDocument();
@@ -351,7 +535,7 @@ describe("App shell", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await screen.findByRole("button", { name: "Preview" });
+    await screen.findByRole("button", { name: "Start review" });
     expect(
       screen.queryByRole("button", { name: "Gallery" }),
     ).not.toBeInTheDocument();
@@ -373,22 +557,38 @@ describe("App shell", () => {
 
     expect(screen.getByTestId("run-setup-panel")).toBeVisible();
     await openTools(user);
+    // New review leads the Reviews section and shows as current while open.
+    expect(
+      screen.getByRole("button", { name: /^Reviews/, expanded: true }),
+    ).toHaveAttribute("data-active", "true");
     expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
       "aria-current",
       "page",
     );
 
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(screen.getByRole("button", { name: "Review history" }));
     expect(await screen.findByText("History workspace")).toBeVisible();
     expect(screen.queryByTestId("run-setup-panel")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "History" })).toHaveAttribute(
+    expect(
+      screen.getByRole("button", { name: "Review history" }),
+    ).toHaveAttribute("aria-current", "page");
+
+    expect(
+      screen.getByRole("button", { name: "New review" }),
+    ).not.toHaveAttribute("aria-current");
+
+    await user.click(screen.getByRole("button", { name: "New review" }));
+    expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
       "aria-current",
       "page",
     );
 
-    await user.click(screen.getByRole("button", { name: "New review" }));
-    expect(screen.getByTestId("run-setup-panel")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Review history" }));
+    await user.click(screen.getByRole("button", { name: "New" }));
+    await user.click(screen.getByRole("menuitem", { name: /^New review/ }));
+    expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
   });
 
   it("folds the sidebar to icons, keeps focus on the toggle, and remembers the choice", async () => {

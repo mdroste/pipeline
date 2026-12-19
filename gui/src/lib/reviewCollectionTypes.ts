@@ -1,3 +1,10 @@
+/** The project document whose Revision list a collection holds. */
+export interface RevisionListKey {
+  workspace_id: string;
+  /** Empty or absent for project-folder reviews not linked to a saved document. */
+  document_id?: string;
+}
+
 /** Local metadata grouping immutable runs into one continuing body of work. */
 export interface Project {
   schema_version: number;
@@ -7,6 +14,8 @@ export interface Project {
   created: string;
   updated: string;
   run_ids: string[];
+  /** Set when Pipeline keeps this collection as a project's Revision list. */
+  revision_list?: RevisionListKey | null;
 }
 
 export interface ProjectsResponse {
@@ -42,6 +51,8 @@ export interface ProjectIssueOccurrence {
   run_id: string;
   issue_id: string;
   source_key?: string;
+  /** Content hash of the reviewed input. */
+  document_hash?: string;
   observed_at: string;
   profile_id: string;
   profile_name: string;
@@ -72,7 +83,8 @@ export interface ProjectIssue {
   decision_updated: string;
   occurrences: ProjectIssueOccurrence[];
   /** True when the issue was not observed in any readable run at the last
-   * refresh; the decision and last-known occurrences are retained. */
+   * refresh and none of its runs is in Trash; the decision and last-known
+   * occurrences are retained. */
   archived?: boolean;
 }
 
@@ -90,6 +102,16 @@ export type OverviewLedger = Pick<
   "project_id" | "warnings"
 > &
   Partial<Pick<ProjectIssueLedger, "schema_version" | "updated">> & {
-    issues: (Pick<ProjectIssue, "title" | "severity" | "status"> &
-      Partial<ProjectIssue>)[];
+    issues: OverviewIssue[];
+  };
+
+/** An overview row omits occurrence histories and the note's text. */
+export type OverviewIssue = Pick<
+  ProjectIssue,
+  "title" | "severity" | "status"
+> &
+  Partial<ProjectIssue> & {
+    planned?: boolean;
+    occurrence_keys?: string[];
+    has_note?: boolean;
   };

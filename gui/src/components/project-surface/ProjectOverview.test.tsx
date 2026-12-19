@@ -7,9 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import ProjectOverview from "./ProjectOverview";
-import OverviewOptions from "./OverviewOptions";
-import type { SurfaceApi } from "./shared";
+import { chooseOption } from "../../test/selectHelpers";
 import { resetProjectMaps } from "../../hooks/useProjectMap";
 import { projectMapFixture } from "../../../e2e/projectMapFixture";
 import type { ProjectHome } from "../../lib/projectClient";
@@ -168,157 +168,71 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const button = (name: string) => screen.getByRole("button", { name });
-// History starts after the folder debounce, independently of the first paint.
-const historyRequested = () =>
-  waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith(
-      "workbench_project_since",
-      expect.objectContaining({ workspaceId: "ws" }),
-    ),
-  );
-const chooseLayout = async (name: string) => {
-  fireEvent.click(button(name));
-  await waitFor(() =>
-    expect(button(name)).toHaveAttribute("aria-pressed", "true"),
-  );
-};
+const primaryButtons = () =>
+  document.querySelectorAll(".command-center .ui-button--primary");
 
-it("switches only the view and persists one preference per change", async () => {
+it("leads with the first open item as the one next step and does not repeat it", async () => {
+  backend({ workbench_project_map: projectMapFixture().map });
+  const onOpenTarget = vi.fn();
+  mount(home(), { onOpenTarget });
+  await folderRead();
+  const next = screen.getByRole("region", { name: "Next step" });
+  expect(next).toHaveTextContent("Figure 2 is out of date");
+  expect(primaryButtons()).toHaveLength(1);
+  const attention = screen.getByRole("region", { name: "Needs attention" });
+  expect(attention).not.toHaveTextContent("Figure 2 is out of date");
+  expect(attention).toHaveTextContent("Figure 3 is out of date");
+  fireEvent.click(within(next).getByRole("button", { name: "Inspect" }));
+  expect(onOpenTarget).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "tab", tab: "exhibits" }),
+  );
+  // No toolbar of panels above the content: Add, Ask and settings only.
+  expect(screen.queryByRole("button", { name: "Options" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Context" })).toBeNull();
+});
+
+it("shows tables, figures and checks as short sections that open their views", async () => {
   const { map, checks } = projectMapFixture();
-  backend({
-    workbench_project_map: map,
-    workbench_project_checks: checks,
-    workbench_set_overview_layout: null,
-  });
-  const data = home();
-  const api = { workspaceId: "ws", workspace, data } as SurfaceApi;
-  mount(data, {
-    options: (_close, active, layout) => (
-      <OverviewOptions
-        {...api}
-        layout={layout}
-        active={active}
-        watch={false}
-        setWatch={vi.fn()}
-        onImportPaper={vi.fn()}
-        onAttachFolder={vi.fn()}
-      />
-    ),
-  });
-  await folderRead();
-  expect(await screen.findByText("Checks")).toBeVisible();
-  await historyRequested();
-  invoke.mockClear();
-  fireEvent.click(button("Options"));
-  const picker = screen.getByRole("region", { name: "Overview layout" });
-  expect(within(picker).getAllByRole("button")).toHaveLength(4);
-  await chooseLayout("Compact desk");
-  expect(invoke).not.toHaveBeenCalled();
-  await chooseLayout("Action inbox");
-  await chooseLayout("Working set");
-  await chooseLayout("Quick jump");
-  fireEvent.click(button("Close panel"));
-  expect(screen.getByRole("searchbox", { name: "Quick jump" })).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Selected item" })).toBeNull();
-  expect(invoke.mock.calls).toEqual(
-    ["actionInbox", "workingSet", "quickJump"].map((layout) => [
-      "workbench_set_overview_layout",
-      { workspaceId: "ws", layout },
-    ]),
-  );
-});
-
-it("keeps the saved layout when a write fails", async () => {
-  backend({});
-  const reportError = vi.fn();
-  mount({ ...home(), overviewLayout: "workingSet" }, { reportError });
-  await folderRead();
-  fireEvent.click(button("Options"));
-  fireEvent.click(button("Quick jump"));
-  await waitFor(() => expect(reportError).toHaveBeenCalledTimes(1));
-  expect(button("Working set")).toHaveAttribute("aria-pressed", "true");
-  expect(button("Quick jump")).toBeEnabled();
-  fireEvent.click(button("Close panel"));
-  expect(screen.getByRole("heading", { name: "Working set" })).toBeVisible();
-  expect(screen.queryByRole("searchbox", { name: "Quick jump" })).toBeNull();
-});
-
-it("selects an inbox item before navigating and follows deferrals", async () => {
-  backend({ workbench_project_map: projectMapFixture().map });
+  backend({ workbench_project_map: map, workbench_project_checks: checks });
   const onOpenTarget = vi.fn();
-  const { onAsk } = mount(
-    { ...home(), overviewLayout: "actionInbox" },
-    { onOpenTarget },
-  );
+  const { setTab } = mount(home(), { onOpenTarget });
   await folderRead();
-  const inspector = screen.getByRole("region", { name: "Selected item" });
-  expect(inspector).toHaveTextContent("Figure 2 is out of date");
-  fireEvent.click(button("Figure 3 is out of date"));
-  expect(inspector).toHaveTextContent("Figure 3 is out of date");
-  expect(onOpenTarget).not.toHaveBeenCalled();
-  fireEvent.click(button("Ask about this"));
-  expect(onAsk).toHaveBeenCalledWith(
-    expect.stringContaining("Figure 3 is out of date"),
-    [],
-  );
-  fireEvent.click(within(inspector).getByRole("button", { name: "Inspect" }));
-  expect(onOpenTarget).toHaveBeenCalledWith(
-    expect.objectContaining({
-      kind: "tab",
-      tab: "exhibits",
-      targetId: expect.any(String),
-    }),
-  );
-  fireEvent.click(button("Actions for Figure 3 is out of date"));
+  const exhibits = await screen.findByRole("region", {
+    name: "Tables and figures",
+  });
+  expect(within(exhibits).getAllByRole("button").length).toBeLessThanOrEqual(4);
+  fireEvent.click(within(exhibits).getByRole("button", { name: "See all" }));
+  expect(setTab).toHaveBeenLastCalledWith("exhibits");
+  const checksRegion = await screen.findByRole("region", { name: "Checks" });
+  expect(
+    within(checksRegion).getAllByRole("button", { name: /./ }),
+  ).toHaveLength(4);
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Later · 24 hours" }),
+    within(checksRegion).getByRole("button", { name: "See all" }),
   );
-  expect(inspector).toHaveTextContent("Figure 2 is out of date");
+  expect(setTab).toHaveBeenLastCalledWith("checks");
+  // The paper's outline lists its sections in place, not in a panel.
+  const paper = screen.getByRole("region", { name: "Paper" });
+  fireEvent.click(within(paper).getByRole("button", { name: "See all" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    within(paper).getByRole("button", { name: "Show fewer" }),
+  ).toHaveAttribute("aria-expanded", "true");
 });
 
-it("filters local Quick jump results, wraps the cursor and opens the selected section", async () => {
+it("opens the same single overview for a project saved with an earlier layout", async () => {
   backend({ workbench_project_map: projectMapFixture().map });
-  const onOpenTarget = vi.fn();
-  mount({ ...home(), overviewLayout: "quickJump" }, { onOpenTarget });
+  mount({ ...home(), overviewLayout: "quickJump" });
   await folderRead();
-  const input = screen.getByRole("searchbox", { name: "Quick jump" });
-  await historyRequested();
-  invoke.mockClear();
-  fireEvent.change(input, { target: { value: "no matches here" } });
-  fireEvent.keyDown(input, { key: "Enter" });
-  expect(onOpenTarget).not.toHaveBeenCalled();
-  expect(screen.getByText("No matches in this project.")).toBeVisible();
-  fireEvent.change(input, { target: { value: "paper/" } });
-  fireEvent.keyDown(input, { key: "ArrowUp" });
-  fireEvent.keyDown(input, { key: "ArrowDown" });
-  fireEvent.keyDown(input, { key: "ArrowDown" });
-  fireEvent.keyDown(input, { key: "Enter" });
-  expect(onOpenTarget).toHaveBeenCalledWith(
-    expect.objectContaining({
-      kind: "file",
-      location: { path: "paper/intro.tex", line: 1 },
-    }),
+  expect(screen.queryByRole("searchbox", { name: "Quick jump" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Next step" })).toBeVisible();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "workbench_set_overview_layout",
+    expect.anything(),
   );
-  fireEvent.keyDown(input, { key: "Escape" });
-  expect(input).toHaveValue("");
-  expect(invoke).not.toHaveBeenCalled();
 });
 
-it("keeps a saved layout on a conversation-only project without reading a folder", () => {
-  backend({});
-  const data = home();
-  data.papers = [];
-  data.overviewLayout = "workingSet";
-  const { onResume } = mount(data, {
-    workspace: { ...workspace, root: null },
-    sessions: [session("Latest thread", "2026-09-03")],
-  });
-  fireEvent.click(button("Resume conversation →"));
-  expect(onResume).toHaveBeenCalledWith("Latest thread");
-  expect(invoke).not.toHaveBeenCalled();
-});
-
-it("waits for the folder's first reading instead of drawing a layout", async () => {
+it("waits for the folder's first reading instead of drawing the page", async () => {
   backend({});
   const fallback = invoke.getMockImplementation()!;
   let answer: (map: unknown) => void = () => {};
@@ -329,7 +243,7 @@ it("waits for the folder's first reading instead of drawing a layout", async () 
   );
   mount(home());
   expect(screen.getByText("Reading the project folder…")).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Working set" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Next step" })).toBeNull();
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("workbench_project_map", {
       workspaceId: "ws",
@@ -337,11 +251,11 @@ it("waits for the folder's first reading instead of drawing a layout", async () 
   );
   answer(projectMapFixture().map);
   expect(await screen.findByRole("region", { name: "Paper" })).toBeVisible();
-  expect(screen.getByRole("region", { name: "Working set" })).toBeVisible();
+  expect(screen.getByLabelText("Paper status")).toBeVisible();
   expect(screen.queryByText("Reading the project folder…")).toBeNull();
 });
 
-it("opens the named document in the requested mode and targets a specific task", async () => {
+it("opens the main document from its menu and a task from the next step", async () => {
   backend({});
   const data = home();
   data.tasks = [
@@ -354,19 +268,17 @@ it("opens the named document in the requested mode and targets a specific task",
   const onOpenTarget = vi.fn();
   const handlers = mount(data, { onOpenTarget });
   await folderRead();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Edit Minimum wage draft" }),
-  );
-  expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", "edit");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Read Minimum wage draft" }),
-  );
+  fireEvent.click(button("Read Minimum wage draft"));
   expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", undefined);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Compare Minimum wage draft" }),
-  );
+  fireEvent.click(button("Actions for Minimum wage draft"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", "edit");
+  fireEvent.click(button("Actions for Minimum wage draft"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Compare" }));
   expect(handlers.onOpenDocument).toHaveBeenLastCalledWith("rev", "compare");
-  fireEvent.click(screen.getByRole("button", { name: "Open task →" }));
+  const next = screen.getByRole("region", { name: "Next step" });
+  expect(next).toHaveTextContent("Verify clustering");
+  fireEvent.click(within(next).getByRole("button", { name: "Open task" }));
   expect(onOpenTarget).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "tab", tab: "tasks", targetId: "task-42" }),
   );
@@ -375,23 +287,23 @@ it("opens the named document in the requested mode and targets a specific task",
 it("stays silent about sources that fail or have nothing to report", async () => {
   backend({});
   mount(home());
-  await waitFor(() =>
-    expect(screen.queryByText("Checking the state of the draft…")).toBeNull(),
-  );
   await folderRead();
-  const draft = screen.getByRole("region", { name: "Working set" });
-  expect(within(draft).getByText("Minimum wage draft")).toBeVisible();
+  expect(
+    within(screen.getByRole("banner")).getByText("Minimum wage draft"),
+  ).toBeVisible();
   for (const name of [
-    "Out of sync",
-    "Revision round",
-    "Since you were last here",
-    "Needs you",
-    "Other conversations",
+    "Needs attention",
+    "Since your last visit",
+    "Tables and figures",
+    "Checks",
   ])
     expect(screen.queryByRole("region", { name })).toBeNull();
+  expect(screen.getByRole("region", { name: "Next step" })).toHaveTextContent(
+    "Nothing needs your attention.",
+  );
 });
 
-it("shows the draft's review state and what is out of sync, one action per row", async () => {
+it("shows the draft's review state and opens the latest report from Builds & reviews", async () => {
   backend({
     list_runs: [
       {
@@ -419,7 +331,14 @@ it("shows the draft's review state and what is out of sync, one action per row",
     ],
     workbench_project_review_links: [],
     list_projects: {
-      projects: [{ id: "collection", name: "Reviews", run_ids: ["run"] }],
+      projects: [
+        {
+          id: "collection",
+          name: "Reviews",
+          run_ids: ["run"],
+          revision_list: { workspace_id: "ws" },
+        },
+      ],
       warnings: [],
     },
     sync_project_issue_ledger: {
@@ -432,17 +351,15 @@ it("shows the draft's review state and what is out of sync, one action per row",
   const data = home();
   data.ledger.staleClaims = ["claim"];
   mount(data);
-
-  const attention = await screen.findByRole("region", { name: "Attention" });
-  expect(
-    await within(attention).findByText(
+  await waitFor(() =>
+    expect(document.querySelector(".command-center")).toHaveTextContent(
       "2 review findings outstanding, 1 regressed",
     ),
-  ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Builds & reviews →" }));
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Builds & reviews" }));
   const dialog = screen.getByRole("dialog", { name: "Builds & reviews" });
   fireEvent.click(
-    within(dialog).getByRole("button", { name: "Inspect latest report →" }),
+    within(dialog).getByRole("button", { name: "Inspect latest report" }),
   );
   expect(navigate).toHaveBeenCalledWith({ page: "history", runId: "run" });
   expect(invoke).not.toHaveBeenCalledWith(
@@ -454,10 +371,8 @@ it("shows the draft's review state and what is out of sync, one action per row",
 it("hands the paper to the assistant to draft a brief without sending anything", async () => {
   backend({});
   const handlers = mount(home());
-  fireEvent.click(screen.getByRole("button", { name: "Context" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Draft a brief from the paper" }),
-  );
+  fireEvent.click(button("Add the research question and context"));
+  fireEvent.click(button("Draft a brief from the paper"));
   expect(handlers.onAsk).toHaveBeenCalledWith(
     expect.stringContaining("propose a short research brief"),
     [
@@ -482,21 +397,27 @@ it("keeps a conversation-only project to its conversations and loads nothing", (
     ],
   });
   expect(invoke).not.toHaveBeenCalled();
-  expect(screen.queryByRole("region", { name: "Project activity" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
-  const resume = screen.getByRole("region", { name: "Resume work" });
-  expect(within(resume).getByText("Latest thread")).toBeVisible();
-  fireEvent.click(
-    within(resume).getByRole("button", { name: "Resume conversation →" }),
-  );
+  const next = screen.getByRole("region", { name: "Next step" });
+  expect(next).toHaveTextContent("Latest thread");
+  fireEvent.click(within(next).getByRole("button", { name: "Resume" }));
   expect(handlers.onResume).toHaveBeenCalledWith("Latest thread");
-  fireEvent.click(screen.getByRole("button", { name: "Recent work →" }));
-  expect(screen.getByRole("dialog", { name: "Recent work" })).toHaveTextContent(
-    "Earlier idea",
-  );
+  expect(screen.queryByRole("button", { name: "Builds & reviews" })).toBeNull();
 });
 
-it("checks the Git remote only when asked and shows what a coauthor pushed", async () => {
+it("suggests attaching the folder when a project has nothing yet", () => {
+  backend({});
+  const data = home();
+  data.papers = [];
+  const onAttachFolder = vi.fn();
+  mount(data, { workspace: { ...workspace, root: null }, onAttachFolder });
+  const next = screen.getByRole("region", { name: "Next step" });
+  expect(next).toHaveTextContent("Attach the project folder");
+  fireEvent.click(within(next).getByRole("button", { name: "Attach folder" }));
+  expect(onAttachFolder).toHaveBeenCalledOnce();
+  expect(screen.getByText("No folder attached")).toBeVisible();
+});
+
+it("says in plain words what version control holds and checks the remote only when asked", async () => {
   const repository = {
     branch: "main",
     head: "1111111",
@@ -534,33 +455,26 @@ it("checks the Git remote only when asked and shows what a coauthor pushed", asy
       ],
     },
   });
-  mount(home());
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Repository: main" }),
-  );
-  const block = await screen.findByRole("region", { name: "Repository" });
-  expect(within(block).getByText("1 uncommitted change")).toBeVisible();
+  const { setTab } = mount(home());
+  const summary = await screen.findByRole("button", {
+    name: "Version control: 1 change not yet saved · Updates not checked",
+  });
+  expect(summary).not.toHaveTextContent(/main|ahead|behind/);
   expect(invoke).not.toHaveBeenCalledWith(
     "workbench_repository_fetch",
     expect.anything(),
   );
-  fireEvent.click(
-    within(block).getByRole("button", { name: "Open on GitHub →" }),
-  );
-  await waitFor(() =>
-    expect(openExternal).toHaveBeenCalledWith(
-      "https://github.com/mdroste/minwage",
-    ),
-  );
-  fireEvent.click(
-    await within(block).findByRole("button", { name: "Check GitHub →" }),
-  );
+  fireEvent.click(button("Check GitHub for updates"));
   expect(
-    await within(block).findByText("1 new commit on GitHub by Sam Lee"),
+    await screen.findByRole("button", {
+      name: "Version control: 1 change not yet saved · 1 new commit on GitHub",
+    }),
   ).toBeVisible();
   expect(invoke).toHaveBeenCalledWith("workbench_repository_fetch", {
     workspaceId: "ws",
   });
+  fireEvent.click(screen.getByRole("button", { name: /^Version control:/ }));
+  expect(setTab).toHaveBeenCalledWith("version-control");
 });
 
 it("reports a remote that cannot be reached instead of failing silently", async () => {
@@ -589,12 +503,12 @@ it("reports a remote that cannot be reached instead of failing silently", async 
   });
   const reportError = vi.fn();
   mount(home(), { reportError });
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Repository: main" }),
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Check GitHub →" }),
-  );
+  expect(
+    await screen.findByRole("button", {
+      name: "Version control: All changes saved to version history · Updates not checked",
+    }),
+  ).toBeVisible();
+  fireEvent.click(button("Check GitHub for updates"));
   await waitFor(() =>
     expect(reportError).toHaveBeenCalledWith(
       "unavailable: workbench_repository_fetch",
@@ -608,7 +522,7 @@ it("keeps unknown review status distinct from zero findings", async () => {
   expect(screen.queryByText("0 outstanding")).toBeNull();
 });
 
-it("keeps document rows beyond the preview reachable, including the full library", async () => {
+it("fills Pick up with saved documents and opens the full library from See all", async () => {
   backend({});
   const data = home();
   const original = data.papers[0];
@@ -618,33 +532,30 @@ it("keeps document rows beyond the preview reachable, including the full library
   }));
   const handlers = mount(data);
   await folderRead();
-  expect(screen.getByText("Document 3")).toBeVisible();
-  expect(screen.getByText("Document 4")).toBeVisible();
-  expect(screen.queryByText("Document 5")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "All documents →" }));
+  const pickUp = screen.getByRole("region", { name: "Resume work" });
+  expect(within(pickUp).getByText("Document 2")).toBeVisible();
+  expect(within(pickUp).getByText("Document 4")).toBeVisible();
+  expect(within(pickUp).queryByText("Document 5")).toBeNull();
+  fireEvent.click(within(pickUp).getByRole("button", { name: "See all" }));
   expect(handlers.setTab).toHaveBeenCalledWith("documents");
 });
 
-it("preserves a new context note across closing and changing layouts", async () => {
+it("preserves a new context note across closing the panel", async () => {
   backend({
-    workbench_set_overview_layout: null,
     list_runs: [],
     list_projects: { projects: [], warnings: [] },
     workbench_project_review_links: [],
   });
   mount(home());
-  const trigger = screen.getByRole("button", { name: "Context" });
+  const trigger = button("Add the research question and context");
   trigger.focus();
   fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+  fireEvent.click(button("Add note"));
   fireEvent.change(screen.getByRole("textbox", { name: "New note" }), {
     target: { value: "How does credit affect investment?" },
   });
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() => expect(trigger).toHaveFocus());
-  fireEvent.click(button("Options"));
-  await chooseLayout("Working set");
-  fireEvent.click(button("Close panel"));
   fireEvent.click(trigger);
   expect(screen.getByRole("textbox", { name: "New note" })).toHaveValue(
     "How does credit affect investment?",
@@ -671,7 +582,8 @@ it("switches brief to notes in a single modal and retains note drafts", async ()
   ];
   data.notes.push({ ...data.notes[0], id: "note-2", body: "Another question" });
   mount(data);
-  const trigger = screen.getByRole("button", { name: "Context" });
+  expect(screen.getByText("What drives investment?")).toBeVisible();
+  const trigger = button("Edit project context");
   trigger.focus();
   fireEvent.click(trigger);
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
@@ -680,32 +592,30 @@ it("switches brief to notes in a single modal and retains note drafts", async ()
   fireEvent.change(screen.getByRole("textbox", { name: "Edit note" }), {
     target: { value: "Unsaved question wording" },
   });
-  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
-    target: { value: "suggested" },
-  });
+  const notesFilter = () =>
+    screen.getByRole("combobox", { name: "Notes filter" });
+  await chooseOption(userEvent.setup(), notesFilter(), "Suggested");
   expect(screen.queryByRole("textbox", { name: "Edit note" })).toBeNull();
-  fireEvent.change(screen.getByRole("combobox", { name: "Notes filter" }), {
-    target: { value: "brief" },
-  });
+  await chooseOption(userEvent.setup(), notesFilter(), "In brief");
   expect(screen.getByRole("textbox", { name: "Edit note" })).toHaveValue(
     "Unsaved question wording",
   );
   fireEvent.keyDown(document, { key: "Escape" });
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(trigger.closest("[inert]")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Context" }));
+  fireEvent.click(button("Edit project context"));
   expect(screen.getByRole("textbox", { name: "Edit note" })).toHaveValue(
     "Unsaved question wording",
   );
 });
 
-it("keeps portal controls disabled while a project write is pending and exposes save errors", async () => {
+it("keeps panel controls disabled while a project write is pending and exposes save errors", async () => {
   backend({});
   mount(home(), { busy: true, error: "The project could not be saved." });
-  fireEvent.click(screen.getByRole("button", { name: "Options" }));
-  const dialog = screen.getByRole("dialog", { name: "Project options" });
+  fireEvent.click(button("Add the research question and context"));
+  const dialog = screen.getByRole("dialog", { name: "Project context" });
   expect(
-    within(dialog).getByRole("button", { name: "Project settings" }),
+    within(dialog).getByRole("button", { name: "Add note" }),
   ).toBeDisabled();
   expect(
     within(dialog).getByRole("button", { name: "Close panel" }),
@@ -715,21 +625,49 @@ it("keeps portal controls disabled while a project write is pending and exposes 
   );
 });
 
-it("keeps import and attach-folder actions available through Add", () => {
+it("adds from a menu: documents, a folder, a note or an action item", async () => {
   backend({});
   const data = home();
   data.papers = [];
   const onImportPaper = vi.fn(),
     onAttachFolder = vi.fn();
-  mount(data, {
+  const { setTab } = mount(data, {
     workspace: { ...workspace, root: null },
     onImportPaper,
     onAttachFolder,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Add" }));
-  fireEvent.click(screen.getByRole("button", { name: "Import LaTeX folder" }));
+  fireEvent.click(button("Add"));
+  const menu = await screen.findByRole("menu", { name: "Add to project" });
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Document…",
+    "LaTeX folder…",
+    "Project folder…",
+    "Note",
+    "Action item",
+  ]);
+  fireEvent.click(
+    within(menu).getByRole("menuitem", { name: "LaTeX folder…" }),
+  );
   expect(onImportPaper).toHaveBeenCalledWith(true);
-  fireEvent.click(screen.getByRole("button", { name: "Add" }));
-  fireEvent.click(screen.getByRole("button", { name: "Attach folder" }));
+  fireEvent.click(button("Add"));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Project folder…" }),
+  );
   expect(onAttachFolder).toHaveBeenCalledOnce();
+  fireEvent.click(button("Add"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Action item" }));
+  expect(setTab).toHaveBeenLastCalledWith("tasks");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens project settings from the page, not a panel", () => {
+  backend({});
+  const { setTab } = mount(home());
+  fireEvent.click(button("Project settings"));
+  expect(setTab).toHaveBeenCalledWith("project-settings");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

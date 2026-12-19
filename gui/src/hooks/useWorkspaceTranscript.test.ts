@@ -14,6 +14,7 @@ vi.mock("../lib/workbench/conversationClient", () => ({
 vi.mock("../lib/workspaceTranscript", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/workspaceTranscript")>()),
   TRANSCRIPT_WINDOW: 200,
+  TRANSCRIPT_LIMIT: 600,
 }));
 const items = (start: number): TranscriptItem[] =>
   Array.from({ length: 200 }, (_, i) => ({
@@ -31,7 +32,7 @@ const initial = {
   items: items(200),
   olderCursor: { createdAt: "now", id: "200" },
 } as ConversationSnapshot;
-it("fetches older pages on demand while rendering at most one window", async () => {
+it("fetches older pages on demand and extends the window above what is shown", async () => {
   mocks.transcriptPage.mockResolvedValue({ items: items(0), nextCursor: null });
   const { result } = renderHook(() => {
     const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(
@@ -48,11 +49,41 @@ it("fetches older pages on demand while rendering at most one window", async () 
   await act(async () => {
     await result.current.loadEarlier();
   });
-  expect(result.current.renderedItems.length).toBe(200);
+  // The earlier page joins the window; the messages already shown stay.
+  expect(result.current.renderedItems.length).toBe(400);
   expect(result.current.renderedItems[0].id).toBe("0");
+  expect(result.current.renderedItems[399].id).toBe("399");
   expect(result.current.snapshot!.olderCursor).toBeNull();
-  act(() => result.current.setTranscriptPage(0));
+  act(() => result.current.showLatest());
   expect(result.current.renderedItems[0].id).toBe("200");
+});
+
+it("trims the far end once the window passes its limit, and extends back toward the newest", async () => {
+  const many = {
+    ...initial,
+    items: [...items(0), ...items(200), ...items(400), ...items(600)],
+    olderCursor: null,
+  } as ConversationSnapshot;
+  const { result } = renderHook(() => {
+    const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(many);
+    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn());
+  });
+  expect(result.current.renderedItems[0].id).toBe("600");
+  for (let step = 0; step < 3; step += 1)
+    await act(() => result.current.loadEarlier());
+  // At most three steps stay mounted: the newest were trimmed.
+  expect(result.current.renderedItems).toHaveLength(600);
+  expect(result.current.renderedItems[0].id).toBe("0");
+  expect(result.current.transcriptEnd).toBe(600);
+  act(() => result.current.showNewer());
+  expect(result.current.renderedItems).toHaveLength(600);
+  expect(result.current.renderedItems[0].id).toBe("200");
+  expect(result.current.transcriptEnd).toBe(800);
+  act(() => result.current.showAround(10));
+  expect(result.current.renderedItems).toHaveLength(200);
+  expect(result.current.renderedItems.some((item) => item.id === "10")).toBe(
+    true,
+  );
 });
 it("does not append an older page to a refreshed or different conversation", async () => {
   let resolve!: (v: any) => void;

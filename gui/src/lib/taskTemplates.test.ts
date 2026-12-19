@@ -113,7 +113,7 @@ describe("task presentation", () => {
         "",
       ].map(stateLabel),
     ).toEqual([
-      "Needs attention",
+      "Needs you",
       "Ready to start",
       "Stopping",
       "Finished",

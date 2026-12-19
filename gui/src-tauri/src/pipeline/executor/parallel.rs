@@ -43,8 +43,9 @@ pub(super) type Announced = std::collections::HashMap<tokio::task::Id, (String, 
 pub(crate) const UNIT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What one parallel wave produced. `failed_calls` are the provider calls of
-/// failed units, which no output records. `coverage_notes` pairs a step id with
-/// what its fan-out limit left out.
+/// failed units, which no output records, for the cost ledger; each failure
+/// also keeps its own calls for the report. `coverage_notes` pairs a step id
+/// with what its fan-out limit left out.
 pub(super) struct WaveResult {
     pub(super) outputs: Vec<StepOutput>,
     pub(super) failures: Vec<StepFailure>,
@@ -163,6 +164,7 @@ pub(super) async fn run_parallel_wave(
                     step_label: step.label.clone(),
                     phase: "parallel".to_string(),
                     error,
+                    ..Default::default()
                 });
                 continue;
             }
@@ -277,6 +279,7 @@ pub(super) async fn run_parallel_wave(
                         step_label: fail_label.clone(),
                         phase: "parallel".to_string(),
                         error,
+                        ..Default::default()
                     }
                 };
                 if let Some(error) = cancellation_error(&step_key_emit) {
@@ -432,6 +435,7 @@ pub(super) async fn run_parallel_wave(
                                     step_label: fail_label.clone(),
                                     phase: "parallel".to_string(),
                                     error,
+                                    ..Default::default()
                                 },
                                 spent: output.calls,
                             });
@@ -467,6 +471,7 @@ pub(super) async fn run_parallel_wave(
                                 step_label: fail_label,
                                 phase: "parallel".to_string(),
                                 error,
+                                ..Default::default()
                             },
                             spent,
                         })
@@ -514,8 +519,12 @@ pub(super) async fn run_parallel_wave(
                 }
             }
             Ok(Err(unit)) => {
-                failed_calls.extend(unit.spent);
-                failures.push(unit.failure);
+                // The ledger prices these calls; the failure keeps them for
+                // the report's usage by step.
+                let mut failure = unit.failure;
+                failed_calls.extend(unit.spent.iter().cloned());
+                failure.calls = unit.spent;
+                failures.push(failure);
             }
             Err(e) => {
                 let (step_id, step_label) = settle_unfinished(app, &announced, &e)
@@ -525,6 +534,7 @@ pub(super) async fn run_parallel_wave(
                     step_label,
                     phase: "parallel".to_string(),
                     error: format!("Task panicked: {e}"),
+                    ..Default::default()
                 });
             }
         }

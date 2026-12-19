@@ -195,7 +195,8 @@ impl RunWriter {
             bundle.quality.push(DocumentQualityNote {
                 severity: "warning".into(),
                 scope: "visuals".into(),
-                message: "Page images were rendered again from the verified PDF with a different                           version of Poppler. They may differ slightly from the originals."
+                message: "Page images were rendered again from the verified PDF with a different \
+                          version of Poppler. They may differ slightly from the originals."
                     .into(),
             });
         }

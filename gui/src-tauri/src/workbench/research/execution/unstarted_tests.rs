@@ -379,3 +379,195 @@ fn stopping_a_job_of_another_open_pipeline_is_refused_and_records_nothing() {
     assert_eq!(job.state, "queued");
     drop(held);
 }
+
+// A normal exit that fails Pipeline's own checks has an empty error stream,
+// so the receipt carries the reason. The output is supplied, not run.
+#[test]
+fn a_normal_exit_that_fails_checks_records_why() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Failure reasons".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "create".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let profile = save_execution_profile(
+        &store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: ws,
+            name: "Table".into(),
+            adapter: "command".into(),
+            argv: vec![unstarted_command(temp.path())],
+            cwd: root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec![],
+            outputs: vec!["results/t1.tex".into()],
+            timeout_seconds: 5,
+            expected_revision: None,
+            operation_id: "profile".into(),
+        },
+    )
+    .unwrap();
+    let preview = preview_host_execution(&store, &profile.id).unwrap();
+    authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
+    let run = |operation: &str, exit: i32| {
+        let PreparedOrExisting::Prepared(prepared, guard) = prepare_execution(
+            &store,
+            RunExecutionRequest {
+                plan_id: None,
+                profile_id: profile.id.clone(),
+                session_id: None,
+                test_only: true,
+                operation_id: operation.into(),
+            },
+            None,
+        )
+        .unwrap() else {
+            panic!("new receipt expected")
+        };
+        drop(guard);
+        let output = ExecutionOutput {
+            outcome: if exit == 0 { "completed" } else { "failed" }.into(),
+            status: Some(exit),
+            stdout: vec![],
+            stderr: vec![],
+            stdout_truncated: false,
+            stderr_truncated: false,
+            wrapper_completed_after_stop: true,
+            process_started: true,
+            refused_before_launch: false,
+        };
+        finalize_execution(&store, *prepared, output).unwrap()
+    };
+    let receipt = run("exit-zero", 0);
+    assert_eq!(receipt.outcome, "failed");
+    assert_eq!(receipt.exit_status, Some(0));
+    assert_eq!(
+        receipt.validation["failureReasons"],
+        json!(["The command did not write results/t1.tex."])
+    );
+    // A command that failed by itself explains itself in its own output.
+    let receipt = run("exit-one", 1);
+    assert_eq!(receipt.outcome, "failed");
+    assert_eq!(receipt.validation["failureReasons"], json!([]));
+}
+
+// Declared inputs can be many gigabytes. Reviewing and authorizing hash them
+// once each; queueing reuses the authorization's hashes, and finalizing
+// re-reads them only before its database phase. The output is supplied.
+#[test]
+fn authorizing_and_running_hash_inputs_only_where_needed() {
+    // The profile holds the folder's canonical path; count by file name.
+    let passes = |path: &std::path::Path| {
+        super::file_identity::HASH_PASSES.with(|p| {
+            p.borrow()
+                .iter()
+                .filter(|(hashed, _)| hashed.file_name() == path.file_name())
+                .map(|(_, count)| count)
+                .sum::<usize>()
+        })
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    let data = root.join("data.csv");
+    std::fs::write(&data, "x,y\n1,2\n").unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Hash passes".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "create".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let profile = save_execution_profile(
+        &store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: ws,
+            name: "Estimate".into(),
+            adapter: "command".into(),
+            argv: vec![unstarted_command(temp.path())],
+            cwd: root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec!["data.csv".into()],
+            outputs: vec!["out.txt".into()],
+            timeout_seconds: 5,
+            expected_revision: None,
+            operation_id: "profile".into(),
+        },
+    )
+    .unwrap();
+    let preview = preview_host_execution(&store, &profile.id).unwrap();
+    assert_eq!(passes(&data), 1);
+    let authorized = authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
+    assert!(authorized.authorized);
+    assert_eq!(authorized.fingerprint, preview.fingerprint);
+    assert_eq!(passes(&data), 2, "authorizing hashes the inputs once");
+    let prepare = |operation: &str| {
+        let PreparedOrExisting::Prepared(prepared, guard) = prepare_execution(
+            &store,
+            RunExecutionRequest {
+                plan_id: None,
+                profile_id: profile.id.clone(),
+                session_id: None,
+                test_only: true,
+                operation_id: operation.into(),
+            },
+            None,
+        )
+        .unwrap() else {
+            panic!("new receipt expected")
+        };
+        drop(guard);
+        prepared
+    };
+    let prepared = prepare("run");
+    // Only the snapshot this small input gets; a large input gets none.
+    assert_eq!(
+        passes(&data),
+        3,
+        "queueing reuses the authorization's hashes"
+    );
+    std::fs::write(root.join("out.txt"), "estimate 1.0\n").unwrap();
+    let output = ExecutionOutput {
+        outcome: "completed".into(),
+        status: Some(0),
+        stdout: vec![],
+        stderr: vec![],
+        stdout_truncated: false,
+        stderr_truncated: false,
+        wrapper_completed_after_stop: true,
+        process_started: true,
+        refused_before_launch: false,
+    };
+    let observed = observe_execution(&prepared, &output);
+    assert_eq!(passes(&data), 4, "finalizing re-checks inputs once");
+    let staged = stage_outputs(&store, &prepared, &output);
+    let receipt = record_execution(&store, *prepared, output, observed, staged).unwrap();
+    assert_eq!(passes(&data), 4, "the database phase reads no input");
+    assert_eq!(receipt.outcome, "completed", "{}", receipt.validation);
+    assert_eq!(receipt.output_manifest["artifacts"][0]["path"], "out.txt");
+
+    // The hashes are used once: the next queue previews again.
+    prepare("again");
+    assert_eq!(passes(&data), 6, "a later run previews and snapshots again");
+
+    // A change after authorizing still stops the run before launch.
+    let authorized = authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
+    assert!(authorized.authorized);
+    std::fs::write(&data, "x,y\n1,3\n").unwrap();
+    let changed = prepare("changed");
+    let refused = wait_execution(&changed);
+    assert!(refused.refused_before_launch);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Declared inputs changed"));
+}

@@ -218,6 +218,7 @@ fn core_export_writes_only_the_canonical_document_name() {
     let report = PipelineReport {
         orientation: serde_json::Value::Null,
         step_outputs: Vec::new(),
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: Default::default(),
         quality: Default::default(),
@@ -252,6 +253,7 @@ fn core_export_includes_the_canonical_findings_product() {
     let report = PipelineReport {
         orientation: serde_json::Value::Null,
         step_outputs: Vec::new(),
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: crate::models::RunProducts {
             schema_version: 1,
@@ -306,6 +308,7 @@ fn core_export_writes_structured_step_artifacts_as_standalone_json() {
             structured_json: true,
             ..Default::default()
         }],
+        stage_usage: Vec::new(),
         failed_steps: Vec::new(),
         products: Default::default(),
         quality: Default::default(),

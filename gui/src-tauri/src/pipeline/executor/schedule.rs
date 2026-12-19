@@ -24,6 +24,15 @@ pub fn input_processing_label(input_interpretation: &str) -> &'static str {
     }
 }
 
+pub(super) fn step_stage_label(step: &StepConfig) -> &'static str {
+    use crate::findings::review;
+    match review::stage(step) {
+        Some(review::CHECK) => "Parallel comment checks",
+        Some(review::RANK) => "Final ranking",
+        _ => "Sequential agent wave",
+    }
+}
+
 /// Simulate the exact readiness scheduler used by [`execute_steps`] without
 /// running dynamic `run_if` predicates. The resulting waves are the canonical
 /// preflight timeline exposed to the UI.
@@ -115,7 +124,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
         plan.push(ExecutionPlanStage {
             id: format!("wave-{schedule_index}-sequential"),
             kind: "synthesizing".to_string(),
-            label: "Sequential agent wave".to_string(),
+            label: step_stage_label(step).to_string(),
             step_ids: vec![step.id.clone()],
             step_labels: vec![if step.label.is_empty() {
                 format!("Sequential step {sequential_number}")

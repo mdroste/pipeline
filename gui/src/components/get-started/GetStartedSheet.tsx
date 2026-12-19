@@ -1,20 +1,54 @@
 import { useEffect, useId, useRef } from "react";
 import useModalDialog from "../../hooks/useModalDialog";
 import type { DepsReport } from "../../lib/settingsTypes";
-import { Button, IconButton } from "../../ui";
+import { Badge, Button, IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
 import ConnectionsStep from "./ConnectionsStep";
-import FinishStep from "./FinishStep";
-import PdfStep from "./PdfStep";
-import ToolsStep from "./ToolsStep";
+import ReadyStep from "./ReadyStep";
+import {
+  connectionRows,
+  fullParserInstalled,
+  pdfMethodStatus,
+  readyConnections,
+  type Tone,
+} from "./guide";
 import type { GuideStatus } from "./useGuideStatus";
 
-export const GET_STARTED_STEPS = [
-  "Models",
-  "Reading PDFs",
-  "Project tools",
-  "Try it out",
-] as const;
+export const GET_STARTED_STEPS = ["Connect a model", "You’re ready"] as const;
+
+/** Where each step stands, for its pill: the same tones as its rows. */
+function stepTones(
+  status: GuideStatus,
+  dependencies: DepsReport | null,
+  dependenciesLoading: boolean,
+): [Tone, Tone] {
+  const rows = connectionRows({
+    dependencies,
+    dependenciesLoading,
+    account: status.account,
+    accountError: status.accountError,
+    apiCheck: status.apiCheck,
+    settings: status.settings,
+  });
+  const model: Tone = readyConnections(rows).length
+    ? "ok"
+    : rows.some((row) => row.state === "checking")
+      ? "idle"
+      : "attention";
+  const pdf = pdfMethodStatus({
+    settings: status.settings,
+    parserInstalled:
+      status.parserInstalled ?? fullParserInstalled(dependencies),
+  });
+  return [model, model === "ok" && pdf.tone === "ok" ? "ok" : pdf.tone];
+}
+
+const TONE_WORDS: Record<Tone, string> = {
+  ok: "done",
+  attention: "needs setup",
+  error: "has a problem",
+  idle: "",
+};
 
 export interface GetStartedSheetProps {
   status: GuideStatus;
@@ -33,10 +67,11 @@ export interface GetStartedSheetProps {
 }
 
 /**
- * First-run guide: connect a model, decide how PDFs are read, find the tools
- * projects can run, then try an example. It reads status, installs the
- * optional PDF parser when asked, and links to Settings; it never saves
- * settings.
+ * First-run guide in two steps: connect a model in place, then see what is
+ * ready (PDF reading, research tools) with an action on each row, and the two
+ * examples that need no setup. It signs in to ChatGPT and saves API keys in
+ * place, installs the optional Full Parser when asked, and links to Settings
+ * for everything else; it saves no other settings.
  */
 export default function GetStartedSheet(props: GetStartedSheetProps) {
   const { status, onStepChange, onClose } = props;
@@ -46,6 +81,11 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   const descriptionId = useId();
   const headingId = useId();
   const dialogRef = useModalDialog<HTMLDivElement>(onClose, true, true);
+  const tones = stepTones(
+    status,
+    props.dependencies,
+    props.dependenciesLoading,
+  );
   const previousStep = useRef(step);
   useEffect(() => {
     if (previousStep.current === step) return;
@@ -56,7 +96,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   return (
     <div
       data-testid="get-started"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-6"
+      className="fixed inset-0 z-ui-dialog flex items-center justify-center bg-scrim p-2 sm:p-6"
     >
       <div
         ref={dialogRef}
@@ -77,7 +117,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                 id={descriptionId}
                 className="mt-0.5 text-ui-label text-ink-muted"
               >
-                Get this computer ready, then try an example.
+                Connect one model account to run reviews and conversations.
               </p>
             </div>
             <IconButton label="Close setup guide" onClick={onClose}>
@@ -91,13 +131,25 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
                   type="button"
                   aria-current={index === step ? "step" : undefined}
                   onClick={() => onStepChange(index)}
-                  className={`rounded-ui-sm px-2.5 py-1 text-ui-label font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  className={`flex items-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-ui-label font-medium ${
                     index === step
-                      ? "bg-inverse text-on-inverse"
+                      ? "bg-line text-ink"
                       : "bg-sunken text-ink-muted hover:text-ink"
                   }`}
                 >
+                  <span aria-hidden="true">
+                    {tones[index] === "ok" ? (
+                      <Icon name="check" className="h-3.5 w-3.5" />
+                    ) : (
+                      <Badge kind={tones[index]} label="" />
+                    )}
+                  </span>
                   {index + 1}. {label}
+                  {TONE_WORDS[tones[index]] && (
+                    <span className="sr-only">
+                      {`, ${TONE_WORDS[tones[index]]}`}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
@@ -111,25 +163,18 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
               dependenciesLoading={props.dependenciesLoading}
               onCheckDependencies={props.onCheckDependencies}
               onOpenConnections={props.onOpenConnections}
+              onOpenExampleReview={props.onOpenExampleReview}
               status={status}
               headingId={headingId}
             />
-          ) : step === 1 ? (
-            <PdfStep
-              dependencies={props.dependencies}
-              onCheckDependencies={props.onCheckDependencies}
-              onOpenPdfSettings={props.onOpenPdfSettings}
-              status={status}
-              headingId={headingId}
-            />
-          ) : step === 2 ? (
-            <ToolsStep status={status} headingId={headingId} />
           ) : (
-            <FinishStep
+            <ReadyStep
               dependencies={props.dependencies}
               dependenciesLoading={props.dependenciesLoading}
               status={status}
               onStepChange={onStepChange}
+              onCheckDependencies={props.onCheckDependencies}
+              onOpenPdfSettings={props.onOpenPdfSettings}
               onOpenExampleReview={props.onOpenExampleReview}
               onOpenExampleProject={props.onOpenExampleProject}
               onNewReview={props.onNewReview}

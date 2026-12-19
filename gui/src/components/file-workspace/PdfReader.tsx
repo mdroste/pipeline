@@ -7,6 +7,8 @@ import type { BuildReceipt } from "../../lib/studioClient";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import { Button, Notice, Spinner } from "../../ui";
+import PdfSidebar, { type OutlineEntry } from "./PdfSidebar";
 import PdfToolbar from "./PdfToolbar";
 import PdfThumbnails from "./PdfThumbnails";
 import { PdfContextMenu, type PdfMenuTarget } from "./PdfMenuItems";
@@ -17,7 +19,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   getDocument,
   GlobalWorkerOptions,
-  PDFDataRangeTransport,
   type PDFDocumentProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
@@ -33,11 +34,18 @@ import useDraftText from "../../hooks/useDraftText";
 import {
   fetchRange,
   streamUrl,
-  ExpiredStream,
   type FileAdapter,
 } from "../../lib/fileWorkspaceClient";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./pdf.css";
+import {
+  forgetVersionPositions,
+  pageWithin,
+  pdfBytes,
+  pdfError,
+  rangeTransport,
+} from "./pdfDocument";
+export { decodePdf, pdfBytes } from "./pdfDocument";
 import ReportIssueLink from "../ReportIssueLink";
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -88,11 +96,6 @@ interface Props {
   /** For a narrow panel: page and zoom controls, with Find on request. */
   compact?: boolean;
 }
-type OutlineEntry = {
-  title: string;
-  dest: string | unknown[] | null;
-  depth: number;
-};
 // Zoom values PDF.js derives from the container size.
 const FITTED_SCALES = new Set([
   "page-width",
@@ -100,66 +103,6 @@ const FITTED_SCALES = new Set([
   "page-height",
   "auto",
 ]);
-/** A whole page number within 1..count, or null for a value that is not a number. */
-function pageWithin(value: unknown, count: number): number | null {
-  const n = Math.round(Number(value));
-  return Number.isFinite(n) ? Math.max(1, Math.min(count, n)) : null;
-}
-/** Serves PDF.js's byte requests from a stream URL, so a large file opens at once. */
-function rangeTransport(
-  size: number,
-  latestUrl: () => string,
-  signal: AbortSignal,
-  onError: (error: unknown) => void,
-  renew?: (url: string) => Promise<string>,
-) {
-  class StreamTransport extends PDFDataRangeTransport {
-    // A touched file keeps its document but gets a new URL, and the old one
-    // stops working, so each request takes the newest.
-    requestDataRange(begin: number, end: number) {
-      const attempt = (url: string, canRenew = true): void => {
-        fetchRange(url, begin, end, signal).then(
-          (bytes) => this.onDataRange(begin, bytes),
-          (error) => {
-            if (signal.aborted) return;
-            if (latestUrl() !== url) attempt(latestUrl(), canRenew);
-            else if (error instanceof ExpiredStream && renew && canRenew)
-              void renew(url).then((next) => {
-                if (!signal.aborted) attempt(next, false);
-              }, onError);
-            else onError(error);
-          },
-        );
-      };
-      attempt(latestUrl());
-    }
-  }
-  return new StreamTransport(size, null);
-}
-export const pdfBytes = (pdf: string | Uint8Array) =>
-  typeof pdf === "string" ? decodePdf(pdf) : pdf;
-export function decodePdf(base64: string): Uint8Array {
-  const value = atob(base64);
-  // An indexed loop: `Uint8Array.from` with a map callback runs one callback
-  // per byte through the iterator protocol, about 60 times slower.
-  const bytes = new Uint8Array(value.length);
-  for (let index = 0; index < value.length; index++)
-    bytes[index] = value.charCodeAt(index);
-  return bytes;
-}
-/** Earlier positions saved per version, under `pipeline.pdf.<positionKey>:<hash>`. */
-function forgetVersionPositions(positionKey: string) {
-  const prefix = `pipeline.pdf.${positionKey}:`;
-  try {
-    for (let index = localStorage.length - 1; index >= 0; index--) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(prefix) && !key.slice(prefix.length).includes("/"))
-        localStorage.removeItem(key);
-    }
-  } catch {
-    /* Optional layout. */
-  }
-}
 export default function PdfReader(props: Props) {
   const { documentKey, positionKey, title, fallback, initialPage } = props;
   const storageKey = `pipeline.pdf.${positionKey ?? documentKey}`;
@@ -350,7 +293,7 @@ export default function PdfReader(props: Props) {
     // Moving to an existing match updates control state, not the total-count event.
     bus.on("updatefindcontrolstate", updateMatches);
     bus.on("pagerendered", (event: { error?: unknown }) => {
-      if (live && event.error) setError(workbenchErrorMessage(event.error));
+      if (live && event.error) setError(pdfError(event.error));
       // Only the highlight effect reads the epoch; without a highlight a
       // re-render of the whole reader would do nothing.
       else if (live && currentHighlight.current) setRenderEpoch((n) => n + 1);
@@ -414,7 +357,7 @@ export default function PdfReader(props: Props) {
           latestUrl,
           lifetime.signal,
           (e) => {
-            if (live) setError(workbenchErrorMessage(e));
+            if (live) setError(pdfError(e));
           },
           renew,
         ),
@@ -431,7 +374,7 @@ export default function PdfReader(props: Props) {
               () => callbacks.current.stream?.url ?? stream.url,
               lifetime.signal,
               (e) => {
-                if (live) setError(workbenchErrorMessage(e));
+                if (live) setError(pdfError(e));
               },
             ),
             disableAutoFetch: true,
@@ -478,7 +421,7 @@ export default function PdfReader(props: Props) {
         setOutline(flattened);
       })
       .catch((e) => {
-        if (live) setError(workbenchErrorMessage(e));
+        if (live) setError(pdfError(e));
       });
     return () => {
       live = false;
@@ -622,7 +565,9 @@ export default function PdfReader(props: Props) {
     };
   };
   const openHref = (safe: string) =>
-    void openExternal(safe).catch((e) => setError(workbenchErrorMessage(e)));
+    void openExternal(safe).catch((e) =>
+      setError(`Couldn't open the link. ${workbenchErrorMessage(e)}`),
+    );
   const selection = (
     element: HTMLElement,
     rect: { left: number; top: number; right: number; bottom: number },
@@ -919,24 +864,34 @@ export default function PdfReader(props: Props) {
       {regionMode && (
         <div className="pdf-selection-mode" role="status">
           <span>Drag on the page to select a region.</span>
-          <button type="button" onClick={() => setRegionMode(false)}>
+          <Button size="sm" onClick={() => setRegionMode(false)}>
             Done
-          </button>
+          </Button>
         </div>
       )}
       {error && (
-        <div role="alert" className="file-error">
-          {error}{" "}
-          <button onClick={() => setAttempt((n) => n + 1)}>Retry</button>
-          {fallback && (
-            <button onClick={() => setFallbackMode(true)}>
-              Use page images
-            </button>
-          )}
+        <Notice
+          tone="error"
+          role="alert"
+          className="file-pane-notice"
+          action={
+            <>
+              <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                Retry
+              </Button>
+              {fallback && (
+                <Button size="sm" onClick={() => setFallbackMode(true)}>
+                  Use page images
+                </Button>
+              )}
+            </>
+          }
+        >
+          {error}
           <ReportIssueLink />
-        </div>
+        </Notice>
       )}
-      {!pdf && !error && <p className="file-status">Opening PDF…</p>}
+      {!pdf && !error && <Spinner label="Opening PDF…" />}
       {selectionNotice && (
         <p role="status" className="file-status">
           {selectionNotice}
@@ -944,55 +899,14 @@ export default function PdfReader(props: Props) {
       )}
       <div className="pdf-layout">
         {sidebar !== "none" && (
-          <aside className="pdf-sidebar" aria-label="Document navigation">
-            <div className="pdf-sidebar-header">
-              <div
-                className="pdf-sidebar-switch"
-                role="group"
-                aria-label="Navigation view"
-              >
-                <button
-                  type="button"
-                  aria-pressed={sidebar === "pages"}
-                  onClick={() => setSidebar("pages")}
-                >
-                  Thumbnails
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={sidebar === "outline"}
-                  onClick={() => setSidebar("outline")}
-                >
-                  Outline
-                </button>
-              </div>
-              <IconButton
-                size="sm"
-                label="Close document sidebar"
-                onClick={() => setSidebar("none")}
-              >
-                <Icon name="close" className="h-4 w-4" />
-              </IconButton>
-            </div>
-            {sidebar === "outline" ? (
-              <div className="pdf-outline">
-                {outline.length === 0 && <p>No document outline.</p>}
-                {outline.map((entry, index) => (
-                  <button
-                    key={index}
-                    style={{ paddingLeft: 8 + entry.depth * 10 }}
-                    onClick={() => {
-                      if (entry.dest)
-                        void instance.current?.links.goToDestination(
-                          entry.dest,
-                        );
-                    }}
-                  >
-                    {entry.title}
-                  </button>
-                ))}
-              </div>
-            ) : (
+          <PdfSidebar
+            view={sidebar}
+            onView={setSidebar}
+            outline={outline}
+            onOutline={(dest) =>
+              void instance.current?.links.goToDestination(dest)
+            }
+            thumbnails={
               pdf && (
                 <PdfThumbnails
                   key={documentKey}
@@ -1002,8 +916,8 @@ export default function PdfReader(props: Props) {
                   onPage={go}
                 />
               )
-            )}
-          </aside>
+            }
+          />
         )}
         <div className="pdf-positioner">
           <div

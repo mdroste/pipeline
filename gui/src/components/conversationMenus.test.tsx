@@ -157,12 +157,15 @@ it("lists a tab's conversation actions after its tab actions", () => {
   expect(actions.onGenerateTitle).toHaveBeenCalledOnce();
 });
 
-it("keeps conversations out of the sidebar's Projects section", async () => {
+it("keeps conversations out of the sidebar's Projects section and only asks whether unfiled ones exist", async () => {
   const user = userEvent.setup();
+  index.mockResolvedValue({
+    items: [{ session: session("u", "Loose idea", null), projectName: null }],
+    nextCursor: null,
+  });
   render(
     <NavRail
       activePage="home"
-      hasCurrentRun={false}
       dependenciesReady
       dependenciesLoading={false}
       width={NAV_RAIL_WIDTH.default}
@@ -174,8 +177,24 @@ it("keeps conversations out of the sidebar's Projects section", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Projects" }));
   const projects = screen.getByRole("group", { name: "Projects" });
+  expect(
+    await within(projects).findByRole("button", {
+      name: "Unfiled conversations",
+    }),
+  ).toBeVisible();
   expect(within(projects).queryByText("Recent conversations")).toBeNull();
-  expect(index).not.toHaveBeenCalled();
+  expect(within(projects).queryByText("Loose idea")).toBeNull();
+  // One row is enough to know; titles are never loaded here.
+  expect(index).toHaveBeenCalledTimes(1);
+  expect(index.mock.calls[0]).toEqual([
+    false,
+    true,
+    "",
+    false,
+    null,
+    undefined,
+    1,
+  ]);
 });
 
 it("gives a recent project in the sidebar the project's actions", async () => {
@@ -184,7 +203,6 @@ it("gives a recent project in the sidebar the project's actions", async () => {
   render(
     <NavRail
       activePage="home"
-      hasCurrentRun={false}
       dependenciesReady
       dependenciesLoading={false}
       width={NAV_RAIL_WIDTH.default}
@@ -210,9 +228,10 @@ it("gives a recent project in the sidebar the project's actions", async () => {
   );
   const items = labels();
   expect(items[0]).toBe("Open");
-  expect(items).toContain("Overview");
-  expect(items.slice(-3)).toEqual([
+  expect(screen.getByRole("menuitem", { name: "Go to…" })).toBeVisible();
+  expect(items.slice(-4)).toEqual([
     "Copy folder path",
+    "Rename project…",
     "Pin",
     "Project settings",
   ]);

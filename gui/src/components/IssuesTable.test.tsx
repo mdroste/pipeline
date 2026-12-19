@@ -20,6 +20,11 @@ const issues = [
   },
 ];
 
+async function editNote() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /^First issue/ }));
+  await user.type(screen.getByPlaceholderText("Add a note…"), "Check");
+}
 describe("IssuesTable annotation lifecycle", () => {
   beforeEach(() => {
     invoke.mockReset();
@@ -64,7 +69,7 @@ describe("IssuesTable annotation lifecycle", () => {
         runId: "run-a",
       }),
     );
-    await userEvent.setup().click(screen.getByTitle("accept"));
+    await editNote();
     view.unmount();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
@@ -89,7 +94,7 @@ describe("IssuesTable annotation lifecycle", () => {
         runId: "run-a",
       }),
     );
-    await userEvent.setup().click(screen.getByTitle("accept"));
+    await editNote();
     expect(
       await screen.findByRole("alert", {}, { timeout: 1500 }),
     ).toHaveTextContent("disk full");
@@ -104,7 +109,7 @@ describe("IssuesTable annotation lifecycle", () => {
       "save_annotations",
       expect.objectContaining({
         runId: "run-a",
-        content: expect.stringContaining('"status":"accept"'),
+        content: expect.stringContaining('"note":"Check"'),
       }),
     );
   });
@@ -132,11 +137,7 @@ describe("IssuesTable annotation lifecycle", () => {
         runId: "run-a",
       }),
     );
-    await userEvent
-      .setup()
-      .click(
-        screen.getByRole("button", { name: "accept finding: First issue" }),
-      );
+    await editNote();
     await waitFor(
       () =>
         expect(invoke).toHaveBeenCalledWith(
@@ -156,7 +157,7 @@ describe("IssuesTable annotation lifecycle", () => {
     expect(screen.queryByText("saved ✓")).not.toBeInTheDocument();
   });
 
-  it("accurately surfaces a decision-export save failure", async () => {
+  it("accurately surfaces a findings export save failure", async () => {
     invoke.mockImplementation((command: string) =>
       command === "save_text_file"
         ? Promise.reject(new Error("dialog plugin unavailable"))
@@ -165,16 +166,11 @@ describe("IssuesTable annotation lifecycle", () => {
     const user = userEvent.setup();
     render(<IssuesTable issues={issues} runId="" />);
 
-    await user.click(
-      screen.getByRole("button", { name: "accept finding: First issue" }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Export all decisions" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Export findings" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Decision export failed: dialog plugin unavailable",
-    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't export the findings.");
+    expect(alert).toHaveTextContent("dialog plugin unavailable");
   });
 
   it("labels each quote with Pipeline's own check", async () => {
@@ -194,12 +190,18 @@ describe("IssuesTable annotation lifecycle", () => {
         runId=""
       />,
     );
+    // The row says a quote was not found before it is opened.
+    expect(
+      screen.getByRole("button", { name: /^First issue/ }),
+    ).toHaveTextContent("Quote not found");
     await user.click(screen.getByRole("button", { name: /^First issue/i }));
-    expect(screen.getByText("Quote found")).toHaveAttribute(
-      "title",
-      expect.stringContaining("not the finding’s correctness"),
+    const found = screen.getByText("Quote found");
+    expect(found).toHaveAttribute("tabindex", "0");
+    act(() => found.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "not whether the finding is correct",
     );
-    expect(screen.getByText("Quote not found")).toBeInTheDocument();
+    expect(screen.getAllByText("Quote not found")).toHaveLength(2);
     expect(screen.queryByText("Not checked")).not.toBeInTheDocument();
   });
 
@@ -228,14 +230,17 @@ describe("IssuesTable annotation lifecycle", () => {
     await user.click(
       screen.getByRole("button", { name: "View Page 7 evidence" }),
     );
-    expect(onOpenEvidence).toHaveBeenCalledWith({
-      page: 7,
-      nodeId: "paragraph-12",
-      description: "Identification claim",
-    });
+    expect(onOpenEvidence).toHaveBeenCalledWith(
+      {
+        page: 7,
+        nodeId: "paragraph-12",
+        description: "Identification claim",
+      },
+      expect.objectContaining({ id: "i1" }),
+    );
   });
 
-  it("retains concrete evidence identifiers and every decision in exports", async () => {
+  it("keeps internal identifiers out of exported findings", async () => {
     invoke.mockResolvedValueOnce("/tmp/accepted.md");
     const user = userEvent.setup();
     render(
@@ -256,19 +261,14 @@ describe("IssuesTable annotation lifecycle", () => {
         runId=""
       />,
     );
-    await user.click(
-      screen.getByRole("button", { name: "accept finding: First issue" }),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Export all decisions" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Export findings" }));
 
     expect(invoke).toHaveBeenCalledWith("save_text_file", {
-      suggestedName: "finding-decisions.md",
-      content: expect.stringContaining(
-        "p. 7, node paragraph-12, artifact artifacts/pages/page-7.png — Identification claim",
-      ),
+      suggestedName: "Pipeline findings.md",
+      content: expect.stringContaining("p. 7 — Identification claim"),
     });
+    const { content } = invoke.mock.calls[0][1];
+    expect(content).not.toMatch(/node|artifact|page-7\.png/);
   });
 
   it("shows the original source path and opens its durable run artifact", async () => {
@@ -306,7 +306,10 @@ describe("IssuesTable annotation lifecycle", () => {
       screen.queryByText(/context\/source-evidence/),
     ).not.toBeInTheDocument();
     await user.click(button);
-    expect(onOpenEvidence).toHaveBeenCalledWith(evidence);
+    expect(onOpenEvidence).toHaveBeenCalledWith(
+      evidence,
+      expect.objectContaining({ title: "Source invariant" }),
+    );
   });
 });
 
@@ -315,7 +318,7 @@ describe("IssuesTable sticky controls", () => {
     invoke.mockReset();
   });
 
-  it("keeps filters and errors on top and the bulk bar below the rows", async () => {
+  it("keeps filters and errors on top without decision controls", async () => {
     invoke.mockImplementation((command: string) =>
       command === "save_text_file"
         ? Promise.reject(new Error("disk full"))
@@ -333,27 +336,16 @@ describe("IssuesTable sticky controls", () => {
       .getByRole("heading", { name: "Findings (30)" })
       .closest(".sticky");
     expect(toolbar).toHaveClass("top-0");
-    await user.click(
-      screen.getByRole("button", { name: "Export all decisions" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Export findings" }));
     expect(toolbar).toContainElement(await screen.findByRole("alert"));
 
-    const row = screen.getByRole("checkbox", {
-      name: "Select finding: Issue 25",
-    });
-    await user.click(row);
-    const bar = screen.getByRole("group", {
-      name: "Decision for selected findings",
-    });
-    expect(bar).toHaveClass("sticky", "bottom-0");
-    expect(bar).toHaveTextContent("1 selected");
-    // Inserted after the list, so no row above it moves.
-    const lastRow = screen.getByRole("checkbox", {
-      name: "Select finding: Issue 30",
-    });
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
-      lastRow.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.queryByRole("combobox", { name: "Filter by decision" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^(accept|reject|done)/i }),
+    ).toBeNull();
   });
 });
 
@@ -420,13 +412,11 @@ describe("IssuesTable outside-source evidence", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("exports the URL and DOI with each decision", async () => {
+  it("exports the URL and DOI with each finding", async () => {
     invoke.mockResolvedValue("/tmp/decisions.md");
     const user = userEvent.setup();
     render(<IssuesTable issues={published} runId="" />);
-    await user.click(
-      screen.getByRole("button", { name: "Export all decisions" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Export findings" }));
     const { content } = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
     )![1];
@@ -488,14 +478,14 @@ describe("IssuesTable issue bodies", () => {
   });
 });
 
-describe("IssuesTable bulk decisions", () => {
+describe("IssuesTable filters and notes", () => {
   const two = [
     issues[0],
     { ...issues[0], id: "i2", title: "Second issue", severity: "low" },
   ];
   const noted = {
     i1: { status: "", note: "Check with Ana first" },
-    i2: { status: "", note: "Keep this one" },
+    i2: { status: "accept", note: "Keep this one" },
   };
   const savedAnnotations = () =>
     JSON.parse(
@@ -512,25 +502,6 @@ describe("IssuesTable bulk decisions", () => {
         : Promise.resolve(),
     );
   });
-
-  const select = async (
-    user: ReturnType<typeof userEvent.setup>,
-    title: string,
-  ) => {
-    await user.click(
-      await screen.findByRole("checkbox", { name: `Select finding: ${title}` }),
-    );
-  };
-  const decide = async (
-    user: ReturnType<typeof userEvent.setup>,
-    rationale: string,
-  ) => {
-    await user.type(
-      screen.getByRole("textbox", { name: "Bulk decision rationale" }),
-      rationale,
-    );
-    await user.click(screen.getByRole("button", { name: "Apply decision" }));
-  };
 
   it("gives unrated issues their own filter", async () => {
     const user = userEvent.setup();
@@ -550,7 +521,8 @@ describe("IssuesTable bulk decisions", () => {
         ]}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "unrated" }));
+    expect(screen.getByRole("radio", { name: "High 1" })).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Unrated 2" }));
     expect(screen.getByRole("button", { name: /^Blank/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /^Custom/ })).toBeVisible();
     expect(
@@ -561,7 +533,7 @@ describe("IssuesTable bulk decisions", () => {
   it("offers no unrated filter when every issue has a severity", () => {
     render(<IssuesTable runId={null} issues={issues} />);
     expect(
-      screen.queryByRole("button", { name: "unrated" }),
+      screen.queryByRole("radio", { name: /Unrated/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -572,9 +544,12 @@ describe("IssuesTable bulk decisions", () => {
       screen.getByRole("textbox", { name: "Search findings" }),
       "nothing matches",
     );
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(
-      screen.getByText("No findings match these filters."),
-    ).toBeInTheDocument();
+      screen.getByRole("textbox", { name: "Search findings" }),
+    ).toHaveValue("");
+    expect(screen.getByRole("button", { name: /^First issue/ })).toBeVisible();
   });
 
   it("keeps a wide table in a body from widening the card", async () => {
@@ -599,85 +574,9 @@ describe("IssuesTable bulk decisions", () => {
     ).not.toBeNull();
   });
 
-  it("adds the rationale after an existing note, and says how many changed", async () => {
+  it("keeps earlier decisions when a report note changes", async () => {
     const user = userEvent.setup();
     render(<IssuesTable issues={two} runId="run-a" />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: "Select finding: First issue" }),
-      ).toBeEnabled(),
-    );
-    await select(user, "First issue");
-    await select(user, "Second issue");
-    await decide(user, "Out of scope");
-
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Decision applied to 2 findings.",
-    );
-    await waitFor(() => expect(savedAnnotations).not.toThrow(), {
-      timeout: 1500,
-    });
-    expect(savedAnnotations()).toEqual({
-      i1: { status: "accept", note: "Check with Ana first — Out of scope" },
-      i2: { status: "accept", note: "Keep this one — Out of scope" },
-    });
-  });
-
-  it("leaves issues hidden by the filter unchanged", async () => {
-    const user = userEvent.setup();
-    render(<IssuesTable issues={two} runId="run-a" />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: "Select finding: First issue" }),
-      ).toBeEnabled(),
-    );
-    await select(user, "First issue");
-    await select(user, "Second issue");
-    await user.click(screen.getByRole("button", { name: "high" }));
-    expect(
-      screen.getByRole("group", { name: "Decision for selected findings" }),
-    ).toHaveTextContent("1 selected, 1 hidden by filters");
-    await decide(user, "Out of scope");
-
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Decision applied to 1 finding. 1 finding hidden by filters left unchanged.",
-    );
-    await waitFor(() => expect(savedAnnotations).not.toThrow(), {
-      timeout: 1500,
-    });
-    expect(savedAnnotations()).toEqual({
-      i1: { status: "accept", note: "Check with Ana first — Out of scope" },
-      i2: noted.i2,
-    });
-  });
-
-  it("offers nothing to apply when every selected issue is hidden", async () => {
-    const user = userEvent.setup();
-    render(<IssuesTable issues={two} runId="run-a" />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: "Select finding: Second issue" }),
-      ).toBeEnabled(),
-    );
-    await select(user, "Second issue");
-    await user.click(screen.getByRole("button", { name: "high" }));
-    await user.type(
-      screen.getByRole("textbox", { name: "Bulk decision rationale" }),
-      "Out of scope",
-    );
-    expect(
-      screen.getByRole("button", { name: "Apply decision" }),
-    ).toBeDisabled();
-  });
-
-  it("updates only the edited row, and each row's controls act on it", async () => {
-    const user = userEvent.setup();
-    render(<IssuesTable issues={two} runId="run-a" />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("checkbox", { name: "Select finding: First issue" }),
-      ).toBeEnabled(),
-    );
     await user.click(screen.getByRole("button", { name: /^First issue/ }));
     await user.click(screen.getByRole("button", { name: /^Second issue/ }));
     const note = (title: string) =>
@@ -687,25 +586,7 @@ describe("IssuesTable bulk decisions", () => {
     expect(note("First issue")).toHaveValue("Check with Ana first (done)");
     expect(note("Second issue")).toHaveValue("Keep this one");
 
-    await user.click(
-      screen.getByRole("button", { name: "accept finding: Second issue" }),
-    );
-    expect(
-      screen.getByRole("button", { name: "accept finding: Second issue" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("button", { name: "accept finding: First issue" }),
-    ).toHaveAttribute("aria-pressed", "false");
-
-    await select(user, "First issue");
-    expect(
-      screen.getByRole("checkbox", { name: "Select finding: First issue" }),
-    ).toBeChecked();
-    expect(
-      screen.getByRole("checkbox", { name: "Select finding: Second issue" }),
-    ).not.toBeChecked();
-    expect(screen.getByText("1 selected")).toBeVisible();
-
+    expect(screen.getByText("Previous decision · Accepted")).toBeVisible();
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith(
         "save_annotations",
@@ -718,88 +599,254 @@ describe("IssuesTable bulk decisions", () => {
     });
   });
 
-  it("does not repeat a rationale the note already holds", async () => {
+  it("writes earlier decisions in words on screen and in the export", async () => {
     invoke.mockImplementation((command: string) =>
       command === "get_annotations"
         ? Promise.resolve(
-            JSON.stringify({ i1: { status: "accept", note: "Out of scope" } }),
+            JSON.stringify({
+              i1: { status: "reject", note: "" },
+              i2: { status: "unknown", note: "" },
+            }),
           )
-        : Promise.resolve(),
+        : Promise.resolve("/tmp/findings.md"),
     );
     const user = userEvent.setup();
-    render(<IssuesTable issues={[issues[0]]} runId="run-a" />);
+    render(<IssuesTable issues={two} runId="run-a" />);
+    await user.click(
+      await screen.findByRole("button", { name: /^First issue/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Second issue/ }));
+
+    expect(screen.getByText("Previous decision · Rejected")).toBeVisible();
+    expect(screen.getAllByText(/Previous decision/)).toHaveLength(1);
+
     await waitFor(() =>
       expect(
-        screen.getByRole("checkbox", { name: "Select finding: First issue" }),
+        screen.getByRole("button", { name: "Export findings" }),
       ).toBeEnabled(),
     );
-    await select(user, "First issue");
-    await decide(user, "Out of scope");
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "No findings changed.",
+    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    const { content } = invoke.mock.calls.find(
+      ([command]) => command === "save_text_file",
+    )![1];
+    expect(content).toContain("**Previous decision:** Rejected");
+    expect(content).not.toContain("decision:** reject");
+    expect(content).not.toContain("unknown");
+  });
+});
+
+describe("IssuesTable numbering and order", () => {
+  const findings = [
+    { id: "a", title: "Low first", severity: "low", section: "Data", body: "" },
+    {
+      id: "b",
+      title: "High second",
+      severity: "high",
+      section: "Methods",
+      body: "",
+    },
+    {
+      id: "c",
+      title: "Medium third",
+      severity: "medium",
+      section: "Data",
+      body: "",
+    },
+  ];
+  const rows = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-review-issue]"));
+  const rowText = () =>
+    rows().map((row) =>
+      Array.from(row.firstElementChild!.children)
+        .slice(0, 2)
+        .map((cell) => cell.textContent)
+        .join(" "),
+    );
+
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("numbers findings as the report does and keeps that order by default", () => {
+    render(<IssuesTable runId={null} issues={findings} paperOrder />);
+    expect(rowText()).toEqual(["#1 Low", "#2 High", "#3 Medium"]);
+    expect(screen.getByRole("radio", { name: "Report order" })).toBeChecked();
+  });
+
+  it("numbers by category when the report was not a ranked paper review", () => {
+    render(<IssuesTable runId={null} issues={findings} />);
+    expect(rowText()).toEqual(["#1 Low", "#2 Medium", "#3 High"]);
+  });
+
+  it("sorts by severity without renumbering", async () => {
+    const user = userEvent.setup();
+    render(<IssuesTable runId={null} issues={findings} paperOrder />);
+    await user.click(screen.getByRole("radio", { name: "Severity" }));
+    expect(rowText()).toEqual(["#2 High", "#3 Medium", "#1 Low"]);
+  });
+
+  it("shows severity as a sentence-case label", () => {
+    render(<IssuesTable runId={null} issues={findings} paperOrder />);
+    const label = screen.getByText("High");
+    expect(label).toHaveClass("report-severity", "report-severity--high");
+    expect(screen.queryByText("HIGH")).not.toBeInTheDocument();
+  });
+});
+
+describe("IssuesTable triage", () => {
+  const triage = [
+    {
+      id: "a",
+      title: "Sign error",
+      severity: "high",
+      section: "Methods",
+      body: "The sign flips.",
+      evidence: [
+        {
+          page: 12,
+          quote: "employment responds within two quarters",
+          verificationStatus: "not_found" as const,
+        },
+      ],
+    },
+    {
+      id: "b",
+      title: "Sample window",
+      severity: "medium",
+      section: "Data",
+      body: "Too short.",
+      evidence: [
+        {
+          page: 3,
+          quote: "from 2001",
+          verificationStatus: "verified" as const,
+        },
+      ],
+    },
+    { id: "c", title: "Typo", severity: "low", section: "", body: "Minor." },
+  ];
+  const toggle = (title: string) =>
+    screen.getByRole("button", { name: new RegExp(`^${title}`) });
+
+  beforeEach(() => {
+    invoke.mockReset();
+  });
+
+  it("moves between findings with the arrow keys and J and K", async () => {
+    const user = userEvent.setup();
+    render(<IssuesTable runId={null} issues={triage} paperOrder />);
+    toggle("Sign error").focus();
+    await user.keyboard("j");
+    expect(toggle("Sample window")).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(toggle("Typo")).toHaveFocus();
+    await user.keyboard("k");
+    expect(toggle("Sample window")).toHaveFocus();
+    expect(screen.getByLabelText("Keyboard shortcuts")).toHaveTextContent(
+      "evidence",
     );
   });
-});
 
-it("recovers rejected decisions after leaving the report and retries the original run", async () => {
-  const runId = "recovery-test";
-  let fail = true;
-  let stored = "{}";
-  invoke.mockImplementation(async (command, args) => {
-    if (command === "get_annotations") return stored;
-    if (command === "save_annotations") {
-      if (fail) throw new Error("Disk full");
-      expect(args.runId).toBe(runId);
-      stored = args.content;
+  it("opens evidence with E and the note with N", async () => {
+    const onOpenEvidence = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <IssuesTable
+        runId={null}
+        issues={triage}
+        paperOrder
+        onOpenEvidence={onOpenEvidence}
+      />,
+    );
+    toggle("Sign error").focus();
+    await user.keyboard("e");
+    expect(onOpenEvidence).toHaveBeenCalledWith(
+      triage[0].evidence![0],
+      expect.objectContaining({ id: "a" }),
+    );
+    await user.keyboard("n");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Note for finding: Sign error" }),
+      ).toHaveFocus(),
+    );
+    // Typing in the note never triggers a shortcut.
+    await user.keyboard("jen");
+    expect(
+      screen.getByRole("textbox", { name: "Note for finding: Sign error" }),
+    ).toHaveValue("jen");
+    expect(onOpenEvidence).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters by quote check, as the header's chip asks", () => {
+    const { rerender } = render(
+      <IssuesTable runId={null} issues={triage} paperOrder />,
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Filter by quote check" }),
+    ).toHaveTextContent("All quotes");
+    rerender(
+      <IssuesTable
+        runId={null}
+        issues={triage}
+        paperOrder
+        quoteRequest={{ key: 1, filter: "needs" }}
+      />,
+    );
+    expect(toggle("Sign error")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Sample window/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Typo/ })).toBeNull();
+  });
+
+  it("finds a finding by a phrase from its quoted evidence", async () => {
+    const user = userEvent.setup();
+    render(<IssuesTable runId={null} issues={triage} paperOrder />);
+    await user.type(
+      screen.getByRole("textbox", { name: "Search findings" }),
+      "within two quarters",
+    );
+    expect(toggle("Sign error")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Typo/ })).toBeNull();
+  });
+
+  it("says plainly when a review has no findings", () => {
+    render(<IssuesTable runId={null} issues={[]} />);
+    expect(screen.getByText("No findings.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "The reviewers reported no problems that passed checks.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows the chosen finding beside the list on a wide report", async () => {
+    const geometry = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        width: 1000,
+        height: 700,
+        top: 0,
+        left: 0,
+        right: 1000,
+        bottom: 700,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    try {
+      const user = userEvent.setup();
+      render(<IssuesTable runId={null} issues={triage} paperOrder />);
+      const detail = screen.getByRole("region", { name: "Finding 1" });
+      expect(detail).toHaveTextContent("Finding 1 of 3");
+      expect(detail).toHaveTextContent("The sign flips.");
+      toggle("Sign error").focus();
+      await user.keyboard("{ArrowDown}");
+      expect(
+        screen.getByRole("region", { name: "Finding 2" }),
+      ).toHaveTextContent("Too short.");
+      expect(toggle("Sample window")).toHaveAttribute("aria-current", "true");
+    } finally {
+      geometry.mockRestore();
     }
   });
-  const view = render(<IssuesTable issues={issues} runId={runId} />);
-  const user = userEvent.setup();
-  await user.click(await screen.findByTitle("accept"));
-  view.unmount();
-  await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith(
-      "save_annotations",
-      expect.objectContaining({ runId }),
-    ),
-  );
-  render(<IssuesTable issues={issues} runId={runId} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Retry");
-  expect(screen.getByTitle("accept")).toHaveAttribute("aria-pressed", "true");
-  fail = false;
-  await user.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(JSON.parse(stored).i1.status).toBe("accept"));
-});
-
-it("keeps separate baselines for views opened together", async () => {
-  let stored = "{}";
-  const writes: string[] = [];
-  invoke.mockReset();
-  invoke.mockImplementation(
-    async (command: string, args: { content: string; baseline: string }) => {
-      if (command === "get_annotations") return stored;
-      if (command === "save_annotations") {
-        // Each view opened before either edit. The host merges these two
-        // insertions under its lock (covered in runs/tests/retention.rs).
-        expect(args.baseline).toBe("{}");
-        stored = JSON.stringify({
-          ...JSON.parse(stored),
-          ...JSON.parse(args.content),
-        });
-        writes.push(stored);
-      }
-    },
-  );
-  const rows = [issues[0], { ...issues[0], id: "i2", title: "Second issue" }];
-  render(<IssuesTable issues={rows} runId="two-readers" />);
-  render(<IssuesTable issues={rows} runId="two-readers" />);
-  const user = userEvent.setup();
-  await waitFor(() => expect(screen.getAllByTitle("done")[3]).toBeEnabled());
-  await user.click(screen.getAllByTitle("done")[0]);
-  await waitFor(() => expect(writes).toHaveLength(1), { timeout: 3000 });
-  expect(JSON.parse(stored).i1?.status).toEqual("done");
-  await user.click(screen.getAllByTitle("accept")[3]);
-  await waitFor(() => expect(writes).toHaveLength(2), { timeout: 3000 });
-  expect(JSON.parse(stored).i2?.status).toEqual("accept");
-  expect(JSON.parse(stored).i1?.status).toEqual("done");
 });

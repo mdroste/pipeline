@@ -1,5 +1,6 @@
 import { isPaperOrientation } from "./reviewOrientation";
 import type { PipelineReport, ReportQuality, RunSummary } from "./reviewTypes";
+import { workStatus } from "./workStatus";
 
 type CanonicalReportProblem =
   | "failed-final-step"
@@ -188,13 +189,13 @@ export function canonicalProblemMessage(
 ): string {
   switch (problem) {
     case "failed-final-step":
-      return "The final report could not be created. You can still read the individual reviewers’ analyses in Agent reports.";
+      return "The final report couldn't be created. You can still read each reviewer’s full response in the saved outputs.";
     case "apparent-refusal":
-      return "The model appears to have declined the review. Open Agent reports to read its response.";
+      return "The model appears to have declined the review. Open the saved outputs to read its response.";
     case "no-step-output":
-      return "No step produced a usable report. Open Agent reports to see the saved responses.";
+      return "No reviewer produced a usable report. Open the saved outputs to read the saved responses.";
     case "missing-content":
-      return "The report is empty or unavailable. Check the saved outputs for details.";
+      return "The report is empty or unavailable. Open the saved outputs for details.";
   }
 }
 
@@ -236,10 +237,13 @@ export function reportStatusDisplay(
       tone: "good",
       notes: [],
     };
-  if (status !== "degraded")
+  if (status !== "degraded") {
+    const label = status
+      ? status[0].toUpperCase() + status.slice(1)
+      : "Unknown";
     return {
-      label: status,
-      heading: `${status} report`,
+      label,
+      heading: `${label} report`,
       tone:
         status === "partial"
           ? "caution"
@@ -248,6 +252,7 @@ export function reportStatusDisplay(
             : "bad",
       notes: [],
     };
+  }
 
   // Without the quality record there is no way to rule out a coverage problem.
   const readingLimited = (quality?.extraction_notes ?? []).some(
@@ -266,7 +271,7 @@ export function reportStatusDisplay(
       ? [`${counted(quotes, "quote needs", "quotes need")} checking`]
       : []),
     ...(manual > 0
-      ? [`${counted(manual, "comment needs", "comments need")} manual review`]
+      ? [`${counted(manual, "finding needs", "findings need")} manual review`]
       : []),
   ];
   return limited
@@ -284,6 +289,30 @@ export function reportStatusDisplay(
       };
 }
 
+const STATUS_SENTENCES: Record<string, string> = {
+  done: "The review completed.",
+  partial: "This report is incomplete.",
+  interrupted: "The review was interrupted before it finished.",
+  failed: "The review failed.",
+  cancelled: "The review was cancelled.",
+  unsaved: "This report was not saved.",
+};
+
+/**
+ * The Details tab's status line: the report's status as a sentence, not as
+ * the header's heading.
+ */
+export function reportStatusSentence(
+  status: string,
+  display: { heading: string; tone: string },
+): string {
+  if (status === "degraded")
+    return display.tone === "good"
+      ? STATUS_SENTENCES.done
+      : "The review completed with limitations.";
+  return STATUS_SENTENCES[status] ?? `${display.heading}.`;
+}
+
 /**
  * Lists have only the stored status, which cannot tell a misquotation from a
  * reading problem, so a `degraded` run is listed as done and its report says
@@ -291,6 +320,11 @@ export function reportStatusDisplay(
  */
 export function listedRunStatus(status: string): string {
   return status === "degraded" ? "done" : status;
+}
+
+/** The status a list shows a researcher, such as "Finished" or "Partial result". */
+export function runStatusLabel(status: string): string {
+  return workStatus(listedRunStatus(status)).label;
 }
 
 /** Whether a run produced its report: the status a list shows as done. */
@@ -320,4 +354,29 @@ export function stripInternalReportMarkers(markdown: string): string {
     /<!--\s*PIPELINE RUN DETAILS (?:START|END)\s*-->/gi,
     "",
   );
+}
+
+/**
+ * Findings in the order the report numbers them, so "Finding 7" in the report
+ * is #7 in Findings. A paper review numbers the published (ranked) list; the
+ * original renderer numbered by category, in order of first appearance.
+ */
+export function reportFindingOrder<T extends { section: string }>(
+  issues: readonly T[],
+  paperReview: boolean,
+): T[] {
+  if (paperReview) return [...issues];
+  const groups = new Map<string, T[]>();
+  for (const issue of issues) {
+    const key = issue.section.trim() || "Findings";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(issue);
+  }
+  return Array.from(groups.values()).flat();
+}
+
+/** A finding's severity in sentence case ("High"), or "" when unrated. */
+export function severityLabel(severity: string): string {
+  const value = severity.trim();
+  return value ? value[0].toUpperCase() + value.slice(1).toLowerCase() : "";
 }

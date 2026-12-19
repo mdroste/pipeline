@@ -117,7 +117,7 @@ it("opens a search result's conversation at its message, reading older messages 
   const article = message.closest("article")!;
   expect(article).toHaveAttribute("id", "workspace-message-settled");
   expect(mocks.transcriptPage).toHaveBeenCalledWith("talk", older);
-  await waitFor(() => expect(article).toHaveClass("ring-2"));
+  await waitFor(() => expect(article).toHaveAttribute("data-selected", "true"));
   await waitFor(() =>
     expect(scrolled.mock.contexts).toContain(
       document.getElementById("workspace-message-settled"),
@@ -134,5 +134,5 @@ it("says so when the conversation no longer holds the message", async () => {
   expect(mocks.transcriptPage).toHaveBeenCalledTimes(1);
   expect(
     screen.getByText("Cluster by firm.").closest("article"),
-  ).not.toHaveClass("ring-2");
+  ).not.toHaveAttribute("data-selected");
 });

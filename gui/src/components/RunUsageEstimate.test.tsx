@@ -9,6 +9,8 @@ const base: UsageEstimate = {
   callsHigh: 12,
   inputTokensLow: 180_000,
   inputTokensHigh: 400_000,
+  cachedInputTokensLow: 0,
+  cachedInputTokensHigh: 0,
   outputTokensLow: 30_000,
   outputTokensHigh: 110_000,
   apiCostLow: 0.85,
@@ -30,7 +32,7 @@ describe("RunUsageEstimate", () => {
       />,
     );
     expect(screen.queryByText(/at API list price/)).not.toBeInTheDocument();
-    expect(screen.getByText(/no bounded price estimate/)).toBeVisible();
+    expect(screen.getByText(/no bounded price estimate/)).toBeInTheDocument();
   });
   it("explains before launch that a cost cap stops unpriced native API calls", () => {
     render(
@@ -57,6 +59,29 @@ describe("RunUsageEstimate", () => {
     ).toBeVisible();
     expect(screen.queryByText("Limits")).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/cached/)).not.toBeInTheDocument();
+  });
+
+  it("explains that reviewers resend the document when most input is cached", () => {
+    render(
+      <RunUsageEstimate
+        estimate={{
+          ...base,
+          inputTokensLow: 4_500_000,
+          inputTokensHigh: 64_000_000,
+          cachedInputTokensLow: 3_900_000,
+          cachedInputTokensHigh: 62_000_000,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /4\.5M–64\.0M tokens in, most of it cached · 30k–110k out/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/send it again with each request/),
+    ).toBeInTheDocument();
   });
 
   it("warns when the estimate exceeds a limit and explains subscriptions", () => {
@@ -83,6 +108,43 @@ describe("RunUsageEstimate", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "saves completed results as a partial report",
     );
+  });
+
+  it("leads with one figure and keeps the caveats behind a disclosure", () => {
+    render(
+      <RunUsageEstimate
+        estimate={{
+          ...base,
+          apiCostLow: null,
+          apiCostHigh: null,
+          subscriptionCallsHigh: 12,
+        }}
+        roster={[
+          {
+            stage: "parallel",
+            label: "Reviewers",
+            step_ids: [],
+            step_labels: [],
+            provider: "codex",
+            transport: "cli",
+            model: { mode: "automatic" },
+            effort: "",
+            source: "review",
+            note: null,
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "About 8–12 model calls · counts toward your ChatGPT plan",
+      ),
+    ).toBeVisible();
+    const disclosure = screen
+      .getByText("How this is estimated")
+      .closest("details")!;
+    expect(disclosure).not.toHaveAttribute("open");
+    expect(disclosure).toHaveTextContent(/Retries, how much each reviewer/);
   });
 
   it("renders nothing without an estimate", () => {

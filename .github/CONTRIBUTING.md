@@ -89,8 +89,14 @@ npm run check
 ```
 
 It runs Prettier and rustfmt, the source size budget, the source ownership
-tests, and both documentation checks: the same list as the first CI job. It
-runs every check even after one fails, then lists the failures.
+tests, the interface design-system contracts, and both documentation checks:
+the same list as the first CI job. It runs every check even after one fails,
+then lists the failures.
+
+The design-system contracts (`npm run check:ui`) count code that bypasses the
+shared interface pieces in `gui/src/ui/`, such as native selects, palette
+colors instead of semantic ones, and `title` tooltips on buttons. Each count
+may only fall. `gui/src/ui/README.md` says which piece to use instead.
 
 To have Git refuse a commit with unformatted staged TypeScript, CSS, or Rust
 files, turn on the repository's hook once per checkout:

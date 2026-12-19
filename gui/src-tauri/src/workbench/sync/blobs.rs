@@ -2,15 +2,19 @@
 //! Records carry `workspace://sync-blobs/<sha256>` for a file and
 //! `workspace://sync-trees/<sha256>` for a captured source folder, whose blob
 //! is a manifest of the folder's files. Copies are streamed, never read whole.
+//! Only the copying before a pass reads and copies files; the pass, which
+//! holds the database and every conversation, uses what that copying
+//! remembered and reports the files it could not copy.
 use super::protocol::hash_id;
 use super::transport::{publish, read_bounded, safe_directory};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::release::FoldedPaths;
 use crate::workbench::store::is_left_out_reference;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -31,6 +35,37 @@ pub const REFERENCE_COLUMNS: [&str; 2] = ["storage_reference", "text_reference"]
 const MAX_EXPORT_BYTES: u64 = 256 * 1024 * 1024;
 /// The error code of a record whose stored files wait for a later pass.
 pub const WAITING: &str = "sync_waiting_for_files";
+
+/// A stored file as copying last saw it: path, size and modification time.
+type FileIdentity = (String, u64, i64);
+/// Where one copying went: the data folder's and the Dropbox folder's `blobs`.
+type CopyFolders = (PathBuf, PathBuf);
+type CopyFailures = BTreeMap<CopyFolders, BTreeMap<FileIdentity, String>>;
+/// At most this many copy failures are kept between passes.
+const MAX_FAILED_COPIES: usize = 4096;
+/// Why the latest copying before a pass could not copy a file, by the folders
+/// it copied between. The pass itself copies nothing new, so it reports these
+/// rather than calling the file waiting. Each copying starts afresh, so a file
+/// it did not reach, such as one left for a later budget, waits rather than
+/// showing an old reason, and a reason never outlives a change of Dropbox
+/// folder. An entry applies only while the file is unchanged.
+static FAILED_COPIES: std::sync::Mutex<CopyFailures> = std::sync::Mutex::new(BTreeMap::new());
+
+fn failed_copies() -> std::sync::MutexGuard<'static, CopyFailures> {
+    FAILED_COPIES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn waiting() -> WorkbenchError {
+    WorkbenchError {
+        code: WAITING.into(),
+        message: "its saved files will be copied to Dropbox in the next sync".into(),
+        retryable: true,
+        recovery: None,
+        transient: true,
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -170,8 +205,9 @@ fn copy_verified(
 }
 
 /// Exports one pass's stored files, remembering what it has already copied.
-/// It takes the connection per call, so one exporter serves both the copying
-/// before the pass's transaction and the capture inside it.
+/// It takes the connection per call. The copying before a pass reads and
+/// copies within a budget; the pass, which holds the database and every
+/// conversation, uses a remembered-only exporter that reads no file.
 pub struct Exporter {
     local: PathBuf,
     canonical_local: PathBuf,
@@ -182,10 +218,23 @@ pub struct Exporter {
     resolved: HashMap<String, Result<String, String>>,
     /// Bytes read this pass to export files that were not yet remembered.
     spent: u64,
+    /// Read no file: one not remembered as already in Dropbox waits for the
+    /// copying before the next pass, or reports why that copying failed.
+    remembered_only: bool,
 }
 
 impl Exporter {
+    /// The exporter for the copying before a pass.
     pub fn new(store: &Store, root: &Path) -> WorkbenchResult<Self> {
+        Self::with_mode(store, root, false)
+    }
+
+    /// The exporter for the pass itself, which copies nothing new.
+    pub fn remembered_only(store: &Store, root: &Path) -> WorkbenchResult<Self> {
+        Self::with_mode(store, root, true)
+    }
+
+    fn with_mode(store: &Store, root: &Path, remembered_only: bool) -> WorkbenchResult<Self> {
         let local = store.root_path().join("blobs");
         fs::create_dir_all(&local).map_err(err)?;
         let canonical_local = local.canonicalize().map_err(err)?;
@@ -197,6 +246,13 @@ impl Exporter {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| hash_id(name))
             .collect();
+        if !remembered_only {
+            // This copying replaces what earlier ones found for this data
+            // folder, into this Dropbox folder or a former one.
+            let mut failed = failed_copies();
+            failed.retain(|(from, _), _| from != &local);
+            failed.insert((local.clone(), remote.clone()), BTreeMap::new());
+        }
         Ok(Self {
             local,
             canonical_local,
@@ -204,6 +260,7 @@ impl Exporter {
             present,
             resolved: HashMap::new(),
             spent: 0,
+            remembered_only,
         })
     }
 
@@ -312,38 +369,67 @@ impl Exporter {
         if let Some(hash) = cached.as_ref().filter(|hash| self.present.contains(*hash)) {
             return Ok(hash.clone());
         }
+        let identity = (
+            path.to_string_lossy().into_owned(),
+            size,
+            modified_ns(metadata),
+        );
+        let folders = (self.local.clone(), self.remote.clone());
+        if self.remembered_only {
+            let failed = failed_copies();
+            return Err(
+                match failed.get(&folders).and_then(|files| files.get(&identity)) {
+                    Some(reason) => WorkbenchError::invalid(reason.clone()),
+                    None => waiting(),
+                },
+            );
+        }
         if self.spent > 0 && self.spent + size > MAX_EXPORT_BYTES {
-            return Err(WorkbenchError {
-                code: WAITING.into(),
-                message: "its saved files will be copied to Dropbox in the next sync".into(),
-                retryable: true,
-                recovery: None,
-                transient: true,
-            });
+            return Err(waiting());
         }
         self.spent += size;
         let remembered = cached.is_some();
-        let hash = match cached {
-            Some(hash) => hash,
-            None => {
-                copy_hashing(path, MAX_BLOB_BYTES, None)
-                    .map_err(|e| {
-                        WorkbenchError::invalid(format!(
-                            "its saved file can't be read: {}",
-                            e.message
-                        ))
-                    })?
-                    .0
+        let copied = (|| -> WorkbenchResult<String> {
+            let hash = match cached {
+                Some(hash) => hash,
+                None => {
+                    copy_hashing(path, MAX_BLOB_BYTES, None)
+                        .map_err(|e| {
+                            WorkbenchError::invalid(format!(
+                                "its saved file can't be read: {}",
+                                e.message
+                            ))
+                        })?
+                        .0
+                }
+            };
+            // An unremembered file is compared with the Dropbox copy once; a
+            // remembered one missing from Dropbox is copied back.
+            copy_verified(path, &self.remote.join(&hash), &hash, size, false).map_err(|e| {
+                WorkbenchError::invalid(format!(
+                    "its saved file couldn't be copied to Dropbox: {}",
+                    e.message
+                ))
+            })?;
+            Ok(hash)
+        })();
+        let hash = match copied {
+            Ok(hash) => {
+                if let Some(files) = failed_copies().get_mut(&folders) {
+                    files.remove(&identity);
+                }
+                hash
+            }
+            Err(error) => {
+                let mut failed = failed_copies();
+                let files = failed.entry(folders).or_default();
+                if files.len() >= MAX_FAILED_COPIES {
+                    files.clear();
+                }
+                files.insert(identity, error.message.clone());
+                return Err(error);
             }
         };
-        // An unremembered file is compared with the Dropbox copy once; a
-        // remembered one missing from Dropbox is copied back.
-        copy_verified(path, &self.remote.join(&hash), &hash, size, false).map_err(|e| {
-            WorkbenchError::invalid(format!(
-                "its saved file couldn't be copied to Dropbox: {}",
-                e.message
-            ))
-        })?;
         self.present.insert(hash.clone());
         if !remembered {
             remember(connection, path, metadata, &hash)?;
@@ -528,17 +614,25 @@ fn import_tree(
     }
     let manifest: Manifest = serde_json::from_slice(&bytes)
         .map_err(|_| WorkbenchError::invalid("A synced source folder list is malformed."))?;
-    let mut seen = BTreeSet::new();
+    // Compared as macOS and Windows compare names, parent folders included,
+    // so a copy there can't land two files on one name.
+    let mut names = FoldedPaths::default();
     let mut total = 0u64;
     for file in &manifest.files {
         total = total.saturating_add(file.size);
-        if plain_segments(&file.path).is_none()
-            || !hash_id(&file.sha256)
-            || !seen.insert(file.path.to_ascii_lowercase())
-        {
-            return Err(WorkbenchError::invalid(
-                "A synced source folder lists an unsafe or repeated file.",
-            ));
+        let unsafe_or_repeated =
+            || WorkbenchError::invalid("A synced source folder lists an unsafe or repeated file.");
+        if plain_segments(&file.path).is_none() || !hash_id(&file.sha256) {
+            return Err(unsafe_or_repeated());
+        }
+        match names.insert(&file.path, true) {
+            Ok(()) => {}
+            Err((earlier, name)) if earlier == name => return Err(unsafe_or_repeated()),
+            Err((earlier, name)) => {
+                return Err(WorkbenchError::invalid(format!(
+                    "A synced source folder has names that differ only by letter case, “{earlier}” and “{name}”, which macOS and Windows treat as the same name. The existing document was kept."
+                )))
+            }
         }
     }
     if manifest.files.len() > MAX_TREE_FILES || total > MAX_BLOB_BYTES {

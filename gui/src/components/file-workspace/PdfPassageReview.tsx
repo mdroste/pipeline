@@ -10,6 +10,7 @@ import type { WorkspaceFileScope } from "../../lib/fileWorkspaceClient";
 import type { BuildReceipt } from "../../lib/studioClient";
 import { appEvents } from "../../lib/appEvents";
 import { ReviewSheet, type PassageRequest } from "./PassageReview";
+import { Button, Tooltip } from "../../ui";
 
 export default function PdfPassageReview({
   requested,
@@ -74,16 +75,17 @@ export default function PdfPassageReview({
         : "pdf:" + documentKey;
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        className="file-action"
-        aria-haspopup="dialog"
-        title="Comment, find source, or revise a passage"
-        onClick={() => setOpen(true)}
-      >
-        {selection.region && !readOnly ? "Review passage" : "Comments"}
-      </button>
+      <Tooltip label="Comment, find source, or revise a passage">
+        <Button
+          ref={trigger}
+          size="sm"
+          variant="quiet"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          {selection.region && !readOnly ? "Review passage" : "Comments"}
+        </Button>
+      </Tooltip>
       {(open || requested) && (
         <ReviewSheet
           key={ws + key}

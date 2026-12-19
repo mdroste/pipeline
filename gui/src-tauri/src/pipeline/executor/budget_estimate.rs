@@ -1,7 +1,14 @@
 //! Preflight estimates include indexed reading and the effective reviewer and merge policies.
+//!
+//! A step that reads the source with tools or searches the web runs as an
+//! agent turn. Every model round trip in that turn re-sends the shared
+//! context, which carries the whole document, so its input grows with the
+//! number of round trips rather than with the document alone. Rounds after
+//! the first are counted as cached input and priced at the cached rate.
 use super::RunBudget;
 use crate::auto_review::{adaptive_agent_count_range, specialist_donor};
-use crate::pipeline_config::{Phase, PipelineConfig};
+use crate::findings::review;
+use crate::pipeline_config::{ArtifactSelector, Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
 use serde::Serialize;
 /// How a step's calls are priced in the estimate.
@@ -12,6 +19,8 @@ pub struct ProviderPricing {
     pub api: bool,
     /// Input and output US dollars per million tokens.
     pub price: Option<(f64, f64)>,
+    /// US dollars per million cached input tokens. None uses the input price.
+    pub cached_input_price: Option<f64>,
 }
 
 /// A deliberately rough preflight range. Actual use depends on the document,
@@ -24,6 +33,10 @@ pub struct UsageEstimate {
     pub calls_high: u64,
     pub input_tokens_low: u64,
     pub input_tokens_high: u64,
+    /// The part of the input that repeats earlier round trips of an agent
+    /// turn, which providers usually bill at a cached rate.
+    pub cached_input_tokens_low: u64,
+    pub cached_input_tokens_high: u64,
     pub output_tokens_low: u64,
     pub output_tokens_high: u64,
     /// API list-price range for direct-API calls; None when no step uses a
@@ -45,6 +58,17 @@ pub struct UsageEstimate {
 const PROMPT_TOKENS: u64 = 3_000;
 const REPORT_TOKENS: u64 = 3_000;
 const MAX_UPSTREAM_TOKENS: u64 = 40_000;
+/// Model round trips in one call of a step that reads the source with tools.
+/// Codex and Claude Code reviewers of long papers commonly take 9 to 25.
+const READ_ROUNDS: (u64, u64) = (8, 24);
+/// Model round trips in one call of a step that can also search the web.
+/// Literature searches and finding checks commonly take 20 to 40.
+const WEB_ROUNDS: (u64, u64) = (12, 40);
+/// Agent instructions, tool definitions and tool results carried in each
+/// round trip on top of the step's own input.
+const ROUND_CONTEXT: (u64, u64) = (10_000, 40_000);
+/// Reasoning and tool requests written in each round trip.
+const ROUND_OUTPUT: (u64, u64) = (500, 2_000);
 
 fn provider_pricing(provider: &str, settings: &Settings, model: String) -> ProviderPricing {
     use crate::connections::ConnectionId;
@@ -55,11 +79,14 @@ fn provider_pricing(provider: &str, settings: &Settings, model: String) -> Provi
     } else {
         crate::output::model_price(&model)
     };
+    let cached_input_price =
+        price.map(|(input, _)| crate::output::cached_input_price(&model, input));
     ProviderPricing {
         provider: provider.into(),
         model,
         api: connection.is_some_and(ConnectionId::is_api_billed),
         price,
+        cached_input_price,
     }
 }
 
@@ -68,16 +95,90 @@ struct Calls {
     high: u64,
     input_low: u64,
     input_high: u64,
+    /// The part of the input that repeats an earlier round trip.
+    cached_low: u64,
+    cached_high: u64,
     output_low: u64,
     output_high: u64,
 }
 
-fn add_cost(cost: &mut (f64, f64), price: Option<(f64, f64)>, calls: &Calls) -> bool {
-    let Some((input, output)) = price else {
+impl Calls {
+    /// `low` copies of the low end of `low_call` and `high` copies of the
+    /// high end of `high_call`.
+    fn units(low: u64, high: u64, low_call: &Calls, high_call: &Calls) -> Calls {
+        Calls {
+            low: low * low_call.low,
+            high: high * high_call.high,
+            input_low: low * low_call.input_low,
+            input_high: high * high_call.input_high,
+            cached_low: low * low_call.cached_low,
+            cached_high: high * high_call.cached_high,
+            output_low: low * low_call.output_low,
+            output_high: high * high_call.output_high,
+        }
+    }
+}
+
+/// Round trips for one call of a step that reads the source with tools or
+/// searches the web. None means a single pass over the prompt.
+fn agent_rounds(step: &StepConfig) -> Option<(u64, u64)> {
+    if step.tools.iter().any(|tool| tool == "WebSearch") {
+        Some(WEB_ROUNDS)
+    } else if step.tools.iter().any(|tool| tool == "Read")
+        || step
+            .context
+            .include
+            .iter()
+            .any(|selector| matches!(selector, ArtifactSelector::Primary { .. }))
+    {
+        Some(READ_ROUNDS)
+    } else {
+        None
+    }
+}
+
+/// One call over `input` tokens. A single pass reads its input once, with
+/// retries in the high end. An agent turn re-sends its input, its own
+/// instructions and its tool results on every round trip.
+fn one_call(input: u64, output: (u64, u64), rounds: Option<(u64, u64)>) -> Calls {
+    let Some((low, high)) = rounds else {
+        return Calls {
+            low: 1,
+            high: 1,
+            input_low: input,
+            input_high: input * 3 / 2,
+            cached_low: 0,
+            cached_high: 0,
+            output_low: output.0,
+            output_high: output.1,
+        };
+    };
+    let round_low = input + ROUND_CONTEXT.0;
+    let round_high = input + ROUND_CONTEXT.1;
+    Calls {
+        low: 1,
+        high: 1,
+        input_low: round_low * low,
+        input_high: round_high * high,
+        cached_low: round_low * (low - 1),
+        cached_high: round_high * (high - 1),
+        output_low: output.0 + low * ROUND_OUTPUT.0,
+        output_high: output.1 + high * ROUND_OUTPUT.1,
+    }
+}
+
+fn add_cost(cost: &mut (f64, f64), pricing: &ProviderPricing, calls: &Calls) -> bool {
+    let Some((input, output)) = pricing.price else {
         return false;
     };
-    cost.0 += (calls.input_low as f64 * input + calls.output_low as f64 * output) / 1_000_000.0;
-    cost.1 += (calls.input_high as f64 * input + calls.output_high as f64 * output) / 1_000_000.0;
+    let cached = pricing.cached_input_price.unwrap_or(input);
+    let price = |total: u64, repeated: u64, written: u64| {
+        let repeated = repeated.min(total);
+        ((total - repeated) as f64 * input + repeated as f64 * cached + written as f64 * output)
+            / 1_000_000.0
+    };
+    cost.0 += price(calls.input_low, calls.cached_low, calls.output_low);
+    cost.1 += price(calls.input_high, calls.cached_high, calls.output_high);
     true
 }
 
@@ -128,12 +229,14 @@ pub fn estimate_usage(
         estimate.calls_high += calls.high;
         estimate.input_tokens_low += calls.input_low;
         estimate.input_tokens_high += calls.input_high;
+        estimate.cached_input_tokens_low += calls.cached_low;
+        estimate.cached_input_tokens_high += calls.cached_high;
         estimate.output_tokens_low += calls.output_low;
         estimate.output_tokens_high += calls.output_high;
         let resolved = pricing(provider, selection.as_ref());
         if resolved.api {
             any_api = true;
-            if !add_cost(&mut cost, resolved.price, &calls) {
+            if !add_cost(&mut cost, &resolved, &calls) {
                 estimate.unpriced_calls += calls.high;
             }
         } else if resolved.provider == "local" {
@@ -163,6 +266,8 @@ pub fn estimate_usage(
                 } else {
                     0
                 },
+            cached_low: 0,
+            cached_high: 0,
             output_low: 2_000,
             output_high: if indexed { 12_000 } else { 6_000 },
         },
@@ -190,11 +295,18 @@ pub fn estimate_usage(
             step.agents.iter().map(String::as_str).collect()
         };
         let agents = providers.len() as u64;
+        let stage = review::stage(step);
+        // A review with no comments skips its checking and ranking calls, but
+        // a real Paper Review always has comments, so the low end includes one
+        // checking group and the ranking call like every other step.
+        let units_low = 1;
         // A fan-out runs once per matching item, up to its declared cap.
         let units_high = if step.phase == Phase::Parallel {
             step.for_each
                 .as_ref()
                 .map_or(1, |fan_out| u64::from(fan_out.max.max(1)))
+        } else if stage == Some(review::CHECK) {
+            review::MAX_GROUPS as u64
         } else if super::super::validation::batches_enabled(step) {
             super::super::validation::MAX_BATCHES as u64
         } else {
@@ -205,20 +317,41 @@ pub fn estimate_usage(
             (document_tokens + PROMPT_TOKENS, 3_000, 8_000)
         } else {
             let upstream = ((parallel + specialists_high) * REPORT_TOKENS).min(MAX_UPSTREAM_TOKENS);
-            (document_tokens + PROMPT_TOKENS + upstream, 6_000, 16_000)
+            if stage == Some(review::RANK) {
+                let source = if step
+                    .context
+                    .include
+                    .iter()
+                    .any(|s| matches!(s, ArtifactSelector::Primary { .. }))
+                {
+                    document_tokens
+                } else {
+                    0
+                };
+                (source + PROMPT_TOKENS + upstream, 0, 8_000)
+            } else {
+                (document_tokens + PROMPT_TOKENS + upstream, 6_000, 16_000)
+            }
+        };
+        let rounds = agent_rounds(step);
+        // Each group gets the document but only its own comments.
+        let unit_input_high = if stage == Some(review::CHECK) {
+            document_tokens
+                + PROMPT_TOKENS
+                + (input - document_tokens - PROMPT_TOKENS).div_ceil(units_high)
+        } else {
+            input
         };
         for provider in providers {
             account(
                 provider,
                 step.model_selection_for(settings, provider),
-                Calls {
-                    low: 1,
-                    high: units_high,
-                    input_low: input,
-                    input_high: input * units_high * 3 / 2,
-                    output_low,
-                    output_high: output_high * units_high,
-                },
+                Calls::units(
+                    units_low,
+                    units_high,
+                    &one_call(input, (output_low, output_high), rounds),
+                    &one_call(unit_input_high, (output_low, output_high), rounds),
+                ),
                 &mut estimate,
             );
         }
@@ -235,6 +368,8 @@ pub fn estimate_usage(
                         * units_high
                         * 3
                         / 2,
+                    cached_low: 0,
+                    cached_high: 0,
                     output_low,
                     output_high: output_high * units_high,
                 },
@@ -245,13 +380,10 @@ pub fn estimate_usage(
     if let Some((donor, (low, high))) = adaptive {
         let (low, high) = (low as u64, high as u64);
         let input = document_tokens + PROMPT_TOKENS;
-        let calls = || Calls {
-            low,
-            high,
-            input_low: input * low,
-            input_high: input * high * 3 / 2,
-            output_low: 3_000 * low,
-            output_high: 8_000 * high,
+        let rounds = agent_rounds(donor);
+        let calls = |rounds| {
+            let call = one_call(input, (3_000, 8_000), rounds);
+            Calls::units(low, high, &call, &call)
         };
         let providers = if donor.agents.is_empty() {
             std::slice::from_ref(&settings.preferred_provider)
@@ -262,13 +394,13 @@ pub fn estimate_usage(
             account(
                 provider,
                 donor.model_selection_for(settings, provider),
-                calls(),
+                calls(rounds),
                 &mut estimate,
             );
         }
         if donor.agents.len() > 1 && config.merge.enabled {
             let (provider, selection) = merge_selection(config, settings);
-            account(&provider, selection, calls(), &mut estimate);
+            account(&provider, selection, calls(None), &mut estimate);
         }
     }
     if any_api {

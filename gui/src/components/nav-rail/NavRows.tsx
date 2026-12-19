@@ -1,9 +1,21 @@
-import type { ReactNode, Ref } from "react";
+import type { PointerEvent, ReactNode, Ref } from "react";
 import { Icon, type IconName } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
+import Tooltip from "../../ui/Tooltip";
+
+/** Shows a row's full label as a native tooltip only while the label is cut
+ *  off, so an unclipped row never repeats its own visible text. */
+function titleWhenTruncated(event: PointerEvent<HTMLButtonElement>) {
+  const row = event.currentTarget;
+  const label = row.querySelector<HTMLElement>(".nav-row-label");
+  if (label && label.scrollWidth > label.clientWidth)
+    row.title = label.textContent ?? "";
+  else row.removeAttribute("title");
+}
 
 /** A top-level destination. `current` marks this exact page; `active` marks
- *  the section that holds the page when one of its children is current. */
+ *  the section that holds the page when one of its children is current.
+ *  `tooltip` adds a hint, such as the row's keyboard shortcut. */
 export function NavRow({
   icon,
   label,
@@ -13,6 +25,7 @@ export function NavRow({
   onClick,
   suffix,
   title,
+  tooltip,
   expanded,
   "data-review-tour": reviewTour,
 }: {
@@ -24,10 +37,11 @@ export function NavRow({
   onClick: () => void;
   suffix?: ReactNode;
   title?: string;
+  tooltip?: string;
   expanded?: boolean;
   "data-review-tour"?: string;
 }) {
-  return (
+  const row = (
     <button
       type="button"
       className="nav-row"
@@ -37,13 +51,15 @@ export function NavRow({
       data-review-tour={reviewTour}
       disabled={disabled}
       onClick={onClick}
-      title={title ?? label}
+      onPointerEnter={tooltip || title ? undefined : titleWhenTruncated}
+      title={tooltip ? undefined : title}
     >
       <Icon name={icon} />
       <span className="nav-row-label">{label}</span>
       {suffix}
     </button>
   );
+  return tooltip ? <Tooltip label={tooltip}>{row}</Tooltip> : row;
 }
 
 /** The entire row toggles the section. Only its children open pages. */
@@ -93,17 +109,22 @@ export function NavChild({
   title,
   ariaLabel,
   ref,
+  onPointerEnter,
   ...rest
 }: {
   label: string;
   onFocus?: () => void;
   onPointerEnter?: () => void;
-  current?: boolean;
+  /** `true` marks the page on screen; `"open"` marks something open beside
+   *  it, such as the conversation next to a project view. */
+  current?: boolean | "open";
   strong?: boolean;
   quiet?: boolean;
   disabled?: boolean;
   onClick: () => void;
   suffix?: ReactNode;
+  /** Text beyond the label, such as a folder path. Without it the full label
+   *  shows only when it is cut off. */
   title?: string;
   /** Says what a row does when its label only names where it is. */
   ariaLabel?: string;
@@ -118,12 +139,16 @@ export function NavChild({
       type="button"
       className="nav-child"
       aria-label={ariaLabel}
-      aria-current={current ? "page" : undefined}
+      aria-current={current === "open" ? "true" : current ? "page" : undefined}
       data-strong={strong || undefined}
       data-quiet={quiet || undefined}
       disabled={disabled}
       onClick={onClick}
-      title={title ?? label}
+      onPointerEnter={(event) => {
+        if (!title) titleWhenTruncated(event);
+        onPointerEnter?.();
+      }}
+      title={title}
     >
       <span className="nav-row-label">{label}</span>
       {suffix}

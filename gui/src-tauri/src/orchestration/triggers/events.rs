@@ -18,6 +18,9 @@ const MAX_PATTERN: usize = 200;
 const MAX_NAME: usize = 200;
 /// Paths or IDs a waiting event lists. Any more are counted in `omitted`.
 pub const MAX_LISTED: usize = 50;
+/// Unlisted paths or IDs a waiting event remembers, so that one changing again
+/// is not counted again. Past this, every report of an unlisted one counts.
+const MAX_UNLISTED: usize = 200;
 
 pub(super) fn default_settle() -> u64 {
     DEFAULT_SETTLE_SECONDS
@@ -115,6 +118,9 @@ pub struct PendingEvent {
     /// Paths or IDs past `MAX_LISTED`, counted but not listed.
     #[serde(default)]
     pub omitted: u32,
+    /// The paths or IDs counted in `omitted`, up to `MAX_UNLISTED`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unlisted: Vec<String>,
 }
 
 impl EventMatch {
@@ -251,6 +257,7 @@ impl PendingEvent {
             ids: Vec::new(),
             outcome: None,
             omitted: 0,
+            unlisted: Vec::new(),
         };
         event.absorb(notice);
         event
@@ -262,8 +269,8 @@ impl PendingEvent {
         self.count = self.count.saturating_add(1);
         self.omitted = self
             .omitted
-            .saturating_add(list(&mut self.paths, &notice.paths))
-            .saturating_add(list(&mut self.ids, &notice.ids));
+            .saturating_add(list(&mut self.paths, &mut self.unlisted, &notice.paths))
+            .saturating_add(list(&mut self.ids, &mut self.unlisted, &notice.ids));
         if let Some(succeeded) = notice.succeeded {
             self.outcome = Some(if succeeded {
                 Outcome::Succeeded
@@ -279,17 +286,21 @@ impl PendingEvent {
     }
 }
 
-/// Adds what is new to `listed`, up to its limit. Returns how many were left out.
-fn list(listed: &mut Vec<String>, more: &[String]) -> u32 {
+/// Adds what is new to `listed`, up to its limit, and remembers what was left
+/// out in `unlisted`. Returns how many new ones were left out.
+fn list(listed: &mut Vec<String>, unlisted: &mut Vec<String>, more: &[String]) -> u32 {
     let mut omitted = 0u32;
     for value in more {
-        if listed.contains(value) {
+        if listed.contains(value) || unlisted.contains(value) {
             continue;
         }
         if listed.len() < MAX_LISTED {
             listed.push(value.clone());
         } else {
             omitted = omitted.saturating_add(1);
+            if unlisted.len() < MAX_UNLISTED {
+                unlisted.push(value.clone());
+            }
         }
     }
     omitted
@@ -559,5 +570,42 @@ mod tests {
             "62 files changed, including output/a.csv, output/b.csv, output/0.csv"
         );
         assert_eq!(event.at, 10);
+    }
+
+    #[test]
+    fn an_unlisted_path_that_changes_again_counts_once() {
+        let sixty = ProjectNotice {
+            paths: (0..60).map(|n| format!("output/{n}.csv")).collect(),
+            ids: Vec::new(),
+            ..notice(EventKind::Files)
+        };
+        let mut event = PendingEvent::new(&sixty);
+        event.absorb(&sixty);
+        assert_eq!((event.count, event.paths.len(), event.omitted), (2, 50, 10));
+        assert_eq!(event.input()["notListed"], 10);
+        assert_eq!(
+            event.summary,
+            "60 files changed, including output/0.csv, output/1.csv, output/2.csv"
+        );
+        // What it remembers stays with the schedule between checks, and the
+        // run's input does not carry it.
+        let saved: PendingEvent =
+            serde_json::from_value(serde_json::to_value(&event).unwrap()).unwrap();
+        assert_eq!(saved, event);
+        assert!(event.input().get("unlisted").is_none());
+        // Past what it can remember, each report of an unlisted path counts.
+        let mut event = PendingEvent::new(&ProjectNotice {
+            paths: (0..MAX_LISTED + MAX_UNLISTED + 1)
+                .map(|n| format!("data/{n}.csv"))
+                .collect(),
+            ..sixty.clone()
+        });
+        assert_eq!(event.omitted as usize, MAX_UNLISTED + 1);
+        let last = format!("data/{}.csv", MAX_LISTED + MAX_UNLISTED);
+        event.absorb(&ProjectNotice {
+            paths: vec![last],
+            ..sixty
+        });
+        assert_eq!(event.omitted as usize, MAX_UNLISTED + 2);
     }
 }

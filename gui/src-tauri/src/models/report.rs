@@ -1,4 +1,4 @@
-use super::{RunProducts, StepOutput};
+use super::{RunProducts, StageUsage, StepCallRecord, StepOutput};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
@@ -89,7 +89,7 @@ pub struct EditorSynthesis {
 
 // --- Step Failure ---
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StepFailure {
     pub step_id: String,
     pub step_label: String,
@@ -98,6 +98,33 @@ pub struct StepFailure {
     #[serde(default)]
     pub phase: String,
     pub error: String,
+    /// The provider calls the step made before it failed, including those of
+    /// comment groups that finished or were stopped, so usage summaries can
+    /// show what it spent. Empty on older reports.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<StepCallRecord>,
+}
+
+impl StepFailure {
+    /// This failure as a step-shaped usage row, when it made provider calls:
+    /// their summed counts and times, marked as failed.
+    fn usage_row(&self) -> Option<StepOutput> {
+        if self.calls.is_empty() {
+            return None;
+        }
+        let mut row = StageUsage {
+            stage: self.phase.clone(),
+            label: format!("{} (failed)", self.step_label),
+            duration_secs: self
+                .calls
+                .iter()
+                .fold(0u64, |total, call| total.saturating_add(call.duration_secs)),
+            calls: self.calls.clone(),
+        }
+        .as_output();
+        row.step_id.clone_from(&self.step_id);
+        Some(row)
+    }
 }
 
 // --- Full Report ---
@@ -112,6 +139,11 @@ pub struct PipelineReport {
     /// New unified step outputs.
     #[serde(default)]
     pub step_outputs: Vec<StepOutput>,
+    /// Preparation stages before the steps (reading the document, planning
+    /// the review) with their duration and any model calls. Empty for reruns
+    /// and older reports, whose run total still counts these calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stage_usage: Vec<StageUsage>,
     /// Steps that failed during execution (e.g. timeout).
     #[serde(default)]
     pub failed_steps: Vec<StepFailure>,
@@ -138,6 +170,25 @@ impl PipelineReport {
     /// Get all step outputs, normalizing from legacy format if needed.
     pub fn all_outputs(&self) -> Vec<StepOutput> {
         self.outputs().into_owned()
+    }
+
+    /// Rows for usage summaries: model calls made before the steps, by stage,
+    /// then every step that ran, then the calls of steps that failed. Stages
+    /// that called no model and steps skipped by a condition add no row, and
+    /// report content never reads the stage or failure rows.
+    pub(crate) fn usage_rows(&self) -> Vec<StepOutput> {
+        self.stage_usage
+            .iter()
+            .filter(|stage| !stage.calls.is_empty())
+            .map(StageUsage::as_output)
+            .chain(
+                self.outputs()
+                    .iter()
+                    .filter(|output| !output.skipped)
+                    .cloned(),
+            )
+            .chain(self.failed_steps.iter().filter_map(StepFailure::usage_row))
+            .collect()
     }
 
     pub(crate) fn output_count(&self) -> usize {

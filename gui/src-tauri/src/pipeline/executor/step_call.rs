@@ -100,7 +100,7 @@ pub(super) struct StepCallRequest<'a> {
     /// `x-pipeline-preserve-findings-from` marker. When present, the response
     /// must keep its findings' ids as an ordered subsequence of these.
     pub(super) preserved_finding_ids: Option<Vec<PreservedFinding>>,
-    pub(super) review_comments: Option<Vec<crate::findings::paper::Input>>,
+    pub(super) review_comments: Option<super::ranking::Check>,
     pub(super) command_model: Option<&'a str>,
     pub(super) display_model: &'a str,
     pub(super) model_policy: &'a str,
@@ -109,7 +109,7 @@ pub(super) struct StepCallRequest<'a> {
     pub(super) shared_context: Option<Arc<crate::pipeline::context_cache::PreparedContext>>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct StepCallResult {
     pub(super) text: String,
     pub(super) rendered_markdown: Option<String>,
@@ -253,7 +253,11 @@ async fn run_step_call_attempts(
             "Editorial prompt",
         )?;
     }
-    if crate::pipeline::api_common::is_validation(request.output_schema) {
+    if request.output_schema.is_some_and(|s| {
+        s.get(crate::pipeline::structured::VALIDATION_LEDGER_KEY)
+            .is_some()
+            && !crate::findings::paper::is_consolidation(s)
+    }) {
         crate::safety::push_str_limited(
             &mut editorial_prompt,
             super::validation::EVIDENCE_RULE,
@@ -544,9 +548,10 @@ async fn run_step_call_attempts(
                 None => crate::pipeline::structured::canonicalize(schema, &text),
             }
             .and_then(|canonical| {
-                if let Some(inputs) = &request.review_comments {
-                    crate::findings::paper::check_comments(inputs, &canonical)?;
-                }
+                let canonical = match &request.review_comments {
+                    Some(check) => check.accept(canonical)?,
+                    None => canonical,
+                };
                 spent.rendered_markdown = match &editorial {
                     Some(context) => context.check(&canonical)?,
                     None => None,

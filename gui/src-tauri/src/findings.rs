@@ -8,6 +8,7 @@ pub(crate) mod paper;
 mod parse;
 mod products;
 mod render;
+pub(crate) mod review;
 mod schema;
 
 pub use parse::parse_value;

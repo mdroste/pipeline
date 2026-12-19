@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import DiscoverOutputs from "./project-surface/DiscoverOutputs";
 import Button from "../ui/Button";
+import Spinner from "../ui/Spinner";
+import Notice from "../ui/Notice";
+import Select from "../ui/Select";
 
 export default function AttachProjectPicker({
   onMove,
@@ -26,6 +29,7 @@ export default function AttachProjectPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const projectLabelId = useId();
   const active = useRef(true);
   const busyRef = useRef(false);
   const busyCallback = useRef(onBusy);
@@ -112,25 +116,26 @@ export default function AttachProjectPicker({
         The conversation will use the project’s settings and saved context.
       </p>
       {loading ? (
-        <p role="status">Loading projects…</p>
+        <Spinner inline label="Loading projects…" />
       ) : (
         <>
-          <label className="block">
-            Project
-            <select
-              className="mt-1 block w-full rounded-lg border border-line bg-surface p-2"
+          <div>
+            <span id={projectLabelId} className="block">
+              Project
+            </span>
+            <Select
+              labelledBy={projectLabelId}
+              className="mt-1 w-full"
               disabled={busy}
               value={target}
-              onChange={(event) => setTarget(event.target.value)}
-            >
-              <option value="">Choose a project</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              placeholder="Choose a project"
+              onChange={setTarget}
+              options={projects.map((project) => ({
+                value: project.id,
+                label: project.name,
+              }))}
+            />
+          </div>
           <Button
             disabled={busy || !target}
             onClick={() => void proceed(false)}
@@ -141,7 +146,7 @@ export default function AttachProjectPicker({
             <label className="block">
               New project name
               <input
-                className="mt-1 block w-full rounded-lg border border-line bg-surface p-2"
+                className="ui-input mt-1 block w-full"
                 value={name}
                 maxLength={200}
                 disabled={busy}
@@ -176,16 +181,21 @@ export default function AttachProjectPicker({
         </>
       )}
       {(error || moveError) && (
-        <div role="alert">
-          <p className="break-words">{moveError || error}</p>
-          <button
-            disabled={busy}
-            className="mt-1 underline"
-            onClick={() => setAttempt((n) => n + 1)}
-          >
-            Reload projects
-          </button>
-        </div>
+        <Notice
+          role="alert"
+          tone="error"
+          action={
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              Retry
+            </Button>
+          }
+        >
+          {moveError || error}
+        </Notice>
       )}
     </div>
   );

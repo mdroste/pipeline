@@ -1,11 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
 import { studioClient } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { confirmDialog } from "../DialogService";
@@ -15,6 +15,9 @@ import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
 import { button, input } from "../../ui/classes";
 import "../project-surface/ProjectPage.css";
 import ReportIssueLink from "../ReportIssueLink";
+import Notice from "../../ui/Notice";
+import ChoiceList from "../../ui/Select";
+import TextField from "../../ui/TextField";
 export { button, input };
 export const panel = "project-section";
 export interface StudioProps {
@@ -63,7 +66,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="block space-y-1 text-ui-label text-gray-600 dark:text-gray-400">
+    <label className="block space-y-1 text-ui-label text-ink-muted">
       <span>{label}</span>
       {children}
     </label>
@@ -80,25 +83,24 @@ export function Text({
   onChange: (s: string) => void;
   multiline?: boolean;
 }) {
-  return (
-    <Field label={label}>
-      {multiline ? (
-        <textarea
-          className={input}
-          rows={3}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      ) : (
-        <input
-          className={input}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </Field>
+  return multiline ? (
+    <TextField
+      multiline
+      label={label}
+      rows={3}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ) : (
+    <TextField
+      label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
+/** A labeled single choice on ui/Select. The first option is the
+ * placeholder, which clears the choice as the native select did. */
 export function Select({
   label,
   value,
@@ -112,21 +114,20 @@ export function Select({
   options: { value: string; label: string }[];
   placeholder?: string;
 }) {
+  const id = useId();
   return (
-    <Field label={label}>
-      <select
-        className={input}
+    <div className="space-y-1 text-ui-label text-ink-muted">
+      <span id={id} className="block">
+        {label}
+      </span>
+      <ChoiceList
+        labelledBy={id}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">{placeholder}</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </Field>
+        onChange={onChange}
+        options={[{ value: "", label: placeholder }, ...options]}
+        className="w-full"
+      />
+    </div>
   );
 }
 export function useAction() {
@@ -183,21 +184,27 @@ export function useDraftGuard(draft: unknown) {
   );
   return { markSaved, replace, isDirty };
 }
-export function ErrorNotice({ error }: { error: string | null }) {
-  const alert = useRef<HTMLParagraphElement>(null);
-  // These views scroll, and the button that failed can be far below this notice.
+/**
+ * A ref for an error notice that scrolls it into view when the error appears:
+ * these views scroll, and the button that failed can be far below the notice.
+ */
+export function useRevealOnError(error: string | null) {
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (error) alert.current?.scrollIntoView?.({ block: "nearest" });
+    if (error) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [error]);
+  return ref;
+}
+/** A failed action's message with the report link. New code renders
+ * ui/Notice with useRevealOnError directly; this wrapper remains for the
+ * project pages that still import it. */
+export function ErrorNotice({ error }: { error: string | null }) {
+  const ref = useRevealOnError(error);
   return error ? (
-    <p
-      ref={alert}
-      role="alert"
-      className="rounded border border-danger bg-danger-soft p-3 text-sm text-danger"
-    >
+    <Notice ref={ref} tone="error" role="alert">
       {error}
       <ReportIssueLink />
-    </p>
+    </Notice>
   ) : null;
 }
 export const lines = (s: string) =>
@@ -206,8 +213,7 @@ export const lines = (s: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 export async function exportText(text: string, filename: string) {
-  const path = await save({ defaultPath: filename });
-  if (path) await studioClient.exportFile({ path, content: text });
+  await studioClient.exportFile({ suggestedName: filename, content: text });
 }
 export function Inspect({
   value,

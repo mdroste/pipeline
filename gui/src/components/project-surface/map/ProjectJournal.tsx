@@ -21,6 +21,11 @@ import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import SessionNoteDialog from "./SessionNoteDialog";
 import "./ProjectMap.css";
 import "./ProjectTools.css";
+import Button from "../../../ui/Button";
+import EmptyState from "../../../ui/EmptyState";
+import Notice from "../../../ui/Notice";
+import SegmentedControl from "../../../ui/SegmentedControl";
+import Skeleton from "../../../ui/Skeleton";
 
 const KIND_ICON: Record<JournalEntry["kind"], IconName> = {
   commit: "history",
@@ -84,7 +89,11 @@ function useCommits(
       live = false;
     };
   }, [enabled, workspaceId, root, stamp]);
-  return { ...state, older: () => load(state.commits.length) };
+  return {
+    ...state,
+    older: () => load(state.commits.length),
+    retry: () => load(0),
+  };
 }
 
 /**
@@ -150,23 +159,15 @@ export default function ProjectJournal({
   return (
     <div className="journal">
       <div className="journal-tools">
-        <div
-          className="ui-segmented"
-          role="radiogroup"
-          aria-label="Show in the journal"
-        >
-          {JOURNAL_FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={filter === item.id}
-              onClick={() => setFilter(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Show in the journal"
+          value={filter}
+          onChange={setFilter}
+          options={JOURNAL_FILTERS.map((item) => ({
+            value: item.id,
+            label: item.label,
+          }))}
+        />
         <label className="journal-search">
           <Icon name="search" />
           <span className="sr-only">Search the journal</span>
@@ -188,7 +189,20 @@ export default function ProjectJournal({
             </p>
           )}
           {history.error && (
-            <p className="ui-notice ui-notice--error">{history.error}</p>
+            <Notice
+              tone="error"
+              title="Couldn't read the project history."
+              action={
+                <Button size="sm" onClick={() => history.retry()}>
+                  Retry
+                </Button>
+              }
+            >
+              {history.error}
+            </Notice>
+          )}
+          {history.loading && !days.length && (
+            <Skeleton label="Loading the journal…" lines={4} />
           )}
           {days.map((day) => (
             <section key={day.key} aria-label={day.label}>
@@ -235,7 +249,7 @@ export default function ProjectJournal({
                         className="project-home-link"
                         onClick={() => onAction(entry.action!)}
                       >
-                        {entry.action.label} →
+                        {entry.action.label}
                       </button>
                     )}
                   </li>
@@ -243,22 +257,32 @@ export default function ProjectJournal({
               </ul>
             </section>
           ))}
-          {!days.length && !history.loading && (
-            <p className="project-page-hint">
-              {query || filter !== "all"
-                ? "Nothing in the journal matches."
-                : "Nothing has happened in this project yet."}
-            </p>
-          )}
+          {!days.length &&
+            !history.loading &&
+            (query || filter !== "all" ? (
+              <EmptyState
+                title="No matches."
+                action={
+                  <Button
+                    onClick={() => {
+                      setQuery("");
+                      setFilter("all");
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title="No activity yet."
+                description="Runs, versions, edits and decisions appear here as you work."
+              />
+            ))}
           {history.more && (
-            <button
-              type="button"
-              className="ui-button"
-              disabled={history.loading}
-              onClick={history.older}
-            >
+            <Button disabled={history.loading} onClick={history.older}>
               {history.loading ? "Reading…" : "Show older commits"}
-            </button>
+            </Button>
           )}
         </div>
         <aside className="journal-aside">

@@ -11,16 +11,29 @@ pub struct RenderedPdfPages {
     pub truncated: bool,
 }
 
-/// One requested PDF page rendered for the artifact explorer, plus whether a
-/// following page exists. Rendering the requested page, its successor, and one
-/// additional probe in a single bounded Poppler call lets the frontend reuse
-/// the successor without another Poppler startup while still knowing whether
-/// navigation can continue from that prefetched page.
+/// One requested PDF page rendered for a preview, plus whether a following
+/// page exists. A [`PreviewSpan::WithNext`] preview also renders the successor
+/// in the same bounded Poppler call, so the artifact explorer can reuse it
+/// without another Poppler startup.
 pub struct RenderedPdfPagePreview {
     pub name: String,
     pub has_next: bool,
     pub next_name: Option<String>,
     pub next_has_next: bool,
+    /// The document's page count from `pdfinfo`, when it could be read.
+    /// Callers that page through the same file can pass it back.
+    pub page_count: Option<u32>,
+}
+
+/// Which pages a preview renders. Page counts come from `pdfinfo`, so neither
+/// span renders a page only to learn whether it exists, unless `pdfinfo`
+/// cannot read the file; then one extra page is rendered as a probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewSpan {
+    /// Only the requested page. `next_name` is always `None`.
+    Single,
+    /// The requested page and its successor, for prefetching.
+    WithNext,
 }
 
 pub(super) fn rendered_page_limit(requested: u32) -> u32 {
@@ -41,19 +54,96 @@ pub fn render_pdf_pages(
         .tempdir()
         .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
     let staged = stage_pdf_input(pdf, staging.path())?;
-    render_pdf_pages_with_profile(&staged, out_dir, max_pages)
+    // A run's page images are on the critical path before orientation.
+    let processes = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(MAX_RENDER_PROCESSES);
+    render_page_images(&staged, out_dir, max_pages, processes)
 }
 
-pub fn render_pdf_page_preview(
+/// Render the pages of `span` with the preview settings (2400 px JPEG,
+/// quality 90). `page_count` is the document's page count if the caller
+/// already knows it; otherwise `pdfinfo` reads it. Without a count, one extra
+/// page is rendered to learn whether navigation can continue.
+pub fn render_pdf_page_span(
     pdf: &Path,
     out_dir: &Path,
     page: u32,
+    span: PreviewSpan,
+    page_count: Option<u32>,
 ) -> Result<RenderedPdfPagePreview, String> {
+    check_preview_page(page)?;
+    let page_count = page_count.or_else(|| pdf_page_count(pdf));
+    render_span_with_count(pdf, out_dir, page, span, page_count)
+}
+
+/// [`render_pdf_page_span`] once the page count is settled; `None` probes.
+pub(super) fn render_span_with_count(
+    pdf: &Path,
+    out_dir: &Path,
+    page: u32,
+    span: PreviewSpan,
+    page_count: Option<u32>,
+) -> Result<RenderedPdfPagePreview, String> {
+    check_preview_page(page)?;
+    let wanted = match span {
+        PreviewSpan::Single => 0,
+        PreviewSpan::WithNext => 1,
+    };
+    // pdftoppm stops at the document's last page, so a range past it is safe.
+    let probe = u32::from(page_count.is_none());
+    let last_page = page.saturating_add(wanted + probe);
+    let names = render_preview_pages(pdf, out_dir, page, last_page)?;
+    let name = preview_page_name(&names, page)?;
+    let rendered = |offset: u32| {
+        page.checked_add(offset)
+            .and_then(|number| find_preview_page(&names, number))
+    };
+    let next_name = match span {
+        PreviewSpan::Single => None,
+        PreviewSpan::WithNext => rendered(1),
+    };
+    // Navigation never passes the preview cap, with or without a count.
+    let exists = |offset: u32| match page_count {
+        Some(count) => page
+            .checked_add(offset)
+            .is_some_and(|number| number <= count.min(MAX_RENDERED_PDF_PAGES)),
+        None => rendered(offset).is_some(),
+    };
+    let has_next = exists(1);
+    let next_has_next = span == PreviewSpan::WithNext && next_name.is_some() && exists(2);
+    Ok(RenderedPdfPagePreview {
+        name,
+        has_next,
+        next_name,
+        next_has_next,
+        page_count,
+    })
+}
+
+/// The page count `pdfinfo` reports, or `None` when it cannot read the file.
+pub fn pdf_page_count(pdf: &Path) -> Option<u32> {
+    crate::pipeline::executor::budget::pdf_page_count(pdf.to_str()?)
+}
+
+fn check_preview_page(page: u32) -> Result<(), String> {
     if page == 0 || page > MAX_RENDERED_PDF_PAGES {
         return Err(format!(
             "PDF preview page must be between 1 and {MAX_RENDERED_PDF_PAGES}"
         ));
     }
+    Ok(())
+}
+
+/// Render pages `first..=last` (capped at the preview limit) into `out_dir`
+/// and list the page files pdftoppm wrote.
+fn render_preview_pages(
+    pdf: &Path,
+    out_dir: &Path,
+    first: u32,
+    last: u32,
+) -> Result<Vec<String>, String> {
     let bin = find_command("pdftoppm").ok_or("pdftoppm not found on PATH")?;
     let pdf_str = pdf
         .to_str()
@@ -68,11 +158,8 @@ pub fn render_pdf_page_preview(
     let prefix_str = prefix
         .to_str()
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", prefix.display()))?;
-    let first_page = page.to_string();
-    let last_page = page
-        .saturating_add(2)
-        .min(MAX_RENDERED_PDF_PAGES)
-        .to_string();
+    let first_page = first.to_string();
+    let last_page = last.min(MAX_RENDERED_PDF_PAGES).to_string();
     let args = vec![
         "-jpeg".into(),
         "-scale-to".into(),
@@ -99,12 +186,12 @@ pub fn render_pdf_page_preview(
             ""
         };
         return Err(format!(
-            "pdftoppm failed to render PDF page {page}: {}{suffix}",
+            "pdftoppm failed to render PDF page {first}: {}{suffix}",
             stderr.trim()
         ));
     }
 
-    let names: Vec<String> = fs::read_dir(out_dir)
+    Ok(fs::read_dir(out_dir)
         .map_err(|e| {
             format!(
                 "Failed to list {}: {e}",
@@ -114,36 +201,25 @@ pub fn render_pdf_page_preview(
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
         .filter(|name| name.starts_with("page-") && name.ends_with(".jpg"))
-        .collect();
-    let page_number = |name: &str| {
-        name.strip_prefix("page-")
-            .and_then(|value| value.strip_suffix(".jpg"))
-            .and_then(|value| value.parse::<u32>().ok())
-    };
-    let Some(name) = names
+        .collect())
+}
+
+/// The file of `page` among rendered preview files. pdftoppm pads the number
+/// to the document's page count, so names are matched by value.
+fn find_preview_page(names: &[String], page: u32) -> Option<String> {
+    names
         .iter()
-        .find(|name| page_number(name) == Some(page))
+        .find(|name| {
+            name.strip_prefix("page-")
+                .and_then(|value| value.strip_suffix(".jpg"))
+                .and_then(|value| value.parse::<u32>().ok())
+                == Some(page)
+        })
         .cloned()
-    else {
-        return Err(format!("PDF page {page} is not available"));
-    };
-    let next_name = page.checked_add(1).and_then(|next_page| {
-        names
-            .iter()
-            .find(|name| page_number(name) == Some(next_page))
-            .cloned()
-    });
-    let next_has_next = page.checked_add(2).is_some_and(|probe_page| {
-        names
-            .iter()
-            .any(|name| page_number(name) == Some(probe_page))
-    });
-    Ok(RenderedPdfPagePreview {
-        name,
-        has_next: next_name.is_some(),
-        next_name,
-        next_has_next,
-    })
+}
+
+fn preview_page_name(names: &[String], page: u32) -> Result<String, String> {
+    find_preview_page(names, page).ok_or_else(|| format!("PDF page {page} is not available"))
 }
 
 /// The pdftoppm settings of a run's page images. A page rendered again with
@@ -152,13 +228,14 @@ pub fn render_pdf_page_preview(
 const PAGE_IMAGE_PROFILE: [&str; 5] = ["-jpeg", "-r", "120", "-jpegopt", "quality=85"];
 
 /// Render a PDF that a run keeps with the page-image settings. Run-owned copies
-/// need no private staging.
+/// need no private staging. Compaction renders in the background, so this
+/// keeps to one pdftoppm process.
 pub fn render_retained_pdf_pages(
     pdf: &Path,
     out_dir: &Path,
     max_pages: u32,
 ) -> Result<RenderedPdfPages, String> {
-    render_pdf_pages_with_profile(pdf, out_dir, max_pages)
+    render_page_images(pdf, out_dir, max_pages, 1)
 }
 
 /// One page of a PDF that a run keeps, rendered as
@@ -237,10 +314,48 @@ pub fn render_retained_pdf_page(
         .ok_or_else(|| format!("PDF page {page} is not available"))
 }
 
-pub(super) fn render_pdf_pages_with_profile(
+/// Documents longer than this render in several pdftoppm processes at once.
+const PARALLEL_RENDER_MIN_PAGES: u32 = 8;
+/// The most pdftoppm processes one document renders with.
+const MAX_RENDER_PROCESSES: usize = 4;
+
+/// The `-f`/`-l` page ranges that render pages `1..=probe_pages`. `None` is a
+/// single process with today's `-l probe_pages` arguments, used for short
+/// documents, one core, or when `pdfinfo` cannot read the page count.
+/// pdftoppm pads file numbers to the document's page count, not the range,
+/// so every split writes the same names as one process would.
+pub(super) fn page_image_ranges(
+    probe_pages: u32,
+    page_count: Option<u32>,
+    processes: usize,
+) -> Option<Vec<(u32, u32)>> {
+    let pages = page_count?.min(probe_pages);
+    let processes = u32::try_from(processes.clamp(1, MAX_RENDER_PROCESSES)).ok()?;
+    if pages <= PARALLEL_RENDER_MIN_PAGES || processes < 2 {
+        return None;
+    }
+    let base = pages / processes;
+    let extra = pages % processes;
+    let mut first = 1;
+    let ranges = (0..processes)
+        .map(|index| {
+            let len = base + u32::from(index < extra);
+            let range = (first, first + len - 1);
+            first += len;
+            range
+        })
+        .collect();
+    Some(ranges)
+}
+
+/// Render pages `1..=max_pages` with the page-image settings, in up to
+/// `processes` pdftoppm runs at once, and list them. One extra page is
+/// rendered and removed to learn whether the document was truncated.
+pub(super) fn render_page_images(
     pdf: &Path,
     out_dir: &Path,
     max_pages: u32,
+    processes: usize,
 ) -> Result<RenderedPdfPages, String> {
     let bin = find_command("pdftoppm").ok_or("pdftoppm not found on PATH")?;
     let pdf_str = pdf
@@ -258,29 +373,74 @@ pub(super) fn render_pdf_pages_with_profile(
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", prefix.display()))?;
     let max_pages = rendered_page_limit(max_pages);
     let probe_pages = max_pages.saturating_add(1);
-    let probe_pages = probe_pages.to_string();
     let extension = ".jpg";
-    let mut args: Vec<String> = PAGE_IMAGE_PROFILE
-        .iter()
-        .map(|arg| arg.to_string())
-        .collect();
-    args.extend(["-l".into(), probe_pages, pdf_str.into(), prefix_str.into()]);
-    let mut command = bin.command(args);
-    command.env("PATH", env::full_path());
-    let output = match run_bounded_output(
-        command,
-        "pdftoppm",
-        std::time::Duration::from_secs(crate::settings::load().pdf_extraction_timeout_secs),
-        1_000_000,
-        Some(out_dir),
-    ) {
-        Ok(output) => output,
-        Err(error) => {
-            let _ = fs::remove_dir_all(out_dir);
-            return Err(error);
-        }
+    let page_count = if processes > 1 {
+        pdf_page_count(pdf)
+    } else {
+        None
     };
-    if !output.status.success() {
+    let ranges = page_image_ranges(probe_pages, page_count, processes);
+    let range_args: Vec<Vec<String>> = match ranges {
+        None => vec![vec!["-l".into(), probe_pages.to_string()]],
+        Some(ranges) => ranges
+            .into_iter()
+            .map(|(first, last)| {
+                vec![
+                    "-f".into(),
+                    first.to_string(),
+                    "-l".into(),
+                    last.to_string(),
+                ]
+            })
+            .collect(),
+    };
+    let timeout =
+        std::time::Duration::from_secs(crate::settings::load().pdf_extraction_timeout_secs);
+    let render = |range: &[String]| {
+        let mut args: Vec<String> = PAGE_IMAGE_PROFILE
+            .iter()
+            .map(|arg| arg.to_string())
+            .collect();
+        args.extend(range.iter().cloned());
+        args.extend([pdf_str.into(), prefix_str.into()]);
+        let mut command = bin.command(args);
+        command.env("PATH", env::full_path());
+        // Every process watches the whole output directory, so the generated
+        // output limit still bounds the document, not each range.
+        run_bounded_output(command, "pdftoppm", timeout, 1_000_000, Some(out_dir))
+    };
+    // Each range runs under the same timeout, cancellation, run-scope child
+    // registration and process-tree cleanup as a single process would.
+    let scope = crate::run_scope::current();
+    let results: Vec<Result<BoundedOutput, String>> = std::thread::scope(|threads| {
+        let (first, rest) = range_args.split_first().expect("at least one range");
+        let handles: Vec<_> = rest
+            .iter()
+            .map(|range| {
+                let scope = scope.clone();
+                let render = &render;
+                threads.spawn(move || crate::run_scope::enter_blocking(scope, || render(range)))
+            })
+            .collect();
+        let mut results = vec![render(first)];
+        results.extend(handles.into_iter().map(|handle| {
+            handle
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        }));
+        results
+    });
+    let mut outputs = Vec::with_capacity(results.len());
+    for result in results {
+        match result {
+            Ok(output) => outputs.push(output),
+            Err(error) => {
+                let _ = fs::remove_dir_all(out_dir);
+                return Err(error);
+            }
+        }
+    }
+    if let Some(output) = outputs.iter().find(|output| !output.status.success()) {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let suffix = if output.stderr_truncated {
             " (truncated)"

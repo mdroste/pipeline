@@ -1,4 +1,7 @@
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
+import IconButton from "../../ui/IconButton";
+import Tooltip from "../../ui/Tooltip";
 import { memo, useMemo, useState } from "react";
 import type { ArtifactEntry, RunManifest } from "../../lib/artifactTypes";
 import ResizeHandle from "../ResizeHandle";
@@ -29,7 +32,7 @@ const ArtifactList = memo(function ArtifactList({
               className={`w-full truncate rounded px-2 py-1 text-left text-ui-label transition-colors ${
                 selected === item.rel_path
                   ? "ui-selected"
-                  : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                  : "text-ink-muted hover:bg-sunken"
               }`}
             >
               {item.label}
@@ -38,14 +41,16 @@ const ArtifactList = memo(function ArtifactList({
         ))}
       </ul>
       {items.length > 10 && (
-        <button
-          type="button"
+        <Button
+          variant="quiet"
+          size="sm"
+          align="start"
+          block
           onClick={() => setExpanded((value) => !value)}
-          className="mt-1 w-full rounded px-2 py-1 text-left text-ui-label text-gray-600 hover:bg-gray-100
-                     hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
+          className="mt-1"
         >
           {expanded ? "Show fewer" : `Show ${items.length - 10} more`}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -72,7 +77,7 @@ const AgentReportList = memo(function AgentReportList({
       {groups.map((group) => (
         <section key={group.key}>
           <h5
-            className="mb-1 truncate px-2 text-ui-meta font-medium text-gray-700 dark:text-gray-300"
+            className="mb-1 truncate px-2 text-ui-meta font-medium text-ink"
             title={group.label}
           >
             {group.label}
@@ -118,23 +123,18 @@ export default function ArtifactTree({
       {navigationOpen ? (
         <nav
           style={{ width: treeWidth, maxWidth: "42vw" }}
-          className="relative shrink-0 border-r border-gray-200 dark:border-gray-800"
+          className="relative shrink-0 border-r border-line"
         >
           <div className="h-full space-y-4 overflow-y-auto p-3">
             <div className="flex items-center justify-between gap-2 px-1">
-              <span className="text-ui-meta font-semibold uppercase tracking-[0.12em] text-gray-600 dark:text-gray-400">
-                Artifacts
-              </span>
-              <button
-                type="button"
+              <h3 className="ui-section-label">Saved outputs</h3>
+              <IconButton
+                size="sm"
+                label="Hide file list"
                 onClick={() => setNavigationOpen(false)}
-                aria-label="Hide files"
-                className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800
-                           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400
-                           dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100"
               >
-                <Icon name="chevron-right" className="h-3.5 w-3.5" />
-              </button>
+                <Icon name="chevron-left" className="h-3.5 w-3.5" />
+              </IconButton>
             </div>
             {GROUPS.map((g) => {
               const items = artifactsByGroup.get(g.id) ?? [];
@@ -143,11 +143,9 @@ export default function ArtifactTree({
               if (items.length === 0 && !compactPages?.count) return null;
               return (
                 <div key={g.id}>
-                  <h4 className="mb-1.5 text-ui-meta font-semibold uppercase tracking-widest text-gray-600 dark:text-gray-400">
-                    {g.label}
-                  </h4>
+                  <h4 className="mb-1.5 ui-section-label">{g.label}</h4>
                   {g.description && (
-                    <p className="mb-1.5 px-0.5 text-ui-meta leading-snug text-gray-500 dark:text-gray-500">
+                    <p className="mb-1.5 px-0.5 text-ui-meta leading-snug text-ink-muted">
                       {g.description}
                     </p>
                   )}
@@ -177,9 +175,7 @@ export default function ArtifactTree({
             })}
             {otherArtifacts.length > 0 && (
               <div>
-                <h4 className="mb-1.5 text-ui-meta font-semibold uppercase tracking-widest text-gray-600 dark:text-gray-400">
-                  Other files
-                </h4>
+                <h4 className="mb-1.5 ui-section-label">Other files</h4>
                 <ArtifactList
                   items={otherArtifacts}
                   selected={selected}
@@ -191,25 +187,25 @@ export default function ArtifactTree({
           <ResizeHandle
             currentWidth={treeWidth}
             defaultWidth={224}
-            label="Resize artifact browser"
+            label="Resize file list"
             min={176}
             max={360}
             onResize={setTreeWidth}
           />
         </nav>
       ) : (
-        <button
-          type="button"
-          onClick={() => setNavigationOpen(true)}
-          aria-label="Show files"
-          title="Show artifacts"
-          className="flex w-10 shrink-0 items-start justify-center border-r border-gray-200 pt-4 text-gray-500
-                     hover:bg-gray-50 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2
-                     focus-visible:ring-inset focus-visible:ring-gray-400 dark:border-gray-800 dark:hover:bg-gray-900
-                     dark:text-gray-400 dark:hover:text-gray-100"
-        >
-          <Icon name="notes" className="h-4 w-4" />
-        </button>
+        <Tooltip label="Show file list" side="right">
+          <button
+            type="button"
+            onClick={() => setNavigationOpen(true)}
+            aria-label="Show file list"
+            className="flex w-10 shrink-0 items-start justify-center border-r border-line pt-4 text-ink-muted
+                       hover:bg-sunken hover:text-ink
+                       focus-visible:-outline-offset-2"
+          >
+            <Icon name="folder" className="h-4 w-4" />
+          </button>
+        </Tooltip>
       )}
     </>
   );

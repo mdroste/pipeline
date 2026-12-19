@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import ReportIssueLink from "../ReportIssueLink";
+import Button from "../../ui/Button";
 
 export interface SaveState {
   dirty?: boolean;
@@ -49,13 +50,9 @@ export function SaveFeedback({
         {retry && (
           <>
             {" "}
-            <button
-              type="button"
-              className="ui-button ui-button--sm"
-              onClick={retry}
-            >
+            <Button size="sm" onClick={retry}>
               Retry
-            </button>
+            </Button>
           </>
         )}
         <ReportIssueLink />

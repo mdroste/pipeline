@@ -1,7 +1,11 @@
-/* Font files are bundled locally; selecting a family does not contact a CDN. */
+/* Font files are bundled locally; selecting a family does not contact a CDN.
+   Code uses the system monospace face under every typeface choice, so code,
+   IDs and console output share one family. Tailwind's font-mono reads it. */
 :root {
   --ui-font-sans: "Inter", system-ui, sans-serif;
   --ui-font-report: var(--ui-font-sans);
+  --ui-font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root[data-typeface="instrument-sans"] {

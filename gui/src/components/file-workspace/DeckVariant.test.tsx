@@ -35,3 +35,26 @@ it("sends the chosen frame's exact saved UTF-8 byte range to Ask", () => {
   ).toBe(selected.quote);
   expect(selected.quote).toContain("β = 1");
 });
+
+it("explains a file name it cannot use and keeps Create variant off", () => {
+  render(
+    <DeckVariant
+      workspaceId="ws"
+      source={{
+        path: "talks/slides.tex",
+        content:
+          "\\documentclass{beamer}\n\\begin{document}\n\\begin{frame}{One}\nA\n\\end{frame}\n\\end{document}\n",
+        hash: "h",
+        checkpointId: null,
+      }}
+      onClose={vi.fn()}
+      onCreated={vi.fn()}
+    />,
+  );
+  const name = screen.getByLabelText("New file name");
+  expect(name).not.toHaveAttribute("aria-invalid");
+  fireEvent.change(name, { target: { value: "short.pdf" } });
+  expect(name).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText(/end with \.tex/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Create variant" })).toBeDisabled();
+});

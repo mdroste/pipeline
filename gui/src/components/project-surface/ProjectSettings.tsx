@@ -17,12 +17,15 @@ import ProjectSnapshots from "./ProjectSnapshots";
 import ProjectChecks from "./ProjectChecks";
 import ProjectAssistantAccess from "./ProjectAssistantAccess";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import Button from "../../ui/Button";
+import Checkbox from "../../ui/Checkbox";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import { useEarlierVersionDates } from "./useEarlierVersionDates";
 import {
   Card,
-  button,
   input,
   muted,
-  notice,
   earlierVersionLabel,
   versionLabel,
   formatDate,
@@ -67,7 +70,7 @@ export default function ProjectSettings({
   setWatch: (value: boolean) => void;
   onImportPaper: (folder: boolean) => void;
   onAttachFolder: () => void;
-  /** The overview embeds one bounded section; the full route retains all. */
+  /** One bounded section, for a view that shows only part of the page. */
   section?: ProjectSettingsSection;
   /** Reloads project data after a write other views show, such as new notes. */
   onChanged?: () => void;
@@ -78,9 +81,8 @@ export default function ProjectSettings({
   );
   const previousSettings = useRef(data.settings.body);
   useEffect(() => {
-    // Options and the full settings route may both be retained. Refresh the
-    // draft while it still matches the last saved value, without replacing
-    // local edits.
+    // Refresh the draft while it still matches the last saved value, without
+    // replacing local edits.
     const previous = previousSettings.current;
     const current = data.settings.body;
     setIgnoreDraft((draft) =>
@@ -141,285 +143,269 @@ export default function ProjectSettings({
     mainVersion && !data.papers.some((p) => p.revision?.id === mainVersion)
       ? [mainVersion]
       : [];
+  const earlierDates = useEarlierVersionDates(workspaceId, earlier);
   const inventory = data.inventory?.body;
   const unreadable = inventory?.files.filter((f) => !f.hash) ?? [];
-  return (
-    <div
-      className={section ? "overview-settings" : "mx-auto max-w-6xl space-y-5"}
-      data-section={section}
-    >
-      {!section && <h2 className="text-lg font-semibold">Project settings</h2>}
-      <div className="workspace-overview-details-body">
-        {show("documents") && (
-          <div className="mb-4 flex flex-wrap gap-2">
-            <button className={button} onClick={() => onImportPaper(false)}>
-              Add document
-            </button>
-            <button className={button} onClick={() => onImportPaper(true)}>
-              Import LaTeX folder
-            </button>
-          </div>
-        )}
-        <div className="grid gap-5 lg:grid-cols-2">
-          {show("repository") && (
-            <ProjectConnections
-              {...api}
-              workspaceId={workspaceId}
-              data={data}
-              workspace={workspace}
-              act={act}
-              saveSettings={saveSettings}
-              reportError={reportError}
-              repository={repository}
-              reopened={reopened}
-              onRepositoryStale={() => setRepositoryReload((n) => n + 1)}
-            />
-          )}
-          {show("assistants") && (
-            <ProjectAssistantAccess
-              workspaceId={workspaceId}
-              reportError={reportError}
-              // Settings saved before Kind was retired may still hold it.
-              retiredGrant={
-                (data.settings.body as { kind?: unknown }).kind === "grant"
-              }
-            />
-          )}
-          {show("documents") && (
-            <Card title="Main paper">
-              {!versions.length && (
-                <p className={muted}>No paper selected. A paper is optional.</p>
-              )}
-              <label className="block text-ui-label">
-                Primary manuscript
-                <select
-                  aria-label="Primary manuscript"
-                  className={`${input} mt-1`}
-                  value={
-                    currentManuscript(data).chosen
-                      ? currentManuscript(data).paper?.paper.id
-                      : ""
-                  }
-                  onChange={(e) =>
-                    void saveSettings({
-                      primaryDocumentId: e.target.value || null,
-                    })
-                  }
-                >
-                  <option value="">Not chosen</option>
-                  {versions.map((p) => (
-                    <option key={p.paper.id} value={p.paper.id}>
-                      {p.paper.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-ui-label">
-                Reference version
-                <select
-                  aria-label="Reference version of the paper"
-                  className={`${input} mt-1`}
-                  value={data.settings.body.manuscriptRevisionId ?? ""}
-                  onChange={(e) =>
-                    void saveSettings({
-                      manuscriptRevisionId: e.target.value || null,
-                    })
-                  }
-                >
-                  <option value="">Not chosen</option>
-                  {versions.map((p) => (
-                    <option key={p.revision!.id} value={p.revision!.id}>
-                      {versionLabel(p)}
-                    </option>
-                  ))}
-                  {earlier.map((id) => (
-                    <option key={id} value={id}>
-                      {earlierVersionLabel(id)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className={muted}>
-                The manuscript uses its latest saved version. The reference
-                stays on the version you select.
-              </p>
-            </Card>
-          )}
-
-          {show("repository") && repository && (
-            <Card
-              title="Repository"
-              action={
-                repository.remote && (
-                  <button
-                    className={button}
-                    disabled={checking}
-                    title="Fetches updates without merging or publishing changes"
-                    onClick={() => void checkRemote()}
-                  >
-                    {checking
-                      ? "Checking…"
-                      : `Check ${remoteLabel(repository.remote)} now`}
-                  </button>
-                )
-              }
-            >
-              <p className="text-sm">
-                {repository.remote
-                  ? remoteSummary(repository.remote)
-                  : "Local Git repository with no remote"}
-                {repository.branch ? ` · branch ${repository.branch}` : ""}
-              </p>
-              <p className={muted}>
-                {repository.upstream
-                  ? repository.fetchedAt
-                    ? `${repository.ahead} to push, ${repository.behind} to pull, as of ${formatDate(repository.fetchedAt)}.`
-                    : `${repository.ahead} to push and ${repository.behind} to pull. Not checked against the remote yet.`
-                  : "This branch does not track a remote branch."}{" "}
-                {repository.changed + repository.untracked > 0 &&
-                  `${repository.changed} uncommitted and ${repository.untracked} untracked files.`}
-              </p>
-              <p className={muted}>
-                Check fetches updates from the remote using your Git
-                credentials.
-              </p>
-            </Card>
-          )}
-
-          {section === "repository" && !repository && (
-            <p className={muted}>
-              No repository status available. Attach a Git project folder to see
-              its local and remote state.
-            </p>
-          )}
-          {(show("folder") || show("exclusions")) && (
-            <Card
-              title={section === "exclusions" ? "Folder exclusions" : "Folder"}
-              action={
-                <button className={button} onClick={onAttachFolder}>
-                  {workspace?.root ? "Change folder" : "Attach folder"}
-                </button>
-              }
-            >
-              <div hidden={section === "exclusions"}>
-                {workspace?.root ? (
-                  <p className="break-all font-mono text-xs">
-                    {displayPath(workspace.root)}
-                  </p>
-                ) : (
-                  <p className={muted}>
-                    This project was saved without a folder. Attach its research
-                    folder to browse files and continue working. Your saved
-                    documents, notes, and conversations stay here.
-                  </p>
-                )}
-                {workspace?.missingRootAt && (
-                  <p className={notice}>
-                    This folder could not be found. It may have been moved or is
-                    on a disk that is not connected.
-                  </p>
-                )}
-              </div>
-              {workspace?.root && (
-                <>
-                  <div hidden={section === "exclusions"}>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        className={button}
-                        onClick={() => void act({ action: "refresh" })}
-                      >
-                        Refresh file list
-                      </button>
-                      <label className={`flex items-center gap-1.5 ${muted}`}>
-                        <input
-                          type="checkbox"
-                          checked={watch}
-                          onChange={(e) => setWatch(e.target.checked)}
-                        />
-                        Check for changes every 30 seconds
-                      </label>
-                    </div>
-                    <p className={muted}>{data.workingCopyStatus}</p>
-                    {inventory && (
-                      <p className={muted}>
-                        {inventory.files.length} files listed, last refreshed{" "}
-                        {formatDate(inventory.capturedAt)}.
-                        {!inventory.complete &&
-                          " Some files could not be read or were skipped."}
-                      </p>
-                    )}
-                    {unreadable.slice(0, 10).map((f) => (
-                      <p key={f.path} className="text-xs text-warning">
-                        {f.path}: {fileStatusLabels[f.status] ?? f.status}
-                      </p>
-                    ))}
-                    {inventory?.warnings.map((w) => (
-                      <p key={w} className="text-xs text-warning">
-                        {w}
-                      </p>
-                    ))}
-                    {!data.fileAcceptance && (
-                      <p className={notice}>
-                        On this platform the assistant can edit a working copy,
-                        but its edits cannot be copied back into this folder.
-                      </p>
-                    )}
-                  </div>
-                  {section !== "exclusions" && (
-                    <AgentFileLocks workspaceId={workspaceId} />
-                  )}
-                  <details
-                    hidden={section === "folder"}
-                    open={section === "exclusions" || undefined}
-                  >
-                    <summary className={`cursor-pointer ${muted}`}>
-                      Folders and files to leave out
-                    </summary>
-                    <textarea
-                      aria-label="Paths to leave out"
-                      className={`${input} mt-2`}
-                      value={ignoreDraft}
-                      onChange={(e) => setIgnoreDraft(e.target.value)}
-                      rows={3}
-                      placeholder="One path per line, relative to the folder"
-                    />
-                    <p className={`my-2 ${muted}`}>
-                      Build, cache, and version-control folders, and Git
-                      worktrees nested in this folder, are always left out.
-                    </p>
-                    <button
-                      className={button}
-                      onClick={() =>
-                        void saveSettings({
-                          ignoredPaths: ignoreDraft
-                            .split("\n")
-                            .map((p) => p.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                    >
-                      Save
-                    </button>
-                  </details>
-                </>
-              )}
-            </Card>
-          )}
-
-          {show("records") && <ProjectChecks workspaceId={workspaceId} />}
-          {show("records") && (
-            <ProjectSnapshots workspaceId={workspaceId} data={data} />
-          )}
-          {show("records") && (
-            <EarlierRecords
-              workspaceId={workspaceId}
-              root={workspace?.root ?? null}
-              reportError={reportError}
-              onChanged={onChanged}
-            />
-          )}
-        </div>
+  const documents = show("documents") && (
+    <Card title="Documents">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => onImportPaper(false)}>Add document</Button>
+        <Button onClick={() => onImportPaper(true)}>Import LaTeX folder</Button>
       </div>
+      {!versions.length && (
+        <p className={muted}>No paper selected. A paper is optional.</p>
+      )}
+      <div className="space-y-1">
+        <span id={`${workspaceId}-primary`} className="block text-ui-label">
+          Primary manuscript
+        </span>
+        <Select
+          labelledBy={`${workspaceId}-primary`}
+          value={
+            currentManuscript(data).chosen
+              ? (currentManuscript(data).paper?.paper.id ?? "")
+              : ""
+          }
+          options={[
+            { value: "", label: "Not chosen" },
+            ...versions.map((p) => ({
+              value: p.paper.id,
+              label: p.paper.title,
+            })),
+          ]}
+          onChange={(id) =>
+            void saveSettings({ primaryDocumentId: id || null })
+          }
+        />
+      </div>
+      <div className="space-y-1">
+        <span id={`${workspaceId}-reference`} className="block text-ui-label">
+          Reference version
+        </span>
+        <Select
+          labelledBy={`${workspaceId}-reference`}
+          value={data.settings.body.manuscriptRevisionId ?? ""}
+          options={[
+            { value: "", label: "Not chosen" },
+            ...versions.map((p) => ({
+              value: p.revision!.id,
+              label: versionLabel(p),
+            })),
+            ...earlier.map((id) => ({
+              value: id,
+              label: earlierVersionLabel(earlierDates[id]),
+            })),
+          ]}
+          onChange={(id) =>
+            void saveSettings({ manuscriptRevisionId: id || null })
+          }
+        />
+      </div>
+      <p className={muted}>
+        The manuscript uses its latest saved version. The reference stays on the
+        version you select.
+      </p>
+    </Card>
+  );
+  const repositoryStatus = show("repository") && repository && (
+    <section className="space-y-2" aria-label="Version control status">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Status</h3>
+        {repository.remote && (
+          <Button disabled={checking} onClick={() => void checkRemote()}>
+            {checking
+              ? "Checking…"
+              : `Check ${remoteLabel(repository.remote)} for updates`}
+          </Button>
+        )}
+      </div>
+      <p className="text-sm">
+        {repository.remote
+          ? remoteSummary(repository.remote)
+          : "Local Git repository with no remote"}
+        {repository.branch ? ` · branch ${repository.branch}` : ""}
+      </p>
+      <p className={muted}>
+        {repository.upstream
+          ? repository.fetchedAt
+            ? `${repository.ahead} to push, ${repository.behind} to pull, as of ${formatDate(repository.fetchedAt)}.`
+            : `${repository.ahead} to push and ${repository.behind} to pull. Not checked against the remote yet.`
+          : "This branch does not track a remote branch."}{" "}
+        {repository.changed + repository.untracked > 0 &&
+          `${repository.changed} uncommitted and ${repository.untracked} untracked files.`}
+      </p>
+      <p className={muted}>
+        Checking fetches updates from the remote using your Git credentials,
+        without merging or publishing anything.
+      </p>
+    </section>
+  );
+  const versionControl = show("repository") && (
+    <Card title="Version control">
+      <ProjectConnections
+        {...api}
+        workspaceId={workspaceId}
+        data={data}
+        workspace={workspace}
+        act={act}
+        saveSettings={saveSettings}
+        reportError={reportError}
+        repository={repository}
+        reopened={reopened}
+        onRepositoryStale={() => setRepositoryReload((n) => n + 1)}
+      />
+      {repositoryStatus}
+      {section === "repository" && !repository && (
+        <p className={muted}>
+          No version control status available. Attach a Git project folder to
+          see its local and remote state.
+        </p>
+      )}
+    </Card>
+  );
+  const folder = (show("folder") || show("exclusions")) && (
+    <Card
+      title={
+        section === "exclusions"
+          ? "Folder exclusions"
+          : section === "folder"
+            ? "Folder"
+            : "Folder & exclusions"
+      }
+      action={
+        <Button onClick={onAttachFolder}>
+          {workspace?.root ? "Change folder" : "Attach folder"}
+        </Button>
+      }
+    >
+      <div hidden={section === "exclusions"}>
+        {workspace?.root ? (
+          <p className="break-all font-mono text-xs">
+            {displayPath(workspace.root)}
+          </p>
+        ) : (
+          <p className={muted}>
+            This project was saved without a folder. Attach its research folder
+            to browse files and continue working. Your saved documents, notes,
+            and conversations stay here.
+          </p>
+        )}
+        {workspace?.missingRootAt && (
+          <Notice tone="warning">
+            This folder could not be found. It may have been moved or is on a
+            disk that is not connected.
+          </Notice>
+        )}
+      </div>
+      {workspace?.root && (
+        <>
+          <div hidden={section === "exclusions"}>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={() => void act({ action: "refresh" })}>
+                Refresh file list
+              </Button>
+              <Checkbox
+                label="Check for changes every 30 seconds"
+                checked={watch}
+                onChange={(checked) => setWatch(checked)}
+              />
+            </div>
+            <p className={muted}>{data.workingCopyStatus}</p>
+            {inventory && (
+              <p className={muted}>
+                {inventory.files.length} files listed, last refreshed{" "}
+                {formatDate(inventory.capturedAt)}.
+                {!inventory.complete &&
+                  " Some files could not be read or were skipped."}
+              </p>
+            )}
+            {unreadable.slice(0, 10).map((f) => (
+              <p key={f.path} className="text-xs text-warning">
+                {f.path}: {fileStatusLabels[f.status] ?? f.status}
+              </p>
+            ))}
+            {inventory?.warnings.map((w) => (
+              <p key={w} className="text-xs text-warning">
+                {w}
+              </p>
+            ))}
+            {!data.fileAcceptance && (
+              <Notice>
+                On this platform the assistant can edit a working copy, but its
+                edits cannot be copied back into this folder.
+              </Notice>
+            )}
+          </div>
+          {section !== "exclusions" && (
+            <AgentFileLocks workspaceId={workspaceId} />
+          )}
+          <details
+            hidden={section === "folder"}
+            open={section === "exclusions" || undefined}
+          >
+            <summary className={`cursor-pointer ${muted}`}>
+              Folders and files to leave out
+            </summary>
+            <textarea
+              aria-label="Paths to leave out"
+              className={`${input} mt-2`}
+              value={ignoreDraft}
+              onChange={(e) => setIgnoreDraft(e.target.value)}
+              rows={3}
+              placeholder="One path per line, relative to the folder"
+            />
+            <p className={`my-2 ${muted}`}>
+              Build, cache, and version-control folders, and Git worktrees
+              nested in this folder, are always left out.
+            </p>
+            <Button
+              onClick={() =>
+                void saveSettings({
+                  ignoredPaths: ignoreDraft
+                    .split("\n")
+                    .map((p) => p.trim())
+                    .filter(Boolean),
+                })
+              }
+            >
+              Save
+            </Button>
+          </details>
+        </>
+      )}
+    </Card>
+  );
+  const records = show("records") && (
+    <Card title="Milestones & checks">
+      <ProjectChecks workspaceId={workspaceId} />
+      <ProjectSnapshots workspaceId={workspaceId} data={data} />
+      <EarlierRecords
+        workspaceId={workspaceId}
+        root={workspace?.root ?? null}
+        reportError={reportError}
+        onChanged={onChanged}
+      />
+    </Card>
+  );
+  // One page, in a fixed order: assistants, documents, the folder, version
+  // control, then milestones and checks. Commands and sharing are the page's
+  // other tabs.
+  return (
+    <div className="project-settings" data-section={section}>
+      {show("assistants") && (
+        <ProjectAssistantAccess
+          workspaceId={workspaceId}
+          reportError={reportError}
+          // Settings saved before Kind was retired may still hold it.
+          retiredGrant={
+            (data.settings.body as { kind?: unknown }).kind === "grant"
+          }
+        />
+      )}
+      {documents}
+      {folder}
+      {versionControl}
+      {records}
     </div>
   );
 }

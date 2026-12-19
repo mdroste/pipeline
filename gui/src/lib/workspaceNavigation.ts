@@ -1,6 +1,14 @@
-/** Presentation routes only. None of these preferences grants assistant access. */
+import type { IconName } from "../ui/icons";
+
+/**
+ * Presentation routes only. None of these preferences grants assistant access.
+ * Each label is the one name of its view: the section tabs, search, the
+ * right-click Go to menu and links to the view all use it. The one exception
+ * is a tab whose header already names its group: Summary under Overview, and
+ * General, Commands and Sharing under Project settings (see tabLabel).
+ */
 export const workspaceDestinations = {
-  overview: { label: "Project overview", section: "overview" },
+  overview: { label: "Overview", section: "overview" },
   checks: { label: "Checks", section: "overview" },
   journal: { label: "Journal", section: "overview" },
   "project-settings": { label: "Project settings", section: "overview" },
@@ -13,8 +21,8 @@ export const workspaceDestinations = {
   reviews: { label: "Reviews & findings", section: "reviews" },
   responses: { label: "Responses", section: "reviews" },
   review: { label: "Send for review", section: "reviews" },
-  edits: { label: "Review edits", section: "changes" },
-  "version-control": { label: "Version control", section: "changes" },
+  edits: { label: "Assistant edits", section: "changes" },
+  "version-control": { label: "Your changes", section: "changes" },
   memory: { label: "Notes", section: "notes" },
   tasks: { label: "Action items", section: "notes" },
   conversations: { label: "Conversations", section: "conversations" },
@@ -26,34 +34,40 @@ export const openDestinations = Object.keys(
   workspaceDestinations,
 ) as WorkspaceDestination[];
 
+/**
+ * The project's sections, in the one order every navigation uses: the
+ * expanded sidebar, the collapsed icon rail, search, menus and help all read
+ * their names, order and icons from here. Conversations come last; the
+ * sidebar lists them in their own group below the other sections.
+ */
 export const workspaceSections = [
   {
     id: "overview",
     label: "Overview",
     description: "Project activity and what to do next",
     destination: "overview",
-    icon: "project",
+    icon: "columns",
   },
   {
     id: "paper",
     label: "Documents",
     description: "Papers, slides, and their saved versions",
     destination: "documents",
-    icon: "message",
+    icon: "book",
   },
   {
     id: "files",
     label: "Files",
     description: "Everything in the project folder",
     destination: "files",
-    icon: "attachment",
+    icon: "folder",
   },
   {
     id: "reviews",
     label: "Reviews",
     description: "Reviews, their findings, and replies to referees",
     destination: "reviews",
-    icon: "research",
+    icon: "review",
   },
   {
     id: "changes",
@@ -67,7 +81,7 @@ export const workspaceSections = [
     label: "Notes",
     description: "Notes the assistant can use, and action items",
     destination: "memory",
-    icon: "outline",
+    icon: "notes",
   },
   {
     id: "conversations",
@@ -76,7 +90,13 @@ export const workspaceSections = [
     destination: "conversations",
     icon: "assistant",
   },
-] as const;
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  description: string;
+  destination: WorkspaceDestination;
+  icon: IconName;
+}[];
 /**
  * A saved or linked value that names a view the project still offers. Views
  * retired in the projects overhaul (Theory, Experiments, Claims and the rest)
@@ -97,6 +117,8 @@ export const destinationsInSection = (destination: WorkspaceDestination) =>
 /** One line on what a view is for, shown at the top of its page. Views that
  * fill the pane with their own work, such as Files, have none. */
 export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
+  "project-settings":
+    "The project's assistants, documents, folder, and version control.",
   execution: "The local commands Pipeline may run for this project.",
   reviews: "Reviews of this project's documents and their findings.",
   responses: "Replies to referees and editors, comment by comment.",
@@ -110,11 +132,32 @@ export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
     "What happened in this project, day by day, read from Git and Pipeline's records.",
 };
 
-/** A tab's name where it is shorter than the view's own. */
+/**
+ * Project settings is one page whose parts are tabs: General (the project's
+ * assistants, documents, folder, version control, and milestones), Commands
+ * and Sharing. Search and menus keep each view's full name.
+ */
+const settingsTabs: Partial<Record<WorkspaceDestination, string>> = {
+  "project-settings": "General",
+  execution: "Commands",
+  exchange: "Sharing",
+};
+
+/** A tab's name. The overview's own tab sits under the Overview section's
+ * name, so it is called Summary there instead of repeating it. */
 export const tabLabel = (destination: WorkspaceDestination) =>
   destination === "overview"
-    ? "Overview"
-    : workspaceDestinations[destination].label;
+    ? "Summary"
+    : (settingsTabs[destination] ?? workspaceDestinations[destination].label);
+
+/** The name the project header shows for a view: its section as the sidebar
+ * names it, or Project settings for the settings tabs. */
+export const sectionLabel = (destination: WorkspaceDestination) =>
+  settingsTabs[destination]
+    ? "Project settings"
+    : (workspaceSections.find(
+        (section) => section.id === workspaceDestinations[destination].section,
+      )?.label ?? workspaceDestinations[destination].label);
 
 /**
  * The tabs under a project section, always in the same order. The overview

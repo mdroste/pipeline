@@ -155,7 +155,7 @@ pub(crate) fn list_notes_with_selection(
 ) -> WorkbenchResult<Vec<ResearchNote>> {
     validate_id("workspace id", workspace_id)?;
     list_notes_with_selection_on(
-        &open_connection(store)?,
+        &*open_connection(store)?,
         workspace_id,
         include_rejected,
         selected,

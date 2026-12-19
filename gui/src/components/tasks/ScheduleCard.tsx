@@ -7,7 +7,7 @@ import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { type Schedule, type Trigger } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
 import { Timing } from "./Timing";
-import { eventDescription, scheduledTime } from "./schedulePresentation";
+import { describeTrigger, scheduledTime } from "./schedulePresentation";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
  * show these items, in this order. */
@@ -185,11 +185,12 @@ export default function ScheduleCard({
         >
           <div>
             <h3>{schedule.name}</h3>
-            {watching && (
-              <p className="task-muted">
-                {eventDescription(watching.on, schedule.scope.projectName)}
-              </p>
-            )}
+            <p className="task-muted">
+              {describeTrigger(schedule.trigger, schedule.scope.projectName)}
+              {!watching && schedule.scope.projectName
+                ? ` · ${schedule.scope.projectName}`
+                : ""}
+            </p>
             {(!watching ||
               held ||
               !schedule.enabled ||
@@ -207,16 +208,26 @@ export default function ScheduleCard({
           </div>
           <div className="task-actions">
             {openPrevious && (
-              <button onClick={openPrevious}>Open previous run</button>
+              <button
+                className="ui-button ui-button--sm"
+                onClick={openPrevious}
+              >
+                Open previous run
+              </button>
             )}
             <button
+              className="ui-button ui-button--sm"
               disabled={busy}
               onClick={() => void update(!schedule.enabled)}
             >
               {schedule.enabled ? "Pause" : "Resume"}
             </button>
             {!editing && (
-              <button disabled={busy} onClick={editTiming}>
+              <button
+                className="ui-button ui-button--sm"
+                disabled={busy}
+                onClick={editTiming}
+              >
                 Edit timing
               </button>
             )}

@@ -95,12 +95,48 @@ pub(super) struct Plan {
     /// Sender IDs to this project's IDs.
     pub(super) map: HashMap<String, String>,
     /// The local value of each conflict by kind and local ID, unnormalized, as
-    /// it was when compared. The import records it without reading it again
-    /// while it holds the write lock.
+    /// it was when compared. The import records it as it is once
+    /// `conflict_observed` shows the local copy unchanged.
     pub(super) conflict_locals: HashMap<(String, String), Value>,
     /// The local revision each update was planned against, by kind and local
     /// ID. The import writes over it only while it is still that revision.
     pub(super) update_revisions: HashMap<(String, String), i64>,
+    /// Each conflict's local value as compared, by kind and local ID: its
+    /// fingerprint as sent and its revision. The import stores the question
+    /// only while the local copy is still this one.
+    pub(super) conflict_observed: HashMap<(String, String), Observed>,
+}
+
+/// A local value as planning compared it: fingerprint as sent, and revision.
+pub(super) type Observed = (String, Option<i64>);
+
+/// Whether each conflict's local copy is still the one planning compared. The
+/// import calls this while it holds the write lock, so a copy that matches
+/// cannot change again before its question is stored.
+pub(super) fn conflicts_unchanged(
+    store: &Store,
+    ws: &str,
+    observed: &HashMap<(String, String), Observed>,
+) -> WorkbenchResult<bool> {
+    if observed.is_empty() {
+        return Ok(true);
+    }
+    let mut locals = Locals {
+        store,
+        conn: store.connection()?,
+        indexes: HashMap::new(),
+    };
+    for ((kind, id), (print, revision)) in observed {
+        let mut local = locals.value(ws, kind, id, false)?;
+        if local["revision"].as_i64() != *revision {
+            return Ok(false);
+        }
+        as_sent(kind, &mut local);
+        if fingerprint(&local) != *print {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The fingerprint of what this project last shared with `namespace` for one
@@ -320,9 +356,10 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
                         } else if in_target(&l2) {
                             ("existing".into(), Some(c2), Some(ns2))
                         } else {
+                            let title = o.title.trim();
                             return Err(WorkbenchError::invalid(format!(
-                                "Derived ID for {} collides across Workspaces; import into a fresh Workspace",
-                                o.id
+                                "This package's copy of {} matches records in more than one project here. Import it into a new project instead.",
+                                if title.is_empty() { "one item" } else { title }
                             )));
                         }
                     }
@@ -347,6 +384,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
     let mut decisions = Vec::with_capacity(values.len());
     let mut conflict_locals = HashMap::new();
     let mut update_revisions = HashMap::new();
+    let mut conflict_observed = HashMap::new();
     let mut observations = Vec::new();
     for ((o, mut value), (outcome, new_id, _)) in x.manifest.objects.iter().zip(values).zip(states)
     {
@@ -385,6 +423,8 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
                     }
                     ("conflict", _) => {
                         let local = locals.value(ws, &o.kind, &id, true)?;
+                        conflict_observed
+                            .insert((o.kind.clone(), id.clone()), (local_print, revision));
                         conflict_locals.insert((o.kind.clone(), id), local);
                     }
                     _ => {}
@@ -407,6 +447,7 @@ pub(super) fn plan(store: &Store, x: &Extracted, target_ws: Option<&str>) -> Wor
         map,
         conflict_locals,
         update_revisions,
+        conflict_observed,
     })
 }
 fn child_ids(kind: &str, value: &Value) -> Vec<String> {
@@ -482,6 +523,7 @@ pub fn preview_import(
             Some(workspace_id.clone())
         }
         ExchangeTarget::NewWorkspace { name, root } => {
+            super::import_apply::refuse_used_folder(store, root.as_deref())?;
             store.prepare_workspace(crate::workbench::store::CreateWorkspaceRequest {
                 name: name.clone(),
                 root: root.clone(),

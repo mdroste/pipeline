@@ -184,6 +184,8 @@ impl Coordinator {
             self.save(&mut run, "deadline", &reason).await?;
             return Ok(());
         }
+        // Saved with whatever this tick records next.
+        let deadline_moved = run.start_planned_deadline(now());
         if run.deadline_at <= now() {
             run.state = "attention".into();
             run.reason = Some("Task deadline reached".into());
@@ -196,7 +198,7 @@ impl Coordinator {
         let previous_due = run.due_at;
         let previous_groups = run.progress.group_deadlines.clone();
         let previous_decisions = run.progress.decisions.len();
-        let mut changed = false;
+        let mut changed = deadline_moved;
         for receipt in run.progress.receipts.values_mut() {
             if ["timer", "input"].contains(&receipt.state.as_str())
                 && receipt.wake_at.is_some_and(|t| t <= now())

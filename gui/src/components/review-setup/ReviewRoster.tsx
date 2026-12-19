@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { rosterModelSummary, rosterSourceLabel } from "../../lib/modelChoice";
+import {
+  rosterModelSummary,
+  rosterSourceLabel,
+  rosterStepLabel,
+} from "../../lib/modelChoice";
+import { preparationNote } from "../../lib/stageLabels";
 import type { ModelCatalog, RosterEntry } from "../../lib/reviewModelTypes";
 import type { Settings } from "../../lib/settingsTypes";
 
@@ -53,10 +58,10 @@ export default function ReviewRoster({
               key={`${entry.stage}-${entry.step_ids.join(",")}-${entry.provider}`}
             >
               <div>
-                <strong title={entry.step_labels.join(", ") || entry.label}>
+                <strong title={rosterStepLabel(entry)}>
                   {entry.step_labels.length > 2
                     ? `${entry.step_labels.length} ${entry.label.toLowerCase()}`
-                    : entry.step_labels.join(", ") || entry.label}
+                    : rosterStepLabel(entry)}
                 </strong>
                 <span>{rosterSourceLabel(entry)}</span>
               </div>
@@ -64,8 +69,11 @@ export default function ReviewRoster({
                 {rosterModelSummary(settings, entry, catalogs)}
               </p>
               {entry.note && (
-                <p className="review-roster-note" title={entry.note}>
-                  {entry.note}
+                <p
+                  className="review-roster-note"
+                  title={preparationNote(entry.note)}
+                >
+                  {preparationNote(entry.note)}
                 </p>
               )}
             </li>

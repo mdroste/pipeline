@@ -264,6 +264,7 @@ pub fn run() {
             commands::run_queue::enqueue_batch,
             commands::run_queue::enqueue_rerun,
             commands::run_queue::list_run_queue,
+            commands::run_queue::set_paddle_paused,
             commands::run_queue::get_queued_run_result,
             commands::run_queue::dismiss_queued_runs,
             // Annotations
@@ -275,6 +276,7 @@ pub fn run() {
             projects::create_project,
             projects::update_project,
             projects::set_project_run,
+            projects::revisions::track_project_reviews,
             projects::delete_project,
             projects::list_trashed_projects,
             projects::restore_trashed_project,
@@ -423,7 +425,9 @@ pub fn run() {
             workbench::commands::workbench_execution_output,
             workbench::commands::workbench_job_log,
             workbench::commands::workbench_reconcile_job,
+            workbench::commands::workbench_dismiss_job,
             workbench::commands::workbench_list_executions,
+            workbench::commands::workbench_execution_summary,
             workbench::commands::workbench_cancel_execution,
             workbench::commands::workbench_list_recipes,
             workbench::commands::workbench_clone_recipe,
@@ -437,6 +441,7 @@ pub fn run() {
             workbench::commands::workbench_record_research_evaluation,
             workbench::commands::workbench_list_research_evaluations,
             workbench::commands::workbench_project_review_links,
+            workbench::commands::workbench_review_project,
             workbench::commands::workbench_prepare_review_handoff,
             workbench::commands::workbench_link_review_handoff,
             workbench::commands::workbench_missing_backup_files,
@@ -507,6 +512,7 @@ pub fn run() {
             // Profile management
             commands::profiles::list_profiles,
             commands::profiles::get_active_profile,
+            commands::profiles::get_profile_config,
             commands::profiles::create_profile,
             commands::profiles::duplicate_profile,
             commands::profiles::rename_profile,
@@ -553,6 +559,7 @@ pub fn run() {
             pipeline::codex_server::connection::workflow_codex_status,
             pipeline::codex_server::connection::workflow_codex_acknowledge_attempt,
             pipeline::codex_server::connection::workflow_codex_reconcile_attempt,
+            pipeline::codex_server::connection::workflow_codex_reveal_attempt,
             agent_runtime::codex::chatgpt::chatgpt_account_status,
             agent_runtime::codex::chatgpt::chatgpt_login_start,
             agent_runtime::codex::chatgpt::chatgpt_login_cancel,
@@ -561,6 +568,8 @@ pub fn run() {
             agent_runtime::codex::chatgpt::chatgpt_model_catalog,
             agent_runtime::codex::chatgpt::chatgpt_rate_limits,
             app_menu::set_sidebar_menu_collapsed,
+            #[cfg(target_os = "macos")]
+            main_window::traffic_light_center,
             mark_smoke_ready,
         ])
         .build(app_context())

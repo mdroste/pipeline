@@ -9,7 +9,7 @@ import type {
 } from "../../../lib/fileWorkspaceClient";
 import { copyText } from "../../../lib/clipboard";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
-import { SegmentedControl } from "../../../ui";
+import { Button, SegmentedControl, Spinner, Tooltip } from "../../../ui";
 import TableViewer from "./TableViewer";
 
 type View = "variables" | "rows";
@@ -68,7 +68,7 @@ function DataFile({ adapter, path, version, fallback }: Props) {
     let live = true;
     setError("");
     if (!adapter.dictionary) {
-      setError("This data file cannot be read here.");
+      setError("This data file can't be read here.");
       return;
     }
     adapter.dictionary(path).then(
@@ -76,7 +76,7 @@ function DataFile({ adapter, path, version, fallback }: Props) {
       (e) => {
         if (!live) return;
         setDictionary(null);
-        setError(workbenchErrorMessage(e));
+        setError(`Couldn't read this data file. ${workbenchErrorMessage(e)}`);
       },
     );
     return () => {
@@ -92,7 +92,7 @@ function DataFile({ adapter, path, version, fallback }: Props) {
         {fallback}
       </>
     );
-  if (!dictionary) return <p className="file-status">Reading variables…</p>;
+  if (!dictionary) return <Spinner label="Reading variables…" />;
   const rows = dictionary.rowsReadable && Boolean(adapter.table);
   const facts = [
     dictionary.label,
@@ -194,9 +194,9 @@ function Variables({
           onChange={(event) => setQuery(event.target.value)}
         />
         {query && (
-          <button type="button" onClick={() => setQuery("")}>
+          <Button size="sm" variant="quiet" onClick={() => setQuery("")}>
             Clear
-          </button>
+          </Button>
         )}
         <span role="status">
           {term &&
@@ -240,15 +240,18 @@ function Variables({
               <tr key={variable.name}>
                 <th scope="row">{index + 1}</th>
                 <td>
-                  <button
-                    className="file-data-copy"
-                    type="button"
-                    title={`Copy ${variable.name}`}
-                    aria-label={`Copy name ${variable.name}`}
-                    onClick={() => void copyText(variable.name, variable.name)}
-                  >
-                    {variable.name}
-                  </button>
+                  <Tooltip label="Copy name">
+                    <button
+                      className="file-data-copy"
+                      type="button"
+                      aria-label={`Copy name ${variable.name}`}
+                      onClick={() =>
+                        void copyText(variable.name, variable.name)
+                      }
+                    >
+                      {variable.name}
+                    </button>
+                  </Tooltip>
                 </td>
                 {stata && (
                   <td

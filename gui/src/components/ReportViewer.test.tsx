@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ReportViewer from "./ReportViewer";
+import { selectValue } from "../test/selectHelpers";
 import { plainHeadingText } from "../lib/reportNavigation";
 import { stripInternalReportMarkers } from "../lib/reportPresentation";
 import { stripPresentationalHtml } from "../lib/mathMarkdown";
@@ -387,24 +388,26 @@ describe("ReportViewer", () => {
       <ReportViewer markdown={"# One\n\n## Two\n\n## Three\n\n## Four"} />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Hide table of contents" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Hide contents" }));
     expect(screen.queryByText("Contents")).not.toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Show table of contents" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Show contents" }));
     expect(screen.getByText("Contents")).toBeVisible();
   });
 
-  it("renders numbered issue headers as comment cards", () => {
+  it("gives a numbered finding without an index the reader's neutral header", () => {
     const { container } = render(
       <ReportViewer markdown={"**#1. Identification strategy is unclear**"} />,
     );
-    expect(container.querySelector(".comment-num")?.textContent).toBe("1");
-    expect(container.querySelector(".comment-title")?.textContent).toBe(
-      "Identification strategy is unclear",
+    expect(container.querySelector(".comment-header")).toBeNull();
+    expect(container.querySelector(".reader-position")?.textContent).toBe(
+      "Finding 1",
     );
+    expect(
+      screen.getByRole("heading", {
+        level: 3,
+        name: "Identification strategy is unclear",
+      }),
+    ).toHaveClass("reader-title");
   });
 
   it("wraps wide Markdown tables in a horizontal scroll container", () => {
@@ -556,7 +559,10 @@ describe("ReportViewer", () => {
     expect(container.querySelector(".katex-mathml")).not.toBeNull();
 
     await user.keyboard("{Control>}f{/Control}");
-    await user.type(screen.getByLabelText("Find in report"), "gamma");
+    await user.type(
+      screen.getByRole("textbox", { name: "Find in report" }),
+      "gamma",
+    );
 
     expect(container.querySelectorAll("mark.search-hit")).toHaveLength(2);
     expect(container.querySelector(".katex-mathml mark")).toBeNull();
@@ -579,7 +585,10 @@ describe("ReportViewer", () => {
     // Marks replace rendered text nodes, so the next edit must not diff
     // against them, even after the find bar has closed and cleared them.
     await user.keyboard("{Control>}f{/Control}");
-    await user.type(screen.getByLabelText("Find in report"), "beta");
+    await user.type(
+      screen.getByRole("textbox", { name: "Find in report" }),
+      "beta",
+    );
     expect(container.querySelectorAll("mark.search-hit")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Close find" }));
     expect(container.querySelector("mark.search-hit")).toBeNull();
@@ -602,7 +611,10 @@ describe("ReportViewer", () => {
     );
 
     await user.keyboard("{Control>}f{/Control}");
-    await user.type(screen.getByLabelText("Find in report"), "word");
+    await user.type(
+      screen.getByRole("textbox", { name: "Find in report" }),
+      "word",
+    );
 
     expect(container.querySelectorAll("mark.search-hit")).toHaveLength(1000);
     expect(screen.getByText("1/1000+")).toBeInTheDocument();
@@ -663,15 +675,18 @@ it("reads and searches beyond the old display limit without exporting", async ()
     "## Last finding\n\nA unique late finding.";
   render(<ReportViewer markdown={markdown} />);
   expect(screen.queryByText("A unique late finding.")).not.toBeInTheDocument();
+  // The reader's one find bar names the other parts that contain the text.
+  await user.click(screen.getByRole("button", { name: "Find in report" }));
   await user.type(
-    screen.getByRole("searchbox", { name: "Find across report" }),
+    screen.getByRole("textbox", { name: "Find in report" }),
     "unique late",
   );
-  const result = screen.getByRole("button", { name: /Part \d+: Last finding/ });
-  await user.click(result);
+  await user.click(screen.getByRole("button", { name: /^Part \d+$/ }));
   expect(screen.getByText("unique late", { selector: "mark" })).toBeVisible();
-  expect(screen.getByLabelText("Find in report")).toHaveValue("unique late");
-  expect(screen.getByRole("combobox", { name: "Report part" })).not.toHaveValue(
-    "0",
+  expect(screen.getByRole("textbox", { name: "Find in report" })).toHaveValue(
+    "unique late",
   );
+  expect(
+    selectValue(screen.getByRole("combobox", { name: "Report part" })),
+  ).not.toBe("0");
 });

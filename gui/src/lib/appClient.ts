@@ -67,6 +67,7 @@ export interface EnqueueRunRequest {
 /** Typed boundary for application-shell commands owned by the pipeline runtime. */
 export const appClient = {
   markSmokeReady: () => invoke<boolean>("mark_smoke_ready"),
+  trafficLightCenter: () => invoke<number | null>("traffic_light_center"),
   setSidebarMenuCollapsed: (collapsed: boolean) =>
     invoke<void>("set_sidebar_menu_collapsed", { collapsed }),
   closeHides: () => invoke<boolean>("app_close_hides"),
@@ -118,6 +119,8 @@ export const appClient = {
     invoke<RerunRequirements>("rerun_requirements", { runId, onlyFailed }),
   queuedRunResult: (key: string) =>
     invoke<PipelineResult | null>("get_queued_run_result", { key }),
+  setPaddlePaused: (runKey: string, paused: boolean) =>
+    invoke<void>("set_paddle_paused", { runKey, paused }),
   cancelRun: (runKey: string) => invoke<void>("cancel_pipeline", { runKey }),
   dismissRuns: (key?: string) =>
     invoke<void>("dismiss_queued_runs", { key: key ?? null }),

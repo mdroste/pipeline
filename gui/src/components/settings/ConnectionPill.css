@@ -1,0 +1,28 @@
+/* Status pills: neutral text and outline; only the dot carries the tone. */
+.status-pill.ui-status {
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-weight: 500;
+}
+.status-pill .ui-status-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+}
+.status-pill.ui-status--ok .ui-status-dot {
+  background: var(--ui-success);
+}
+.status-pill.ui-status--attention .ui-status-dot {
+  background: var(--ui-warning);
+}
+.status-pill.ui-status--error .ui-status-dot {
+  background: var(--ui-danger);
+}
+.status-pill.ui-status--running .ui-status-dot {
+  background: var(--ui-running);
+}
+.status-pill.ui-status--idle .ui-status-dot {
+  background: var(--ui-muted);
+}

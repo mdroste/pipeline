@@ -33,9 +33,9 @@ try {
   await app.$('summary*=Sources & tools').click();
   const acquisition=await app.$('//label[contains(. ,"Search public literature records")]/input');
   if(await acquisition.isSelected())await acquisition.click();
-  await app.$('button=Start research discovery').scrollIntoView();
+  await app.$('button=Start discovery').scrollIntoView();
   await app.saveScreenshot("/private/tmp/pipeline-discovery-start.png");
-  await app.$('button=Start research discovery').click();
+  await app.$('button=Start discovery').click();
   await app.waitUntil(async()=>(await invoke("discovery_list",{offset:0})).length>0,{timeout:15000});
   const id=(await invoke("discovery_list",{offset:0}))[0].id;
   const selection=await reached(id,r=>r.state==="awaitingSelection");

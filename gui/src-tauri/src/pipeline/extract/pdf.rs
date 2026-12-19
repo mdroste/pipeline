@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod attachment;
 mod cache;
 mod full_structure;
 mod llm;

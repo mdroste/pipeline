@@ -1,4 +1,4 @@
-use super::call::{execute_text, OwnedRequest};
+use super::call::{execute_owned, OwnedRequest};
 use crate::models::ExtractionResult;
 
 mod document_type;
@@ -387,7 +387,9 @@ async fn build_indexed_orientation_map(
             request.cwd = Some(root.clone());
             request.read_dirs = vec![root];
         }
-        let raw = match execute_text(request).await {
+        let call = execute_owned(request).await;
+        super::provenance::hold_stage_call("orientation", &provider, &resolution, &effort, &call);
+        let raw = match call.output {
             Ok(raw) => raw,
             Err(error) => {
                 // Cancellation aborts immediately, but a transient provider or

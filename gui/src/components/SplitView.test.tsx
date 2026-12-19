@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import SplitView from "./SplitView";
+import { chooseOption, selectValue } from "../test/selectHelpers";
 let width = 1000,
   height = 600;
 const observers = new Set<ResizeObserverCallback>();
@@ -43,7 +45,9 @@ function view() {
     />
   );
 }
-it("persists a keyboard resize and arrangement, then restores them", () => {
+const arrangement = () =>
+  screen.getByRole("combobox", { name: "Pane arrangement" });
+it("persists a keyboard resize and arrangement, then restores them", async () => {
   const { unmount } = render(view());
   fireEvent.keyDown(screen.getByRole("separator"), {
     key: "ArrowRight",
@@ -51,16 +55,14 @@ it("persists a keyboard resize and arrangement, then restores them", () => {
   });
   const saved = JSON.parse(localStorage.getItem("test.split")!);
   expect(saved.ratio).toBeGreaterThan(0.5);
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "vertical" },
-  });
+  await chooseOption(userEvent.setup(), arrangement(), "Stacked");
   expect(screen.getByRole("separator")).toHaveAttribute(
     "aria-orientation",
     "horizontal",
   );
   unmount();
   render(view());
-  expect(screen.getByRole("combobox")).toHaveValue("vertical");
+  expect(selectValue(arrangement())).toBe("vertical");
   expect(
     Number(screen.getByRole("separator").getAttribute("aria-valuenow")),
   ).toBeGreaterThan((height - 12) / 2);
@@ -79,7 +81,7 @@ it("keeps both panes mounted and preserves the focused pane and draft when space
   expect(screen.getByRole("button", { name: "Preview content" })).toBeVisible();
   expect(input).toHaveValue("Unsaved");
   expect(input).not.toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "First pane" }));
+  fireEvent.click(screen.getByRole("button", { name: "Source" }));
   expect(input).toBeVisible();
   width = 1000;
   height = 600;
@@ -93,6 +95,6 @@ it("keeps both panes mounted and preserves the focused pane and draft when space
 it("recovers from malformed saved preferences", () => {
   localStorage.setItem("test.split", "{broken");
   render(view());
-  expect(screen.getByRole("combobox")).toHaveValue("auto");
+  expect(selectValue(arrangement())).toBe("auto");
   expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "494");
 });

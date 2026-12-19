@@ -126,9 +126,33 @@ fn request_effort_reports_what_each_transport_sends() {
         effort: Some("high"),
         ..Default::default()
     };
+    // The fact follows the encoder: every level it sends is shown as sent.
+    // A level the model does not list is dropped before this is computed.
     assert_eq!(
         request_effort("claude", "api", "claude-haiku-4-5", &settings, &claude_high),
-        "Not sent (unsupported by model)"
+        "high"
+    );
+    let claude_xhigh = LlmOverrides {
+        effort: Some("xhigh"),
+        ..Default::default()
+    };
+    assert_eq!(
+        request_effort("claude", "api", "claude-opus-5-5", &settings, &claude_xhigh),
+        "xhigh"
+    );
+    let claude_minimal = LlmOverrides {
+        effort: Some("minimal"),
+        ..Default::default()
+    };
+    assert_eq!(
+        request_effort(
+            "claude",
+            "api",
+            "claude-opus-5-5",
+            &settings,
+            &claude_minimal
+        ),
+        "Not sent (unsupported value)"
     );
     let codex_medium = LlmOverrides {
         effort: Some("medium"),
@@ -625,4 +649,308 @@ fn authentication_failures_never_retry_or_use_any_fallback() {
     );
     assert!(failure.stops_retries());
     assert!(!failure.permits_fallback());
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter()
+        .position(|arg| arg == name)
+        .and_then(|index| args.get(index + 1))
+        .map(String::as_str)
+}
+
+fn plan_args(
+    allowed: &[&str],
+    session_mode: Option<ClaudeSessionMode<'_>>,
+    workspace: &CliWorkspacePlan,
+    write_dir: Option<&str>,
+) -> Vec<String> {
+    review_args(&ReviewArgs {
+        prompt: "Review the paper.",
+        allowed_tools: allowed,
+        session_mode,
+        workspace,
+        write_dir,
+        system_prompt_file: None,
+        output_schema: None,
+        model: "",
+        effort: "",
+    })
+    .unwrap()
+}
+
+/// A bare file-tool allow rule approves that tool on every path, so a
+/// prompt-injected paper could read ~/.ssh. Reads inside the working folders
+/// need no rule; every plan must leave bare names out of the allow list, list
+/// only the tools the step needs, and deny reads of credential folders.
+#[test]
+fn review_argv_never_pre_approves_a_bare_file_tool() {
+    let read_only = plan_cli_workspace(
+        Some("/Users/x/Paper"),
+        &["/runs/r1/view", "/Users/x/Paper"],
+        None,
+        None,
+    )
+    .unwrap();
+    let write = plan_cli_workspace(
+        Some("/Users/x/Paper"),
+        &["/runs/r1/view"],
+        None,
+        Some("/runs/r1/by-step/s1/u1"),
+    )
+    .unwrap();
+    let fork = plan_cli_workspace(
+        Some("/tmp/shared"),
+        &["/runs/r1/view", "/runs/r1/by-step/s1/u1"],
+        None,
+        None,
+    )
+    .unwrap();
+    let warm_up = plan_cli_workspace(Some("/tmp/shared"), &[], None, None).unwrap();
+    let resume = Some(ClaudeSessionMode::ResumeFork {
+        id: "base",
+        workspace: "/tmp/shared",
+    });
+    let cases = [
+        (
+            plan_args(&["Read", "WebSearch"], None, &read_only, None),
+            "Read,WebSearch",
+        ),
+        (
+            plan_args(
+                &["Read", "Write"],
+                None,
+                &write,
+                Some("/runs/r1/by-step/s1/u1"),
+            ),
+            "Read,Edit,Write",
+        ),
+        (plan_args(&["Read"], resume, &fork, None), "Read"),
+        (
+            plan_args(
+                &["Read", "Write", "WebSearch"],
+                resume,
+                &fork,
+                Some("/runs/r1/by-step/s1/u1"),
+            ),
+            "Read,WebSearch,Edit,Write",
+        ),
+        (
+            plan_args(&[], Some(ClaudeSessionMode::Start("base")), &warm_up, None),
+            "Read",
+        ),
+    ];
+    for (args, tools) in cases {
+        assert_eq!(flag(&args, "--tools"), Some(tools), "{args:?}");
+        let allowed = flag(&args, "--allowedTools").unwrap_or("");
+        for rule in allowed.split(',').filter(|rule| !rule.is_empty()) {
+            assert!(
+                !matches!(rule, "Read" | "Edit" | "Write" | "NotebookEdit"),
+                "bare allow rule {rule} in {args:?}"
+            );
+            assert!(
+                rule == "WebSearch" || rule == "Edit(//runs/r1/by-step/s1/u1/**)",
+                "unexpected allow rule {rule}"
+            );
+        }
+        let denies: Vec<&str> = flag(&args, "--disallowedTools")
+            .unwrap()
+            .split(',')
+            .collect();
+        for secret in [
+            "Read(~/.ssh/**)",
+            "Read(~/.codex/**)",
+            "Read(~/.claude/**)",
+            "Read(~/.pipeline/keyfile*)",
+            "Read(~/.pipeline/settings.json*)",
+            "Read(~/.pipeline/providers/**)",
+            "PowerShell",
+            "Bash",
+        ] {
+            assert!(denies.contains(&secret), "missing deny {secret}");
+        }
+        // Run folders and handoffs under the data folder stay readable.
+        assert!(!denies.contains(&"Read(~/.pipeline)"));
+        assert!(!denies.contains(&"Read(~/.pipeline/**)"));
+        assert!(!args.iter().any(|arg| arg == "--permission-prompts"));
+    }
+}
+
+#[test]
+fn profile_file_tools_never_become_bare_allow_rules() {
+    let workspace = plan_cli_workspace(Some("/Users/x/Paper"), &[], None, None).unwrap();
+    let args = plan_args(
+        &[
+            "Read",
+            "Write",
+            "Edit",
+            "NotebookEdit",
+            "Glob",
+            "ReadDocumentAsset",
+            "WebSearch",
+        ],
+        None,
+        &workspace,
+        None,
+    );
+    assert_eq!(flag(&args, "--allowedTools"), Some("WebSearch"));
+    assert_eq!(flag(&args, "--tools"), Some("Read,WebSearch"));
+    // A read-only step with no search approves nothing at all.
+    let quiet = plan_args(&["Read"], None, &workspace, None);
+    assert_eq!(flag(&quiet, "--allowedTools"), None);
+    assert_eq!(flag(&quiet, "--tools"), Some("Read"));
+}
+
+#[test]
+fn credential_folders_cannot_be_review_roots() {
+    let home = Some("/Users/x");
+    let plan = |root: &str| plan_cli_workspace(Some(root), &[], None, None).unwrap();
+    for refused in [
+        "/Users/x/.ssh",
+        "/Users/x/.config/gh",
+        "/Users/x/.pipeline/providers/chatgpt",
+    ] {
+        let error = argv::refuse_secret_roots(&plan(refused), None, home).unwrap_err();
+        assert!(error.contains("sign-in credentials"), "{error}");
+    }
+    for allowed in [
+        "/Users/x/Paper",
+        "/Users/x/.pipeline/runs/r1/by-step/s1",
+        "/Users/x/.pipeline/workbench/handoffs/h1",
+        "/Users/x/.sshkeys-notes",
+    ] {
+        argv::refuse_secret_roots(&plan(allowed), None, home).unwrap();
+    }
+    let error = argv::refuse_secret_roots(&plan("/Users/x/Paper"), Some("/Users/x/.aws/out"), home)
+        .unwrap_err();
+    assert!(error.contains("/Users/x/.aws"), "{error}");
+}
+
+#[cfg(unix)]
+fn fake_claude(directory: &std::path::Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = directory.join("claude");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *\"auth status\"*) printf '%s\\n' '{{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"forcedLoginMethod\":\"claudeai\",\"subscriptionType\":\"max\"}}'; exit 0 ;;\nesac\n{body}"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+/// A helper call with no folder of its own must not run in the shared
+/// temporary folder, where other runs keep their staged files.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_call_without_a_folder_runs_in_an_empty_private_folder() {
+    use std::sync::Arc;
+    let directory = tempfile::tempdir().unwrap();
+    let record = directory.path().join("cwd");
+    let script = fake_claude(
+        directory.path(),
+        &format!(
+            "pwd -P > '{record}'\nls -A | wc -l | tr -d ' ' >> '{record}'\nprintf '%s\\n' '{{\"type\":\"result\",\"result\":\"ok\"}}'\n",
+            record = record.display()
+        ),
+    );
+    let run = crate::run_scope::ActiveScope::begin("claude-private-cwd-test");
+    run.scope()
+        .claude_command()
+        .set(crate::deps::ResolvedCommand::direct(script))
+        .unwrap();
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let text = crate::run_scope::scoped(
+        run.scope().clone(),
+        call_claude(
+            &app,
+            "Say hi.",
+            &[],
+            None,
+            "text",
+            30,
+            "Helper",
+            None,
+            &[],
+            &LlmOverrides::default(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(text, "ok");
+    let recorded = std::fs::read_to_string(&record).unwrap();
+    let mut lines = recorded.lines();
+    let cwd = std::path::PathBuf::from(lines.next().unwrap());
+    assert_eq!(lines.next(), Some("0"), "the folder must start empty");
+    let shared = std::env::temp_dir().canonicalize().unwrap();
+    assert_ne!(cwd, shared);
+    assert!(cwd
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("pipeline_claude_call_"));
+    assert!(
+        !cwd.exists(),
+        "the private folder is removed after the call"
+    );
+}
+
+/// A forked call that wrote files and failed must not leave them for the
+/// self-contained retry: they move aside as a rejected attempt's files.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_fork_sets_its_files_aside_before_the_retry() {
+    use std::sync::Arc;
+    let directory = tempfile::tempdir().unwrap();
+    let artifacts = directory.path().canonicalize().unwrap().join("artifacts");
+    let unit = artifacts.join("by-step/s1/u1");
+    std::fs::create_dir_all(unit.join("files")).unwrap();
+    let script = fake_claude(
+        directory.path(),
+        &format!(
+            "case \"$*\" in\n  *--fork-session*) echo a > '{files}/a.md'; printf '%s\\n' '{{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"result\":\"model stopped\"}}'; exit 1 ;;\n  *\"Context prepared\"*) printf '%s\\n' '{{\"type\":\"result\",\"result\":\"Context prepared.\"}}' ;;\n  *) mkdir -p '{files}'; echo b > '{files}/b.md'; printf '%s\\n' '{{\"type\":\"result\",\"result\":\"done\"}}' ;;\nesac\n",
+            files = unit.join("files").display()
+        ),
+    );
+    let run = crate::run_scope::ActiveScope::begin("claude-fork-set-aside-test");
+    run.scope()
+        .claude_command()
+        .set(crate::deps::ResolvedCommand::direct(script))
+        .unwrap();
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let context = crate::pipeline::context_cache::PreparedContext::new(
+        "Paper text",
+        &serde_json::json!({"metadata": {}}),
+    )
+    .unwrap();
+    let unit_root = unit.to_string_lossy().into_owned();
+    let overrides = LlmOverrides {
+        write_dir: Some(&unit_root),
+        shared_context: Some(Arc::new(context)),
+        ..Default::default()
+    };
+    let text = crate::run_scope::scoped(
+        run.scope().clone(),
+        call_claude(
+            &app,
+            "Write the notes.",
+            &["Read", "Write"],
+            None,
+            "text",
+            30,
+            "Step",
+            None,
+            &[],
+            &overrides,
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(text, "done");
+    assert!(unit.join("files/b.md").is_file());
+    assert!(!unit.join("files/a.md").exists());
+    assert!(artifacts
+        .join("rejected-files/s1/u1/attempt-01/a.md")
+        .is_file());
 }

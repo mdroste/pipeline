@@ -1,7 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { harnessClient } from "../../lib/workbench/harnessClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { NativePromptCatalog } from "../../lib/workbench/harnessTypes";
+import { dateTimeLabel } from "../../lib/time";
+import Button from "../../ui/Button";
+import Notice from "../../ui/Notice";
+import Select from "../../ui/Select";
+import Spinner from "../../ui/Spinner";
 import ReportIssueLink from "../ReportIssueLink";
 
 export default function NativePromptViewer({
@@ -16,6 +21,8 @@ export default function NativePromptViewer({
   const [attempt, setAttempt] = useState(0);
   const [sourceIndex, setSourceIndex] = useState(0);
   const [modelId, setModelId] = useState("");
+  const sourceLabelId = useId();
+  const modelLabelId = useId();
   useEffect(() => {
     let live = true;
     harnessClient
@@ -38,7 +45,7 @@ export default function NativePromptViewer({
     source?.models.find((item) => item.model === modelId) ?? source?.models[0];
   return (
     <div className="space-y-3 text-xs">
-      <details className="text-gray-500 dark:text-gray-400">
+      <details className="text-ink-muted">
         <summary>About these templates</summary>
         <p className="mt-1">
           Saved Codex prompt templates. Placeholders appear as saved. The
@@ -47,15 +54,26 @@ export default function NativePromptViewer({
         </p>
       </details>
       {error && (
-        <p role="alert">
+        <Notice
+          tone="error"
+          role="alert"
+          title="Couldn't read the saved prompt templates."
+          action={
+            <Button size="sm" onClick={() => setAttempt((value) => value + 1)}>
+              Retry
+            </Button>
+          }
+        >
           {error}
           <ReportIssueLink />
-        </p>
+        </Notice>
       )}
-      {!catalog && !error && <p role="status">Reading local prompt cache…</p>}
+      {!catalog && !error && (
+        <Spinner inline label="Reading saved prompt templates…" />
+      )}
       {catalog && (
         <>
-          <p className="text-gray-500">
+          <p className="text-ink-muted">
             Installed Codex: {catalog.installedVersion ?? "unknown"}
           </p>
           {catalog.diagnostics.map((note) => (
@@ -65,37 +83,40 @@ export default function NativePromptViewer({
           ))}
           {source && model ? (
             <>
-              <label className="block">
-                Prompt source
-                <select
-                  aria-label="Prompt source"
-                  value={catalog.sources.indexOf(source)}
-                  onChange={(event) => {
-                    setSourceIndex(Number(event.target.value));
+              <div>
+                <p id={sourceLabelId} className="ui-field-label">
+                  Prompt source
+                </p>
+                <Select
+                  labelledBy={sourceLabelId}
+                  className="mt-1 w-full"
+                  value={String(catalog.sources.indexOf(source))}
+                  options={catalog.sources.map((item, index) => ({
+                    value: String(index),
+                    label:
+                      item.origin === "pipeline"
+                        ? "Pipeline runtime cache"
+                        : "Codex installation cache · reference only",
+                  }))}
+                  onChange={(value) => {
+                    setSourceIndex(Number(value));
                     setModelId("");
                   }}
-                  className="mt-1 block w-full rounded border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-800"
-                >
-                  {catalog.sources.map((item, index) => (
-                    <option key={item.path} value={index}>
-                      {item.origin === "pipeline"
-                        ? "Pipeline runtime cache"
-                        : "Codex installation cache · reference only"}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
               {source.origin === "codex" && (
                 <p className="text-warning">
                   Templates from your Codex installation may differ from the
                   prompts Pipeline uses.
                 </p>
               )}
-              <p className="break-all text-gray-500">
+              <p className="break-all text-ink-muted">
                 {source.path}
                 <br />
                 Cache client: {source.clientVersion ?? "unknown"} · Fetched:{" "}
-                {source.fetchedAt ?? "unknown"}
+                {dateTimeLabel(source.fetchedAt) ||
+                  source.fetchedAt ||
+                  "unknown"}
               </p>
               {catalog.installedVersion &&
                 source.clientVersion &&
@@ -104,46 +125,45 @@ export default function NativePromptViewer({
                     The cache version differs from the installed CLI version.
                   </p>
                 )}
-              <label className="block">
-                Model template
-                <select
-                  aria-label="Model template"
+              <div>
+                <p id={modelLabelId} className="ui-field-label">
+                  Model template
+                </p>
+                <Select
+                  labelledBy={modelLabelId}
+                  className="mt-1 w-full"
                   value={model.model}
-                  onChange={(event) => setModelId(event.target.value)}
-                  className="mt-1 block w-full rounded border border-gray-300 bg-white p-2 dark:border-gray-600 dark:bg-gray-800"
-                >
-                  {source.models.map((item) => (
-                    <option key={item.model} value={item.model}>
-                      {item.model}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="break-all text-ui-meta text-gray-500">
+                  options={source.models.map((item) => ({
+                    value: item.model,
+                    label: item.model,
+                  }))}
+                  onChange={setModelId}
+                />
+              </div>
+              <p className="break-all text-ui-meta text-ink-muted">
                 Source field: {model.templateField}
               </p>
               <pre
                 aria-label="Codex native base prompt"
-                className="max-h-80 overflow-auto whitespace-pre-wrap rounded border border-gray-200 bg-gray-50 p-3 leading-relaxed dark:border-gray-700 dark:bg-gray-800"
+                className="max-h-80 overflow-auto whitespace-pre-wrap rounded border border-line bg-sunken p-3 leading-relaxed"
               >
                 {model.template}
               </pre>
               {onUseTemplate && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() => onUseTemplate(model.template)}
-                  className="rounded border border-gray-300 px-3 py-1.5 disabled:opacity-50 dark:border-gray-600"
                 >
                   Use this template as replacement
-                </button>
+                </Button>
               )}
               {model.sections.length > 0 && (
                 <details>
                   <summary className="cursor-pointer font-medium">
                     Other cached instruction sections ({model.sections.length})
                   </summary>
-                  <p className="my-2 text-gray-500">
+                  <p className="my-2 text-ink-muted">
                     The runtime selects these according to its configuration.
                     Replacing the base prompt does not replace every section
                     listed here.
@@ -151,7 +171,7 @@ export default function NativePromptViewer({
                   {model.sections.map((section) => (
                     <details
                       key={section.id}
-                      className="my-2 rounded border border-gray-200 dark:border-gray-700"
+                      className="my-2 rounded border border-line"
                     >
                       <summary className="cursor-pointer break-all p-2">
                         {section.label}
@@ -173,13 +193,9 @@ export default function NativePromptViewer({
           )}
         </>
       )}
-      <button
-        type="button"
-        onClick={() => setAttempt((value) => value + 1)}
-        className="rounded border border-gray-300 px-2 py-1 dark:border-gray-600"
-      >
+      <Button size="sm" onClick={() => setAttempt((value) => value + 1)}>
         Refresh prompt cache
-      </button>
+      </Button>
     </div>
   );
 }

@@ -16,6 +16,7 @@ const checks = [
     ".",
     "node --test gui/frontend-ownership.test.mjs scripts/command-surface.test.mjs scripts/runtime-ownership.test.mjs",
   ],
+  ["UI design-system contracts", ".", "node scripts/check-ui-contracts.mjs"],
   ["Documentation links", ".", "node scripts/check-markdown-links.mjs"],
   ["Documentation style", ".", "node scripts/check-doc-style.mjs"],
 ];

@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 mod persist;
-pub use persist::persist_file;
+pub use persist::{persist_file, rename_retrying};
 mod read_root;
 pub(crate) use read_root::ReadRoot;
 

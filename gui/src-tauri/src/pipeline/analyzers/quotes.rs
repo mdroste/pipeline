@@ -28,7 +28,7 @@ use serde::Serialize;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
-pub const VERIFIER_VERSION: &str = "evidence-verify-1";
+pub const VERIFIER_VERSION: &str = "evidence-verify-2";
 pub const PRODUCT_KEY: &str = "evidence_verification";
 
 pub const VERIFIED: &str = "verified";
@@ -599,7 +599,7 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
     if index.too_large {
         return Outcome::plain(NOT_CHECKABLE, "document_too_large");
     }
-    let modes = modes(index.latex);
+    let mut modes = modes(index.latex);
     let node_unknown = !evidence.node_id.is_empty()
         && !index.node_positions.contains_key(evidence.node_id.as_str());
     let cited: Option<(Vec<Piece<'_>>, &'static str)> =
@@ -614,6 +614,12 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
                 .map(|pieces| (pieces, "page"))
         };
 
+    // Only in the stated page/node, for a multi-word passage. Keep this
+    // more permissive comparison out of global and source-file searches.
+    let regular = modes.len();
+    if !index.latex && quote.split_whitespace().count() >= 6 {
+        modes.push((Fold::Extracted, VERIFIED_NORMALIZED, "normalized"));
+    }
     let cited_scopes = lazy_scopes(modes.len());
     if let Some((pieces, label)) = &cited {
         if let Some(mut outcome) = search(pieces, &modes, &cited_scopes, quote, label, None) {
@@ -626,7 +632,7 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
     }
     if let Some(mut outcome) = search(
         &index.pieces,
-        &modes,
+        &modes[..regular],
         &index.document,
         quote,
         "document",

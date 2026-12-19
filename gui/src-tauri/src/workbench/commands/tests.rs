@@ -17,8 +17,11 @@ async fn storage_maintenance_and_native_setup_exclude_each_other() {
     drop(setup);
     let maintenance = storage_turn_hold().unwrap();
     // Maintenance touches every project, so no conversation may start.
-    assert_eq!(admit_turn("storage-setup").err(), Some(Busy::Hold));
-    assert_eq!(admit_turn("storage-elsewhere").err(), Some(Busy::Hold));
+    assert_eq!(admit_turn("storage-setup").err(), Some(Busy::Maintenance));
+    assert_eq!(
+        admit_turn("storage-elsewhere").err(),
+        Some(Busy::Maintenance)
+    );
     drop(maintenance);
     assert!(admit_turn("storage-setup").is_ok());
 }
@@ -418,6 +421,58 @@ async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
         .as_str()
         .unwrap()
         .contains("Conversation history"));
+}
+
+/// An automation's ChatGPT turn keeps the conversation's approval mode, so a
+/// Sandbox only conversation continues its own thread, but Auto never reaches
+/// an automation.
+#[tokio::test]
+async fn an_automated_turn_continues_a_sandbox_conversation_s_own_thread() {
+    use crate::workbench::chat_approval::Mode;
+    use crate::workbench::runtime::submission::codex_approval_mode as mode;
+    for (saved, automated) in [
+        (None, Mode::Ask),
+        (Some(Mode::Ask), Mode::Ask),
+        (Some(Mode::Sandbox), Mode::Sandbox),
+        (Some(Mode::Auto), Mode::Sandbox),
+    ] {
+        assert_eq!(mode(saved, true, false), automated);
+        assert_eq!(mode(saved, false, false), saved.unwrap_or_default());
+        assert_eq!(mode(saved, true, true), Mode::Sandbox);
+    }
+    let store = crate::orchestration::tests::disposable_workspace();
+    let (session, binding) = codex_conversation(&store, "automated-sandbox", None);
+    let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
+    let harness = &prepared.effective.fingerprint;
+    // The researcher's last message ran under Sandbox only.
+    let composer = mode(Some(Mode::Sandbox), false, false).codex_fingerprint(harness);
+    store
+        .set_binding_harness(&binding.id, &composer, &[])
+        .unwrap();
+    let binding = store.active_binding(&session).unwrap().unwrap();
+    let root = store.runtime_root(&session).unwrap();
+    let root = root.to_string_lossy().into_owned();
+    let automated = mode(Some(Mode::Sandbox), true, false);
+    let fingerprint = automated.codex_fingerprint(harness);
+    let history =
+        crate::workbench::history::codex_context(&store, &session, Some(&binding), &fingerprint)
+            .unwrap();
+    assert!(history.is_none());
+    let (supervisor, requests) = fake_app_server(&root, |request| Ok(started_thread(request)));
+    let request = send_request(&session);
+    let connection = open_thread(
+        &supervisor,
+        &request,
+        Some(binding),
+        history,
+        &prepared,
+        root,
+        automated,
+    )
+    .await
+    .unwrap();
+    assert_eq!(connection.approval_policy.as_deref(), Some("never"));
+    assert_eq!(methods(&requests), ["thread/resume"]);
 }
 
 #[tokio::test]

@@ -78,7 +78,7 @@ it("reading source and math needs no conversation action", async () => {
     />,
   );
   await screen.findByText("Exact original passage");
-  fireEvent.click(screen.getByRole("button", { name: "Read with math" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
   await screen.findByText("Use Text / source to attach an exact selection.");
   expect(action).not.toHaveBeenCalled();
 });
@@ -165,7 +165,7 @@ it("ignores a stale reader request after switching to a PDF page", async () => {
         resolveOld = resolve;
       }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "PDF page" }));
+  fireEvent.click(screen.getByRole("radio", { name: "PDF page" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "Open rendered page images" }),
   );
@@ -227,7 +227,7 @@ it("follows the interactive PDF's own page and leaves page controls to it", asyn
     />,
   );
   await screen.findByText("PDF text");
-  fireEvent.click(screen.getByRole("button", { name: "PDF page" }));
+  fireEvent.click(screen.getByRole("radio", { name: "PDF page" }));
   await screen.findByRole("button", { name: "Open rendered page images" });
   expect(screen.queryByLabelText("PDF page")).toBeNull();
   expect(pdfProps.current?.initialPage).toBeUndefined();
@@ -370,13 +370,13 @@ it("shows an opened passage in the text, whichever view was last used", async ()
   read.mockResolvedValue(view("Opened passage"));
   render(reader(position));
   await screen.findByText("Opened passage");
-  expect(screen.getByRole("button", { name: "Text / source" })).toHaveAttribute(
-    "aria-pressed",
+  expect(screen.getByRole("radio", { name: "Text / source" })).toHaveAttribute(
+    "aria-checked",
     "true",
   );
 });
 
-it("stops saying it is opening after a failed read, and can try again", async () => {
+it("stops saying it is opening after a failed read, and can retry", async () => {
   const onError = vi.fn();
   read.mockRejectedValueOnce({ message: "Revision is unavailable" });
   render(
@@ -390,15 +390,15 @@ it("stops saying it is opening after a failed read, and can try again", async ()
   );
   expect(
     await screen.findByRole("heading", {
-      name: "This document could not be opened",
+      name: "Couldn't open this document.",
     }),
   ).toBeInTheDocument();
   expect(onError).toHaveBeenCalledWith("Revision is unavailable");
 
   read.mockResolvedValue(view("Recovered passage"));
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Recovered passage");
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 it("saves the passage on screen from a highlighted file with Windows line endings", async () => {

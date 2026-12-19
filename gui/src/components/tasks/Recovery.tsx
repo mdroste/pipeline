@@ -51,10 +51,11 @@ export default function Recovery({
           </ul>
         </>
       )}
-      <details>
+      <details className="task-disclosure">
         <summary>More recovery options</summary>
         <div className="task-actions">
           <button
+            className="ui-button ui-button--sm"
             type="button"
             disabled={busy || (!unfinished.length && !expired)}
             onClick={() => setPreview("retry")}
@@ -63,6 +64,7 @@ export default function Recovery({
           </button>
           {run.scope.sessionId && (
             <button
+              className="ui-button ui-button--sm"
               type="button"
               disabled={busy}
               onClick={() => setPreview("context")}
@@ -101,9 +103,10 @@ export default function Recovery({
               </p>
             )}
             {corrections.map((r) => (
-              <label key={r.address}>
+              <label className="task-field" key={r.address}>
                 Corrected paper for {r.label}
                 <textarea
+                  className="ui-input"
                   value={correctedPapers[r.address] ?? ""}
                   onChange={(event) =>
                     onCorrectedPapers({
@@ -115,6 +118,7 @@ export default function Recovery({
               </label>
             ))}
             <button
+              className="ui-button ui-button--sm"
               type="button"
               disabled={
                 busy ||
@@ -124,7 +128,11 @@ export default function Recovery({
             >
               Retry unfinished actions
             </button>
-            <button type="button" onClick={() => setPreview(null)}>
+            <button
+              className="ui-button ui-button--sm"
+              type="button"
+              onClick={() => setPreview(null)}
+            >
               Cancel
             </button>
           </div>
@@ -156,13 +164,18 @@ export default function Recovery({
               updating.
             </p>
             <button
+              className="ui-button ui-button--sm"
               type="button"
               disabled={busy}
               onClick={() => void onControl("refreshContext")}
             >
               Use current conversation context
             </button>
-            <button type="button" onClick={() => setPreview(null)}>
+            <button
+              className="ui-button ui-button--sm"
+              type="button"
+              onClick={() => setPreview(null)}
+            >
               Cancel
             </button>
           </div>

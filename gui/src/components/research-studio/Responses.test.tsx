@@ -212,7 +212,7 @@ it("offers Focused re-review without the findings import being ticked", async ()
   await screen.findByRole("button", { name: /^1\./ });
   expect(
     screen.getByRole("checkbox", {
-      name: "Enable importing review findings",
+      name: "Import findings from a review",
     }),
   ).not.toBeChecked();
   expect(screen.getByText("Focused re-review")).toBeInTheDocument();
@@ -265,9 +265,8 @@ describe("the response letter", () => {
 
   it("is withdrawn when the format changes", async () => {
     await preview();
-    fireEvent.change(screen.getByLabelText("Letter format"), {
-      target: { value: "latex" },
-    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Letter format" }));
+    fireEvent.click(screen.getByRole("option", { name: "LaTeX" }));
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
   });
 
@@ -327,9 +326,10 @@ it("says when a report has more paragraphs than one import holds", async () => {
       onDocument={() => {}}
     />,
   );
-  fireEvent.change(await screen.findByLabelText("Report revision"), {
-    target: { value: "rev" },
-  });
+  fireEvent.click(
+    await screen.findByRole("combobox", { name: "Report revision" }),
+  );
+  fireEvent.click(screen.getByRole("option", { name: "Report" }));
   fireEvent.click(
     screen.getByRole("button", { name: "Preview paragraph split" }),
   );
