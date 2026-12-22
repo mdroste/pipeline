@@ -1,5 +1,7 @@
 //! Deleting an ended step automation: what goes, what stays, what refuses.
-use super::coordinator::{coordinator_fixture, finished_run, old_blob};
+#[cfg(unix)]
+use super::coordinator::old_blob;
+use super::coordinator::{coordinator_fixture, finished_run};
 use super::*;
 use crate::orchestration::deletion::Kind;
 
