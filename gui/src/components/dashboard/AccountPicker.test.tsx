@@ -54,7 +54,10 @@ it("keeps a private repository credential out of save, refresh, rendered setting
     throw Error(cmd);
   });
   render(<ConnectionSettings />);
-  await user.click(await screen.findByRole("radio", { name: "GitHub" }));
+  await user.click(
+    await screen.findByRole("combobox", { name: "Connection method" }),
+  );
+  await user.click(screen.getByRole("option", { name: "GitHub" }));
   await click("Use a fine-grained token");
   fireEvent.change(screen.getByLabelText("Fine-grained token"), {
     target: { value: token },
@@ -103,11 +106,15 @@ it("opens provider consent and cancels the pending login when switching methods"
     });
   });
   render(<ConnectionSettings />);
-  await user.click(await screen.findByRole("radio", { name: "GitHub" }));
+  await user.click(
+    await screen.findByRole("combobox", { name: "Connection method" }),
+  );
+  await user.click(screen.getByRole("option", { name: "GitHub" }));
   await user.click(screen.getByRole("button", { name: "Sign in with GitHub" }));
   expect(open).toHaveBeenCalledWith("https://github.com/login/device");
   expect(await screen.findByText("AAAA-BBBB")).toBeVisible();
-  await user.click(screen.getByRole("radio", { name: "Google Calendar" }));
+  await user.click(screen.getByRole("combobox", { name: "Connection method" }));
+  await user.click(screen.getByRole("option", { name: "Google Calendar" }));
   expect(invoke).toHaveBeenCalledWith("dashboard_cancel_sign_in", { attempt });
   await act(async () => complete({ account: "@stale", resources: [] }));
   expect(screen.queryByText("@stale")).toBeNull();

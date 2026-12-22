@@ -1,13 +1,18 @@
 /** A discovery's detail pane, in the order every automation type shares:
- * name, status and reason; Results; Pause, Resume, Stop and Open
- * conversation; activity, proposals and papers; Technical details. */
+ * name, status and reason; Results; Pause, Resume, Stop, Open
+ * conversation and Delete; activity, proposals and papers; Technical details. */
 import Checkbox from "../../ui/Checkbox";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
-import { confirmStop, Status, StatusDetail } from "../tasks/shared";
+import {
+  confirmStop,
+  DeleteButton,
+  Status,
+  StatusDetail,
+} from "../tasks/shared";
 import Results from "../tasks/Results";
 import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
 import ClaimAssessment from "../tasks/ClaimAssessment";
@@ -35,11 +40,13 @@ export default function Detail({
   onUpdated,
   onClose,
   onConversation,
+  onDelete,
 }: {
   run: DiscoveryRun;
   onUpdated: (r: DiscoveryRun) => void;
   onClose: () => void;
   onConversation?: (id: string) => void | Promise<void>;
+  onDelete?: () => Promise<void>;
 }) {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
@@ -228,6 +235,9 @@ export default function Detail({
           <Button onClick={() => void onConversation(run.sourceSessionId)}>
             Open conversation
           </Button>
+        )}
+        {onDelete && discoveryTerminal(run.state) && (
+          <DeleteButton disabled={busy} onDelete={() => void act(onDelete)} />
         )}
       </div>
       <RecordedUsage id={run.id} revision={run.revision} />

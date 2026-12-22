@@ -516,6 +516,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     // validated router has selected allowlisted IDs, assemble this run's
     // small concrete workflow before any step scheduling or budget checks.
     let mut execution_config = crate::auto_review::materialize_config(&config, &orientation)?;
+    crate::auto_review::apply_specialist_models(&mut execution_config, &config, &settings);
     pipeline_config::apply_agent_defaults(&mut execution_config, &settings);
     crate::pipeline::style_examples::apply(&mut execution_config, style_examples.as_deref());
     crate::pipeline_config::validate_runtime_config(&execution_config)?;

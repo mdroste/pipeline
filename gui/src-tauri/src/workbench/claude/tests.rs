@@ -34,7 +34,7 @@ fn success_marks_only_the_last_answer_final_without_duplicate_transcript_items()
         }
         frames.push(json!({"type":"result","is_error":false,"subtype":"success","result":answer}));
         for frame in frames {
-            for event in answers.observe(&frame, &turn) {
+            for event in answers.observe(&frame, &turn, true) {
                 f.store.project_codex_event(&bound.id, &event).unwrap();
                 f.store.project_codex_event(&bound.id, &event).unwrap();
             }
@@ -77,7 +77,7 @@ fn failed_claude_result_never_promotes_partial_json_to_a_final_answer() {
         json!({"type":"assistant","message":{"content":[{"type":"text","text":"{partial"}]}}),
         json!({"type":"result","is_error":true,"subtype":"error_max_turns","result":"limit reached"}),
     ] {
-        for event in answers.observe(&frame, &turn) {
+        for event in answers.observe(&frame, &turn, true) {
             f.store.project_codex_event(&bound.id, &event).unwrap();
         }
     }
@@ -405,7 +405,7 @@ fn host_work_does_not_use_the_turn_model_time() {
 
 /// A stand-in CLI that reads the prompt and then runs `script`.
 #[cfg(unix)]
-fn fake_cli(script: &str) -> transport::Process {
+pub(super) fn fake_cli(script: &str) -> transport::Process {
     let mut command = tokio::process::Command::new("/bin/sh");
     command
         .arg("-c")
@@ -415,7 +415,7 @@ fn fake_cli(script: &str) -> transport::Process {
 }
 
 #[cfg(unix)]
-fn recorded_turn(label: &str) -> Turn {
+pub(super) fn recorded_turn(label: &str) -> Turn {
     let store = crate::orchestration::tests::disposable_workspace();
     let session = store
         .create_session(CreateSessionRequest {

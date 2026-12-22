@@ -232,7 +232,7 @@
   font-weight: 500;
 }
 
-/* A quiet neutral tag beside a choice's label, such as the design's default.
+/* A quiet neutral tag beside a choice's label, such as the workflow's default.
    Its fill is the border tone, so it stays visible on a hovered option. */
 :root .ui-select-badge {
   flex-shrink: 0;

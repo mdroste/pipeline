@@ -1,13 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { expect, it, vi } from "vitest";
 import useRecentProjects from "../hooks/useRecentProjects";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import HomePage from "./HomePage";
 import type { PickUpEntry } from "../lib/homePickUp";
-
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 function renderHome(overrides: Partial<Parameters<typeof HomePage>[0]> = {}) {
   const props: Parameters<typeof HomePage>[0] = {
@@ -84,19 +81,21 @@ it("opens Automations from Automate work when no starting points are offered", a
   expect(props.onNavigate).toHaveBeenCalledWith("tasks");
 });
 
-it("leads with Pick up for a returning researcher and folds the cards to one row", () => {
+it("keeps the starting points above Pick up and folds them to one row", () => {
   renderHome({ pickUp: [conversation], onSetUp: vi.fn() });
   const regions = screen
     .getAllByRole("region")
     .map((region) => region.getAttribute("aria-labelledby"));
-  expect(regions.slice(0, 2)).toEqual(["pick-up-heading", "start-heading"]);
+  expect(regions).toEqual([
+    "start-heading",
+    "pick-up-heading",
+    "projects-heading",
+  ]);
   expect(
     screen
       .getByRole("button", { name: /^Review a document/ })
       .closest(".home-actions"),
   ).toHaveClass("home-actions--compact");
-  // A returning researcher does not see first-visit onboarding.
-  expect(screen.queryByText("New to Pipeline?")).toBeNull();
 });
 
 it("promotes setup to the top while tools are missing", async () => {
@@ -110,9 +109,37 @@ it("promotes setup to the top while tools are missing", async () => {
   expect(screen.getByText("New to Pipeline?")).toBeVisible();
 });
 
-it("keeps onboarding away once projects or saved reviews exist", () => {
-  renderHome({ onSetUp: vi.fn(), hasSavedReviews: true });
-  expect(screen.queryByText("New to Pipeline?")).toBeNull();
+it("keeps New to Pipeline at the bottom for a returning researcher", () => {
+  renderHome({
+    pickUp: [conversation],
+    projects: [
+      {
+        id: "trade",
+        name: "Trade paper",
+        root: "/papers/trade",
+        missingRootAt: null,
+        updatedAt: "2026-09-07",
+      },
+    ],
+    onSetUp: vi.fn(),
+    onExampleReview: vi.fn(),
+    onExampleProject: vi.fn(),
+  });
+  const onboarding = screen.getByText("New to Pipeline?").parentElement!;
+  const recent = screen.getByRole("region", { name: "Recent projects" });
+  expect(
+    recent.compareDocumentPosition(onboarding) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    within(onboarding)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([
+    "Set up Pipeline",
+    "See an example review",
+    "Explore an example project",
+  ]);
 });
 
 it("shows recent projects and opens project creation", async () => {
@@ -144,6 +171,10 @@ it("shows recent projects and opens project creation", async () => {
 
   expect(props.onOpenProject).toHaveBeenCalledWith("monetary");
   expect(props.onNewProject).toHaveBeenCalledOnce();
+  // New project is the only action beside the heading.
+  expect(
+    screen.queryByRole("button", { name: /Open folder/ }),
+  ).not.toBeInTheDocument();
   // Home names projects only; their folders are listed on Projects.
   expect(within(recent).queryByText("monetary")).not.toBeInTheDocument();
   expect(within(recent).getByText("Folder unavailable")).toBeVisible();
@@ -248,23 +279,4 @@ it("loads an existing project on retry without first showing empty onboarding", 
   } finally {
     list.mockRestore();
   }
-});
-
-it("groups Open folder with New project and shows its error below the row", async () => {
-  vi.mocked(open).mockRejectedValueOnce(new Error("The folder picker closed"));
-  renderHome({ onOpenFolder: vi.fn() });
-  const heading = screen.getByRole("heading", { name: "Recent projects" });
-  const row = heading.parentElement!;
-  const openFolder = screen.getByRole("button", { name: "Open folder" });
-  const newProject = screen.getByRole("button", { name: "New project" });
-  expect(openFolder.parentElement).toBe(newProject.parentElement);
-  expect(openFolder.parentElement).toHaveClass("home-label-actions");
-  expect(openFolder.parentElement!.parentElement).toBe(row);
-  for (const action of [openFolder, newProject])
-    expect(action).toHaveClass("ui-button", "ui-button--sm", "home-button");
-
-  await userEvent.click(openFolder);
-  const error = await screen.findByRole("alert");
-  expect(error).toHaveTextContent("The folder picker closed");
-  expect(row).not.toContainElement(error);
 });

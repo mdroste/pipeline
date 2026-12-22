@@ -160,6 +160,7 @@ function AppShell() {
     matchWriting,
     setMatchWriting,
     matchWritingAvailable,
+    runProfile,
     parallelOverrides,
     parallelOverridesSeed,
     selectionKey,
@@ -225,7 +226,7 @@ function AppShell() {
     logs,
     usage,
   } = reviewView;
-  useAppNotifications(runQueue.runs);
+  useAppNotifications(runQueue.runs, depsReport);
   useHistoryShortcuts();
   useEffect(() => {
     if (isRunning) reviewConsole.preload();
@@ -493,12 +494,6 @@ function AppShell() {
           runs={runQueue.runs}
           runLimit={runQueue.limit}
           activeRunKey={selectedRun?.key ?? null}
-          newReviewOpen={
-            !exampleReviewSurface?.page &&
-            page === "main" &&
-            state.kind !== "done" &&
-            !hasCurrentRun
-          }
           unseenRuns={unseenRuns}
           onOpenRun={(key) => void openRun(key)}
           onCancelRun={(run) => void cancelReview(run)}
@@ -684,6 +679,8 @@ function AppShell() {
                     initialAutomatePath={automatePath}
                     initialView={automationView}
                     initialCreate={createAutomation}
+                    dependencies={depsReport}
+                    onCheckDependencies={() => void checkDependencies()}
                     onConversation={async (id) => {
                       await openWorkspaceSession(id);
                     }}
@@ -702,8 +699,6 @@ function AppShell() {
                   />
                 ) : page === "help" ? (
                   <HelpPage
-                    onClose={() => setPage("main")}
-                    showBack={false}
                     onNavigate={handleNavigate}
                     onOpenPdfSettings={openPaddleInstallSettings}
                     initialSection={helpInitialSection}
@@ -822,6 +817,7 @@ function AppShell() {
                     authorNote={authorNote}
                     onAuthorNoteChange={setAuthorNote}
                     authorNoteFocusKey={authorNoteFocusKey}
+                    prefersLatex={runProfile?.editsProse}
                     matchWritingAvailable={matchWritingAvailable}
                     matchWriting={matchWriting}
                     onMatchWritingChange={setMatchWriting}

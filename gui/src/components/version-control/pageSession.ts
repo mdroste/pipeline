@@ -23,6 +23,8 @@ export interface PageSession {
   offered: string;
   /** Stays on screen until the next action. */
   actionError: string;
+  /** The failure's code, for one with its own next step (`GitProblem`). */
+  actionErrorCode: string;
   busy: boolean;
   running: NetworkKind | null;
 }
@@ -33,6 +35,7 @@ const EMPTY: PageSession = {
   message: { summary: "", description: "" },
   offered: "",
   actionError: "",
+  actionErrorCode: "",
   busy: false,
   running: null,
 };

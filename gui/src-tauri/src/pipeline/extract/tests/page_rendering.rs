@@ -249,3 +249,33 @@ fn split_page_images_match_one_process_by_name_and_bytes() {
         }
     }
 }
+
+#[test]
+fn a_page_region_is_drawn_where_the_parser_saw_it() {
+    if !poppler_available() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let pdf = write_pdf(root.path(), 2);
+    // The fixture prints "Page n" 72 points in and 192 down: 144 and 384 in
+    // the parser's pixels.
+    let printed = [100.0, 280.0, 600.0, 420.0];
+    let regions = [
+        ("figure-1".to_string(), 1, printed),
+        ("empty".to_string(), 1, [100.0, 900.0, 600.0, 1200.0]),
+        ("outside".to_string(), 1, [100.0, 280.0, 101.0, 420.0]),
+        ("figure-2".to_string(), 2, printed),
+    ];
+    let drawn = render_pdf_regions(&pdf, root.path(), &regions);
+    let image = |index: usize| fs::read(drawn[index].as_ref().unwrap().as_ref().unwrap()).unwrap();
+    let first = image(0);
+    assert!(first.starts_with(b"\x89PNG"));
+    let size = |at: usize| u32::from_be_bytes(first[at..at + 4].try_into().unwrap());
+    // 500 by 140 parser pixels at 200 rather than 144 dots per inch.
+    assert!(size(16).abs_diff(694) <= 1 && size(20).abs_diff(194) <= 1);
+    assert_ne!(first, image(3));
+    // Nothing is printed there, so there is no image to keep.
+    assert!(matches!(drawn[1], Ok(None)));
+    assert!(!root.path().join("empty.png").exists());
+    assert!(drawn[2].as_ref().unwrap_err().contains("not valid"));
+}

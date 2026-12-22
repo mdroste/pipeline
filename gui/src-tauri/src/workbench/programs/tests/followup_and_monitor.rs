@@ -47,6 +47,50 @@ fn followup_unknown_acknowledgement_cannot_be_dispatched_again() {
     assert!(followups::prepare_dispatch(&f.store, &f.session, id, fp).is_err());
 }
 #[test]
+fn a_message_added_to_a_running_response_is_sent_once() {
+    let f = fixture(false);
+    let state = |rows: &Value| rows[0]["state"].as_str().unwrap().to_owned();
+    let rows = followups::enqueue(&f.store, &f.session, "Check it", None, None, "a").unwrap();
+    let id = rows[0]["id"].as_str().unwrap();
+    let fp = rows[0]["fingerprint"].as_str().unwrap();
+    assert!(followups::prepare_steer(&f.store, &f.session, id, "changed").is_err());
+    let (text, message) = followups::prepare_steer(&f.store, &f.session, id, fp).unwrap();
+    assert_eq!(text, "Check it");
+    // While it is on its way, nothing else can send it.
+    assert!(followups::prepare_steer(&f.store, &f.session, id, fp).is_err());
+    assert!(followups::prepare_dispatch(&f.store, &f.session, id, fp).is_err());
+
+    // A definite refusal returns it to the queue, still sendable either way.
+    let refusal = json!({"code":"turn_not_sent"});
+    assert!(followups::requeue_unsent(&f.store, &f.session, id, &refusal).unwrap());
+    assert_eq!(
+        state(&followups::list(&f.store, &f.session).unwrap()),
+        "queued"
+    );
+    assert_eq!(
+        followups::prepare_steer(&f.store, &f.session, id, fp)
+            .unwrap()
+            .1,
+        message
+    );
+    let rows = followups::finish_steer(&f.store, &f.session, id, "turn-1").unwrap();
+    assert_eq!(state(&rows), "completed");
+    assert_eq!(rows[0]["result"]["addedToTurn"], "turn-1");
+    assert!(followups::prepare_steer(&f.store, &f.session, id, fp).is_err());
+}
+#[test]
+fn an_unconfirmed_added_message_waits_for_the_researcher() {
+    let f = fixture(false);
+    let rows = followups::enqueue(&f.store, &f.session, "Check it", None, None, "a").unwrap();
+    let id = rows[0]["id"].as_str().unwrap();
+    let fp = rows[0]["fingerprint"].as_str().unwrap();
+    followups::prepare_steer(&f.store, &f.session, id, fp).unwrap();
+    let lost = json!({"error":{"code":"timeout"}});
+    let rows = followups::reconcile(&f.store, &f.session, id, Some(lost)).unwrap();
+    assert_eq!(rows[0]["state"], "attention");
+    assert!(followups::prepare_steer(&f.store, &f.session, id, fp).is_err());
+}
+#[test]
 fn local_monitor_deduplicates_backoff_and_coalesces_missed_checks() {
     let f = fixture(true);
     fs::write(f.root.join("paper.md"), "v1").unwrap();

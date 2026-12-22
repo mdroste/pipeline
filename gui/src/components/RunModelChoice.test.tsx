@@ -10,7 +10,6 @@ import type {
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import RunModelChoice from "./RunModelChoice";
-import { chooseOption, selectValue } from "../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -161,12 +160,16 @@ function Harness({
   dependencies,
   localLlmActive,
   onConnectModel,
+  onLimits,
+  focusModelsKey,
 }: {
   initial?: RunModelOverrides | null;
   disabled?: boolean;
   dependencies?: DepsReport | null;
   localLlmActive?: boolean;
   onConnectModel?: () => void;
+  onLimits?: () => void;
+  focusModelsKey?: number;
 } = {}) {
   const [value, setValue] = useState<RunModelOverrides | null>(initial);
   return (
@@ -177,9 +180,44 @@ function Harness({
       dependencies={dependencies}
       localLlmActive={localLlmActive}
       onConnectModel={onConnectModel}
+      onLimits={onLimits}
+      focusModelsKey={focusModelsKey}
     />
   );
 }
+
+const findModel = (name = "Model") =>
+  screen.findByRole("button", { name: new RegExp(`^${name}: `) });
+
+/** Opens a model control and picks a model from its menu. */
+async function pickModel(
+  user: ReturnType<typeof userEvent.setup>,
+  control: HTMLElement,
+  provider: string,
+  model: string | RegExp,
+) {
+  await user.click(control);
+  const group = within(await screen.findByRole("dialog")).getByRole("group", {
+    name: provider,
+  });
+  await user.click(within(group).getByRole("option", { name: model }));
+}
+
+async function addModel(
+  user: ReturnType<typeof userEvent.setup>,
+  provider: string,
+  model: string | RegExp,
+) {
+  await pickModel(
+    user,
+    await screen.findByRole("button", { name: "Add a model" }),
+    provider,
+    model,
+  );
+}
+
+const cell = (row: string, model: string) =>
+  screen.getByRole("button", { name: `${row}: ${model}` });
 
 /** Keeps the value and its seed outside the component, as App does. */
 function SeededHarness({
@@ -203,7 +241,7 @@ function SeededHarness({
   );
 }
 
-describe("following the Settings default model", () => {
+describe("following the models in Settings", () => {
   const claudeDefault = {
     ...settings,
     preferred_provider: "claude",
@@ -232,8 +270,8 @@ describe("following the Settings default model", () => {
         effort: "",
       }),
     );
-    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
-      "claude",
+    await waitFor(async () =>
+      expect(await findModel()).toHaveTextContent("Opus 5.5"),
     );
   });
 
@@ -243,8 +281,7 @@ describe("following the Settings default model", () => {
     const onValue = (next: RunModelOverrides | null) => (value = next);
     mockWorkflow({ steps: [step("review")] });
     const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
-    const picker = await screen.findByLabelText("Review models ChatGPT model");
-    await chooseOption(user, picker, "GPT-5.6 Sol");
+    await pickModel(user, await findModel(), "ChatGPT", "GPT-5.6 Sol");
     await waitFor(() => expect(value?.review?.model).toBe("gpt-5.6-sol"));
 
     mockWorkflow({ steps: [step("review")] }, roster, claudeDefault);
@@ -255,205 +292,52 @@ describe("following the Settings default model", () => {
       model: "gpt-5.6-sol",
       effort: "",
     });
-    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
-      "codex",
-    );
+  });
+
+  it("starts from the models Settings gives single stages, and Reset returns to them", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper }, roster, {
+      ...settings,
+      default_sequential_agent: "claude",
+      default_sequential_effort_overrides: { "claude:cli": "high" },
+    } as Settings);
+    render(<Harness />);
+    expect(
+      await screen.findByRole("button", { name: "Check and rank: Opus 5.5" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(cell("Review", "Opus 5.5")).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.queryByRole("button", { name: "Reset" }),
+    ).not.toBeInTheDocument();
+    expect(calls.at(-1)).toMatchObject({
+      added_models: [{ provider: "claude", model: "", effort: "high" }],
+      stage_models: { check: [1] },
+    });
+    await user.click(screen.getByRole("button", { name: "Remove Opus 5.5" }));
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(calls.at(-1)?.stage_models).toEqual({ check: [1] });
   });
 });
 
+/** Two reviewers, then a check and a ranking. */
+const paper = [
+  step("claims", { label: "Claims" }),
+  step("literature", { label: "Literature" }),
+  step("check", { label: "Check", phase: "sequential" }),
+  step("rank", { label: "Rank", phase: "sequential" }),
+];
+
 describe("Review models", () => {
-  it("starts with one model for every stage and keeps backup details in Per-step models", async () => {
-    mockWorkflow({ steps: [step("review")] });
+  it("starts with one model and no grid", async () => {
+    mockWorkflow({ steps: paper });
     render(<Harness />);
-    expect(
-      selectValue(await screen.findByLabelText("Review models 1 provider")),
-    ).toBe("codex");
+    const control = await findModel();
     await waitFor(() =>
-      expect(calls.at(-1)).toMatchObject({
-        review: { provider: "codex", model: "", effort: "" },
-        agents: [],
-        clear_settings_exceptions: true,
-        override_workflow_pins: true,
-      }),
+      expect(control).toHaveAccessibleName("Model: GPT-5.6 Sol (auto)"),
     );
-    expect(
-      screen.queryByRole("tab", { name: "Parallel" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Review settings" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByText("One model for the whole review."),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("Usage-limit backup")).not.toBeInTheDocument();
-    expect(screen.queryByText("Your default model")).not.toBeInTheDocument();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("tab", { name: "Per-step models" }));
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Next models" }));
-    expect(screen.getByRole("list")).toHaveTextContent("Usage-limit backup");
-  });
-
-  it("adds opinions without changing primary and keeps primary edits out of parallel overrides", async () => {
-    const user = userEvent.setup();
-    mockWorkflow({ steps: [step("review")] });
-    render(<Harness />);
-    await user.click(await screen.findByRole("button", { name: /Add model/ }));
-    await user.click(screen.getByRole("menuitem", { name: "Claude" }));
-    await chooseOption(
-      user,
-      screen.getByLabelText("Review models Claude model"),
-      "Opus 5.5",
-    );
-    await chooseOption(
-      user,
-      screen.getByLabelText("Review models ChatGPT model"),
-      "GPT-5.6 Sol",
-    );
-    await chooseOption(
-      user,
-      screen.getByLabelText("Review models ChatGPT thinking"),
-      "Max",
-    );
-    expect(calls.at(-1)).toMatchObject({
-      review: { provider: "codex", model: "gpt-5.6-sol", effort: "max" },
-      agents: ["codex", "claude"],
-      model_overrides: {
-        "claude:cli": { mode: "pinned", model: "claude-opus-5-5" },
-      },
-    });
-    expect(calls.at(-1)?.model_overrides).not.toHaveProperty("codex:cli");
-    expect(calls.at(-1)?.merge_agent).toBeUndefined();
-    await chooseOption(
-      user,
-      screen.getByLabelText("Review models 1 provider"),
-      /^Gemini/,
-    );
-    expect(calls.at(-1)).toMatchObject({
-      review: { provider: "antigravity", model: "", effort: "" },
-      agents: ["antigravity", "claude"],
-    });
-    expect(calls.at(-1)?.merge_agent).toBeUndefined();
-    expect(screen.getByLabelText("Review models 1 provider")).toHaveFocus();
-  });
-
-  it("protects the primary, limits the team to three and restores focus after removal", async () => {
-    const user = userEvent.setup();
-    mockWorkflow({ steps: [step("review")] });
-    render(<Harness />);
-    await screen.findByLabelText("Review models 1 provider");
-    expect(
-      screen.queryByRole("button", { name: "Remove model 1" }),
-    ).not.toBeInTheDocument();
-    for (const provider of ["Claude", "Gemini"]) {
-      await user.click(screen.getByRole("button", { name: /Add model/ }));
-      await user.click(screen.getByRole("menuitem", { name: provider }));
-    }
-    expect(screen.getByRole("button", { name: /Add model/ })).toBeDisabled();
-    expect(screen.getByLabelText("Review models 3 provider")).toHaveFocus();
-    await user.click(screen.getByLabelText("Review models 2 provider"));
-    expect(
-      within(screen.getByRole("listbox")).getByRole("option", {
-        name: "ChatGPT",
-      }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Remove model 2" }));
-    expect(calls.at(-1)?.agents).toEqual(["codex", "antigravity"]);
-    expect(screen.getByRole("button", { name: /Add model/ })).toHaveFocus();
-    await user.click(screen.getByRole("button", { name: "Remove model 2" }));
-    expect(calls.at(-1)).toMatchObject({
-      agents: [],
-      model_overrides: {},
-      effort_overrides: {},
-    });
-    expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
-      "codex",
-    );
-  });
-
-  it("discards a saved combining override and keeps primary edits authoritative", async () => {
-    const user = userEvent.setup();
-    mockWorkflow({ steps: [step("review")] });
-    render(
-      <Harness
-        initial={{
-          review: { provider: "codex", model: "", effort: "" },
-          agents: ["codex", "claude"],
-          model_overrides: {
-            "claude:cli": { mode: "pinned", model: "claude-opus-5-5" },
-          },
-          effort_overrides: { "claude:cli": "high" },
-          clear_settings_exceptions: true,
-          override_workflow_pins: true,
-          extraction_method: "pdftotext",
-          merge_agent: "antigravity",
-          merge_model_overrides: {
-            "antigravity:cli": { mode: "pinned", model: "old-combiner" },
-          },
-          merge_effort_overrides: { "antigravity:cli": "high" },
-        }}
-      />,
-    );
-    expect(
-      await screen.findByText(
-        "Each added model reviews the paper independently; the first model combines their comments.",
-      ),
-    ).toBeVisible();
-    await user.click(
-      await screen.findByRole("tab", { name: "Per-step models" }),
-    );
-    expect(
-      screen.queryByRole("checkbox", { name: "Customize combining model" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Combine results 1 provider"),
-    ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Models" }));
-    await chooseOption(
-      user,
-      screen.getByLabelText("Review models 1 provider"),
-      /^Gemini/,
-    );
-    expect(calls.at(-1)).toMatchObject({
-      review: { provider: "antigravity", model: "", effort: "" },
-      agents: ["antigravity", "claude"],
-      model_overrides: {
-        "claude:cli": { mode: "pinned", model: "claude-opus-5-5" },
-      },
-      effort_overrides: { "claude:cli": "high" },
-      extraction_method: "pdftotext",
-      clear_settings_exceptions: true,
-      override_workflow_pins: true,
-    });
-    for (const call of calls) {
-      expect(call).not.toHaveProperty("merge_agent");
-      expect(call).not.toHaveProperty("merge_model_overrides");
-      expect(call).not.toHaveProperty("merge_effort_overrides");
-    }
-  });
-
-  it("initializes Primary when an older draft only has combining choices", async () => {
-    mockWorkflow({ steps: [step("review")] });
-    render(
-      <Harness
-        initial={{
-          agents: [],
-          model_overrides: {},
-          effort_overrides: {},
-          merge_agent: "claude",
-          merge_model_overrides: {
-            "claude:cli": { mode: "pinned", model: "old-combiner" },
-          },
-          merge_effort_overrides: { "claude:cli": "high" },
-        }}
-      />,
-    );
-    expect(
-      selectValue(await screen.findByLabelText("Review models 1 provider")),
-    ).toBe("codex");
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(calls.at(-1)).toEqual({
         review: { provider: "codex", model: "", effort: "" },
@@ -466,106 +350,211 @@ describe("Review models", () => {
     );
   });
 
-  it("makes saved exceptions opt-in and resets the team without losing PDF options", async () => {
+  it("sets the model and its thinking level from one control", async () => {
     const user = userEvent.setup();
-    mockWorkflow({ steps: [step("review")] });
-    render(
-      <Harness
-        initial={{
-          agents: [],
-          model_overrides: {},
-          effort_overrides: {},
-          extraction_method: "pdftotext",
-        }}
-      />,
-    );
-    await user.click(
-      await screen.findByRole("tab", { name: "Per-step models" }),
-    );
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "Keep model choices from Settings",
-      }),
-    );
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "Keep models chosen by this design",
-      }),
-    );
-    expect(calls.at(-1)).toMatchObject({
-      clear_settings_exceptions: false,
-      override_workflow_pins: false,
-    });
-    await user.click(screen.getByRole("tab", { name: "Models" }));
-    expect(
-      screen.getByRole("button", {
-        name: "Some steps use their own models · Per-step models",
-      }),
-    ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Reset" }));
-    expect(calls.at(-1)).toMatchObject({
-      extraction_method: "pdftotext",
-      review: { provider: "codex" },
-      agents: [],
-      clear_settings_exceptions: true,
-      override_workflow_pins: true,
-    });
-  });
-
-  it("retains older separate parallel choices in Per-step models until explicitly reset", async () => {
-    const user = userEvent.setup();
-    mockWorkflow({ steps: [step("review")] });
-    const initial: RunModelOverrides = {
-      review: { provider: "codex", model: "", effort: "" },
-      agents: ["claude"],
-      model_overrides: {
-        "claude:cli": { mode: "pinned", model: "older-saved-model" },
-      },
-      effort_overrides: {},
-    };
-    render(<Harness initial={initial} />);
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Some steps use their own models · Per-step models",
-      }),
-    );
-    expect(
-      selectValue(
-        screen.getByLabelText("Independent reviewer models Claude model"),
-      ),
-    ).toBe("pinned:older-saved-model");
-    expect(
-      calls.every((value) => JSON.stringify(value) === JSON.stringify(initial)),
-    ).toBe(true);
-    await user.click(
-      screen.getByRole("button", { name: "Use the first model" }),
-    );
-    expect(calls.at(-1)?.agents).toEqual([]);
-  });
-
-  it("supports keyboard navigation and disables edits during preparation", async () => {
-    mockWorkflow({ steps: [step("review")] });
-    render(<Harness disabled />);
-    const tab = await screen.findByRole("tab", { name: "Models" });
-    expect(screen.getByLabelText("Review models 1 provider")).toBeDisabled();
-    expect(screen.getByRole("button", { name: /Add model/ })).toBeDisabled();
-    tab.focus();
-    await userEvent.setup().keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Per-step models" })).toHaveFocus();
-    expect(
-      screen.getByRole("checkbox", {
-        name: "Keep models chosen by this design",
-      }),
-    ).toBeDisabled();
-  });
-
-  it("does not offer extra reviewers when the workflow has no parallel calls", async () => {
-    mockWorkflow({ steps: [step("review", { phase: "sequential" })] });
+    mockWorkflow({ steps: paper });
     render(<Harness />);
-    await screen.findByLabelText("Review models 1 provider");
+    const control = await findModel();
+    await pickModel(user, control, "Claude", "Opus 5.5");
+    // The menu stays open for the new model's thinking level.
+    await user.click(screen.getByRole("radio", { name: "Max" }));
+    expect(control).toHaveAccessibleName("Model: Opus 5.5 · Max");
+    expect(calls.at(-1)?.review).toEqual({
+      provider: "claude",
+      model: "claude-opus-5-5",
+      effort: "max",
+    });
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(control).toHaveFocus();
+    // Gemini has no thinking level, so its menu closes at once.
+    await pickModel(user, control, "Gemini", /.*/);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.at(-1)?.review).toEqual({
+      provider: "antigravity",
+      model: "",
+      effort: "",
+    });
+  });
+
+  it("adds a model as a second reviewer and shows who does what by stage", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    render(<Harness />);
+    await addModel(user, "Claude", "Opus 5.5");
+    const grid = screen.getByRole("table", { name: "Models by stage" });
     expect(
-      screen.queryByRole("button", { name: /Add model/ }),
+      within(grid)
+        .getAllByRole("rowheader")
+        .map((row) => row.textContent),
+    ).toEqual(["Plan", "Review", "Check and rank"]);
+    expect(await findModel("Model 2")).toHaveFocus();
+    expect(cell("Review", "Opus 5.5")).toHaveAttribute("aria-pressed", "true");
+    expect(cell("Plan", "Opus 5.5")).toHaveAttribute("aria-pressed", "false");
+    expect(calls.at(-1)).toMatchObject({
+      added_models: [
+        { provider: "claude", model: "claude-opus-5-5", effort: "" },
+      ],
+      stage_models: { review: [0, 1] },
+    });
+    await user.click(cell("Check and rank", "Opus 5.5"));
+    expect(calls.at(-1)?.stage_models).toEqual({ review: [0, 1], check: [1] });
+    expect(cell("Check and rank", "GPT-5.6 Sol")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("opens a stage to set one step", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    render(<Harness />);
+    await addModel(user, "Claude", "Opus 5.5");
+    const review = screen.getByRole("button", { name: "Review" });
+    expect(review).toHaveAttribute("aria-expanded", "false");
+    await user.click(review);
+    await user.click(cell("Claims", "Opus 5.5"));
+    expect(cell("Review", "Opus 5.5")).toHaveAttribute("aria-pressed", "mixed");
+    expect(cell("Review", "Opus 5.5")).toHaveTextContent("1 of 2");
+    // The last model on a step stays.
+    await user.click(cell("Claims", "GPT-5.6 Sol"));
+    expect(cell("Claims", "GPT-5.6 Sol")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(calls.at(-1)?.step_models).toEqual({ literature: [0, 1] });
+    // A partly ticked stage takes the model everywhere first.
+    await user.click(cell("Review", "Opus 5.5"));
+    expect(calls.at(-1)?.stage_models).toEqual({ review: [0, 1] });
+    expect(calls.at(-1)?.step_models).toBeUndefined();
+  });
+
+  it("stops at three models and returns focus after a removal", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    render(<Harness />);
+    await addModel(user, "Claude", "Opus 5.5");
+    await addModel(user, "Gemini", /.*/);
+    expect(
+      screen.queryByRole("button", { name: "Add a model" }),
     ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove Opus 5.5" }));
+    expect(screen.getByRole("button", { name: "Add a model" })).toHaveFocus();
+    expect(calls.at(-1)).toMatchObject({
+      added_models: [{ provider: "antigravity" }],
+      stage_models: { review: [0, 1] },
+    });
+  });
+
+  it("shows the level planning runs at when it is lower than its model's", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper }, () => [
+      entry({
+        effort: "medium",
+        source: "review",
+        note: "Paper Review uses Medium thinking for document bundle preparation when supported.",
+      }),
+    ]);
+    render(<Harness />);
+    await addModel(user, "Claude", "Opus 5.5");
+    const plan = cell("Plan", "GPT-5.6 Sol");
+    await waitFor(() => expect(plan).toHaveTextContent("Medium"));
+    await user.hover(plan);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Paper Review uses Medium thinking for planning the review when supported.",
+    );
+  });
+
+  it("offers a workflow's own models and applies them when asked", async () => {
+    const user = userEvent.setup();
+    mockWorkflow(
+      {
+        steps: paper.map((item) =>
+          item.id === "rank" ? { ...item, agents: ["claude"] } : item,
+        ),
+      },
+      (overrides) => [
+        entry({
+          stage: "sequential",
+          step_ids: ["rank"],
+          step_labels: ["Rank"],
+          ...(overrides?.override_workflow_pins
+            ? { source: "review" }
+            : {
+                provider: "claude",
+                model: { mode: "pinned", model: "claude-opus-5-5" },
+                effort: "max",
+                source: "workflow",
+              }),
+        }),
+      ],
+    );
+    render(<Harness />);
+    const offer = await screen.findByText(
+      "This workflow sets its own model for 1 step.",
+    );
+    expect(await findModel()).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Use it" }));
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({
+        override_workflow_pins: true,
+        added_models: [
+          { provider: "claude", model: "claude-opus-5-5", effort: "max" },
+        ],
+        step_models: { rank: [1] },
+      }),
+    );
+    expect(offer).not.toBeInTheDocument();
+  });
+
+  it("drops a step's choice when the workflow no longer has the step", async () => {
+    let value = null as RunModelOverrides | null;
+    const onValue = (next: RunModelOverrides | null) => (value = next);
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    const view = render(<SeededHarness refreshKey={0} onValue={onValue} />);
+    await addModel(user, "Claude", "Opus 5.5");
+    await user.click(screen.getByRole("button", { name: "Check and rank" }));
+    await user.click(cell("Rank", "Opus 5.5"));
+    expect(value?.step_models).toEqual({ rank: [1] });
+    mockWorkflow({ steps: paper.slice(0, 3) });
+    view.rerender(<SeededHarness refreshKey={1} onValue={onValue} />);
+    await waitFor(() => expect(value?.step_models).toBeUndefined());
+    expect(value?.stage_models).toEqual({ review: [0, 1] });
+  });
+
+  it("keeps the PDF choice through Reset and disables edits during preparation", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    const initial: RunModelOverrides = {
+      agents: [],
+      model_overrides: {},
+      effort_overrides: {},
+      extraction_method: "pdftotext",
+    };
+    const view = render(<Harness initial={initial} />);
+    await addModel(user, "Claude", "Opus 5.5");
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(calls.at(-1)).toMatchObject({ extraction_method: "pdftotext" });
+    expect(calls.at(-1)?.added_models).toBeUndefined();
+    view.unmount();
+    render(<Harness disabled />);
+    expect(await findModel()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add a model" })).toBeDisabled();
+  });
+
+  it("chooses from the menu with the keyboard", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper });
+    render(<Harness />);
+    const control = await findModel();
+    control.focus();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.getByRole("option", { name: "GPT-5.6 Sol (auto)" }),
+    ).toHaveFocus();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(calls.at(-1)?.review?.model).toBe("gpt-5.6-sol");
   });
 });
 
@@ -587,10 +576,9 @@ it("keeps failed model resolution visible and retries it", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
-  expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
-    "codex",
-  );
+  expect(await findModel()).toBeVisible();
 });
+
 const disconnected: DepsReport = {
   ready: false,
   deps: [
@@ -625,10 +613,7 @@ it("replaces disconnected model controls with a concise connection action and re
     "No models connected",
   );
   expect(
-    screen.queryByLabelText("Review models 1 provider"),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("tab", { name: "Parallel" }),
+    screen.queryByRole("button", { name: /^Model: / }),
   ).not.toBeInTheDocument();
   await userEvent
     .setup()
@@ -648,10 +633,28 @@ it("replaces disconnected model controls with a concise connection action and re
       onConnectModel={onConnectModel}
     />,
   );
-  expect(screen.queryByText("No models connected")).not.toBeInTheDocument();
-  expect(selectValue(screen.getByLabelText("Review models 1 provider"))).toBe(
-    "codex",
+  expect(screen.queryByText("No models connected.")).not.toBeInTheDocument();
+  expect(await findModel()).toBeVisible();
+});
+
+it("lists providers that are not connected without their models", async () => {
+  mockWorkflow({ steps: [step("review")] });
+  render(
+    <Harness
+      dependencies={{
+        ...disconnected,
+        deps: disconnected.deps.map((dep) =>
+          dep.name === "ChatGPT (reviews)"
+            ? { ...dep, authenticated: true }
+            : dep,
+        ),
+      }}
+    />,
   );
+  await userEvent.setup().click(await findModel());
+  const claude = screen.getByRole("group", { name: "Claude" });
+  expect(claude).toHaveTextContent("Not connected");
+  expect(within(claude).queryByRole("option")).not.toBeInTheDocument();
 });
 
 it.each([
@@ -678,9 +681,34 @@ it.each([
     render(
       <Harness dependencies={dependencies} localLlmActive={localLlmActive} />,
     );
-    expect(
-      await screen.findByLabelText("Review models 1 provider"),
-    ).toBeVisible();
-    expect(screen.queryByText("No models connected")).not.toBeInTheDocument();
+    expect(await findModel()).toBeVisible();
+    expect(screen.queryByText("No models connected.")).not.toBeInTheDocument();
   },
 );
+
+it("shows limits on their own row and links to Settings", async () => {
+  const user = userEvent.setup();
+  mockWorkflow({ steps: [step("review")] }, roster, {
+    ...settings,
+    review_max_cost_usd: 5,
+    review_max_calls: 200,
+  });
+  const onLimits = vi.fn();
+  render(<Harness onLimits={onLimits} />);
+  const limits = await screen.findByRole("button", { name: /^Limits/ });
+  expect(limits).toHaveTextContent("200 calls");
+  await user.click(limits);
+  expect(limits).toHaveAttribute("aria-expanded", "true");
+  const facts = screen.getByRole("region", { name: /^Limits/ });
+  expect(facts).toHaveTextContent("Model calls200");
+  expect(facts).toHaveTextContent("MinutesNo limit");
+  await user.click(screen.getByRole("button", { name: "Change in Settings" }));
+  expect(onLimits).toHaveBeenCalledOnce();
+});
+
+it("moves focus to the model control when asked", async () => {
+  mockWorkflow({ steps: [step("review")] });
+  render(<Harness focusModelsKey={1} />);
+  const control = await findModel();
+  await waitFor(() => expect(control).toHaveFocus());
+});

@@ -157,6 +157,37 @@ pub(super) fn ready_indices(
         .collect()
 }
 
+/// The placeholder text of a fan-out that had no files or items to run on.
+pub(super) const EMPTY_FAN_OUT: &str = "_(skipped: fan-out matched no files)_";
+
+/// Why a step could not run, when the only thing missing is a required
+/// fan-out that had nothing to run on. That fan-out did not fail, so the
+/// policy's own message would send a reader looking for an error.
+pub(super) fn empty_fan_out_failure(
+    step: &StepConfig,
+    successful: &std::collections::HashSet<String>,
+    outputs: &[crate::models::StepOutput],
+) -> Option<String> {
+    let missing = step
+        .dependency_policy
+        .required
+        .iter()
+        .filter(|dependency| !successful.contains(dependency.as_str()));
+    let mut labels = Vec::new();
+    for dependency in missing {
+        let skipped = outputs.iter().find(|output| {
+            output.step_id == *dependency && output.skipped && output.raw_text == EMPTY_FAN_OUT
+        })?;
+        labels.push(format!("“{}”", skipped.step_label));
+    }
+    (!labels.is_empty() && step.dependency_policy.quorum.is_empty()).then(|| {
+        format!(
+            "{} found nothing to work on, so this step did not run.",
+            labels.join(" and ")
+        )
+    })
+}
+
 pub(super) fn dependency_policy_failure(
     step: &StepConfig,
     successful: &std::collections::HashSet<String>,

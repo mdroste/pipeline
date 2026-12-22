@@ -18,7 +18,8 @@ pub struct ReviewModelChoice {
 /// their own models unless the matching flag clears them. `agents` and the
 /// merge fields choose Parallel agents and the Merge agent for this report;
 /// a payload with only those (saved before `review` existed) keeps its old
-/// meaning and replaces workflow-pinned Parallel agents.
+/// meaning and replaces workflow-pinned Parallel agents. New review instead
+/// lists `added_models` and assigns them to stages and steps.
 ///
 /// `None` at the command boundary means use Settings and workflow choices
 /// unchanged; a present value is fingerprinted into the immutable launch
@@ -35,6 +36,16 @@ pub struct RunModelOverrides {
     pub clear_settings_exceptions: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub override_workflow_pins: bool,
+    /// Models beyond `review` that this review can use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_models: Vec<ReviewModelChoice>,
+    /// Which models run each stage (`plan`, `review`, or `check`), by
+    /// position: 0 is `review`, 1 the first added model. See `step_models`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stage_models: std::collections::BTreeMap<String, Vec<usize>>,
+    /// The same for single steps, by step ID; these win over the stage.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub step_models: std::collections::BTreeMap<String, Vec<usize>>,
     #[serde(default)]
     pub agents: Vec<String>,
     #[serde(default)]
@@ -120,6 +131,7 @@ pub(in crate::commands) fn apply_model_overrides(
     {
         return Err("Merge model or thinking overrides require a Merge agent".to_string());
     }
+    super::step_models::apply(settings, config, overrides)?;
     settings.validate()
 }
 

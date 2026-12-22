@@ -1,7 +1,8 @@
 // One saved Review: a header with its location, status, revisions and export,
 // then Report, Findings, Sources, Details and the activity log as tabs. Findings
 // is present whenever the review produced a structured list, even an empty
-// one, so "no findings" never looks like "findings missing".
+// one, so "no findings" never looks like "findings missing". A prose-editing
+// review shows its edits in place of the written report.
 import ReportNotices from "./report-workspace/ReportNotices";
 import {
   reportTitle,
@@ -10,6 +11,8 @@ import {
   canonicalReportProblem,
   canonicalProblemMessage,
   isLegacyReport,
+  editLimitations,
+  keepsListOrder,
   statusWithReportProblem,
 } from "../lib/reportPresentation";
 import ProvenancePanel from "./report-workspace/ProvenancePanel";
@@ -63,6 +66,7 @@ import {
 } from "./report-workspace/ReportReadingPanel";
 import { ArtifactLabelsContext } from "./report-viewer/artifactLabels";
 import type { QuoteFilter } from "./report-workspace/quoteStatus";
+import type { OpenPassage } from "./report-viewer/EditsReader";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
@@ -74,6 +78,7 @@ const loadArtifactExplorer = () => import("./ArtifactExplorer");
 const ArtifactExplorer = lazy(loadArtifactExplorer);
 const IssuesTable = lazy(() => import("./IssuesTable"));
 const ReportViewer = lazy(() => import("./ReportViewer"));
+const EditsReader = lazy(() => import("./report-viewer/EditsReader"));
 const RunLogPanel = lazy(() => import("./report-workspace/RunLogPanel"));
 
 interface Props {
@@ -96,6 +101,9 @@ interface Props {
   /** The log the console followed, when this run just finished here. */
   liveLog?: LiveRunLog | null;
 }
+
+/** A finding as reports print it: "**#3. Title**" on a line of its own. */
+const PRINTED_FINDING = /^\*\*#\d+\. /m;
 
 const TAB_LABELS = Object.fromEntries(
   REPORT_WORKSPACE_TABS.map((tab) => [tab.id, tab.label]),
@@ -222,12 +230,13 @@ export default function ReportWorkspace({
     !runManifest.page_artifacts &&
     !runManifest.artifacts.some((artifact) => artifact.group === "pages");
   const set = report?.products?.findings;
-  const paperOrder = !!set?.paper_review;
+  const paperOrder = keepsListOrder(set);
   const {
     findingNumbers,
     findingFocus,
     openSource,
     openEvidence,
+    openPassage,
     returnTo,
     clearReturn,
   } = useEvidenceReturn({
@@ -237,18 +246,18 @@ export default function ReportWorkspace({
     setTab,
     setSourceRequest,
   });
+  // The findings are the report, or a report of its own prints them. Either
+  // way the reader attaches one only where its number and title both match.
   const review = useMemo(() => {
     if (!issues || !set || outputView !== "clean") return;
     const source = set.source_step_id?.split("/")[0];
-    if (
-      !source ||
-      report?.products?.primary_step_id !== source ||
-      (!set.paper_review && source !== "auto_validate")
-    )
-      return;
+    if (!source) return;
+    const embedded = report?.products?.primary_step_id !== source;
+    if (embedded && !PRINTED_FINDING.test(markdown)) return;
     return {
       findings: set,
       issues,
+      embedded,
       pagesUnavailable,
       onOpenEvidence: canOpenEvidence ? openEvidence : undefined,
     };
@@ -256,12 +265,23 @@ export default function ReportWorkspace({
     issues,
     set,
     outputView,
+    markdown,
     report?.products?.primary_step_id,
     pagesUnavailable,
     canOpenEvidence,
     openEvidence,
   ]);
-  const readerSettings = useReaderSettingsState(!!review);
+  const edits = report?.products?.edits;
+  // Without page images, the passage opens in the document's readable text.
+  const openEdit = useCallback<OpenPassage>(
+    (passage, edit) =>
+      openPassage(
+        pagesUnavailable ? { ...passage, page: undefined } : passage,
+        edit,
+      ),
+    [openPassage, pagesUnavailable],
+  );
+  const readerSettings = useReaderSettingsState(!!review || !!edits);
   const paperTitle =
     report && isPaperOrientation(report.orientation)
       ? (report.orientation.metadata?.title ?? "")
@@ -343,7 +363,14 @@ export default function ReportWorkspace({
       ...(report?.failed_steps ?? []).map(
         (failure) => failure.step_label + " did not complete. " + failure.error,
       ),
-      ...(report?.quality?.limitations ?? []),
+      ...(edits
+        ? [
+            ...(edits.brief.not_read ?? []).map(
+              (section) => `The editors did not read ${section}.`,
+            ),
+            ...editLimitations(report?.quality?.limitations ?? []),
+          ]
+        : (report?.quality?.limitations ?? [])),
       ...(report?.quality?.coverage_notes ?? []),
       ...(report?.quality?.extraction_notes ?? []),
     ]),
@@ -353,7 +380,9 @@ export default function ReportWorkspace({
   const incomplete = Boolean(loadProblem || report?.failed_steps?.length);
   const headerNotices = {
     notes: noticeNotes,
-    critical: Boolean(report?.quality?.limitations?.length),
+    critical: Boolean(
+      edits ? noticeNotes.length : report?.quality?.limitations?.length,
+    ),
     onSources: runId ? openAgentReports : undefined,
   };
   const runFacts = provenance
@@ -420,7 +449,7 @@ export default function ReportWorkspace({
 
   // Find and the reading settings sit in the tab row, so they appear only
   // while a report is on screen to apply them to.
-  const readableReport = !reportProblem && !!markdown.trim();
+  const readableReport = !!edits || (!reportProblem && !!markdown.trim());
   // The Sources tab, or the compact pane beside the findings.
   const sourcesView = (
     request: ArtifactSelectionRequest | null,
@@ -430,7 +459,7 @@ export default function ReportWorkspace({
       <ArtifactExplorer
         runId={runId}
         fallbackMarkdown={markdown}
-        deferInitialArtifact
+        stepOutputs={report?.step_outputs}
         selectionRequest={request}
         compact={compact}
         returnTo={compact ? null : returnTo}
@@ -510,7 +539,16 @@ export default function ReportWorkspace({
         className="h-full min-h-0 overflow-hidden"
         data-review-view={outputView}
       >
-        {reportProblem ? (
+        {edits ? (
+          <ReaderSettingsContext.Provider value={readerSettings}>
+            <EditsReader
+              key={runId}
+              set={edits}
+              runId={runId ?? null}
+              onOpen={canOpenEvidence ? openEdit : undefined}
+            />
+          </ReaderSettingsContext.Provider>
+        ) : reportProblem ? (
           <MissingReport
             alert
             title="No final report was produced."
@@ -633,7 +671,8 @@ export default function ReportWorkspace({
               <TabButton
                 active={tab === "report"}
                 tabProps={tabList.tabProps("report")}
-                label={TAB_LABELS.report}
+                label={edits ? "Edits" : TAB_LABELS.report}
+                count={edits?.edits.length}
               />
               {issues && (
                 <TabButton

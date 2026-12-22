@@ -167,6 +167,11 @@ export function automationFilterLabels(
   };
 }
 
+/** Whether a read failed because the automation is gone, as after a delete
+ *  in another window. The words are `store::DELETED` in the backend. */
+export const isDeletedAutomation = (error: unknown) =>
+  String(error).includes("This automation was deleted.");
+
 export const automationClient = {
   list: (
     view: string,
@@ -204,4 +209,7 @@ export const automationClient = {
       return { kind: "discovery", run: await discoveryClient.get(ref.id) };
     return { kind: "task", run: await taskClient.get(ref.id) };
   },
+  /** Deletes a finished or stopped automation for good. */
+  delete: ({ kind, id }: AutomationRef) =>
+    invoke<void>("automation_delete", { kind, id }),
 };

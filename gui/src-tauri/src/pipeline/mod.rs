@@ -2,6 +2,7 @@ pub mod analyzers;
 pub mod api_anthropic;
 pub mod api_common;
 pub mod api_google;
+pub mod api_local;
 pub mod api_openai;
 pub(crate) mod author_note;
 pub(crate) mod call;

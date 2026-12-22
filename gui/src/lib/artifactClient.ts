@@ -1,7 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ArtifactContent,
+  PageRegionImage,
   PdfArtifactPage,
+  RunExhibit,
+  RunExhibitPart,
   RunManifest,
 } from "./artifactTypes";
 
@@ -24,6 +27,22 @@ export const artifactClient = {
     ),
   page: (runId: string, page: number) =>
     invoke<ArtifactContent>("read_page_artifact", { runId, page }),
+  /** The figures and tables of the reviewed document. */
+  exhibits: (runId: string) =>
+    invoke<RunExhibit[]>("list_run_exhibits", { runId }),
+  /** Part of a page, for an exhibit with no saved image of its own. */
+  pageRegion: (
+    runId: string,
+    page: number,
+    region: NonNullable<RunExhibitPart["region"]>,
+    pageSize: NonNullable<RunExhibitPart["page_size"]>,
+  ) =>
+    invoke<PageRegionImage>("read_run_page_region", {
+      runId,
+      page,
+      region,
+      pageSize,
+    }),
   pdfPage: (runId: string, relPath: string, page: number) =>
     invoke<PdfArtifactPage>("read_pdf_artifact_page", { runId, relPath, page }),
   pdfBytes: (runId: string, relPath?: string) =>

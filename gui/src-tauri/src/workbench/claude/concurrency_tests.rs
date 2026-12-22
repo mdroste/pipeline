@@ -2,10 +2,11 @@
 
 use super::*;
 
-#[test]
-fn two_conversations_run_claude_turns_at_once_and_each_stops_alone() {
+#[tokio::test]
+async fn two_conversations_run_claude_turns_at_once_and_each_stops_alone() {
     let (first, first_stop) = watch::channel(false);
     let (second, second_stop) = watch::channel(false);
+    let process = tests::fake_cli("read stop");
     for (thread, turn, cancel) in [
         ("claude-thread-first", "claude-turn-first", first),
         ("claude-thread-second", "claude-turn-second", second),
@@ -14,6 +15,8 @@ fn two_conversations_run_claude_turns_at_once_and_each_stops_alone() {
             thread: thread.into(),
             turn: turn.into(),
             cancel,
+            input: process.input.clone(),
+            owner: tests::recorded_turn(turn),
         });
     }
     // A turn is stopped by its own thread and turn, never another's.

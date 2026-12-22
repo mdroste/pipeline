@@ -150,7 +150,7 @@ it("lists all automation kinds together and routes equal IDs to their own detail
     within(views)
       .getAllByRole("tab")
       .map((tab) => tab.textContent),
-  ).toEqual(["Active", "Scheduled", "History"]);
+  ).toEqual(["Active", "History"]);
   expect(
     screen.getByRole("button", { name: /Fiscal policy proposals/ }),
   ).toHaveTextContent("Discovery");
@@ -194,9 +194,9 @@ it("lists all automation kinds together and routes equal IDs to their own detail
   ).toBe(false);
 });
 
-it("includes research results in History and requests only schedules on Scheduled", async () => {
+it("includes research results in History and requests only schedules on Schedules", async () => {
   const user = userEvent.setup();
-  render(<TasksPage />);
+  const { rerender } = render(<TasksPage />);
   await screen.findByRole("button", { name: /Mechanism investigation/ });
   await user.click(screen.getByRole("tab", { name: "History" }));
   await waitFor(() =>
@@ -212,7 +212,7 @@ it("includes research results in History and requests only schedules on Schedule
   expect(
     screen.getByRole("button", { name: /Fiscal policy proposals/ }),
   ).toHaveTextContent("Finished");
-  await user.click(screen.getByRole("tab", { name: "Scheduled" }));
+  rerender(<TasksPage entryRequest={1} initialView="scheduled" />);
   await screen.findByText("No schedules yet.");
   expect(mocks.invoke).toHaveBeenCalledWith("task_schedules");
   expect(mocks.invoke).not.toHaveBeenCalledWith(

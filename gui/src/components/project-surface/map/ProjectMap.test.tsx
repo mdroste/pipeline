@@ -8,7 +8,8 @@ import {
 import { beforeEach, expect, it, vi } from "vitest";
 import { projectMapFixture } from "../../../../e2e/projectMapFixture";
 import { resetProjectMaps } from "../../../hooks/useProjectMap";
-import OverviewChecks, { OverviewFolder } from "./OverviewChecks";
+import { FolderSection } from "./ChecksExtras";
+import OverviewChecks from "./OverviewChecks";
 import OverviewExhibits from "./OverviewExhibits";
 import { OverviewStatus } from "./OverviewPaper";
 import ProjectChecksPage from "./ProjectChecksPage";
@@ -104,11 +105,12 @@ it("summarizes the checks that need a look first", () => {
 });
 
 it("says how the folder was read when it holds no paper", () => {
-  const onAction = vi.fn();
+  const onOpenFile = vi.fn();
   render(
-    <OverviewFolder
+    <FolderSection
       map={{ ...sample.map, state: "no_paper", paper: null }}
-      onAction={onAction}
+      onOpenFile={onOpenFile}
+      onWriteMap={vi.fn()}
     />,
   );
   const card = screen.getByRole("region", {
@@ -118,12 +120,7 @@ it("says how the folder was read when it holds no paper", () => {
   expect(card).toHaveTextContent("6 Stata do-files and 1 R script");
   expect(within(card).queryByText("Paper")).not.toBeInTheDocument();
   fireEvent.click(within(card).getAllByRole("button", { name: "Open" })[1]);
-  expect(onAction).toHaveBeenCalledWith(
-    expect.objectContaining({
-      kind: "file",
-      location: { path: "code/00_master.do" },
-    }),
-  );
+  expect(onOpenFile).toHaveBeenCalledWith({ path: "code/00_master.do" });
 });
 
 function exhibitsPage(
@@ -278,21 +275,23 @@ it("groups the checks and shows the evidence for each", async () => {
 
   // The check another view pointed at is already open.
   const behind = screen.getByRole("button", {
-    name: /Tables and figures are as new/,
+    name: /^Tables and figures are as new/,
   });
   expect(behind).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(screen.getAllByRole("button", { name: "Show" })[0]);
   expect(onOpenExhibit).toHaveBeenCalledWith("e5");
 
   const references = screen.getByRole("button", {
-    name: /References point at labels/,
+    name: /^References point at labels/,
   });
   expect(references).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(references);
   expect(
     screen.getByText("fig:placebo has no label. Closest: fig:placebo_test"),
   ).toBeVisible();
-  fireEvent.click(screen.getAllByRole("button", { name: "Open" })[0]);
+  fireEvent.click(
+    screen.getByRole("button", { name: "paper/appendix_b.tex:22" }),
+  );
   expect(onOpenFile).toHaveBeenCalledWith({
     path: "paper/appendix_b.tex",
     line: 22,
@@ -302,9 +301,17 @@ it("groups the checks and shows the evidence for each", async () => {
     screen.getByRole("button", { name: /^One script runs everything/ }),
   ).toBeDisabled();
 
+  // The list of tables copies from its row and opens in place.
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: /^List of tables and programs/ }),
+  );
+  const list = within(screen.getByRole("table"));
   expect(
-    screen.getByRole("heading", { name: "List of tables and programs" }),
+    list.getByRole("row", { name: /^Table 2 code\/03_regressions\.do:142/ }),
   ).toBeVisible();
+  // No script was found that writes this one.
+  expect(list.getByRole("row", { name: /^Figure 1 – / })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Copy as Markdown/ }));
   expect(copyText).toHaveBeenCalledWith(
     expect.stringContaining("| Table or figure | Program |"),

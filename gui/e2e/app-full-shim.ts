@@ -7,6 +7,7 @@ import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";
 import { coreWorkspaceFixture } from "./coreWorkspaceFixture";
 import { dropboxSyncFixture } from "./dropboxSyncFixture";
+import { dashboardFixture } from "./dashboardFixture";
 import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
 
 const now = "2026-09-29T17:20:00Z";
@@ -647,6 +648,7 @@ const commandData: Record<string, unknown> = {
 
 const misses = new Set<string>();
 Object.assign(commandData, dropboxSyncFixture(params.get("dropboxSync") === "1"));
+Object.assign(commandData, dashboardFixture(workspace.id, commandData.workbench_project_index as any[]));
 if (params.get("coreWorkspace") === "1") Object.assign(commandData, coreWorkspaceFixture(workspace.id));
 let callbackId = 1;
 

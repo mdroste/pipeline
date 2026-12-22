@@ -37,8 +37,8 @@ Pipeline asks you to sign in again instead of switching to an API key.
 
 ## Web search in reviews
 
-In the **Review designer**, select a step and turn on **Web search**.
-For OpenAI API and local/custom servers, choose a model that can use tools.
+In the **Workflow designer**, select a step and turn on **Web search**.
+For a local/custom server, choose a model that can use tools.
 
 For OpenAI API and local/custom servers, Pipeline sends search queries to Bing
 and reads public HTML or text pages. It sends the results, source URLs, and
@@ -129,6 +129,11 @@ and API-billed backup providers cannot take over a subscription request.
 
 Subscription use counts against your Claude plan, including any extra usage
 you've turned on in your Claude account.
+
+A Claude sign-in lasts for a limited time. From ten days before it ends,
+Pipeline shows the date in a notification, on the **Anthropic** card, and on
+the **Schedules** page. Run `claude auth login` again before then, or
+reviews, conversations, and automations that use Claude will stop.
 
 ### Use Claude Code with API billing
 
@@ -297,6 +302,16 @@ computer; see [Privacy](../PRIVACY.md). In a conversation, open the model picker
 and choose **OpenAI API**, **Anthropic API**, or **Gemini API**. Review access
 settings do not change an existing conversation’s connection. Gemini always uses
 an API key.
+
+Until you choose a model, a key uses the newest model in its tier that the
+provider lists for that key: Sol for OpenAI, Sonnet for Anthropic, and Flash
+for Gemini. The list refreshes once a day, so new releases are used without a
+Pipeline update. To stay on one version, choose it under **Default model**.
+Some Claude models require your organization to allow 30-day data retention; if
+a request is refused for that reason, choose an earlier model.
+
+Pipeline asks OpenAI not to save API responses to your account. OpenAI's own
+data retention rules still apply.
 
 ## Use a local or custom server
 

@@ -48,6 +48,7 @@ export function stageWord(
     .find((entry) => entry.kind === stage);
   return stageLabel(stage, {
     executorLabel: run?.stageLabel,
+    stepIds: current?.stepIds,
     stepLabels: current?.stepIds.map((id, index) =>
       reviewStepLabel(id, current.stepLabels?.[index] || id),
     ),

@@ -558,6 +558,9 @@ pub(super) fn prepare_selected_shared_context(
     orientation: &serde_json::Value,
     pool: &crate::pipeline::context_cache::PreparedContextPool,
 ) -> Option<Arc<crate::pipeline::context_cache::PreparedContext>> {
+    if crate::pipeline::editorial::reads_passages(step) {
+        return None;
+    }
     let mode = crate::findings::review::mode(step);
     let reader = matches!(mode, Some("compact" | "challenge" | "sources"))
         && resolved.includes_primary_text

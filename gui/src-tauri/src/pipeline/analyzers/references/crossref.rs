@@ -391,6 +391,16 @@ pub fn title_coverage(title: &str, reference: &str) -> f64 {
     shared as f64 / title_tokens.len() as f64
 }
 
+/// A title cut at each mark that can open a subtitle: the main titles a
+/// citation may give on their own.
+pub fn main_titles(title: &str) -> impl Iterator<Item = &str> {
+    const MARKS: &[&str] = &[":", "? ", "! ", ". ", " - ", " – ", " — "];
+    title
+        .char_indices()
+        .filter(move |(at, _)| MARKS.iter().any(|mark| title[*at..].starts_with(mark)))
+        .map(move |(at, _)| title[..at].trim())
+}
+
 /// Words in a candidate's title, which a very short title has too few of to
 /// identify a work.
 pub fn title_words(title: &str) -> usize {

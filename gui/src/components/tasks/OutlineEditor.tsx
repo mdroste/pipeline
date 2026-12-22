@@ -27,7 +27,16 @@ import { NumberField } from "./NumberField";
 const ADD_GROUPS: [string, Step["kind"][]][] = [
   [
     "Do",
-    ["workspace", "review", "snapshot", "check", "literatureLookup", "deliver"],
+    [
+      "workspace",
+      "review",
+      "snapshot",
+      "check",
+      "literatureLookup",
+      "paperSearch",
+      "digest",
+      "deliver",
+    ],
   ],
   ["Wait", ["input", "delay", "until"]],
   ["Logic", ["if", "repeat", "while", "parallel", "forEach", "chain"]],
@@ -140,8 +149,8 @@ function StepEditor({
             onChange={(input) => set({ input })}
           />
           <SelectField
-            label="Review design"
-            placeholder="Select a review design"
+            label="Workflow"
+            placeholder="Select a workflow"
             value={step.profileId}
             onChange={(profileId) => set({ profileId })}
             options={shared.profiles.map((profile) => ({
@@ -213,6 +222,32 @@ function StepEditor({
             className="ui-input"
             value={step.query}
             onChange={(event) => set({ query: event.target.value })}
+          />
+        </label>
+      )}
+      {step.kind === "paperSearch" && (
+        <label className="task-field">
+          Search arXiv for
+          <input
+            className="ui-input"
+            maxLength={200}
+            value={step.query}
+            onChange={(event) => set({ query: event.target.value })}
+          />
+        </label>
+      )}
+      {(step.kind === "paperSearch" || step.kind === "digest") && (
+        <label className="task-field">
+          Days to look back
+          <input
+            className="ui-input"
+            type="number"
+            min={1}
+            max={step.kind === "digest" ? 31 : 90}
+            value={step.days ?? 7}
+            onChange={(event) =>
+              set({ days: Math.max(1, Math.round(Number(event.target.value))) })
+            }
           />
         </label>
       )}

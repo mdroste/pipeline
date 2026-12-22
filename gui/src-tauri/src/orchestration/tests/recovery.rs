@@ -164,7 +164,7 @@ async fn late_success_cannot_automatically_advance_and_a_busy_slot_costs_nothing
     assert!(busy.unwrap_err().starts_with("task_busy:"));
 }
 
-fn pinned_review(m: &Coordinator, run: &TaskRun, reviews: &std::path::Path, id: &str) {
+pub(super) fn pinned_review(m: &Coordinator, run: &TaskRun, reviews: &std::path::Path, id: &str) {
     let operation = &run.progress.receipts["step"].operation;
     adapters::atomic_json(
         &m.store

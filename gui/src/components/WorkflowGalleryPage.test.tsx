@@ -48,7 +48,7 @@ describe("WorkflowGalleryPage", () => {
     render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Design gallery" }),
+      screen.getByRole("heading", { level: 1, name: "Workflow gallery" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Teaching" }));
     expect(screen.getByRole("button", { name: "Teaching" })).toHaveAttribute(
@@ -60,7 +60,7 @@ describe("WorkflowGalleryPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("adds a gallery item as an editable design without changing New review's", async () => {
+  it("adds a gallery item as an editable workflow without changing New review's", async () => {
     const user = userEvent.setup();
     const onInstalled = vi.fn();
     render(<WorkflowGalleryPage onInstalled={onInstalled} />);
@@ -69,7 +69,7 @@ describe("WorkflowGalleryPage", () => {
       await screen.findByRole("heading", { name: "Revision Response Check" })
     ).closest("article")!;
     expect(card).not.toHaveTextContent(/\d+ steps/);
-    const add = within(card).getByRole("button", { name: "Add design" });
+    const add = within(card).getByRole("button", { name: "Add workflow" });
     expect(add).not.toHaveClass("ui-button--primary");
     await user.click(add);
 
@@ -84,7 +84,7 @@ describe("WorkflowGalleryPage", () => {
     );
     const notice = await screen.findByRole("status");
     expect(notice).toHaveTextContent(
-      "Added “Revision Response Check” to your review designs.",
+      "Added “Revision Response Check” to your workflows.",
     );
     expect(invoke).not.toHaveBeenCalledWith(
       "switch_profile",
@@ -106,13 +106,15 @@ describe("WorkflowGalleryPage", () => {
     expect(navigate).toHaveBeenCalledWith({ page: "main" });
   });
 
-  it("opens an added design in the designer without making it New review's", async () => {
+  it("opens an added workflow in the designer without making it New review's", async () => {
     const user = userEvent.setup();
     render(<WorkflowGalleryPage onInstalled={vi.fn()} />);
     const card = (
       await screen.findByRole("heading", { name: "Revision Response Check" })
     ).closest("article")!;
-    await user.click(within(card).getByRole("button", { name: "Add design" }));
+    await user.click(
+      within(card).getByRole("button", { name: "Add workflow" }),
+    );
     await user.click(
       await screen.findByRole("button", { name: "Open in designer" }),
     );

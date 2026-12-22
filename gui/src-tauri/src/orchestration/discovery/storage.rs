@@ -17,7 +17,9 @@ pub fn get(s: &Store, id: &str) -> Result<Run> {
         .query_row("SELECT body FROM discovery_runs WHERE id=?1", [id], |r| {
             r.get(0)
         })
-        .map_err(err)?;
+        .optional()
+        .map_err(err)?
+        .ok_or(DELETED)?;
     serde_json::from_str(&v).map_err(err)
 }
 fn records<T: DeserializeOwned>(s: &Store, id: &str, kind: &str) -> Result<Vec<T>> {
@@ -316,10 +318,12 @@ pub fn wake_owner(s: &Store, child: &str) -> Result<bool> {
     Ok(true)
 }
 /// A stopping run has already acted on its deadline; its child's cancellation
-/// and its own `due_at` wake it, so a past deadline must not keep it due.
+/// and its own `due_at` wake it, so a past deadline must not keep it due. A run
+/// that needs the researcher comes due only at its deadline, which ends it:
+/// Retry is refused after that, so it could never leave that state.
 pub fn due(s: &Store) -> Result<Vec<String>> {
     let c = s.connection()?;
-    let mut q=c.prepare("SELECT id FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','stopping') AND (due_at<=?1 OR (state<>'stopping' AND deadline_at<=?1 AND json_extract(body,'$.selectionSince') IS NULL)) ORDER BY COALESCE(due_at,deadline_at),id LIMIT 8").map_err(err)?;
+    let mut q=c.prepare("SELECT id FROM discovery_runs WHERE state IN ('running','awaitingSelection','paused','attention','stopping') AND ((state<>'attention' AND due_at<=?1) OR (state<>'stopping' AND (state<>'attention' OR due_at IS NULL OR due_at<=?1) AND deadline_at<=?1 AND json_extract(body,'$.selectionSince') IS NULL)) ORDER BY COALESCE(due_at,deadline_at),id LIMIT 8").map_err(err)?;
     let rows = q
         .query_map([now()], |r| r.get(0))
         .map_err(err)?

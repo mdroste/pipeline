@@ -5,7 +5,7 @@ use crate::models::ExtractionResult;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command as StdCommand;
@@ -14,6 +14,7 @@ use std::sync::LazyLock;
 mod core;
 mod dispatch;
 mod document;
+pub(crate) mod exhibits;
 mod folder;
 mod folder_snapshot;
 mod latex;
@@ -52,14 +53,14 @@ pub use rendering::{
     pdf_page_count, render_pdf_page_span, render_pdf_pages, render_retained_pdf_page,
     render_retained_pdf_pages, PreviewSpan, RenderedPdfPagePreview, RenderedPdfPages,
 };
+pub(crate) use rendering::{render_pdf_region, render_pdf_regions};
 pub(crate) use staged::{
     open as open_captured, reference as captured_reference, Captured, Resource as CapturedResource,
 };
 #[allow(unused_imports)]
 pub(crate) use structured::{
-    paddle_full_image_inventory, read_paddle_structure_for_method,
-    read_paddle_structure_json_for_method, PaddleStructure, PaddleStructuredBlock,
-    PaddleStructuredPage,
+    paddle_full_visuals, read_paddle_structure_for_method, read_paddle_structure_json_for_method,
+    PaddleStructure, PaddleStructuredBlock, PaddleStructuredPage,
 };
 
 #[cfg(test)]

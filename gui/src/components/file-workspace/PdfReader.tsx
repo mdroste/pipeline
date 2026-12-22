@@ -95,6 +95,8 @@ interface Props {
   onPosition?: (value: PdfPosition) => void;
   /** For a narrow panel: page and zoom controls, with Find on request. */
   compact?: boolean;
+  /** Shown at the end of the toolbar, such as another way to read the text. */
+  toolbarExtra?: ReactNode;
 }
 // Zoom values PDF.js derives from the container size.
 const FITTED_SCALES = new Set([
@@ -738,6 +740,7 @@ export default function PdfReader(props: Props) {
       <div className="pdf-toolbars">
         <PdfToolbar
           key={documentKey}
+          extra={props.toolbarExtra}
           review={
             scope &&
             pdf && (

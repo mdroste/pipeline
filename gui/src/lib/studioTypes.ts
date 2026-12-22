@@ -130,6 +130,33 @@ export interface EditorFile {
   hash: string;
   checkpointId: string | null;
 }
+/** Why an accepted edit was left for the author to make by hand. */
+export type EditRefusal =
+  | "notFound"
+  | "several"
+  | "reference"
+  | "macro"
+  | "note"
+  | "formula"
+  | "formatting"
+  | "overlap";
+/** A Review's accepted edits, worked into a project's LaTeX. */
+export interface ReviewEditPlan {
+  /** The paper's main file; null when the project has no LaTeX paper. */
+  root: string | null;
+  /** Every LaTeX paper in the project, likeliest first. */
+  roots: string[];
+  /** The files that change, with their new text and the hash they had. */
+  files: { path: string; content: string; hash: string }[];
+  /** Places an edit changes, counted from 0 within the edit. */
+  placed: { edit: string; place: number; path: string; line: number }[];
+  unplaced: {
+    edit: string;
+    place: number;
+    page: number | null;
+    reason: EditRefusal;
+  }[];
+}
 export interface FindingPackage {
   version: number;
   runId: string;

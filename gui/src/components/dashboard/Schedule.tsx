@@ -9,9 +9,11 @@ import { router } from "../../lib/router";
 import { projectMapClient } from "../../lib/project-map/client";
 import { actions, useRows, useSource, type Project } from "./data";
 import { date, List, primary, project, quiet, Row, type Props } from "./Rows";
-import { type Planning, taskKey } from "./plan";
+import { deadlineKinds, type Planning, taskKey } from "./plan";
+import { dayOf, daysUntil } from "./days";
 import type { Connections } from "./feeds";
 import { Commit } from "./commit";
+import { limitOf } from "./layout";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 
 type Slot = {
@@ -251,6 +253,31 @@ export default function Schedule({
           deadline: true,
         });
     }
+  // The researcher's own deadlines and paper revision dates, until the day.
+  for (const d of plan.deadlines ?? [])
+    if (inScope(d.projectId) && daysUntil(d.at, now) >= 0)
+      slots.push({
+        id: "deadline" + d.id,
+        title: d.title,
+        projectId: d.projectId,
+        start: d.at,
+        source: deadlineKinds[d.kind],
+        deadline: true,
+        allDay: true,
+      });
+  for (const p of projects) {
+    const at = p.submission?.dueOn ? dayOf(p.submission.dueOn) : null;
+    if (at && daysUntil(at, now) >= 0)
+      slots.push({
+        id: "revision" + p.id,
+        title: "Revision for " + (p.submission?.journal || p.name),
+        projectId: p.id,
+        start: at,
+        source: "Revision",
+        deadline: true,
+        allDay: true,
+      });
+  }
   const target =
     projects.length === 1
       ? projects[0].id
@@ -349,7 +376,7 @@ export default function Schedule({
         </form>
       )}
       <List
-        limit={tile.rows}
+        limit={limitOf(tile)}
         pending={schedules.pending || due.pending}
         projects={projects}
         errors={[
@@ -392,8 +419,13 @@ export default function Schedule({
                         page: "tasks",
                         view: "scheduled",
                       });
-                    else if (slot.deadline && p) project(p.id, "tasks");
-                    else setOpen(open === slot.id ? "" : slot.id);
+                    else if (slot.deadline) {
+                      if (p)
+                        project(
+                          p.id,
+                          slot.source === "Revision" ? "overview" : "tasks",
+                        );
+                    } else setOpen(open === slot.id ? "" : slot.id);
                   }}
                 />
                 {open === slot.id && (

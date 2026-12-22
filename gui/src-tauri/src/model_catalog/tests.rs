@@ -7,17 +7,102 @@ fn bundled_policy_is_valid_and_versioned() {
     assert!(!policy.updated_at.is_empty());
 }
 
-#[test]
-fn pricing_comes_from_policy() {
-    assert_eq!(price_for_model("claude-sonnet-4-6"), Some((3.0, 15.0)));
-    assert_eq!(price_for_model("gpt-4.1-mini"), Some((0.4, 1.6)));
-    assert_eq!(price_for_model("gpt-5.6-terra"), Some((2.5, 15.0)));
+fn live_api_catalog(provider: &str, ids: &[&str]) -> ModelCatalog {
+    let mut catalog = base_catalog(provider, "api", "provider_api");
+    catalog.models = ids.iter().map(|id| entry(*id)).collect();
+    catalog.roles = infer_roles(provider, &catalog.models);
+    apply_policy(&mut catalog, &bundled_policy());
+    catalog
+}
+
+fn role<'a>(catalog: &'a ModelCatalog, id: &str) -> Option<&'a str> {
+    let role = catalog.roles.iter().find(|role| role.id == id)?;
+    Some(role.model.as_str())
 }
 
 #[test]
-fn openai_chat_filter_excludes_specialty_and_responses_only_models() {
-    for model in ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-4.1", "o3", "o4-mini"] {
-        assert!(is_openai_chat_model(model), "{model}");
+fn claude_defaults_follow_the_newest_models_the_key_lists() {
+    let released_later = live_api_catalog(
+        "claude",
+        &[
+            "claude-opus-4-6",
+            "claude-opus-6-1",
+            "claude-sonnet-6",
+            "claude-sonnet-4-6",
+            "claude-haiku-5-5",
+            "claude-haiku-4-5-20251001",
+        ],
+    );
+    assert_eq!(role(&released_later, "quality"), Some("claude-opus-6-1"));
+    assert_eq!(role(&released_later, "balanced"), Some("claude-sonnet-6"));
+    assert_eq!(role(&released_later, "fast"), Some("claude-haiku-5-5"));
+    assert_eq!(
+        released_later.recommended_model.as_deref(),
+        Some("claude-sonnet-6")
+    );
+    assert!(released_later
+        .models
+        .iter()
+        .all(|model| model.input_price_per_million.is_some()));
+
+    // A key that lists only older models gets the newest of those.
+    let older = live_api_catalog("claude", &["claude-opus-4-6", "claude-sonnet-4-6"]);
+    assert_eq!(role(&older, "quality"), Some("claude-opus-4-6"));
+    assert_eq!(role(&older, "fast"), None);
+}
+
+#[test]
+fn openai_defaults_follow_the_newest_model_of_each_family() {
+    let catalog = live_api_catalog(
+        "codex",
+        &[
+            "gpt-6.3-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+        ],
+    );
+    assert_eq!(role(&catalog, "quality"), Some("gpt-6.3-astra"));
+    assert_eq!(role(&catalog, "balanced"), Some("gpt-6.2-sol"));
+    assert_eq!(role(&catalog, "fast"), Some("gpt-6-luna"));
+    assert_eq!(catalog.recommended_model.as_deref(), Some("gpt-6.2-sol"));
+
+    // A key without the flagship gets the best general model it lists.
+    let limited = live_api_catalog("codex", &["gpt-6-luna", "gpt-6.4-sol", "gpt-6.2-sol"]);
+    assert_eq!(role(&limited, "quality"), Some("gpt-6.4-sol"));
+    assert_eq!(role(&limited, "balanced"), Some("gpt-6.4-sol"));
+    assert_eq!(role(&limited, "fast"), Some("gpt-6-luna"));
+}
+
+#[test]
+fn bundled_models_fill_every_role_without_a_live_list() {
+    for provider in ["claude", "codex", "antigravity"] {
+        for role in ["quality", "balanced", "fast"] {
+            assert!(
+                !bundled_model(provider, role).is_empty(),
+                "{provider} {role}"
+            );
+        }
+    }
+    assert_eq!(bundled_model("claude", "quality"), "claude-opus-5-6");
+    assert_eq!(bundled_model("codex", "balanced"), "gpt-6.2-sol");
+    assert_eq!(bundled_model("antigravity", "balanced"), "gemini-3.8-flash");
+}
+
+#[test]
+fn openai_filter_excludes_specialty_and_background_models() {
+    for model in [
+        "gpt-6.3-astra",
+        "gpt-6-luna",
+        "gpt-5.6-terra",
+        "gpt-4.1",
+        "o3",
+        "o4-mini",
+    ] {
+        assert!(is_openai_model(model), "{model}");
     }
     for model in [
         "text-embedding-3-large",
@@ -33,7 +118,7 @@ fn openai_chat_filter_excludes_specialty_and_responses_only_models() {
         "gpt-5.2-pro-2025-12-11",
         "gpt-3.5-turbo-instruct",
     ] {
-        assert!(!is_openai_chat_model(model), "{model}");
+        assert!(!is_openai_model(model), "{model}");
     }
 }
 

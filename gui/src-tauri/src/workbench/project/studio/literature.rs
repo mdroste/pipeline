@@ -460,15 +460,7 @@ pub struct ZoteroPreview {
     pub items: Vec<Value>,
     pub has_more: bool,
 }
-/// Fixed loopback endpoint, GET only, bounded response; no credentials or redirects.
-pub async fn zotero_preview(
-    collection: Option<String>,
-    start: usize,
-    expected_server: Option<String>,
-) -> WorkbenchResult<ZoteroPreview> {
-    if start > 100_000 {
-        return Err(WorkbenchError::invalid("Zotero page offset is too large"));
-    }
+fn zotero_collection(collection: &Option<String>) -> WorkbenchResult<()> {
     if collection.as_ref().is_some_and(|s| {
         s.len() != 8
             || !s
@@ -479,20 +471,23 @@ pub async fn zotero_preview(
             "Choose an eight-character Zotero collection key",
         ));
     }
+    Ok(())
+}
+/// One read of the Zotero desktop app's local API: a fixed loopback
+/// endpoint, GET only, at most 100 items and 4 MiB, no credentials or
+/// redirects. Returns the database identity and the items.
+async fn zotero_get(
+    path: String,
+    expected_server: Option<String>,
+) -> WorkbenchResult<(Option<String>, Vec<Value>)> {
     let client = crate::http_client::builder()
         .timeout(Duration::from_secs(5))
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(err)?;
-    let endpoint = collection
-        .as_ref()
-        .map(|c| format!("users/0/collections/{c}/items/top"))
-        .unwrap_or_else(|| "users/0/collections".into());
     let mut request = client
-        .get(format!(
-            "http://127.0.0.1:23119/api/{endpoint}?format=json&limit=100&start={start}"
-        ))
+        .get(format!("http://127.0.0.1:23119/api/{path}"))
         .header("Zotero-API-Version", "3");
     if let Some(server) = &expected_server {
         bounded(server, 200)?;
@@ -538,6 +533,26 @@ pub async fn zotero_preview(
             "Zotero ignored the requested result limit",
         ));
     }
+    Ok((server_id, items))
+}
+pub async fn zotero_preview(
+    collection: Option<String>,
+    start: usize,
+    expected_server: Option<String>,
+) -> WorkbenchResult<ZoteroPreview> {
+    if start > 100_000 {
+        return Err(WorkbenchError::invalid("Zotero page offset is too large"));
+    }
+    zotero_collection(&collection)?;
+    let endpoint = collection
+        .as_ref()
+        .map(|c| format!("users/0/collections/{c}/items/top"))
+        .unwrap_or_else(|| "users/0/collections".into());
+    let (server_id, items) = zotero_get(
+        format!("{endpoint}?format=json&limit=100&start={start}"),
+        expected_server,
+    )
+    .await?;
     Ok(ZoteroPreview {
         server_id,
         collection: collection.unwrap_or_default(),
@@ -545,6 +560,101 @@ pub async fn zotero_preview(
         has_more: items.len() == 100,
         items,
     })
+}
+/// A library item as the Dashboard's Reading queue lists it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoteroItem {
+    pub key: String,
+    pub title: String,
+    pub authors: String,
+    pub year: String,
+    pub added: String,
+    pub doi: Option<String>,
+    pub url: Option<String>,
+}
+fn zotero_item(item: &Value) -> Option<ZoteroItem> {
+    let data = &item["data"];
+    if matches!(
+        data["itemType"].as_str(),
+        Some("note" | "attachment" | "annotation")
+    ) {
+        return None;
+    }
+    let text = |value: &Value, most: usize| -> String {
+        value
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(most)
+            .collect()
+    };
+    let names: Vec<String> = data["creators"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["lastName"].as_str().or(c["name"].as_str()))
+        .map(|name| name.chars().take(80).collect())
+        .collect();
+    let authors = match names.len() {
+        0 => String::new(),
+        1 => names[0].clone(),
+        2 => format!("{} and {}", names[0], names[1]),
+        _ => format!("{} et al.", names[0]),
+    };
+    let year = text(&data["date"], 64)
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|part| part.len() == 4)
+        .unwrap_or("")
+        .to_string();
+    let doi = Some(text(&data["DOI"], 200)).filter(|d| d.starts_with("10."));
+    let url = Some(text(&data["url"], 2000)).filter(|u| u.starts_with("https://"));
+    let title = text(&data["title"], 300);
+    Some(ZoteroItem {
+        key: item["key"].as_str()?.chars().take(16).collect(),
+        title: if title.is_empty() {
+            "Untitled".into()
+        } else {
+            title
+        },
+        authors,
+        year,
+        added: text(&data["dateAdded"], 40),
+        doi,
+        url,
+    })
+}
+/// The items added most recently to the library or one collection, newest
+/// first, for the Dashboard. Read only, through the same guarded request.
+pub async fn zotero_recent(
+    collection: Option<String>,
+    limit: usize,
+) -> WorkbenchResult<Vec<ZoteroItem>> {
+    zotero_collection(&collection)?;
+    let limit = limit.clamp(1, 25);
+    let endpoint = collection
+        .map(|c| format!("users/0/collections/{c}/items/top"))
+        .unwrap_or_else(|| "users/0/items/top".into());
+    let (_, items) = zotero_get(
+        format!("{endpoint}?format=json&limit={limit}&sort=dateAdded&direction=desc"),
+        None,
+    )
+    .await?;
+    Ok(items.iter().filter_map(zotero_item).collect())
+}
+#[cfg(test)]
+#[test]
+fn zotero_items_keep_only_what_the_queue_shows() {
+    let item = json!({"key":"ABCD2345","data":{"itemType":"journalArticle","title":"  Minimum Wages and Jobs ","creators":[{"lastName":"Card"},{"lastName":"Krueger"}],"date":"Sept 1994","dateAdded":"2026-12-01T10:00:00Z","DOI":"10.1257/aer.84.4.772","url":"http://insecure.example","abstractNote":"PRIVATE"}});
+    let slim = zotero_item(&item).unwrap();
+    assert_eq!(slim.title, "Minimum Wages and Jobs");
+    assert_eq!(slim.authors, "Card and Krueger");
+    assert_eq!(slim.year, "1994");
+    assert_eq!(slim.doi.as_deref(), Some("10.1257/aer.84.4.772"));
+    assert_eq!(slim.url, None);
+    assert!(!serde_json::to_string(&slim).unwrap().contains("PRIVATE"));
+    assert!(zotero_item(&json!({"key":"N","data":{"itemType":"note"}})).is_none());
 }
 pub fn import_zotero(
     store: &Store,

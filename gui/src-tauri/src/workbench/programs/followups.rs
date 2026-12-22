@@ -292,6 +292,44 @@ pub fn prepare_dispatch(
         r.binding,
     ))
 }
+/// Takes a queued message to add to the response already running, with the
+/// message ID the runtime records. That response keeps its own model, settings
+/// and context, so those saved with the message do not apply.
+pub fn prepare_steer(
+    store: &Store,
+    session: &str,
+    id: &str,
+    fingerprint: &str,
+) -> WorkbenchResult<(String, String)> {
+    let c = store.connection()?;
+    let taken = c
+        .query_row(
+            "UPDATE research_followups SET state='dispatching',revision=revision+1,updated_at=?4
+             WHERE session_id=?1 AND id=?2 AND scope_hash=?3 AND state='queued'
+             RETURNING request_json,operation_id",
+            params![session, id, fingerprint, desk::now()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    let (body, operation) = taken.ok_or_else(|| {
+        WorkbenchError::conflict("This message is no longer waiting in the queue")
+    })?;
+    let request: Request = serde_json::from_str(&body).map_err(err)?;
+    Ok((request.text, operation))
+}
+/// Records that a message joined `turn`, which now holds it.
+pub fn finish_steer(store: &Store, session: &str, id: &str, turn: &str) -> WorkbenchResult<Value> {
+    store
+        .connection()?
+        .execute(
+            "UPDATE research_followups SET state='completed',result_json=?3,revision=revision+1,updated_at=?4
+             WHERE session_id=?1 AND id=?2 AND state='dispatching'",
+            params![session, id, json!({"addedToTurn": turn}).to_string(), desk::now()],
+        )
+        .map_err(err)?;
+    list(store, session)
+}
 pub fn reconcile(
     store: &Store,
     session: &str,

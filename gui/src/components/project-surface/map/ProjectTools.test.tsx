@@ -222,11 +222,12 @@ it("holds slides against the paper, watches checks, and writes AGENTS.md on requ
     "the paper's Figure 4 uses output/figures/leave_one_out.pdf",
   );
 
-  const watch = screen.getAllByRole("button", { name: "Watch" })[0];
+  const watch = screen.getByRole("button", {
+    name: "Watch References point at labels",
+  });
+  expect(watch).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(watch);
-  expect(
-    screen.getAllByRole("button", { name: "Watching" })[0],
-  ).toHaveAttribute("aria-pressed", "true");
+  expect(watch).toHaveAttribute("aria-pressed", "true");
   expect(
     Object.keys(
       JSON.parse(localStorage.getItem("pipeline.project.watched-checks.w1")!),

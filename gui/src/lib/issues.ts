@@ -418,7 +418,8 @@ export function detectReportIssues(report: PipelineReport): Issue[] | null {
   return null;
 }
 
-function specialistCitation(value: unknown): string | null {
+/** One piece of a finding's evidence as text: where it is, then the quote. */
+export function specialistCitation(value: unknown): string | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const object = value as Record<string, unknown>;
   const parts: string[] = [];

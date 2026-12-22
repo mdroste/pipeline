@@ -180,7 +180,10 @@ fn page_box(document: &Document, page: ObjectId) -> PageBox {
 
 fn highlight_note(finding: &ExportFinding, evidence: &ExportEvidence, found_on: u32) -> String {
     let mut paragraphs = finding.note_paragraphs(Some(evidence));
-    if let Some(cited) = evidence.page.filter(|cited| *cited != found_on) {
+    let cited = evidence
+        .page
+        .filter(|cited| *cited != found_on && evidence.suggestion.is_none());
+    if let Some(cited) = cited {
         paragraphs.push(format!(
             "The finding cites page {cited}; Pipeline found the quotation on page {found_on}."
         ));
@@ -195,7 +198,14 @@ fn page_note(finding: &ExportFinding) -> String {
         .iter()
         .filter(|e| !e.quote.is_empty())
         .collect();
-    if quoted.is_empty() {
+    if finding.suggestion().is_some() {
+        paragraphs.extend(quoted.first().map(|evidence| {
+            format!(
+                "For this passage, which could not be highlighted: “{}”",
+                truncate_chars(&one_line(&evidence.quote), 1_000)
+            )
+        }));
+    } else if quoted.is_empty() {
         paragraphs.push("No quotation was given for this finding.".to_string());
     } else {
         paragraphs

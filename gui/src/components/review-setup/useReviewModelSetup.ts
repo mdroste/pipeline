@@ -34,6 +34,7 @@ export function useReviewModelSetup(
   useEffect(() => {
     let live = true;
     setConfig(null);
+    setRoster(null);
     setLoadError(null);
     Promise.all([environment.loadSettings(), reads.config()])
       .then(([response, workflow]) => {
@@ -99,9 +100,9 @@ export function useReviewModelSetup(
   useEffect(() => {
     if (!settings || !config) return;
     let live = true;
+    // The previous list stays on screen until its replacement arrives.
     setRosterLoading(true);
     setRosterError(null);
-    setRoster(null);
     environment
       .modelRoster({
         runParallelOverrides: needsReviewTeam(value)
@@ -116,6 +117,7 @@ export function useReviewModelSetup(
       })
       .catch((error) => {
         if (live) {
+          setRoster(null);
           setRosterError(String(error));
           setRosterLoading(false);
         }

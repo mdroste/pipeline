@@ -147,7 +147,7 @@ impl ApiProvider {
             crate::settings::validate_local_base_url(&settings.local_base_url)?;
         }
         Ok(match self {
-            Self::OpenAi => "https://api.openai.com/v1/chat/completions".into(),
+            Self::OpenAi => "https://api.openai.com/v1/responses".into(),
             Self::Anthropic => "https://api.anthropic.com/v1/messages".into(),
             Self::Google => {
                 let mut url =

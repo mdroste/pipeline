@@ -7,7 +7,8 @@
 //! A backup that Claude subscription calls may not switch to is left out, or
 //! noted when only some calls could use it.
 
-use crate::auto_review::{adaptive_agent_count_range, specialist_donor};
+use crate::auto_review::{adaptive_agent_count_range, specialist_policy};
+use crate::commands::RunModelOverrides;
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
 
@@ -49,6 +50,8 @@ struct Baseline {
     model: ModelSelection,
     effort: String,
     source: &'static str,
+    /// Every difference from the baseline was chosen for this review.
+    review_only: bool,
 }
 
 impl Baseline {
@@ -61,6 +64,8 @@ impl Baseline {
     ) -> &'static str {
         if provider == self.provider && *model == self.model && effort == self.effort {
             self.source
+        } else if self.review_only {
+            "review"
         } else if pinned {
             "workflow"
         } else {
@@ -69,23 +74,32 @@ impl Baseline {
     }
 }
 
-/// Build the roster for a run whose overrides were already applied to
+/// Build the roster for a run whose `overrides` were already applied to
 /// `settings` and `config`. `raw_config` is the workflow before any
 /// override or Settings default, so its step agents are workflow pins.
 pub fn model_roster(
     settings: &Settings,
     config: &PipelineConfig,
     raw_config: &PipelineConfig,
-    review_chosen: bool,
-    parallel_chosen: bool,
+    overrides: Option<&RunModelOverrides>,
     diff: bool,
 ) -> Vec<RosterEntry> {
+    let review_chosen = overrides.is_some_and(|overrides| overrides.review.is_some());
+    let parallel_chosen = overrides.is_some_and(|overrides| !overrides.agents.is_empty());
+    // With Settings and workflow choices set aside, only this review is left
+    // to have chosen a model that differs from its own.
+    let review_only = overrides.is_some_and(|overrides| {
+        overrides.review.is_some()
+            && overrides.clear_settings_exceptions
+            && overrides.override_workflow_pins
+    });
     let preferred = settings.preferred_provider.as_str();
     let baseline = Baseline {
         provider: preferred.to_string(),
         model: settings.model_selection(preferred),
         effort: settings.model_effort(preferred).to_string(),
         source: if review_chosen { "review" } else { "default" },
+        review_only,
     };
     let mut entries: Vec<RosterEntry> = Vec::new();
     let mut push = |entry: RosterEntry| {
@@ -203,8 +217,10 @@ pub fn model_roster(
             note: None,
         }
     };
-    let adaptive = specialist_donor(config).zip(adaptive_agent_count_range(config));
-    let merges_adaptive = adaptive.is_some_and(|(donor, _)| donor.agents.len() > 1);
+    let adaptive = specialist_policy(config, settings).zip(adaptive_agent_count_range(config));
+    let merges_adaptive = adaptive
+        .as_ref()
+        .is_some_and(|(donor, _)| donor.agents.len() > 1);
     let mut needs_merge = false;
     for phase in [Phase::Parallel, Phase::Sequential] {
         for step in config
@@ -218,7 +234,7 @@ pub fn model_roster(
             }
         }
         if phase == Phase::Parallel {
-            if let Some((donor, (low, high))) = adaptive {
+            if let Some((donor, (low, high))) = &adaptive {
                 let count = if low == high {
                     low.to_string()
                 } else {
@@ -236,6 +252,7 @@ pub fn model_roster(
                     });
                 }
             }
+            needs_merge |= merges_adaptive;
         }
         if phase == Phase::Parallel && config.merge.enabled && needs_merge {
             let (provider, model, effort) = config.merge.call_policy(settings);

@@ -1,14 +1,16 @@
 //! Upgrade the exact prior Declaude contract as a unit. Custom prompts keep
 //! their old contract; cosmetic stock labels can still be renamed independently.
 //! Model choices, disabled stages, and all other user settings remain intact.
-use super::super::{declaude::declaude_profile, restore_profile_bytes, ProfileData};
+//! The upgrade is to the contract as it was then; the launch refresh brings an
+//! untouched built-in from there to the shipped definition.
+use super::super::{declaude::first_declaude_profile, restore_profile_bytes, ProfileData};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) const MARKER: &str = ".declaude-editorial-contract-v1";
 
 pub(super) fn upgrade(profile: &mut ProfileData) -> bool {
-    let current = declaude_profile();
+    let current = first_declaude_profile();
     let old_labels = [
         "Topic Referee 1",
         "Topic Referee 2",
@@ -104,7 +106,7 @@ mod tests {
             "../../../tests/fixtures/declaude-legacy-contract.json"
         ))
         .unwrap();
-        let mut profile = declaude_profile();
+        let mut profile = first_declaude_profile();
         for (index, step) in profile.steps.iter_mut().enumerate() {
             step.prompt = fixture["steps"][index]["prompt"].as_str().unwrap().into();
             step.output_schema = if fixture["steps"][index]["output_schema"].is_null() {
@@ -133,7 +135,7 @@ mod tests {
         assert!(upgrade(&mut old));
         assert_eq!(old.steps[0].model, "my-model");
         assert_eq!(old.steps[1].label, "My specialist");
-        let current = declaude_profile();
+        let current = first_declaude_profile();
         for (migrated, current) in old.steps.iter().zip(&current.steps) {
             assert_eq!(migrated.prompt, current.prompt);
             assert_eq!(migrated.output_schema, current.output_schema);

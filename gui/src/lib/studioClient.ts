@@ -14,6 +14,7 @@ import type {
   FindingPackage,
   ReportPreview,
   ResponseExport,
+  ReviewEditPlan,
 } from "./studioTypes";
 export type * from "./studioTypes";
 
@@ -101,6 +102,20 @@ export const studioClient = {
     invoke<ResearchExecution>("workbench_dismiss_job", {
       workspaceId,
       executionId,
+    }),
+  /** What a Review's accepted edits would change in a project's LaTeX.
+   * Nothing is written. `root` picks the main file; null picks the likeliest. */
+  reviewEditPlan: (
+    workspaceId: string,
+    runId: string,
+    accepted: string[],
+    root: string | null,
+  ) =>
+    invoke<ReviewEditPlan>("workbench_review_edit_plan", {
+      workspaceId,
+      runId,
+      accepted,
+      root,
     }),
   workflowFindings: (runId: string) =>
     invoke<FindingPreview>("workbench_workflow_finding_preview", { runId }),

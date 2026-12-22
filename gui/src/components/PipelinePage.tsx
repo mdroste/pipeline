@@ -127,7 +127,7 @@ export default function PipelinePage({
     }
   }, [loading, config, initialStageId, setEditing, setNavigatorView]);
   if (loading) {
-    return <Spinner label="Loading the review designer…" />;
+    return <Spinner label="Loading the workflow designer…" />;
   }
   if (loadError || !config) {
     return (
@@ -135,7 +135,7 @@ export default function PipelinePage({
         <Notice
           tone="error"
           role="alert"
-          title="Couldn't load the review designer."
+          title="Couldn't load the workflow designer."
           className="max-w-md"
           action={
             <>

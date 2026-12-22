@@ -1,25 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import useProjectMap from "../../../hooks/useProjectMap";
 import useWatchedChecks from "../../../hooks/useWatchedChecks";
-import { copyText } from "../../../lib/clipboard";
 import type { FileLocation } from "../../../lib/fileLinks";
 import {
   ago,
   attentionFirst,
   CHECK_GROUPS,
-  readmeTable,
 } from "../../../lib/project-map/derive";
-import type { MapCheck } from "../../../lib/project-map/types";
+import type { MapCheck, MapEvidence } from "../../../lib/project-map/types";
+import Button from "../../../ui/Button";
 import { Icon } from "../../../ui/icons";
 import ProjectChecks from "../ProjectChecks";
-import {
-  CHECK_STATUS_LABEL,
-  CheckMark,
-  OverviewFolder,
-} from "./OverviewChecks";
+import { CHECK_STATUS_LABEL, CheckMark } from "./OverviewChecks";
 import AssistantsMapDialog from "./AssistantsMapDialog";
-import { SlidesSection, WatchNotice } from "./ChecksExtras";
+import {
+  FolderSection,
+  NeedsLook,
+  SlidesSection,
+  TablesListRow,
+  WatchNotice,
+} from "./ChecksExtras";
 import "./ProjectMap.css";
+import "./ChecksPage.css";
 import Tooltip from "../../../ui/Tooltip";
 
 interface Props {
@@ -89,72 +91,59 @@ export default function ProjectChecksPage({
             Attach folder
           </button>
         </section>
-        <ProjectChecks workspaceId={workspaceId} />
+        <ProjectChecks workspaceId={workspaceId} layout="row" />
       </>
     );
   const found = checks?.checks ?? [];
   return (
     <>
-      <p className="project-page-hint">
-        {checks
-          ? `${checks.meaning} Read ${ago(Date.parse(checks.checkedAt), Date.now())}.`
-          : (error ?? (loading ? "Reading the folder…" : ""))}{" "}
-        <button
-          type="button"
-          className="project-home-link"
-          disabled={loading}
-          onClick={reload}
-        >
-          {loading && checks ? "Reading…" : "Read again"}
-        </button>
-        {map && map.state !== "empty" && (
-          <>
-            {" · "}
-            <button
-              type="button"
-              className="project-home-link"
-              onClick={() => setAgents(true)}
-            >
-              Write a map for coding assistants…
-            </button>
-          </>
-        )}
-      </p>
+      <div className="project-page-head">
+        <p className="project-page-hint">
+          {checks?.meaning ?? error ?? (loading && "Reading the folder…")}
+        </p>
+        <div className="project-page-action checks-read">
+          {checks && (
+            <span>Read {ago(Date.parse(checks.checkedAt), Date.now())}</span>
+          )}
+          <Button size="sm" disabled={loading} onClick={reload}>
+            {loading && checks ? "Reading…" : "Read again"}
+          </Button>
+        </div>
+      </div>
       <WatchNotice
         fallen={watching.fallen}
         onShow={show}
         onAcknowledge={watching.acknowledge}
       />
       {checks && !found.length && (
-        <section className="project-section">
-          <p>
-            No paper and no code were found in this folder, so there is nothing
-            to check yet.
-          </p>
-        </section>
+        <p>
+          No paper and no code were found in this folder, so there is nothing to
+          check yet.
+        </p>
       )}
       {CHECK_GROUPS.map((group) => {
         const inGroup = attentionFirst(
           found.filter((check) => check.group === group.id),
         );
         if (!inGroup.length) return null;
-        const attention = inGroup.filter(
-          (check) => check.status === "attention",
-        ).length;
         return (
-          <section key={group.id} className="project-section checks-group">
-            <h2>
-              {group.label}
-              <span className="map-heading-meta">
-                {attention
-                  ? `${attention} ${attention === 1 ? "needs" : "need"} a look`
-                  : "nothing needs a look"}
-              </span>
-            </h2>
+          <section key={group.id} className="checks-section">
+            <div className="checks-head">
+              <h2>
+                {group.label}
+                <NeedsLook
+                  count={
+                    inGroup.filter((check) => check.status === "attention")
+                      .length
+                  }
+                />
+              </h2>
+            </div>
             <ul className="checks-rows">
               {inGroup.map((check) => (
                 <li
                   key={check.id}
+                  data-status={check.status}
                   ref={(node) => {
                     if (node) rows.current.set(check.id, node);
                     else rows.current.delete(check.id);
@@ -171,30 +160,10 @@ export default function ProjectChecksPage({
                   />
                 </li>
               ))}
+              {group.id === "replication" && map && map.exhibits.length > 0 && (
+                <TablesListRow map={map} />
+              )}
             </ul>
-            {group.id === "replication" && map && map.exhibits.length > 0 && (
-              <div className="space-y-2">
-                <h3>List of tables and programs</h3>
-                <p className="text-xs text-ink-muted">
-                  The table a replication README carries, filled in from the
-                  paper and the code. A blank program means no script was found
-                  that writes the file.
-                </p>
-                <pre className="checks-readme" tabIndex={0}>
-                  {readmeTable(map)}
-                </pre>
-                <button
-                  type="button"
-                  className="ui-button"
-                  onClick={() =>
-                    void copyText(readmeTable(map), "the table as Markdown")
-                  }
-                >
-                  <Icon name="copy" />
-                  Copy as Markdown
-                </button>
-              </div>
-            )}
           </section>
         );
       })}
@@ -206,15 +175,13 @@ export default function ProjectChecksPage({
         />
       )}
       {map && map.state !== "empty" && (
-        <OverviewFolder
-          flat
+        <FolderSection
           map={map}
-          onAction={(action) => {
-            if (action.kind === "file") onOpenFile(action.location);
-          }}
+          onOpenFile={onOpenFile}
+          onWriteMap={() => setAgents(true)}
         />
       )}
-      <ProjectChecks workspaceId={workspaceId} />
+      <ProjectChecks workspaceId={workspaceId} layout="row" />
       {map && (
         <AssistantsMapDialog
           workspaceId={workspaceId}
@@ -256,12 +223,12 @@ function CheckRow({
         onClick={onToggle}
       >
         <CheckMark status={check.status} />
-        <span className="map-check-title">
+        <span className="checks-title">
           {check.title}
           <span className="sr-only"> · {CHECK_STATUS_LABEL[check.status]}</span>
         </span>
-        <span className="map-check-detail">{check.detail}</span>
-        {expandable ? <Icon name="chevron-right" /> : <span />}
+        <span className="checks-detail">{check.detail}</span>
+        {expandable && <Icon name="chevron-right" />}
       </button>
       <Tooltip
         label={
@@ -273,58 +240,73 @@ function CheckRow({
         <button
           type="button"
           className="checks-watch"
+          aria-label={`Watch ${check.title}`}
           aria-pressed={watched}
           onClick={onWatch}
         >
-          {watched ? "Watching" : "Watch"}
+          <Icon name="eye" />
         </button>
       </Tooltip>
       {expandable && open && (
         <ul className="checks-evidence">
           {check.evidence.map((item, index) => (
-            <li key={`${item.path}:${item.line}:${index}`}>
-              <p>
-                {item.text}
-                {item.path && (
-                  <small className="map-mono">
-                    {item.path}
-                    {item.line ? `:${item.line}` : ""}
-                  </small>
-                )}
-              </p>
-              {item.exhibit ? (
-                <button
-                  type="button"
-                  className="project-home-link"
-                  onClick={() => onOpenExhibit(item.exhibit!)}
-                >
-                  Show
-                </button>
-              ) : (
-                item.path && (
-                  <button
-                    type="button"
-                    className="project-home-link"
-                    onClick={() =>
-                      onOpenFile({
-                        path: item.path!,
-                        line: item.line ?? undefined,
-                      })
-                    }
-                  >
-                    Open
-                  </button>
-                )
-              )}
-            </li>
+            <Evidence
+              key={`${item.path}:${item.line}:${index}`}
+              item={item}
+              // The replication checks quote a line of code; the others say
+              // what was found in words.
+              code={check.group === "replication"}
+              onOpenFile={onOpenFile}
+              onOpenExhibit={onOpenExhibit}
+            />
           ))}
           {check.more > 0 && (
             <li>
-              <p className="text-ink-muted">and {check.more} more.</p>
+              <span className="checks-more">and {check.more} more</span>
             </li>
           )}
         </ul>
       )}
     </>
+  );
+}
+
+/** One file and line behind a check. The file's name opens it there. */
+function Evidence({
+  item,
+  code,
+  onOpenFile,
+  onOpenExhibit,
+}: {
+  item: MapEvidence;
+  code: boolean;
+  onOpenFile: (location: FileLocation) => void;
+  onOpenExhibit: (id: string) => void;
+}) {
+  return (
+    <li data-unplaced={!item.path || undefined}>
+      {item.path && (
+        <button
+          type="button"
+          className="checks-path map-mono"
+          onClick={() =>
+            onOpenFile({ path: item.path!, line: item.line ?? undefined })
+          }
+        >
+          {item.path}
+          {item.line ? `:${item.line}` : ""}
+        </button>
+      )}
+      <span className={code ? "map-mono" : undefined}>{item.text}</span>
+      {item.exhibit && (
+        <button
+          type="button"
+          className="checks-action"
+          onClick={() => onOpenExhibit(item.exhibit!)}
+        >
+          Show
+        </button>
+      )}
+    </li>
   );
 }

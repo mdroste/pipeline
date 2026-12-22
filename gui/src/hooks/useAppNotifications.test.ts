@@ -27,6 +27,7 @@ vi.mock("../lib/appNotifications", async (importOriginal) => ({
   deliverNotice,
 }));
 beforeEach(() => {
+  localStorage.clear();
   handlers.clear();
   vi.clearAllMocks();
 });
@@ -171,4 +172,37 @@ it("recognizes a replayed event even after the debounce period and announces a l
   } finally {
     clock.mockRestore();
   }
+});
+
+it("announces a Claude sign-in about to end once, across restarts", () => {
+  const ends = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  const report = (sign_in_ends?: string) => ({
+    ready: true,
+    deps: [
+      {
+        name: "Claude CLI",
+        found: true,
+        version: "2.1.354",
+        path: "",
+        required: true,
+        hint: "",
+        cli_auth_status: "signed_in" as const,
+        sign_in_ends,
+      },
+    ],
+  });
+  const quiet = renderHook(() => useAppNotifications([], report()));
+  expect(deliverNotice).not.toHaveBeenCalled();
+  quiet.unmount();
+  const first = renderHook(() => useAppNotifications([], report(ends)));
+  expect(deliverNotice).toHaveBeenCalledTimes(1);
+  expect(deliverNotice).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "attention",
+      title: expect.stringContaining("Your Claude sign-in ends on"),
+    }),
+  );
+  first.unmount();
+  renderHook(() => useAppNotifications([], report(ends)));
+  expect(deliverNotice).toHaveBeenCalledTimes(1);
 });

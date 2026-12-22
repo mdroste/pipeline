@@ -11,7 +11,10 @@ import {
   type ReportNavigationEntry,
 } from "../../lib/reportNavigation";
 import type { FindingSet } from "../../lib/reviewTypes";
-import { reportFindingOrder } from "../../lib/reportPresentation";
+import {
+  keepsListOrder,
+  reportFindingOrder,
+} from "../../lib/reportPresentation";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import { ReportFindingActions } from "../report-workspace/ReportRevisions";
@@ -28,6 +31,8 @@ export interface ReviewReaderData {
   /** Opens a citation; the finding lets Sources offer a way back to it. */
   onOpenEvidence?: (evidence: IssueEvidence, issue?: Issue) => void;
   pagesUnavailable: boolean;
+  /** The findings are one part of a report that has its own sections. */
+  embedded?: boolean;
 }
 
 type Entry = Extract<ReportNavigationEntry, { kind: "issue" }>;
@@ -52,7 +57,7 @@ export function buildReaderIndex(
   if (!review || !entries.length) return index;
   const { findings, issues } = review;
   const paper = findings.paper_review;
-  const ordered = reportFindingOrder(issues, !!paper);
+  const ordered = reportFindingOrder(issues, keepsListOrder(findings));
   const labels = new Map(paper?.topics?.map((row) => [row.finding_id, row]));
   const complete =
     paper?.topics?.length === issues.length &&
@@ -65,7 +70,8 @@ export function buildReaderIndex(
     index.set(prefix + entry.id, {
       entry,
       issue,
-      topic: row?.topic,
+      // Without headings to group them, a finding carries its own category.
+      topic: row?.topic ?? (findings.by_importance ? issue.section : undefined),
       shortTitle: row?.short_title,
       priority: paper?.priorities?.includes(issue.id),
     });
@@ -109,11 +115,14 @@ function RevisionPriorities({ index }: { index: Map<string, ReaderFinding> }) {
 export function FindingHeading({
   id,
   number,
+  printed,
   children,
   ...props
 }: {
   id?: string;
   number: string;
+  /** What the report itself prints beside the title, if anything. */
+  printed?: { severity?: string; topic?: string };
   children: ReactNode;
 }) {
   const reader = useContext(ReviewContext);
@@ -126,6 +135,8 @@ export function FindingHeading({
         {...props}
         id={id}
         position={`Finding ${number}`}
+        severity={printed?.severity}
+        topic={printed?.topic}
         title={children}
       />
     );

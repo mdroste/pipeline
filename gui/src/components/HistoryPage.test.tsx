@@ -160,7 +160,7 @@ describe("HistoryPage", () => {
     expect(screen.getByRole("region", { name: "Trash" })).toBeVisible();
   });
 
-  it("keeps the document visible under a renamed review and names an unknown design", async () => {
+  it("keeps the document visible under a renamed review and names an unknown workflow", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "list_runs"
         ? [
@@ -185,7 +185,7 @@ describe("HistoryPage", () => {
       await screen.findByRole("button", { name: "Final draft" })
     ).closest("tr") as HTMLElement;
     expect(within(row).getByText("labor-paper.pdf")).toBeVisible();
-    expect(within(row).getByText("Unknown design")).toBeVisible();
+    expect(within(row).getByText("Unknown workflow")).toBeVisible();
     expect(row).not.toHaveTextContent("custom-3f2a");
     expect(within(row).getByText("1 step failed")).not.toHaveClass(
       "text-warning",

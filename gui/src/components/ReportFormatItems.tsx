@@ -37,6 +37,25 @@ export function manuscriptFormat(
       : null;
 }
 
+/** The edits an export puts on the manuscript: the accepted ones or, before
+ *  any is accepted, those not skipped. */
+export interface MarkedEdits {
+  ids: string[];
+  accepted: boolean;
+}
+
+const MARKED: Partial<Record<ReportFormat, string>> = {
+  docxComments: "as comments on a copy of your .docx",
+  annotatedPdf: "as highlights and notes on a copy of your PDF",
+};
+
+/** What the manuscript copy will carry, such as "Your 12 accepted edits…". */
+function markedDescription(format: ReportFormat, edits: MarkedEdits) {
+  const count = edits.ids.length;
+  const noun = `edit${count === 1 ? "" : "s"}`;
+  return `${edits.accepted ? `Your ${count} accepted ${noun}` : `${count} suggested ${noun}`}, ${MARKED[format]}.`;
+}
+
 interface FormatItem {
   label: string;
   description: string;
@@ -76,6 +95,7 @@ function fileName(path: string): string {
 function placementSummary(
   format: ReportFormat,
   result: ReportFormatExport,
+  noun: string,
 ): string | null {
   if (format !== "docxComments" && format !== "annotatedPdf") return null;
   const placed =
@@ -87,7 +107,7 @@ function placementSummary(
       ? "listed in a summary comment at the start"
       : "added as page notes";
   const parts = [
-    `${result.anchored} of ${result.findings} finding${result.findings === 1 ? "" : "s"} ${placed}`,
+    `${result.anchored} of ${result.findings} ${noun}${result.findings === 1 ? "" : "s"} ${placed}`,
   ];
   if (result.unanchored > 0) {
     parts.push(`${result.unanchored} ${fallback}`);
@@ -134,6 +154,8 @@ export function ExportItem({
 interface Props {
   runId: string;
   formats: ReportFormat[];
+  /** For a report of edits: the ones to put on the manuscript. */
+  edits?: MarkedEdits;
   busy: boolean;
   onStart: (progress: string) => void;
   /** The saved file, or null when nothing was saved. */
@@ -144,6 +166,7 @@ interface Props {
 export default function ReportFormatItems({
   runId,
   formats,
+  edits,
   busy,
   onStart,
   onFinish,
@@ -152,9 +175,16 @@ export default function ReportFormatItems({
     onStart(ITEMS[format].progress);
     let saved: SavedExport | null = null;
     try {
-      const result = await reportExportClient.saveFormat(format, { runId });
+      const result = await reportExportClient.saveFormat(format, {
+        runId,
+        ...(edits ? { edits: edits.ids } : {}),
+      });
       if (result) {
-        const summary = placementSummary(format, result);
+        const summary = placementSummary(
+          format,
+          result,
+          edits ? "change" : "finding",
+        );
         saved = {
           heading: `Saved ${fileName(result.path)}`,
           path: result.path,
@@ -174,8 +204,10 @@ export default function ReportFormatItems({
         <ExportItem
           key={format}
           label={ITEMS[format].label}
-          description={ITEMS[format].description}
-          disabled={busy}
+          description={
+            edits ? markedDescription(format, edits) : ITEMS[format].description
+          }
+          disabled={busy || edits?.ids.length === 0}
           onSelect={() => void save(format)}
         />
       ))}

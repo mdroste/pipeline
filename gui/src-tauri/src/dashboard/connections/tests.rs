@@ -229,3 +229,49 @@ fn private_issue_source_survives_edits_and_never_returns_tokens() {
         .unwrap();
     assert!(db.read().unwrap().is_empty());
 }
+
+#[test]
+fn token_sources_keep_their_service_name_and_take_no_calendar_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = store(dir.path());
+    let source = Source {
+        address: "all".into(),
+        grant: Some(Grant::for_test(Provider::Todoist, "secret-token")),
+        connection: Connection {
+            id: "todo".into(),
+            provider: "Todoist".into(),
+            label: "Tasks".into(),
+            project_id: "all".into(),
+            busy: false,
+            minutes: 30,
+            remember: true,
+            projects: Default::default(),
+            account: Some("Todoist".into()),
+            resource: Some("All tasks".into()),
+            private: false,
+        },
+    };
+    {
+        let _writer = db.writer().unwrap();
+        db.write(&[source]).unwrap();
+    }
+    let mut session = Vec::new();
+    // Editing keeps the service; busy-only applies to calendars alone.
+    let saved = db
+        .apply(&mut session, save(Some("todo"), None, true))
+        .unwrap();
+    assert_eq!(saved[0].provider, "Todoist");
+    assert!(!saved[0].busy);
+    assert!(db
+        .apply(
+            &mut session,
+            Change::Assign {
+                id: "todo".into(),
+                series: "s".into(),
+                project_id: "p1".into(),
+            },
+        )
+        .is_err());
+    let listed = serde_json::to_string(&db.apply(&mut session, Change::List).unwrap()).unwrap();
+    assert!(!listed.contains("secret-token"));
+}

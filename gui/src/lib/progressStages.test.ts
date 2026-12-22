@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProgressStages, stepPosition } from "./progressStages";
+import { buildProgressStages, numberedStages } from "./progressStages";
 import type { ExecutionPlanStage } from "./pipelineHelpers";
 import type { RuntimeStage } from "./reviewRuntimeTypes";
 import { syncWithQueue } from "./runViews";
@@ -56,15 +56,26 @@ describe("buildProgressStages", () => {
       stageHistory: [reviewers],
     });
 
+    expect(stages.map(({ kind, status }) => [kind, status])).toEqual([
+      ["extracting", "done"],
+      ["orienting", "done"],
+      ["dispatching", "active"],
+      ["synthesizing", "pending"],
+      ["done", "pending"],
+    ]);
+    // Preview folds preparation into the first numbered step.
     expect(
-      stages.map(({ kind, status, number }) => ({ kind, status, number })),
+      numberedStages(stages).map(({ kind, status, number }) => ({
+        kind,
+        status,
+        number,
+      })),
     ).toEqual([
       { kind: "processing", status: "done", number: 1 },
       { kind: "dispatching", status: "active", number: 2 },
       { kind: "synthesizing", status: "pending", number: 3 },
       { kind: "done", status: "pending", number: null },
     ]);
-    expect(stepPosition(stages, stages[1])).toEqual({ step: 2, of: 3 });
   });
 
   it("shows the same schedule and reviewer statuses after the window reloads", () => {
@@ -108,17 +119,45 @@ describe("buildProgressStages", () => {
     });
 
     expect(stages.map(({ kind, status }) => ({ kind, status }))).toEqual([
-      { kind: "processing", status: "done" },
+      { kind: "extracting", status: "done" },
+      { kind: "orienting", status: "done" },
       { kind: "dispatching", status: "active" },
       { kind: "synthesizing", status: "pending" },
       { kind: "done", status: "pending" },
     ]);
     expect(
-      stages[1].subitems.map(({ label, status }) => [label, status]),
+      stages[2].subitems.map(({ label, status }) => [label, status]),
     ).toEqual([
       ["Claims & Consistency", "done"],
       ["Contribution & Literature", "running"],
       ["Economics — Public Finance", "pending"],
     ]);
+  });
+
+  it("keeps the workflow's order and leaves out optional steps that were skipped", () => {
+    const stage = (passes: RuntimeStage["passes"]): RuntimeStage => ({
+      id: "wave-1-parallel",
+      kind: "dispatching",
+      label: "Parallel agent wave",
+      stepIds: ["first", "second", "third"],
+      stepLabels: ["First", "Second", "Third"],
+      passes,
+      status: "active",
+    });
+    const rows = (passes: RuntimeStage["passes"]) => {
+      const { stages } = buildProgressStages({
+        state: { kind: "dispatching", passes },
+        stageHistory: [stage(passes)],
+      });
+      return [stages[0].label, stages[0].subitems.map((item) => item.label)];
+    };
+    expect(rows({ third: "running", second: "skipped" })).toEqual([
+      "Independent reviewers",
+      ["First", "Third"],
+    ]);
+    // One step left takes the stage's row, under its own name.
+    expect(
+      rows({ second: "skipped", third: "skipped", first: "running" }),
+    ).toEqual(["First", ["First"]]);
   });
 });

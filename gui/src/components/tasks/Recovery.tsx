@@ -142,8 +142,8 @@ export default function Recovery({
             <h4>Use the conversation as it is now</h4>
             <p>
               Use the conversation’s current messages, connection, folder,
-              tools, permissions, and checks. Keep saved review designs and
-              completed results.
+              tools, permissions, and checks. Keep saved workflows and completed
+              results.
             </p>
             <dl>
               <dt>Saved conversation</dt>

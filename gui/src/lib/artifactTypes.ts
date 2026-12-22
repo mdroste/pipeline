@@ -50,6 +50,39 @@ export interface ArtifactContent {
   abs_path: string;
 }
 
+/** One page of a figure or table, or one image file of it. */
+export interface RunExhibitPart {
+  page: number | null;
+  /** A saved image of this part. */
+  rel_path: string | null;
+  /** Where it is on the page: left, top, right, bottom, in `page_size`. */
+  region: [number, number, number, number] | null;
+  page_size: [number, number] | null;
+}
+
+/** A figure or table of the reviewed document. */
+export interface RunExhibit {
+  id: string;
+  kind: "figure" | "table";
+  /** "Figure 4", or "" when the source gives no number. */
+  label: string;
+  title: string;
+  notes: string;
+  appendix: boolean;
+  parts: RunExhibitPart[];
+  panels: { letter: string | null; title: string; rel_paths: string[] }[];
+  /** The table as the review read it. */
+  text: { format: "html" | "latex"; content: string } | null;
+}
+
+/** An image, and the part of it to show when it is a whole page. */
+export interface PageRegionImage {
+  mime: string;
+  base64: string;
+  /** Left, top, right, bottom as shares of the image. */
+  crop: [number, number, number, number] | null;
+}
+
 export interface PdfArtifactPagePreview {
   page: number;
   has_previous: boolean;
@@ -123,8 +156,6 @@ export interface ArtifactExplorerProps {
   runId: string;
   /** Rendered if the manifest can't be loaded (run dir missing, etc.). */
   fallbackMarkdown: string;
-  /** Load only the manifest until the user explicitly chooses an artifact. */
-  deferInitialArtifact?: boolean;
   /** Background work started by the report workspace before Sources opens. */
   preload?: ArtifactExplorerPreload | null;
   /** External navigation request, for example from an evidence-linked issue. */
@@ -133,6 +164,12 @@ export interface ArtifactExplorerProps {
   compact?: boolean;
   /** A way back to where the request came from, such as a finding. */
   returnTo?: SourceReturn | null;
+  /** The report's step results, for each reviewer's number of findings. */
+  stepOutputs?: readonly {
+    step_id: string;
+    raw_text: string;
+    skipped?: boolean;
+  }[];
 }
 
 export interface ArtifactSelectionRequest {

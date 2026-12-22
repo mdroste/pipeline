@@ -20,6 +20,7 @@ Name specific papers that bear on the claims and explain what they establish. On
 - Verify key references from the orientation map exist and are characterized accurately.
 - Search for recent work (last 2–3 years) on the paper's core topic. Has the claimed contribution already been established?
 - Search for the authors' recent work to check for overlap with this paper.
+- Search the full text of papers when your search tool can, such as over arXiv. A close result may appear only in the body of a paper, where a title or abstract search misses it. Link the paper's own arxiv.org page, not a copy that the search returned. arXiv covers some fields far better than others, so also check journals and working-paper series.
 - Open the primary paper, publisher page, working-paper page, or abstract before relying on a search result. Do not infer a paper's result or the focal paper's novelty from a title or search snippet alone.
 - Give a full citation and a DOI or stable URL for every external claim about prior work.
 

@@ -1,7 +1,10 @@
 //! The format-neutral view of one Review that every export renders.
 
 use super::text::{markdown_to_plain, one_line, truncate_chars};
-use crate::models::{FindingEvidence, FindingSet, PipelineReport, ReportQuality};
+use crate::models::{
+    DocumentEdit, EditSet, FindingEvidence, FindingSet, PipelineReport, ReportQuality,
+};
+use std::sync::LazyLock;
 
 /// Host evidence-verification states as researchers read them. Unknown or
 /// empty statuses are shown as "Not checked"; nothing is promoted.
@@ -79,6 +82,8 @@ pub struct ExportEvidence {
     /// Human-readable location, for example "Page 4 · Section 4.2".
     pub locator: String,
     pub quote: String,
+    /// The text an accepted edit puts here; empty when it deletes the quote.
+    pub suggestion: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -119,6 +124,15 @@ impl ExportFinding {
     /// names the passage the note is attached to, when there is one.
     pub fn note_paragraphs(&self, evidence: Option<&ExportEvidence>) -> Vec<String> {
         let mut paragraphs = vec![self.heading_line()];
+        if let Some(suggestion) = self.suggestion() {
+            paragraphs.push(if suggestion.is_empty() {
+                "Suggested: delete this passage.".to_string()
+            } else {
+                format!("Suggested: {}", truncate_chars(suggestion, 3_000))
+            });
+            paragraphs.push(truncate_chars(&one_line(&self.body), 1_500));
+            return paragraphs;
+        }
         if self.problem.is_empty() {
             let body = markdown_to_plain(&self.body);
             if !body.is_empty() {
@@ -158,8 +172,16 @@ impl ExportFinding {
         paragraphs
     }
 
+    /// The new text, for a place an accepted edit changes.
+    pub fn suggestion(&self) -> Option<&str> {
+        self.evidence.first()?.suggestion.as_deref()
+    }
+
     /// "#3 · High · Title" — the line that opens every note.
     pub fn heading_line(&self) -> String {
+        if self.suggestion().is_some() {
+            return format!("#{} · {}", self.number, one_line(&self.title));
+        }
         format!(
             "#{} · {} · {}",
             self.number,
@@ -217,6 +239,49 @@ impl ReportExport {
         }
     }
 
+    /// The same Review with the edits in `ids` in place of findings, one for
+    /// each place an edit changes, numbered as the edits are on screen.
+    pub fn with_edits(&self, set: &EditSet, ids: &[String]) -> Self {
+        let places = |(index, edit): (usize, &DocumentEdit)| {
+            let title = [&edit.title, &edit.kind, &edit.location]
+                .into_iter()
+                .find(|text| !text.is_empty())
+                .cloned()
+                .unwrap_or_default();
+            let first = (edit.page, &edit.original, &edit.replacement);
+            let more = edit
+                .more
+                .iter()
+                .map(|change| (change.page, &change.original, &change.replacement));
+            std::iter::once(first)
+                .chain(more)
+                .map(|(page, original, replacement)| ExportFinding {
+                    number: index + 1,
+                    title: title.clone(),
+                    category: edit.kind.clone(),
+                    body: edit.reason.clone(),
+                    evidence: vec![ExportEvidence {
+                        page,
+                        quote: without_formulas(original),
+                        suggestion: Some(replacement.clone()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        Self {
+            findings: set
+                .edits
+                .iter()
+                .enumerate()
+                .filter(|(_, edit)| ids.contains(&edit.id))
+                .flat_map(places)
+                .collect(),
+            ..self.clone()
+        }
+    }
+
     /// Distinct categories in first-appearance order.
     pub fn categories(&self) -> Vec<&str> {
         let mut categories: Vec<&str> = Vec::new();
@@ -227,6 +292,15 @@ impl ReportExport {
         }
         categories
     }
+}
+
+/// A passage with each formula elided. The readable text writes formulas as
+/// LaTeX, which the manuscript's own text never matches.
+fn without_formulas(passage: &str) -> String {
+    static FORMULA: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\$\$?\s[^$]*\$\$?|\$[^$\n]*[\\^_][^$\n]*\$").expect("formula pattern")
+    });
+    FORMULA.replace_all(passage, " ... ").trim().to_string()
 }
 
 fn ordered_findings(set: &FindingSet) -> Vec<ExportFinding> {
@@ -254,6 +328,7 @@ fn export_evidence(evidence: &FindingEvidence) -> ExportEvidence {
         page: evidence.page,
         locator: locator(evidence),
         quote: evidence.quote.trim().to_string(),
+        suggestion: None,
     }
 }
 

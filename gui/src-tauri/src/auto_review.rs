@@ -20,12 +20,14 @@ pub use catalog::{
     CatalogRole, GenreSpec, MethodLevel, MethodSpec, SubjectLevel, SubjectSpec, GENRES, METHODS,
     RESEARCH_ARTICLE_GENRE, SLIDE_DECK_GENRE, SUBJECTS,
 };
+pub(crate) use materialize::{
+    apply_specialist_models, specialist_donor, specialist_policy, uses_auto_review_contract,
+};
 pub use materialize::{
     copyable_specialist_step, materialize_config, paper_steps, quick_steps, steps,
     validate_auto_review_preflight,
 };
 pub(crate) use materialize::{grouped_paper_steps, legacy_paper_steps};
-pub(crate) use materialize::{specialist_donor, uses_auto_review_contract};
 pub use presentation::{specialist_context_text, specialist_report_markdown};
 pub use prompts::{
     apply_agent_count_instruction, expand_orientation_prompt, orientation_prompt,

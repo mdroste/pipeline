@@ -43,7 +43,7 @@ describe("PipelinePage editor", () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
-    await screen.findByRole("combobox", { name: "Review design" });
+    await screen.findByRole("combobox", { name: "Workflow" });
 
     expect(
       screen.getByRole("region", { name: "Review overview" }),
@@ -52,9 +52,11 @@ describe("PipelinePage editor", () => {
       screen.queryByRole("navigation", { name: "Review outline" }),
     ).toBeNull();
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
-    expect(screen.getByRole("menu", { name: "Design actions" })).toBeVisible();
+    expect(
+      screen.getByRole("menu", { name: "Workflow actions" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("menuitem", { name: "Export selected step" }),
     ).toBeDisabled();
@@ -65,21 +67,17 @@ describe("PipelinePage editor", () => {
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(
-      screen.getByRole("menuitem", { name: "New review design…" }),
-    );
-    expect(screen.getByRole("dialog")).toHaveTextContent("New review design");
+    await user.click(screen.getByRole("menuitem", { name: "New workflow…" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("New workflow");
     expect(screen.getByRole("dialog")).not.toHaveTextContent(/profile/i);
     await user.keyboard("{Escape}");
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Rename review design",
-    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("Rename workflow");
     expect(screen.getByRole("dialog")).not.toHaveTextContent(/profile/i);
   });
 
@@ -599,7 +597,7 @@ describe("PipelinePage editor", () => {
 
     // A dialog over the editor keeps the workflow unchanged.
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Rename…" }));
     const dialog = await screen.findByRole("dialog");

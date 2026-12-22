@@ -11,6 +11,8 @@ import { Icon } from "../../ui/icons";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "../../ui/Menu";
 
 interface Props {
+  /** A choice about the whole document, after the reader's own controls. */
+  extra?: import("react").ReactNode;
   review?: import("react").ReactNode;
   loaded: boolean;
   page: number;
@@ -203,6 +205,7 @@ export default function PdfToolbar(props: Props) {
           </>
         )}
       </Menu>
+      {props.extra && <div className="pdf-toolbar-extra">{props.extra}</div>}
     </div>
   );
 }

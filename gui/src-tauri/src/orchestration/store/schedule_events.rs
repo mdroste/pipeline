@@ -150,14 +150,17 @@ const OWN_RUNS: usize = 32;
 
 /// When the schedule's runs that ended at or after `since_ms`, or are still
 /// open, were at work, in milliseconds since 1970: each from its start until it
-/// ended or stopped for you, or open-ended while it runs. Newest first.
+/// ended or stopped for you, or open-ended while it runs. A run the researcher
+/// deleted left its times on its occurrence. Newest first.
 fn own_runs(c: &rusqlite::Connection, schedule: &str, since_ms: u64) -> Result<Vec<(u64, u64)>> {
     let ms = |seconds: i64| u64::try_from(seconds).unwrap_or(0).saturating_mul(1000);
     // A run saved at second `s` ended by `s * 1000 + 999` ms.
     let since = i64::try_from(since_ms / 1000).unwrap_or(i64::MAX);
     let mut q = c
         .prepare(&format!(
-            "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN {OPEN} THEN NULL ELSE updated_at END FROM runs WHERE schedule_id=?1 AND (state IN {OPEN} OR updated_at>=?2) ORDER BY updated_at DESC,id DESC LIMIT {OWN_RUNS}"
+            "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN {OPEN} THEN NULL ELSE updated_at END,updated_at last,id FROM runs WHERE schedule_id=?1 AND (state IN {OPEN} OR updated_at>=?2)
+            UNION ALL SELECT json_extract(ran,'$[0]'),json_extract(ran,'$[1]'),json_extract(ran,'$[1]'),'' FROM (SELECT CASE WHEN json_valid(disposition) THEN json_extract(disposition,'$.ran') END ran FROM occurrences WHERE schedule_id=?1 AND run_id IS NULL) WHERE json_extract(ran,'$[1]')>=?2
+            ORDER BY last DESC,id DESC LIMIT {OWN_RUNS}"
         ))
         .map_err(err)?;
     let rows = q

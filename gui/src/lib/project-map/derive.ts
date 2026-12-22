@@ -492,25 +492,40 @@ export const cellName = (note: Pick<MapNumber, "row" | "column">) =>
 export const numbersFor = (map: ProjectMap, exhibitId: string): MapNumber[] =>
   map.numbers.filter((note) => note.exhibit === exhibitId);
 
+/** One row of the list of tables and programs, each part "" when unknown. */
+export interface ReadmeRow {
+  id: string;
+  name: string;
+  program: string;
+  line: string;
+  file: string;
+  note: string;
+}
+
 /**
- * The list of tables and programs a replication README carries, as Markdown.
- * Every row comes from the map; a blank program means none was found.
+ * The list of tables and programs a replication README carries. Every row
+ * comes from the map; a blank program means none was found.
  */
+export const readmeRows = (map: ProjectMap): ReadmeRow[] =>
+  map.exhibits.map((exhibit) => {
+    const producer = producerOf(exhibit);
+    return {
+      id: exhibit.id,
+      name: exhibitName(exhibit),
+      program: producer ? producer.script : "",
+      line: producer ? String(producer.line) : "",
+      file: exhibitFile(exhibit)?.path ?? "",
+      note: exhibit.caption ?? "",
+    };
+  });
+
+/** That list as Markdown. */
 export function readmeTable(map: ProjectMap): string {
   const cell = (text: string) => text.replaceAll("|", "\\|");
-  const rows = map.exhibits.map((exhibit) => {
-    const producer = producerOf(exhibit);
-    const file = exhibitFile(exhibit);
-    return `| ${[
-      exhibitName(exhibit),
-      producer ? producer.script : "",
-      producer ? String(producer.line) : "",
-      file?.path ?? "",
-      exhibit.caption ?? "",
-    ]
-      .map(cell)
-      .join(" | ")} |`;
-  });
+  const rows = readmeRows(map).map(
+    ({ name, program, line, file, note }) =>
+      `| ${[name, program, line, file, note].map(cell).join(" | ")} |`,
+  );
   return [
     "| Table or figure | Program | Line | Output file | Note |",
     "| --- | --- | --- | --- | --- |",

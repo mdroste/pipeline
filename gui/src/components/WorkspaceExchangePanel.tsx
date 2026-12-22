@@ -568,11 +568,11 @@ export default function WorkspaceExchangePanel({
 
       <section>
         <h3 className="ui-section-label">
-          Create a review design from saved research steps
+          Create a workflow from saved research steps
         </h3>
         <p className="mt-1 text-xs text-ink-muted">
-          Create a review design from completed tasks and saved research
-          procedures. Save it, then import it in Review designer to check it and
+          Create a workflow from completed tasks and saved research procedures.
+          Save it, then import it in the workflow designer to check it and
           preview a run. Complete any listed local analyses separately.
         </p>
         <div className="mt-2 grid gap-2 text-xs md:grid-cols-2">

@@ -59,15 +59,15 @@ fn bundle_profile(id: &str, steps: Vec<StepConfig>) -> ProfileExport {
     }
 }
 
-/// Declaude as v1.7.1 saved it, never edited. Its rename to Deslopify is the
-/// only change to the definition since: these five lines (`git diff v1.7.1 --
+/// Declaude as v1.7.1 saved it, never edited. Through 1.8.2 its rename to
+/// Deslopify was the only change to the definition: these five lines (`git diff v1.7.1 --
 /// gui/src-tauri/prompts/declaude gui/src-tauri/src/pipeline_config/declaude*`).
 fn declaude_saved_by_v1_7_1() -> ProfileData {
     fn as_shipped(text: &str, now: &str, then: &str) -> String {
         assert!(text.contains(now), "{now}");
         text.replacen(now, then, 1)
     }
-    let mut profile = declaude_profile();
+    let mut profile = first_declaude_profile();
     profile.name = "Declaude".into();
     profile.parallel_context_template = as_shipped(
         &profile.parallel_context_template,

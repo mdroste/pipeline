@@ -125,3 +125,29 @@ fn issue_headers_stay_inside_one_wholly_bold_paragraph() {
     let html = render_print_markdown("**#4. A** and **B**\n");
     assert!(!html.contains("comment-header"));
 }
+
+#[test]
+fn a_labelled_title_is_still_a_finding_in_the_pdf() {
+    let html = render_print_markdown(
+        "**#1. Aim 1 is a topic** (high · Aims & Significance)\n\nText.\n\n**#2. No date** (unrated · Budget (year 2))\n\nText.\n\n**#3. Plain** (low)\n\nText.\n\n**#4. Aside** (see Section 2)\n\nText.",
+    );
+    let header = |number: u32, title: &str, labels: &str| {
+        format!("<div class=\"comment-header\"><span class=\"comment-num\">{number}</span><span class=\"comment-title\">{title}</span><span class=\"comment-labels\">{labels}</span></div>")
+    };
+    assert!(
+        html.contains(&header(
+            1,
+            "Aim 1 is a topic",
+            "High · Aims &amp; Significance"
+        )),
+        "{html}"
+    );
+    // An unrated finding is not given a severity.
+    assert!(
+        html.contains(&header(2, "No date", "Budget (year 2)")),
+        "{html}"
+    );
+    assert!(html.contains(&header(3, "Plain", "Low")), "{html}");
+    // Only the labels a report prints make a title.
+    assert_eq!(html.matches("comment-header").count(), 3, "{html}");
+}

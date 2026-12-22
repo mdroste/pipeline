@@ -105,7 +105,7 @@ export function ModelDefaultsSection({
     <>
       <SectionHeader
         title="Review models"
-        description="Reviews use the default model unless a stage or review-design step overrides it."
+        description="Reviews use the default model unless a stage or workflow step overrides it."
       />
       <div className="space-y-0">
         <section className="space-y-5">

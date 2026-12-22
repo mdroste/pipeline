@@ -378,6 +378,22 @@ pub async fn task_mark_seen(app: tauri::AppHandle, id: String) -> Result<()> {
 pub async fn task_schedules(app: tauri::AppHandle) -> Result<Vec<ScheduleView>> {
     manager(app).await?.db(|s| s.schedule_views()).await
 }
+/// The output one step left in a schedule's newest finished run, for the
+/// Dashboard sections that set up their own Automations.
+#[tauri::command]
+pub async fn automation_result(
+    app: tauri::AppHandle,
+    schedule_id: String,
+    step_id: String,
+) -> Result<Option<Value>> {
+    if schedule_id.is_empty() || schedule_id.len() > 128 || step_id.len() > 64 {
+        return Err("Unknown automation".into());
+    }
+    manager(app)
+        .await?
+        .db(move |s| s.latest_output(&schedule_id, &step_id))
+        .await
+}
 #[tauri::command]
 pub async fn task_delete_schedule(app: tauri::AppHandle, id: String, revision: i64) -> Result<()> {
     let m = manager(app).await?;

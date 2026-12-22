@@ -12,7 +12,7 @@ pub(super) fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static R
 
 /// The text with every comment replaced by spaces. Its length and line breaks
 /// are unchanged, so a byte offset means the same in both.
-pub(super) fn without_comments(text: &str) -> String {
+pub(in crate::workbench::project) fn without_comments(text: &str) -> String {
     let mut out = Vec::with_capacity(text.len());
     let mut in_comment = false;
     let mut escaped = false;
@@ -41,7 +41,7 @@ pub(super) fn without_comments(text: &str) -> String {
 }
 
 /// Skip spaces and line breaks.
-pub(super) fn skip_space(text: &str, mut at: usize) -> usize {
+pub(in crate::workbench::project) fn skip_space(text: &str, mut at: usize) -> usize {
     let bytes = text.as_bytes();
     while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
         at += 1;
@@ -51,7 +51,12 @@ pub(super) fn skip_space(text: &str, mut at: usize) -> usize {
 
 /// One balanced group starting at `at`, which must hold `open`. Returns its
 /// inside and the offset just past its close.
-pub(super) fn group(text: &str, at: usize, open: u8, close: u8) -> Option<(&str, usize)> {
+pub(in crate::workbench::project) fn group(
+    text: &str,
+    at: usize,
+    open: u8,
+    close: u8,
+) -> Option<(&str, usize)> {
     let bytes = text.as_bytes();
     if bytes.get(at) != Some(&open) {
         return None;
@@ -88,17 +93,17 @@ pub(super) fn group(text: &str, at: usize, open: u8, close: u8) -> Option<(&str,
 }
 
 /// A braced argument after optional space: `{...}`.
-pub(super) fn braced(text: &str, at: usize) -> Option<(&str, usize)> {
+pub(in crate::workbench::project) fn braced(text: &str, at: usize) -> Option<(&str, usize)> {
     group(text, skip_space(text, at), b'{', b'}')
 }
 
 /// An optional argument after optional space: `[...]`.
-pub(super) fn bracketed(text: &str, at: usize) -> Option<(&str, usize)> {
+pub(in crate::workbench::project) fn bracketed(text: &str, at: usize) -> Option<(&str, usize)> {
     group(text, skip_space(text, at), b'[', b']')
 }
 
 /// Commands whose arguments are not prose.
-fn silent(command: &str) -> bool {
+pub(in crate::workbench::project) fn silent(command: &str) -> bool {
     matches!(
         command,
         "label"

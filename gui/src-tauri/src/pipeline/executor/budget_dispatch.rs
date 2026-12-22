@@ -64,11 +64,12 @@ impl DispatchBudget {
         }
         let mut estimate = 0.0;
         if let (Some(max), Some((model, input, output))) = (self.limits.max_cost_usd, api) {
-            estimate = output::estimate_cost(model, input, output, 0, 0).ok_or_else(|| {
-                format!(
+            estimate =
+                output::estimate_request_cost(model, input, output, 0, 0).ok_or_else(|| {
+                    format!(
                 "{BUDGET_STOP_PREFIX} cost control: no API list price is available for '{model}'."
             )
-            })?;
+                })?;
             if self.settled + estimate > max || self.settled >= max {
                 return Err(format!("{BUDGET_STOP_PREFIX} cost limit of ${max:.2} (${:.4} spent, and this request could cost up to ${estimate:.4}).", self.settled));
             }
@@ -119,8 +120,8 @@ impl Reservation {
         }
         if self.estimate > 0.0 {
             // An unpriced result keeps the estimate, as an ambiguous request does.
-            let actual =
-                output::estimate_cost(model, input, output, cached, write).unwrap_or(self.estimate);
+            let actual = output::estimate_request_cost(model, input, output, cached, write)
+                .unwrap_or(self.estimate);
             self.close(actual);
         }
         self.open = false;

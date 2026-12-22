@@ -49,6 +49,10 @@ pub(crate) fn command_key(method: &str, p: &Value) -> Option<String> {
     }]
     .as_str()
     .filter(|s| std::path::Path::new(s).is_absolute())?;
+    // A decision made without Automatic review's own check covers one command.
+    if p["unchecked"] == true {
+        return None;
+    }
     let allowed = p["availableDecisions"]
         .as_array()
         .is_none_or(|values| values.iter().any(|value| value == "accept"));

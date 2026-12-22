@@ -165,6 +165,9 @@ const EDITORIAL_STAGES = new Set([
   "candidates-v1",
   "consolidated-v1",
   "verified-v1",
+  "brief-v2",
+  "edits-v2",
+  "verified-v2",
 ]);
 const OUTPUT_SCHEMA_REFERENCES = new Set([
   "findings-v1",

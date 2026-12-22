@@ -193,9 +193,10 @@ describe("PDF reading", () => {
 
   it("resolves Automatic the way reviews do", () => {
     const auto = { ...makeSettings(), pdf_extractor: "auto" };
-    expect(
-      pdfMethodStatus({ settings: auto, parserInstalled: true }),
-    ).toMatchObject({ method: "the Full Parser on this computer", tone: "ok" });
+    expect(pdfMethodStatus({ settings: auto, parserInstalled: true })).toEqual({
+      method: "the Full Parser on this computer",
+      tone: "ok",
+    });
     const model = pdfMethodStatus({ settings: auto, parserInstalled: false });
     expect(model).toMatchObject({
       method: "your selected model",

@@ -18,11 +18,11 @@ const HEADER: &str = "STYLE EXAMPLES FROM THE AUTHOR";
 /// Comfortably above what [`render`] produces: notes, three passages, framing.
 const MAX_BLOCK_BYTES: usize = 64 * 1024;
 
-/// Declaude's editorial steps: the topic referees, the consolidating editor,
-/// and the verifier. Their IDs are fixed, and copies of Declaude keep them,
-/// while installed copies of its prompts predate this feature.
-fn editorial(step_id: &str) -> bool {
-    step_id.starts_with("declaude_")
+/// Declaude's model steps: its editors and its checker. Their IDs are fixed,
+/// and copies of Declaude keep them, while installed copies of its prompts
+/// predate this feature. Its text scan sends nothing to a model.
+fn editorial(step: &crate::pipeline_config::StepConfig) -> bool {
+    step.kind.is_model() && step.id.starts_with("declaude_")
 }
 
 /// Whether this workflow has steps that use style examples.
@@ -30,7 +30,7 @@ pub fn accepts(config: &PipelineConfig) -> bool {
     config
         .steps
         .iter()
-        .any(|step| step.enabled && editorial(&step.id))
+        .any(|step| step.enabled && editorial(step))
 }
 
 /// The block from About you's style notes and the papers marked as examples,
@@ -70,7 +70,7 @@ pub fn apply(config: &mut PipelineConfig, block: Option<&str>) {
     let Some(block) = block else {
         return;
     };
-    for step in config.steps.iter_mut().filter(|step| editorial(&step.id)) {
+    for step in config.steps.iter_mut().filter(|step| editorial(step)) {
         if step.system_prompt.contains(HEADER) {
             continue;
         }

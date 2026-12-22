@@ -83,7 +83,7 @@ impl RerunPlan {
     pub(super) fn verify(&self, expected: Option<&str>) -> Result<(), String> {
         if let Some(expected) = expected {
             if self.fingerprint()? != expected {
-                return Err("The review design or settings changed. Open the re-run again to confirm its current configuration.".into());
+                return Err("The workflow or settings changed. Open the re-run again to confirm its current configuration.".into());
             }
         }
         Ok(())
@@ -566,6 +566,7 @@ pub(super) async fn rerun_run_inner(
     // Reconstruct the same bounded Auto Review workflow before deciding what
     // can be reused. Dynamic specialist IDs are ordinary steps from here on.
     let mut execution_config = crate::auto_review::materialize_config(&config, &orientation_value)?;
+    crate::auto_review::apply_specialist_models(&mut execution_config, &config, &settings);
     pipeline_config::apply_agent_defaults(&mut execution_config, &settings);
     crate::pipeline::style_examples::apply(&mut execution_config, style_examples.as_deref());
     crate::pipeline_config::validate_runtime_config(&execution_config)?;

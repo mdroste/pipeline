@@ -204,6 +204,54 @@ fn thread_lifecycle_uses_qualified_methods_and_exact_safe_defaults() {
     });
 }
 
+#[test]
+fn an_added_message_names_its_turn_and_a_refusal_is_a_definite_answer() {
+    runtime().block_on(async {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        let (client_reader, client_writer) = tokio::io::split(client_io);
+        let (server_reader, mut server_writer) = tokio::io::split(server_io);
+        let server = tokio::spawn(async move {
+            let mut reader = BufReader::new(server_reader);
+            for reply in [
+                json!({"result":{"turnId":"turn-1"}}),
+                json!({"error":{"code":-32600,"message":"no active turn to steer"}}),
+            ] {
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(request["method"], "turn/steer");
+                assert_eq!(
+                    request["params"],
+                    json!({"threadId":"thread-1","expectedTurnId":"turn-1","clientUserMessageId":"followup-1",
+                        "input":[{"type":"text","text":"Also check table 2."}]})
+                );
+                let mut reply = reply;
+                reply["id"] = request["id"].clone();
+                server_writer
+                    .write_all(format!("{reply}\n").as_bytes())
+                    .await
+                    .unwrap();
+            }
+            server_writer
+        });
+        let supervisor = AppServerSupervisor::from_test_client(
+            9,
+            AppServerClient::from_io(9, client_reader, client_writer),
+            InitializeResult {
+                user_agent: "codex_cli_rs/0.179.0".to_string(),
+                platform_family: "unix".to_string(),
+                platform_os: "macos".to_string(),
+                codex_home: "/tmp".to_string(),
+            },
+        );
+        let add = || supervisor.steer_turn("thread-1", "turn-1", "Also check table 2.", "followup-1");
+        add().await.unwrap();
+        let refused = add().await.unwrap_err();
+        assert_eq!(refused.rpc_code, Some(-32600));
+        server.await.unwrap();
+    });
+}
+
 /// Answers one thread/resume from the request's own params, then hands those
 /// params back so a test can read exactly what was sent.
 async fn answer_resume(

@@ -56,7 +56,8 @@ export type IconName =
   | "minus"
   | "clock"
   | "grip"
-  | "lock";
+  | "lock"
+  | "eye";
 
 /** The icon sizes: 14px for dense metadata, 16px in buttons and rows, 18px
  * (the default without a className) for navigation. Nothing smaller: the
@@ -128,6 +129,16 @@ export function Icon({
         <svg {...common}>
           <rect x="5" y="10.5" width="14" height="10" rx="2" />
           <path strokeLinecap="round" d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" />
+        </svg>
+      );
+    case "eye":
+      return (
+        <svg {...common}>
+          <path
+            strokeLinejoin="round"
+            d="M2.75 12S6 5.75 12 5.75 21.25 12 21.25 12 18 18.25 12 18.25 2.75 12 2.75 12Z"
+          />
+          <circle cx="12" cy="12" r="2.75" />
         </svg>
       );
     case "copy":

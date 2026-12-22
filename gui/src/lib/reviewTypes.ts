@@ -184,11 +184,79 @@ export interface PaperReviewIndex {
 
 export interface FindingSet {
   paper_review?: PaperReviewIndex;
+  /** Listed most severe first, and numbered in this order by the report. */
+  by_importance?: boolean;
   schema_version: number;
   source_step_id: string;
   source_step_label: string;
   taxonomy?: string[];
   findings: Finding[];
+}
+
+/** One accepted edit; `original` and `replacement` are exact source text. */
+export interface DocumentEdit {
+  id: string;
+  /** What is wrong. Absent from runs before editors named their edits. */
+  title?: string;
+  kind?: string;
+  page?: number;
+  section?: string;
+  location: string;
+  original: string;
+  /** Absent when the edit deletes the passage. */
+  replacement?: string;
+  reason: string;
+  check: string;
+  optional?: boolean;
+  /** Edits that must be accepted with this one. */
+  requires?: string[];
+  /** Where a deleted passage's content remains. */
+  retained?: { page?: number; text: string }[];
+  /** Byte range in the readable text. */
+  span?: [number, number];
+  /** The other places the same problem occurs, changed with this one. */
+  more?: EditChange[];
+}
+
+/** A further place an edit changes. */
+export interface EditChange {
+  page?: number;
+  section?: string;
+  original: string;
+  replacement?: string;
+  span?: [number, number];
+}
+
+/** The accepted edits of a prose-editing review. */
+export interface EditSet {
+  schema_version: number;
+  source_step_id: string;
+  source_hash: string;
+  edits: DocumentEdit[];
+  /** Sentences the document repeats word for word. */
+  repeats?: {
+    text: string;
+    count: number;
+    /** How many more sentences each copy goes on for. */
+    following?: number;
+    pages?: number[];
+    /** The edit that changes a copy of it. */
+    edit?: string;
+  }[];
+  questions?: {
+    page?: number;
+    section?: string;
+    original: string;
+    question: string;
+  }[];
+  brief: {
+    audience?: string;
+    style?: string;
+    reviewed?: string[];
+    /** Text an editor did not get to. */
+    not_read?: string[];
+    caveats?: string[];
+  };
 }
 
 export interface RunProducts {
@@ -197,6 +265,7 @@ export interface RunProducts {
   findings?: FindingSet | null;
   validation_dispositions?: ValidationDisposition[];
   named?: NamedRunProduct[];
+  edits?: EditSet | null;
 }
 
 export interface NamedRunProduct extends Omit<

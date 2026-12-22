@@ -19,7 +19,6 @@ describe("researcher-facing copy", () => {
       /Task change sets|Acceptance journals|recipe runs|blob\(s\)|Draft workflow/,
     ],
     ["WorkspaceReleasePanel.tsx", /choose the workflow/i],
-    ["ProjectIssueLedgerPanel.tsx", /All workflows/],
     ["harness-editor/harnessHelpers.ts", /label: "Workspace"/],
     ["harness-editor/HarnessPresetPanel.tsx", /additional Workspace/],
   ])("keeps implementation terms out of %s", (file, terms) => {

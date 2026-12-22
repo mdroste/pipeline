@@ -1,6 +1,7 @@
 //! API protocol mechanics shared by independently owned runtimes.
 pub mod http;
 pub mod records;
+pub(crate) mod responses;
 pub(crate) mod streaming;
 pub(crate) mod wire;
 
@@ -35,7 +36,10 @@ pub(crate) fn function_tool(
         ApiProvider::Google => {
             json!({"name":name,"description":description,"parametersJsonSchema":schema})
         }
-        _ => {
+        ApiProvider::OpenAi => {
+            json!({"type":"function","name":name,"description":description,"parameters":schema,"strict":false})
+        }
+        ApiProvider::Local => {
             json!({"type":"function","function":{"name":name,"description":description,"parameters":schema}})
         }
     }

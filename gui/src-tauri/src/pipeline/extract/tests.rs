@@ -671,20 +671,19 @@ fn full_parser_image_labels_use_captions_and_disambiguate_repeated_numbers() {
     .into_iter()
     .map(PathBuf::from)
     .collect();
-    let inventory = paddle_full_image_inventory_from(&structure, images);
-    assert_eq!(inventory.disambiguated_labels, 1);
+    let exhibits = exhibits::exhibits(&structure.pages);
+    let inventory = paddle_full_image_inventory_from(&exhibits, images);
     assert_eq!(
         inventory
-            .artifacts
             .iter()
             .map(|artifact| artifact.display_name.as_str())
             .collect::<Vec<_>>(),
         vec![
-            "figure_1_page_0002.jpg",
-            "figure_1_page_0003.jpg",
-            "figure_2_1.png",
-            "figure_2_2.png",
-            "figure_3.webp",
+            "Figure 1",
+            "Figure 1",
+            "Figure 2, image 1",
+            "Figure 2, image 2",
+            "Figure 3",
         ]
     );
 }

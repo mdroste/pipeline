@@ -31,6 +31,9 @@ pub struct ProjectHomeSettings {
     pub ignored_paths: Vec<String>,
     #[serde(default)]
     pub layout: String,
+    /// Boxed so the settings record stays small inside `ProjectAction`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submission: Option<Box<Submission>>,
     // Retired after 1.7.1: a deadline, kind, stage, and venue were typed in and
     // shown back. Settings saved earlier hold them, and every settings form
     // resends the body it read, so they are still read; they are never written
@@ -45,6 +48,53 @@ pub struct ProjectHomeSettings {
     pub stage: Option<String>,
     #[serde(default, skip_serializing)]
     pub venue: String,
+}
+/// A paper's place in the publication process. Unlike the retired stage and
+/// venue, it drives the Dashboard's Paper pipeline: days in a stage and the
+/// revision date shown in Schedule and Deadlines. Dates are calendar days
+/// ("YYYY-MM-DD") chosen in the researcher's own time zone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Submission {
+    pub stage: String,
+    #[serde(default)]
+    pub journal: String,
+    #[serde(default)]
+    pub submitted_on: Option<String>,
+    #[serde(default)]
+    pub due_on: Option<String>,
+    #[serde(default)]
+    pub stage_since: Option<String>,
+}
+const SUBMISSION_STAGES: [&str; 5] = [
+    "drafting",
+    "submitted",
+    "under_review",
+    "revise_resubmit",
+    "accepted",
+];
+fn calendar_day(value: &Option<String>) -> bool {
+    value.as_deref().is_none_or(|day| {
+        day.len() == 10 && chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok()
+    })
+}
+/// Checks a submission and keeps the saved stage date while the stage stays.
+fn checked_submission(mut submission: Submission, saved: &Value) -> WorkbenchResult<Submission> {
+    submission.journal = submission.journal.trim().to_string();
+    if !SUBMISSION_STAGES.contains(&submission.stage.as_str())
+        || submission.journal.chars().count() > 200
+        || !calendar_day(&submission.submitted_on)
+        || !calendar_day(&submission.due_on)
+        || !calendar_day(&submission.stage_since)
+    {
+        return Err(WorkbenchError::invalid("Invalid submission details"));
+    }
+    if saved["stage"].as_str() == Some(submission.stage.as_str())
+        && submission.stage_since.is_none()
+    {
+        submission.stage_since = saved["stageSince"].as_str().map(String::from);
+    }
+    Ok(submission)
 }
 impl RecordBody for ProjectHomeSettings {
     const KIND: &'static str = "home";
@@ -552,6 +602,12 @@ pub(super) fn save_home(
     settings.brief_note_ids = brief;
     for path in &settings.ignored_paths {
         files::relative(path)?;
+    }
+    if let Some(submission) = settings.submission.take() {
+        settings.submission = Some(Box::new(checked_submission(
+            *submission,
+            &saved["submission"],
+        )?));
     }
     if settings.kind.as_deref() == Some("grant") || saved["kind"].as_str() == Some("grant") {
         keep_grant_examples_first(store, workspace_id)?;

@@ -91,13 +91,13 @@ describe("confirmRerunRequirements", () => {
   it("shows the notice first and stops when the researcher declines", async () => {
     rerunRequirements.mockResolvedValue({
       secrets: twoSecrets,
-      notice: "This run did not save its review design.",
+      notice: "This run did not save its workflow.",
     });
     confirmDialog.mockResolvedValue(false);
 
     await expect(confirmRerunRequirements("run", true)).resolves.toBeNull();
     expect(confirmDialog.mock.calls[0][0]).toBe(
-      "This run did not save its review design.",
+      "This run did not save its workflow.",
     );
     expect(promptDialog).not.toHaveBeenCalled();
   });

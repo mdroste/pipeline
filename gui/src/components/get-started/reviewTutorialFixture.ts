@@ -11,7 +11,7 @@ import {
   EXAMPLE_ADAPTIVE_REVIEWERS,
 } from "./exampleReviewData";
 
-// The stock Paper Review as setup reads it. Like the shipped design, it fixes
+// The stock Paper Review as setup reads it. Like the shipped workflow, it fixes
 // no specialist count and inherits the PDF reader from Settings, whose
 // automatic choice is the Full Parser when it is installed.
 export const SAMPLE_PATH = "Example/port-harlan-brt.pdf";
@@ -145,7 +145,7 @@ const rosterEntry = (
 const sequentialSteps = SAMPLE_CONFIG.steps.filter(
   (step) => step.phase === "sequential",
 );
-/** The model list commands/model_roster.rs builds for this design: steps on
+/** The model list commands/model_roster.rs builds for this workflow: steps on
  *  the same model share a row. */
 export const SAMPLE_ROSTER: RosterEntry[] = [
   rosterEntry({

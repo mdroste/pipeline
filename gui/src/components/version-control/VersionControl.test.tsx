@@ -403,12 +403,14 @@ it("keeps each project's commit message to itself", async () => {
 });
 
 /** Stubs Git with a push that waits, and returns how to finish it. */
-function pendingPush(after: VersionControlState) {
+function pendingPush(
+  after: VersionControlState,
+  state = repository({}, { ahead: 2 }),
+) {
   const pending: {
     finish: (result: unknown) => void;
     fail: (error: unknown) => void;
   } = { finish: () => undefined, fail: () => undefined };
-  const state = repository({}, { ahead: 2 });
   mock.mockImplementation(async (command: string) => {
     if (command === "workbench_version_control_state") return state;
     if (command === "workbench_version_control_action")
@@ -460,6 +462,56 @@ it("shows a push's failure on the way back to the page", async () => {
     "The remote refused this push.",
   );
   expect(await screen.findByRole("button", { name: "Push 2" })).toBeEnabled();
+});
+
+const bitbucket = (host: string) => ({
+  name: "origin",
+  host,
+  owner: "lab",
+  repo: "minwage",
+  provider: "bitbucket",
+  webUrl: "https://bitbucket.org/lab/minwage",
+});
+
+it("offers a Bitbucket token, not a bug report, when no sign-in is saved", async () => {
+  const { pending } = pendingPush(
+    repository(),
+    repository({}, { ahead: 2, remote: bitbucket("bitbucket.org") }),
+  );
+  page();
+  fireEvent.click(await screen.findByRole("button", { name: "Push 2" }));
+  await screen.findByRole("button", { name: "Stop" });
+  pending.fail({ code: "git_sign_in", message: "Run `git fetch` first." });
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Run git fetch first.");
+  expect(alert).not.toHaveTextContent("GitHub Issues");
+  fireEvent.click(screen.getByRole("button", { name: "Create API token" }));
+  expect(openExternal).toHaveBeenLastCalledWith(
+    "https://id.atlassian.com/manage-profile/security/api-tokens",
+  );
+});
+
+it("moves an old Bitbucket SSH address in one click", async () => {
+  const { pending } = pendingPush(
+    repository(),
+    repository({}, { ahead: 2, remote: bitbucket("bitbucket.org") }),
+  );
+  page();
+  fireEvent.click(await screen.findByRole("button", { name: "Push 2" }));
+  await screen.findByRole("button", { name: "Stop" });
+  pending.fail({ code: "git_ssh_moved", message: "Bitbucket moved." });
+
+  stub(repository({}, { remote: bitbucket("ssh.bitbucket.org") }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Update address" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(actions()).toContainEqual({
+    kind: "setRemote",
+    url: "git@ssh.bitbucket.org:lab/minwage.git",
+  });
+  expect(screen.getByText(/lab\/minwage on Bitbucket/)).toBeVisible();
 });
 
 it("asks before Git passes over an unsaved draft", async () => {

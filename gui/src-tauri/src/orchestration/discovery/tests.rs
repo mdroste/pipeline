@@ -4,6 +4,7 @@ use std::io::Read as _;
 
 mod claim_benchmarks;
 mod deadlines;
+mod deletion;
 mod delivery;
 mod listing;
 mod manuscript_assessments;

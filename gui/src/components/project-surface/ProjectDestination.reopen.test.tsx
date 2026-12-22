@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectSurface from "../WorkspaceProjectSurface";
+import { router } from "../../lib/router";
 import { makeProjectHome } from "../../test/projectSurfaceFixtures";
 import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
 
@@ -86,4 +87,42 @@ it("loads a view's own records only after that view is opened", async () => {
   await waitFor(() => expect(mocks.home).toHaveBeenCalled());
   expect(mocks.listExecutionProfiles).not.toHaveBeenCalled();
   expect(mocks.records).not.toHaveBeenCalledWith("workspace", "execution_plan");
+});
+
+it("selects the assistant edit a link names", async () => {
+  const edit = (id: string, instruction: string) => ({
+    id,
+    workspaceId: "workspace",
+    kind: "checkpoint",
+    revision: 1,
+    updatedAt: "2026-12-21T00:00:00Z",
+    body: {
+      taskId: "task",
+      backend: "copy",
+      taskRoot: "/copy",
+      base: {},
+      proposed: {},
+      state: "review",
+      instruction,
+      limitations: [],
+      checkedExecutionIds: [],
+      capturedAt: "2026-12-21T00:00:00Z",
+    },
+  });
+  mocks.home.mockResolvedValue({
+    ...makeProjectHome(),
+    changes: [edit("newest", "Revise the intro"), edit("linked", "78 changes")],
+  });
+  await router.navigate({
+    page: "workspace",
+    projectId: "workspace",
+    destination: "edits",
+    editId: "linked",
+  });
+  render(surface("edits"));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Edit" })).toHaveTextContent(
+      "78 changes",
+    ),
+  );
 });

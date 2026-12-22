@@ -17,6 +17,7 @@ fn workflow_dependency_uses_live_connection_instead_of_cli_probe() {
         hint: "Run codex login".into(),
         help_url: None,
         authenticated: None,
+        sign_in_ends: None,
         cli_auth_status: Some(CliAuthStatus::Unknown),
     };
     let status = |account_status, login_in_progress| ConnectionStatus {

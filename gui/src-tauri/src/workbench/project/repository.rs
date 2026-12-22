@@ -10,7 +10,7 @@
 //! a terminal succeeds, when a repository needs its own connection settings, and
 //! its error says so. Changes the researcher asks for live in `version_control`.
 use super::tasks::git_fetch;
-use super::version_control::Git;
+use super::version_control::{explain_failure, Git};
 use super::*;
 
 const RECENT_COMMITS: usize = 30;
@@ -75,6 +75,9 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
+/// Where Bitbucket takes SSH. Its site and HTTPS addresses stay at bitbucket.org.
+const BITBUCKET_SSH: &str = "ssh.bitbucket.org";
+
 /// Reduces a remote URL to its host, owner, and repository name.
 pub(super) fn parse_remote(name: &str, url: &str) -> Option<RepositoryRemote> {
     let url = url.trim();
@@ -106,7 +109,7 @@ pub(super) fn parse_remote(name: &str, url: &str) -> Option<RepositoryRemote> {
     let host = host.to_ascii_lowercase();
     let provider = match host.as_str() {
         "github.com" if plain(owner, "-") => Some("github"),
-        "bitbucket.org" if plain(owner, "._-") => Some("bitbucket"),
+        "bitbucket.org" | BITBUCKET_SSH if plain(owner, "._-") => Some("bitbucket"),
         "git.overleaf.com" if owner.is_empty() => Some("overleaf"),
         _ => None,
     };
@@ -116,7 +119,12 @@ pub(super) fn parse_remote(name: &str, url: &str) -> Option<RepositoryRemote> {
             if provider == "overleaf" {
                 format!("https://www.overleaf.com/project/{repo}")
             } else {
-                format!("https://{host}/{owner}/{repo}")
+                let site = if host == BITBUCKET_SSH {
+                    "bitbucket.org"
+                } else {
+                    &host
+                };
+                format!("https://{site}/{owner}/{repo}")
             }
         }),
         provider: provider.map(str::to_string),
@@ -528,11 +536,11 @@ pub fn fetch_reporting(root: &Path) -> WorkbenchResult<(RepositoryStatus, Option
     let advice = direct
         .guard()?
         .fetch_advice()
-        .unwrap_or_else(|| "Confirm you can run `git fetch` in this folder.".to_string());
+        .map_or_else(String::new, |advice| format!("{advice} "));
     git_fetch(root, &["--quiet", "--no-tags"], &remote).map_err(|error| {
         WorkbenchError::invalid(format!(
-            "The remote could not be checked. {advice} {}",
-            error.message.trim_start_matches("Git task setup failed: ")
+            "The remote could not be checked. {advice}{}",
+            explain_failure(&error.message, status.remote.as_ref())
         ))
     })?;
     direct.record_fetch(&remote)?;
@@ -706,6 +714,11 @@ mod tests {
             bitbucket.web_url.as_deref(),
             Some("https://bitbucket.org/lab-team/minwage")
         );
+        // Bitbucket takes SSH at its own host; its pages stay at bitbucket.org.
+        let moved = parse_remote("origin", "git@ssh.bitbucket.org:lab-team/minwage.git").unwrap();
+        assert_eq!(moved.host, "ssh.bitbucket.org");
+        assert_eq!(moved.provider, bitbucket.provider);
+        assert_eq!(moved.web_url, bitbucket.web_url);
         // Overleaf projects have a known browser URL, independent of Git auth.
         let overleaf = parse_remote("origin", "https://git.overleaf.com/64f0c0ffee").unwrap();
         assert_eq!(overleaf.host, "git.overleaf.com");

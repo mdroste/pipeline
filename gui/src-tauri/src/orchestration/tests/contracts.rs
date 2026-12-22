@@ -179,7 +179,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                     .unwrap();
                 adapters::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"Review"})).unwrap();
             }
-            Kind::Control => unreachable!(),
+            Kind::Control | Kind::PaperSearch | Kind::Digest => unreachable!(),
         }
         m.store.recover().unwrap(); // interrupted between owner commit and coordinator adoption
         let mut recovered = m.store.get(&run.id).unwrap();
@@ -561,4 +561,57 @@ async fn completion_lookup_refuses_a_result_over_the_step_output_limit() {
         panic!("the refusal is journaled")
     };
     assert_eq!(journaled["outputTooLarge"], true);
+}
+
+#[tokio::test]
+async fn pure_reads_without_a_result_may_run_again_and_are_validated() {
+    let (_tmp, m) = coordinator_fixture();
+    for action in [
+        Action::PaperSearch {
+            query: "minimum wage".into(),
+            days: 7,
+        },
+        Action::Digest { days: 7 },
+    ] {
+        let kind = Kind::of(&action);
+        let mut run = m
+            .store
+            .create(
+                &store::id(),
+                chain(vec![step("leaf", action.clone())]),
+                Scope::default(),
+                json!({}),
+                now(),
+                true,
+            )
+            .unwrap();
+        let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &json!({}))
+        else {
+            panic!()
+        };
+        done(&mut run.progress, &ready[0], Value::Null);
+        let rec = run.progress.receipts.get_mut("leaf").unwrap();
+        rec.action_kind = Some(kind);
+        let rec = rec.clone();
+        let scope = Scope::default();
+        adapters::contract::mark(&m.store, &rec.operation, kind).unwrap();
+        // Even after its dispatch marker, a read with no result can repeat.
+        assert_eq!(
+            lookup(&m.store, &scope, &action, &rec).await.unwrap(),
+            Outcome::NotSubmitted
+        );
+    }
+    for bad in [
+        Action::PaperSearch {
+            query: "!!!".into(),
+            days: 7,
+        },
+        Action::PaperSearch {
+            query: "wages".into(),
+            days: 400,
+        },
+        Action::Digest { days: 0 },
+    ] {
+        assert!(definition::validate(&chain(vec![step("leaf", bad)])).is_err());
+    }
 }

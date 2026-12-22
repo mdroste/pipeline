@@ -22,7 +22,7 @@ export async function confirmRerunRequirements(
   if (
     notice &&
     !(await confirmDialog(notice, {
-      title: "Review design not saved",
+      title: "Workflow not saved",
       confirmLabel: "Continue",
     }))
   ) {

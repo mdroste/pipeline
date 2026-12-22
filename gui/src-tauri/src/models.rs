@@ -1,12 +1,16 @@
 //! Durable Review records for extraction, orientation, calls and reports.
 
 mod calls;
+mod edits;
 mod extraction;
 mod findings;
 mod orientation;
 mod report;
 
 pub use calls::{StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
+pub use edits::{
+    DocumentEdit, EditBrief, EditChange, EditQuestion, EditSet, RepeatedSentence, RetainedPassage,
+};
 pub use extraction::ExtractionResult;
 pub use findings::{
     Finding, FindingEvidence, FindingSet, NamedRunProduct, PaperReviewIndex, PaperTopic,

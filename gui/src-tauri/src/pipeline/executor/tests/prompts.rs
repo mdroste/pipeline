@@ -20,11 +20,11 @@ fn declaude_prompts_distinguish_missing_selected_reports_from_skipped_slots() {
     for template in [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/prompts/declaude/consolidate.md"
+            "/prompts/declaude/v1/consolidate.md"
         )),
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/prompts/declaude/verify.md"
+            "/prompts/declaude/v1/verify.md"
         )),
     ] {
         let prompt = expand_template(

@@ -479,7 +479,20 @@ impl DocumentBundle {
         }
         if !self.assets.is_empty() {
             output.push_str("## Visual assets\n\n");
-            for asset in &self.assets {
+            // A page whose exhibits have whole images needs no list of their
+            // pieces; the text links to each piece where it belongs.
+            let piece =
+                |asset: &DocumentAsset| asset.rel_path.starts_with("artifacts/figures/page-");
+            let whole: HashSet<u32> = self
+                .assets
+                .iter()
+                .filter(|asset| asset.kind == "figure" && !piece(asset))
+                .filter_map(|asset| asset.page)
+                .collect();
+            let listed = self.assets.iter().filter(|asset| {
+                !piece(asset) || !asset.page.is_some_and(|page| whole.contains(&page))
+            });
+            for asset in listed {
                 let page = asset
                     .page
                     .map(|page| format!(" (page {page})"))

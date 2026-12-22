@@ -36,6 +36,20 @@ describe("stage labels", () => {
     expect(stageLabel("synthesizing")).toBe("Checking and ranking findings");
   });
 
+  it("names the prose editors' shared stage by what they do", () => {
+    for (const steps of [
+      ["declaude_edit_opening", "declaude_edit_body", "declaude_edit_back"],
+      ["declaude_referee_1", "declaude_referee_2"],
+    ])
+      expect(
+        stageLabel("dispatching", {
+          stepIds: steps,
+          stepLabels: ["Edit the body", "Edit exhibits and appendices"],
+          executorLabel: "Parallel agent wave",
+        }),
+      ).toBe("Edit the prose");
+  });
+
   it("follows the input the extracting stage reads", () => {
     expect(
       stageLabel("extracting", {

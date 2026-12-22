@@ -1,7 +1,7 @@
 /* Home: four starting points as cards on a soft ground, then recent work in
-   grouped panels. Returning researchers see Pick up first and the starting
-   points as one compact row. Cards and panels sit one step above the ground;
-   icon wells sit one step below the card. */
+   grouped panels and the New to Pipeline line. With work to pick up, the
+   starting points fold to one compact row. Cards and panels sit one step above
+   the ground; icon wells sit one step below the card. */
 .home-page {
   container-type: inline-size;
   --home-ground: color-mix(in srgb, var(--ui-sunken) 55%, var(--ui-surface));
@@ -147,17 +147,6 @@
   gap: var(--ui-space-4);
   min-height: 2rem;
   margin-bottom: var(--ui-space-2);
-}
-.home-label-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  margin-left: auto;
-}
-.home-label-error {
-  margin-bottom: var(--ui-space-2);
-  font-size: var(--ui-text-label);
-  color: var(--ui-danger);
 }
 .home-label {
   font-size: var(--ui-text-body);

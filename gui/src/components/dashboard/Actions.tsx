@@ -23,6 +23,7 @@ import {
   type Props,
 } from "./Rows";
 import { type Planning, taskKey, localTime } from "./plan";
+import { limitOf } from "./layout";
 
 type Task = ProjectRecord<ResearchTask>;
 export default function Actions({
@@ -151,7 +152,7 @@ export default function Actions({
       <List
         {...data}
         projects={projects}
-        limit={tile.rows}
+        limit={limitOf(tile)}
         empty={
           projects.length
             ? "No open action items."
@@ -218,7 +219,7 @@ export default function Actions({
                           },
                         ]
                       : plan.blocks;
-                    if (update({ due: next, blocks })) setEditing("");
+                    if (update({ ...plan, due: next, blocks })) setEditing("");
                   }}
                 >
                   <label>

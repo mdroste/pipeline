@@ -3,7 +3,6 @@ import { getVersion } from "@tauri-apps/api/app";
 import { workflowProfileClient } from "../lib/workflowProfileClient";
 import type { AppPage } from "./NavRail";
 import type { ProfileSummary } from "../lib/workflowTypes";
-import Button from "../ui/Button";
 import { router, type HelpSection } from "../lib/router";
 import HelpContent from "./help/HelpContent";
 import { ExternalLink } from "./help/parts";
@@ -11,13 +10,11 @@ import { ExternalLink } from "./help/parts";
 const FlappyBirdGame = lazy(() => import("./FlappyBirdGame"));
 
 interface Props {
-  onClose: () => void;
-  showBack?: boolean;
-  /** Lets Help sections jump to the page they describe; links are hidden without it. */
+  /** Lets topics link to the pages they describe. */
   onNavigate?: (page: AppPage) => void;
-  /** Jumps to the PaddleOCR-VL install card in Settings → Reviews → PDF extraction. */
+  /** Jumps to the Full Parser's install card in Settings → Reviews → PDF extraction. */
   onOpenPdfSettings?: () => void;
-  /** Opens and scrolls to a section on arrival (used by the run-setup privacy link). */
+  /** The topic to open on, as New review's Data and privacy link does. */
   initialSection?: HelpSection;
 }
 
@@ -63,8 +60,6 @@ function useKonamiCode(onComplete: () => void) {
 }
 
 export default function HelpPage({
-  onClose,
-  showBack = true,
   onNavigate,
   onOpenPdfSettings,
   initialSection,
@@ -88,35 +83,29 @@ export default function HelpPage({
   }, []);
 
   return (
-    <>
-      <div className="help-page min-h-full">
-        <div className="ui-page ui-page--index help-shell">
-          <HelpContent
-            onNavigate={onNavigate}
-            onOpenPdfSettings={onOpenPdfSettings}
-            initialSection={initialSection}
-            builtinProfiles={builtinProfiles}
-            headerAction={
-              showBack ? <Button onClick={onClose}>Back</Button> : undefined
-            }
-            footer={<AboutFooter />}
-          />
-        </div>
-      </div>
+    <div className="help-page">
+      <HelpContent
+        onNavigate={onNavigate}
+        onOpenPdfSettings={onOpenPdfSettings}
+        initialSection={initialSection}
+        builtinProfiles={builtinProfiles}
+        footer={<HelpFooter />}
+      />
       {gameOpen && (
         <Suspense fallback={null}>
           <FlappyBirdGame onClose={() => setGameOpen(false)} />
         </Suspense>
       )}
-    </>
+    </div>
   );
 }
 
-const REPOSITORY = "https://github.com/mdroste/pipeline";
+const GUIDES_URL =
+  "https://github.com/mdroste/pipeline/blob/main/docs/README.md";
 
-/** The version and where to read more. Licenses and updates live in one place,
- *  Settings → About Pipeline, which the footer links to. */
-function AboutFooter() {
+/** The full guides, and the version, which opens Settings → About Pipeline
+ *  for updates and licenses. */
+function HelpFooter() {
   const [version, setVersion] = useState("");
 
   useEffect(() => {
@@ -127,29 +116,16 @@ function AboutFooter() {
 
   return (
     <footer className="help-footer">
-      <p>
-        <span className="help-footer-name">
-          Pipeline{version ? ` ${version}` : ""}
-        </span>
-        {" · "}
-        <button
-          type="button"
-          className="help-link"
-          onClick={() =>
-            void router.navigate({ page: "settings", section: "pipeline" })
-          }
-        >
-          Version, updates, and licenses
-        </button>
-      </p>
-      <p className="help-footer-links">
-        <ExternalLink url={REPOSITORY}>
-          github.com/mdroste/pipeline
-        </ExternalLink>
-        <ExternalLink url={`${REPOSITORY}/blob/main/docs/README.md`}>
-          User guides
-        </ExternalLink>
-      </p>
+      <ExternalLink url={GUIDES_URL}>User guides</ExternalLink>
+      <button
+        type="button"
+        className="help-link"
+        onClick={() =>
+          void router.navigate({ page: "settings", section: "pipeline" })
+        }
+      >
+        Pipeline{version ? ` ${version}` : ""}
+      </button>
     </footer>
   );
 }

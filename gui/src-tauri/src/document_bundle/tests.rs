@@ -399,6 +399,65 @@ fn paddle_structure_preserves_roles_exact_markdown_and_page_evidence() {
 }
 
 #[test]
+fn figure_images_are_named_and_a_caption_leads_to_the_whole_figure() {
+    let run = tempfile::tempdir().unwrap();
+    let figures = run.path().join("artifacts/figures");
+    fs::create_dir_all(&figures).unwrap();
+    for name in ["figure-4.png", "page-0001-a.jpg", "page-0001-b.jpg"] {
+        fs::write(figures.join(name), b"image").unwrap();
+    }
+    let mut bundle = build(&extraction("<!-- PAGE 1 -->\nText"), run.path())
+        .unwrap()
+        .bundle;
+    let block = |id: &str, label: &str, text: &str, bbox: [f64; 4], asset: Option<&str>| {
+        serde_json::json!({
+            "block_id": id, "role": label, "block_label": label, "markdown": text,
+            "text": text, "bbox": bbox,
+            "asset_files": asset.map(|name| format!("assets/{name}")).into_iter().collect::<Vec<_>>(),
+        })
+    };
+    let structure: crate::pipeline::extract::PaddleStructure =
+        serde_json::from_value(serde_json::json!({
+            "schema_version": 2, "parser": "paddleocr-vl-full",
+            "pages": [{ "number": 1, "width": 1224, "height": 1584, "blocks": [
+                block("cap", "figure_title", "Figure 4. Wages", [250.0, 100.0, 960.0, 130.0], None),
+                block("ha", "figure_title", "A. North", [300.0, 150.0, 440.0, 180.0], None),
+                block("a", "chart", "", [160.0, 190.0, 590.0, 440.0], Some("page-0001-a.jpg")),
+                block("hb", "figure_title", "B. South", [760.0, 150.0, 900.0, 180.0], None),
+                block("b", "chart", "", [617.0, 190.0, 1042.0, 440.0], Some("page-0001-b.jpg")),
+            ]}],
+        }))
+        .unwrap();
+    add_paddle_structured_nodes(&mut bundle, &structure);
+
+    let labels: Vec<_> = bundle
+        .assets
+        .iter()
+        .map(|asset| (asset.label.as_str(), asset.page))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("Figure 4. Wages", Some(1)),
+            ("Figure 4, panel A", Some(1)),
+            ("Figure 4, panel B", Some(1))
+        ]
+    );
+    let caption = bundle.nodes.iter().find(|n| n.text == "Figure 4. Wages");
+    assert_eq!(caption.unwrap().asset_ids, [bundle.assets[0].id.clone()]);
+    assert!(bundle
+        .nodes
+        .iter()
+        .any(|node| node.label.as_deref() == Some("Figure 4, panel B: South on page 1")));
+    bundle.validate().unwrap();
+
+    // Reviewers get the whole figure in the list, not its pieces as well.
+    let list = bundle.to_markdown();
+    assert!(list.contains("Figure 4. Wages (page 1) — `artifacts/figures/figure-4.png`"));
+    assert!(!list.contains("page-0001-a.jpg"));
+}
+
+#[test]
 fn withheld_image_text_stays_labeled_and_cannot_be_quoted() {
     use crate::pipeline::analyzers::quotes::{verify_evidence, DocumentIndex, NOT_FOUND, VERIFIED};
 

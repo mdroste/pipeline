@@ -111,6 +111,7 @@ pub(super) fn referenced_file_checks(
         checks.push(Check {
             id: "referenced_files",
             label: "Files read by code are in the package",
+            problem: "Code reads files that are not in the package",
             status: "info",
             detail: "The package has more files than this check lists, so files read by code could not all be looked up.".into(),
             locations: Vec::new(),
@@ -176,6 +177,7 @@ pub(super) fn referenced_file_checks(
     checks.push(Check {
         id: "referenced_files",
         label: "Files read by code are in the package",
+        problem: "Code reads files that are not in the package",
         status: if missing.is_empty() { "pass" } else { "warn" },
         detail: if missing.is_empty() {
             "Every literal file path read by code was found. Paths built from macros or variables are not checked.".into()

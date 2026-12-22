@@ -88,11 +88,32 @@ function visitAst(
   node.children?.forEach((child) => visitAst(child, visitor));
 }
 
+/**
+ * What a report prints after a finding's title: "(high)", or "(high · Data)"
+ * with its category. The backend writes it in findings/render.rs.
+ */
+export function printedLabels(
+  text: string,
+): { severity?: string; topic?: string } | null {
+  const match = text.match(
+    /^\s*\((critical|high|medium|low|unrated)(?: · ([^]+))?\)\s*$/i,
+  );
+  if (!match) return null;
+  const rated = match[1].toLowerCase() !== "unrated";
+  return { severity: rated ? match[1] : undefined, topic: match[2] };
+}
+
 function issueFromParagraph(
   node: MarkdownAstNode,
 ): { number: string; text: string } | null {
-  if (node.type !== "paragraph" || node.children?.length !== 1) return null;
-  const strong = node.children[0];
+  if (node.type !== "paragraph" || !node.children?.length) return null;
+  const [strong, ...after] = node.children;
+  if (
+    after.length > 1 ||
+    (after.length === 1 &&
+      (after[0].type !== "text" || !printedLabels(after[0].value ?? "")))
+  )
+    return null;
   if (strong.type !== "strong") return null;
   const match = plainHeadingText(astText(strong)).match(/^#(\d+)\.\s*(.+)$/);
   return match ? { number: match[1], text: match[2].trim() } : null;

@@ -1,6 +1,7 @@
 //! Bounded native PDF extraction and text-layer metrics.
 
 use super::super::core::{run_bounded_output, stage_pdf_input};
+use super::super::exhibits::printed_captions;
 use super::page_quality::{baseline_page_metrics, PdfPageTextBaseline};
 use crate::env;
 use std::fmt::Write as _;
@@ -93,9 +94,25 @@ pub(in crate::pipeline::extract) fn find_command(
 /// exit with its stderr (an encrypted PDF says "Incorrect password" here),
 /// or truncated output — so callers can surface it instead of a generic
 /// "could not build the page map".
-pub(in crate::pipeline::extract) fn pdftotext_page_metrics(
+/// The captions printed on each page come from the same text.
+pub(in crate::pipeline::extract) fn pdftotext_page_map(
     path: &Path,
-) -> Result<Vec<PdfPageTextBaseline>, String> {
+) -> Result<(Vec<PdfPageTextBaseline>, Vec<Vec<String>>), String> {
+    let text = pdftotext_layout(path)?;
+    let metrics = page_metrics(&text)?;
+    Ok((metrics, printed_captions(&text)))
+}
+
+fn page_metrics(text: &str) -> Result<Vec<PdfPageTextBaseline>, String> {
+    let pages = baseline_page_metrics(text);
+    if pages.is_empty() {
+        Err("pdftotext reported no pages".to_string())
+    } else {
+        Ok(pages)
+    }
+}
+
+fn pdftotext_layout(path: &Path) -> Result<String, String> {
     let bin = find_command("pdftotext")
         .ok_or_else(|| "pdftotext is not available on PATH".to_string())?;
     let path_str = path
@@ -121,20 +138,14 @@ pub(in crate::pipeline::extract) fn pdftotext_page_metrics(
     if output.stdout_truncated {
         return Err("pdftotext baseline output exceeded the 50 MB safety limit".to_string());
     }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let pages = baseline_page_metrics(&text);
-    if pages.is_empty() {
-        Err("pdftotext reported no pages".to_string())
-    } else {
-        Ok(pages)
-    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 pub(in crate::pipeline::extract) fn pdftotext_page_baseline(
     path: &Path,
 ) -> Result<Vec<usize>, String> {
-    pdftotext_page_metrics(path)
-        .map(|pages| pages.into_iter().map(|page| page.total_chars).collect())
+    let pages = page_metrics(&pdftotext_layout(path)?)?;
+    Ok(pages.into_iter().map(|page| page.total_chars).collect())
 }
 
 /// The parser sidecar's thresholds for a blank page: a pixel is ink when it

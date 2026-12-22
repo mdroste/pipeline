@@ -30,11 +30,6 @@ pub(super) const PADDLE_FULL_ACTIVE_FILE: &str = "active.json";
 pub(super) static ANSI_ESCAPE_SEQUENCE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").expect("ANSI escape regex must compile")
 });
-pub(super) static PADDLE_NUMBERED_CAPTION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(fig(?:ure)?\.?|table)\s+([a-z]?(?:[.-]?\d+)+(?:[a-z])?)\b")
-        .expect("Paddle caption regex must compile")
-});
-
 pub(super) fn extraction_log(app: &crate::emit::EventBus, line: impl Into<String>) {
     crate::pipeline::logging::emit(app, line.into());
 }

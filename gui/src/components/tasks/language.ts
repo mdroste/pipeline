@@ -11,6 +11,8 @@ export const STEP_KIND_LABELS: Record<Step["kind"], string> = {
   check: "Run a check",
   capturedCheck: "Run a saved analysis plan",
   literatureLookup: "Look up literature",
+  paperSearch: "Search arXiv",
+  digest: "Gather the week's work",
   deliver: "Deliver a result",
   input: "Wait for me",
   delay: "Wait",
@@ -40,6 +42,8 @@ export const OUTPUT_FIELDS: Partial<
   snapshot: [{ pointer: "", label: "saved file" }],
   input: [{ pointer: "", label: "provided input" }],
   literatureLookup: [{ pointer: "", label: "lookup results" }],
+  paperSearch: [{ pointer: "/works", label: "papers found" }],
+  digest: [{ pointer: "/projects", label: "work across projects" }],
   check: [{ pointer: "", label: "check result" }],
   capturedCheck: [{ pointer: "", label: "check result" }],
 };
@@ -182,6 +186,10 @@ export function describeStep(
       return `Run captured check ${step.planId}`;
     case "literatureLookup":
       return `Search literature for “${firstLine(step.query)}”`;
+    case "paperSearch":
+      return `Search arXiv for “${firstLine(step.query)}” from the last ${step.days ?? 7} days`;
+    case "digest":
+      return `Gather the last ${step.days ?? 7} days of work across projects`;
     case "deliver":
       return `Deliver ${describeBinding(chain, step.input)}`;
     case "delay":
@@ -263,6 +271,10 @@ export function blankStep(kind: Step["kind"], existing: Set<string>): Step {
       return { ...base, kind, planId: "" };
     case "literatureLookup":
       return { ...base, kind, query: "" };
+    case "paperSearch":
+      return { ...base, kind, query: "", days: 7 };
+    case "digest":
+      return { ...base, kind, days: 7 };
     case "deliver":
       return { ...base, kind, input: { kind: "literal", value: { path: "" } } };
     case "delay":

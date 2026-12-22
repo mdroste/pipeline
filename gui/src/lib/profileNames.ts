@@ -6,7 +6,7 @@ const slugify = (name: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
-/** `base`, or the first free "base (N)", among the saved design names and IDs. */
+/** `base`, or the first free "base (N)", among the saved workflow names and IDs. */
 export function uniqueProfileName(
   base: string,
   profiles: ProfileSummary[],
@@ -29,14 +29,14 @@ export function copyName(
   source: ProfileSummary | undefined,
   profiles: ProfileSummary[],
 ): string {
-  const name = source?.name ?? "Review design";
+  const name = source?.name ?? "Workflow";
   return uniqueProfileName(
     source?.builtin ? `My ${name}` : `${name} copy`,
     profiles,
   );
 }
 
-/** Why `name` can't be used for a design other than `except`, or null. */
+/** Why `name` can't be used for a workflow other than `except`, or null. */
 export function profileNameProblem(
   name: string,
   profiles: ProfileSummary[],
@@ -47,5 +47,5 @@ export function profileNameProblem(
       profile.id !== except &&
       profile.name.toLowerCase() === name.trim().toLowerCase(),
   );
-  return taken ? `A design named “${taken.name}” already exists.` : null;
+  return taken ? `A workflow named “${taken.name}” already exists.` : null;
 }

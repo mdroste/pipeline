@@ -379,6 +379,108 @@ it("holds a queued message when the response is stopped", async () => {
   );
 });
 
+it("adds a queued message to the running response, where the connection can take one", async () => {
+  const queued = {
+    id: "f1",
+    position: 1,
+    revision: 1,
+    request: { text: "Use the 2019 wave" },
+    state: "queued",
+    fingerprint: "hash",
+    result: null,
+  };
+  let rows = [queued];
+  queue.mockImplementation(async (_s: string, action: { action: string }) => {
+    if (action.action === "steer") rows = [];
+    return rows;
+  });
+  const options = {
+    model: "",
+    effort: "",
+    onDispatch: vi.fn(),
+    onRefresh: vi.fn(),
+    onError: vi.fn(),
+  };
+  const running = {
+    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
+    active: true,
+    disabled: true,
+    canEditDraft: true,
+  };
+  // A direct API request is already sent, so its queue only waits.
+  const page = render(view({ ...running, queue: options }));
+  const list = await screen.findByRole("list", { name: "Queued messages" });
+  expect(within(list).queryByRole("button", { name: "Send now" })).toBeNull();
+  page.rerender(view({ ...running, queue: { ...options, joinable: true } }));
+  fireEvent.click(within(list).getByRole("button", { name: "Send now" }));
+  expect(await screen.findByText("Sent to ChatGPT")).toBeVisible();
+  expect(list).toHaveTextContent("Use the 2019 wave");
+  expect(within(list).queryByRole("button")).toBeNull();
+  expect(queue).toHaveBeenLastCalledWith("s", {
+    action: "steer",
+    id: "f1",
+    fingerprint: "hash",
+  });
+  // It joined the response: nothing starts, now or when the response ends.
+  expect(options.onDispatch).not.toHaveBeenCalled();
+  page.rerender(
+    view({
+      ...running,
+      active: false,
+      disabled: false,
+      snapshot: snapshot([turn()]),
+      queue: { ...options, joinable: true },
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull(),
+  );
+  expect(queue).not.toHaveBeenCalledWith(
+    "s",
+    expect.objectContaining({ action: "run" }),
+  );
+});
+
+it("keeps an added message in the queue when the response had already ended", async () => {
+  const queued = {
+    id: "f1",
+    position: 1,
+    revision: 1,
+    request: { text: "Use the 2019 wave" },
+    state: "queued",
+    fingerprint: "hash",
+    result: null,
+  };
+  queue.mockImplementation(async (_s: string, action: { action: string }) => {
+    if (action.action === "steer")
+      throw new Error("The response has already finished.");
+    return [queued];
+  });
+  const onError = vi.fn();
+  render(
+    view({
+      snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
+      active: true,
+      disabled: true,
+      canEditDraft: true,
+      queue: {
+        joinable: true,
+        model: "",
+        effort: "",
+        onDispatch: vi.fn(),
+        onRefresh: vi.fn(),
+        onError,
+      },
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+  await waitFor(() =>
+    expect(onError).toHaveBeenCalledWith("The response has already finished."),
+  );
+  expect(screen.getByRole("button", { name: "Send now" })).toBeEnabled();
+  expect(screen.queryByText("Sent to ChatGPT")).toBeNull();
+});
+
 it("opens an empty conversation with its project, sources, access and starting points", () => {
   const onDraft = vi.fn();
   render(

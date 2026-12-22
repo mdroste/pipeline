@@ -20,7 +20,8 @@ export default function FindingHeader({
   position: string;
   severity?: string;
   topic?: ReactNode;
-  title: ReactNode;
+  /** Left out when an edit has none; its card is named another way. */
+  title?: ReactNode;
   /** Controls at the end of the meta line. */
   actions?: ReactNode;
 }) {
@@ -32,9 +33,11 @@ export default function FindingHeader({
         {topic && <span className="reader-topic">{topic}</span>}
         {actions && <div className="reader-actions">{actions}</div>}
       </div>
-      <div className="reader-title" role="heading" aria-level={3}>
-        {title}
-      </div>
+      {title && (
+        <div className="reader-title" role="heading" aria-level={3}>
+          {title}
+        </div>
+      )}
     </div>
   );
 }

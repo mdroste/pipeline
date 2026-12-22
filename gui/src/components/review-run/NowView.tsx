@@ -6,7 +6,7 @@ import { Icon } from "../../ui/icons";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { appClient } from "../../lib/appClient";
-import { stepPosition, type DisplayStage } from "../../lib/progressStages";
+import type { DisplayStage } from "../../lib/progressStages";
 import {
   stageSelection,
   subitemSelection,
@@ -34,8 +34,6 @@ interface RunningItem {
   provider?: string;
   elapsed: ReactNode;
 }
-
-const eyebrow = "ui-section-label";
 
 /**
  * The run page's default view: which step the review is on, what is running
@@ -85,8 +83,6 @@ export default function NowView({
   const failed = state.kind === "error";
   const active = stages.find((stage) => stage.status === "active");
   const failedStage = stages.find((stage) => stage.status === "failed");
-  const anchor = failed ? (failedStage ?? active) : active;
-  const position = anchor ? stepPosition(stages, anchor) : null;
 
   const elapsedOf = (passKey?: string) => {
     const times = passKey ? passTimes[passKey] : undefined;
@@ -174,11 +170,6 @@ export default function NowView({
         (stages.some((stage) => stage.status === "done")
           ? "Finishing up"
           : "Starting the review"));
-  const kicker = position
-    ? failed
-      ? `Stopped at step ${position.step} of ${position.of}`
-      : `Step ${position.step} of ${position.of}`
-    : null;
   const failedTarget = failedStage
     ? (failedStage.subitems
         .filter((item) => item.status === "error")
@@ -193,22 +184,15 @@ export default function NowView({
 
   return (
     <div className="mx-auto w-full max-w-2xl px-8 py-10">
-      <header className="flex items-end justify-between gap-6">
-        <div className="min-w-0">
-          {kicker && <p className={eyebrow}>{kicker}</p>}
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
-            {title}
-          </h2>
-        </div>
+      <header>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">
+          {title}
+        </h2>
         {runElapsed && (
-          <div className="flex-none text-right">
-            <div className="text-ui-page font-semibold leading-8 tracking-tight tabular-nums text-ink">
-              {runElapsed}
-            </div>
-            <div className="text-ui-meta text-ink-muted">
-              {failed ? "ran for" : "elapsed"}
-            </div>
-          </div>
+          <p className="mt-1 text-sm tabular-nums text-ink-muted">
+            {failed && "Ran for "}
+            {runElapsed}
+          </p>
         )}
       </header>
 
@@ -253,20 +237,22 @@ export default function NowView({
           className="mt-7 rounded-ui-lg border border-[color-mix(in_srgb,var(--ui-running)_40%,var(--ui-border))] bg-surface px-4 py-3.5"
           {...menuProps(running[0])}
         >
-          <div className="flex items-center gap-2.5">
-            <StatusDot status={paddlePaused ? "pending" : "running"} />
-            <h3 className="min-w-0 text-sm font-semibold text-ink">
-              {running[0].label}
-            </h3>
-            {running[0].provider && <Tag>{running[0].provider}</Tag>}
-            {running[0].elapsed && (
-              <span className="ml-auto text-xs tabular-nums text-ink-muted">
-                {running[0].elapsed}
-              </span>
-            )}
-          </div>
+          {/* A step's only reviewer has the name and clock shown above. */}
+          {total > 1 && (
+            <div className="mb-2.5 flex items-center gap-2.5">
+              <StatusDot status={paddlePaused ? "pending" : "running"} />
+              <h3 className="min-w-0 text-sm font-semibold text-ink">
+                {running[0].label}
+              </h3>
+              {running[0].elapsed && (
+                <span className="ml-auto text-xs tabular-nums text-ink-muted">
+                  {running[0].elapsed}
+                </span>
+              )}
+            </div>
+          )}
           <p
-            className="mt-2.5 truncate rounded-ui-md bg-sunken px-3 py-2 font-mono text-xs text-ink-muted"
+            className="truncate rounded-ui-md bg-sunken px-3 py-2 font-mono text-xs text-ink-muted"
             title={running[0].line}
           >
             {running[0].line ?? "Waiting for the first update…"}
@@ -291,16 +277,16 @@ export default function NowView({
                   : "Stop this step"}
               </Button>
             )}
+            {running[0].provider && (
+              <Tag className="ml-auto self-center">{running[0].provider}</Tag>
+            )}
           </div>
         </section>
       )}
 
       {running.length > 1 && (
         <section aria-label="Running now" className="mt-7">
-          <h3 className={eyebrow}>
-            Still running · {running.length} of {total}
-          </h3>
-          <ul className="-mx-2.5 mt-2 space-y-px">
+          <ul className="-mx-2.5 space-y-px">
             {running.map((item) => (
               <li key={item.key}>
                 <button

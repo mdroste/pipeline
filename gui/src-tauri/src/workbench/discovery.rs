@@ -1,6 +1,11 @@
 //! Workspace owns isolated discovery conversations and their execution authority.
 //! Coordinator state is never read from this service.
-use super::{desk, missions, research, store::*, tasks};
+use super::{
+    desk, missions, research,
+    runtime::{hold_turns_or, turns::TurnScope},
+    store::*,
+    tasks,
+};
 use crate::orchestration::store::Scope;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -105,6 +110,42 @@ pub fn revoke(store: &Store, run: &str) -> WorkbenchResult<()> {
     for key in keys {
         if let Some(dir) = existing_directory(store, &key)? {
             let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+    Ok(())
+}
+
+/// Removes a deleted run's roles: each one's folder, then its conversation,
+/// which no list shows. Paper folders go too, so this is only for a run whose
+/// record is going. A role already removed is skipped, so a failure partway can
+/// be tried again.
+pub fn forget(store: &Store, run: &str) -> WorkbenchResult<()> {
+    let roles = {
+        let conn = store.connection()?;
+        let mut query = conn
+            .prepare("SELECT session_id,root_key FROM discovery_roles WHERE run_key=?1")
+            .map_err(error)?;
+        let rows = query
+            .query_map([run], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(error)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(error)?
+    };
+    for (session, root) in roles {
+        let _hold = hold_turns_or(
+            TurnScope::Conversation(session.clone()),
+            "A step is still stopping. Try again in a moment.",
+        )?;
+        if let Some(dir) = existing_directory(store, &root)? {
+            std::fs::remove_dir_all(dir).map_err(error)?;
+        }
+        match store.delete_role_session(&session) {
+            // The conversation is gone; its last files go on the next start.
+            Err(e) if e.code == "session_cleanup_pending" => eprintln!("{}", e.message),
+            result => {
+                result?;
+            }
         }
     }
     Ok(())

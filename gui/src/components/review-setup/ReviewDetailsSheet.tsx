@@ -8,7 +8,7 @@ import Button from "../../ui/Button";
 
 /** Review details: the side sheet behind New review's "Details". With a
  *  prepared plan it lists what will run, what each step reads, the providers
- *  and the estimate, and offers the start; before that it shows the design's
+ *  and the estimate, and offers the start; before that it shows the workflow's
  *  steps and what is still needed. */
 export default function ReviewDetailsSheet({
   summary,
@@ -101,7 +101,7 @@ export default function ReviewDetailsSheet({
           )}
           {designName && (
             <p className="text-ui-label">
-              <span className="text-ink-muted">Review design · </span>
+              <span className="text-ink-muted">Workflow · </span>
               {designName}
             </p>
           )}

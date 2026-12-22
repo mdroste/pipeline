@@ -1,143 +1,94 @@
-//! Declaude's editorial workflow. Subject IDs and descriptions are snapshotted
-//! from the curated catalog into each saved profile; they grant no tools or
-//! scientific-review instructions. Three fixed slots read an ordered, unique
-//! list from orientation, so ordinary survey guards own selection and resume.
-//! Structured candidates and dispositions remain inspectable; the host renders
-//! accepted exact replacements without a model-authored publication pass. Slot
-//! references distinguish unselected editors from incomplete selected coverage.
+//! Deslopify's workflow (profile ID `declaude`). While the document is planned,
+//! a text scan divides it and lists leads. Up to three editors, one for each
+//! part, then propose edits in parallel, and a checker accepts or rejects each
+//! change. The host joins the editors' lists, so there is no combining step.
+//! An editor whose part the scan didn't find is skipped.
+//!
+//! `v1` is the workflow it replaced.
 
 use super::*;
+use crate::pipeline::analyzers::prose::PARTS;
+use crate::pipeline::editorial::v2::EDITOR_PREFIX;
 
 #[cfg(test)]
 mod dispatch_tests;
 mod schemas;
 #[cfg(test)]
 mod tests;
+mod v1;
+
+pub(super) use v1::first_declaude_profile;
 
 pub(super) const DECLAUDE_ID: &str = "declaude";
-const GENERAL_TOPIC: &str = "general_topic";
-const REFEREES: [&str; 3] = [
-    "declaude_referee_1",
-    "declaude_referee_2",
-    "declaude_referee_3",
-];
-const EDITOR: &str = "declaude_editor";
-const REPORT: &str = "declaude_report";
+const CHECKER: &str = "declaude_check";
 const CONTRACT: &str = include_str!("../../prompts/declaude/contract.md");
 const ORIENTATION: &str = include_str!("../../prompts/declaude/orientation.md");
-const REVIEWER: &str = include_str!("../../prompts/declaude/reviewer.md");
-const CONSOLIDATE: &str = include_str!("../../prompts/declaude/consolidate.md");
-const VERIFY: &str = include_str!("../../prompts/declaude/verify.md");
+const EDITOR: &str = include_str!("../../prompts/declaude/editor.md");
+const CHECK: &str = include_str!("../../prompts/declaude/checker.md");
+/// What each part's editor is called, in the order of `PARTS`.
+const LABELS: [&str; 3] = [
+    "Edit the opening and conclusion",
+    "Edit the body",
+    "Edit exhibits and appendices",
+];
 
-fn orientation_prompt() -> String {
-    let mut prompt = ORIENTATION.to_string();
-    prompt.push_str("\n\nALLOWED TOPIC REFEREES\n");
-    prompt.push_str(&format!(
-        "- {GENERAL_TOPIC}: General topic editor. Use when no listed subject fits.\n"
-    ));
-    for subject in crate::auto_review::SUBJECTS {
-        prompt.push_str(&format!(
-            "- {}: {}. {} Exclude when: {}\n",
-            subject.id, subject.label, subject.routing_description, subject.routing_exclusions
-        ));
-    }
-    prompt
+fn editor_id(part: &str) -> String {
+    format!("{EDITOR_PREFIX}{part}")
 }
 
-fn source_context() -> Vec<ArtifactSelector> {
-    vec![
-        ArtifactSelector::Primary {
-            parts: vec![
-                PrimaryArtifactPart::Text,
-                PrimaryArtifactPart::Structure,
-                PrimaryArtifactPart::Visuals,
-                PrimaryArtifactPart::Source,
+fn editor_step(index: usize) -> StepConfig {
+    let part = PARTS[index];
+    let mut step = StepConfig {
+        id: editor_id(part),
+        label: LABELS[index].into(),
+        prompt: EDITOR.into(),
+        system_prompt: CONTRACT.into(),
+        phase: Phase::Parallel,
+        context: StepContext {
+            include: v1::source_context(),
+        },
+        output_schema: Some(crate::pipeline::editorial::v2::schemas::edits()),
+        ..Default::default()
+    };
+    // The opening's editor always runs: a document without parts is its own.
+    if index > 0 {
+        step.run_if = Some(RunCondition::SurveyPath {
+            pointer: format!("/{}/present", crate::pipeline::analyzers::prose::KEY),
+            exists: None,
+            equals: None,
+            contains: Some(part.into()),
+        });
+    }
+    step
+}
+
+fn checker_step() -> StepConfig {
+    let mut step = StepConfig {
+        id: CHECKER.into(),
+        label: "Check the meaning".into(),
+        prompt: CHECK.into(),
+        system_prompt: String::new(),
+        phase: Phase::Sequential,
+        context: StepContext {
+            include: vec![
+                ArtifactSelector::Primary {
+                    parts: vec![PrimaryArtifactPart::Text],
+                },
+                ArtifactSelector::Survey,
             ],
         },
-        ArtifactSelector::Survey,
-    ]
-}
-
-fn editorial_step(id: &str, label: &str, phase: Phase, prompt: String) -> StepConfig {
-    StepConfig {
-        id: id.into(),
-        label: label.into(),
-        prompt,
-        system_prompt: CONTRACT.into(),
-        phase,
-        context: StepContext {
-            include: source_context(),
-        },
+        output_schema: Some(crate::pipeline::editorial::v2::schemas::verdicts()),
         ..Default::default()
-    }
-}
-
-fn add_reports(step: &mut StepConfig, producers: &[&str]) {
-    step.context
-        .include
-        .extend(producers.iter().map(|id| ArtifactSelector::Step {
-            step: (*id).into(),
-            parts: vec![StepArtifactPart::Report],
-            glob: String::new(),
-        }));
+    };
+    let editors = PARTS.map(editor_id);
+    v1::add_reports(&mut step, &editors.each_ref().map(String::as_str));
+    step.dependency_policy.required = vec![editors[0].clone()];
+    step
 }
 
 pub(super) fn declaude_profile() -> ProfileData {
-    let mut steps = Vec::new();
-    let labels = [
-        "Edit Document Prose",
-        "Edit Second Subject (Optional)",
-        "Edit Third Subject (Optional)",
-    ];
-    for (index, id) in REFEREES.iter().enumerate() {
-        let mut step = editorial_step(
-            id,
-            labels[index],
-            Phase::Parallel,
-            format!(
-                "Your assigned topic is the subject ID at /referees/{index} in the orientation map. \
-                 Use its selection_notes and section map as context. {}\n\n{REVIEWER}",
-                if index == 0 {
-                    "Review prose throughout the available document."
-                } else {
-                    "Concentrate on passages where your topic expertise matters, including nearby context."
-                }
-            ),
-        );
-        if index > 0 {
-            step.run_if = Some(RunCondition::SurveyPath {
-                pointer: format!("/referees/{index}"),
-                exists: Some(true),
-                equals: None,
-                contains: None,
-            });
-        }
-        step.output_schema = Some(schemas::edits_schema());
-        steps.push(step);
-    }
-    let mut editor = editorial_step(
-        EDITOR,
-        "Reconcile Proposed Edits",
-        Phase::Sequential,
-        CONSOLIDATE.into(),
-    );
-    add_reports(&mut editor, &REFEREES);
-    editor.dependency_policy.required = vec![REFEREES[0].into()];
-    editor.output_schema = Some(schemas::consolidated_schema());
-    steps.push(editor);
-
-    let mut report = editorial_step(
-        REPORT,
-        "Verify Meaning and Edit Interactions",
-        Phase::Sequential,
-        VERIFY.into(),
-    );
-    add_reports(&mut report, &REFEREES);
-    add_reports(&mut report, &[EDITOR]);
-    report.dependency_policy.required = vec![REFEREES[0].into(), EDITOR.into()];
-    report.output_schema = Some(schemas::verification_schema());
-    steps.push(report);
-
+    let mut steps: Vec<_> = (0..PARTS.len()).map(editor_step).collect();
+    steps.push(checker_step());
     let mut profile = ProfileData::new(
         "Deslopify",
         steps,
@@ -148,10 +99,10 @@ pub(super) fn declaude_profile() -> ProfileData {
         },
     );
     profile.context_cache.enabled = true;
-    profile.orientation_prompt = orientation_prompt();
-    profile.orientation_schema = Some(schemas::orientation_schema());
+    profile.orientation_prompt = ORIENTATION.into();
+    profile.orientation_schema = Some(schemas::brief_schema());
     profile.parallel_context_template = include_str!("../../prompts/declaude/context.md").into();
     profile.extraction.input_mode = "document".into();
-    profile.outputs.primary_step = REPORT.into();
+    profile.outputs.primary_step = CHECKER.into();
     profile
 }

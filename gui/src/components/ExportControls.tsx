@@ -14,7 +14,7 @@ import SegmentedControl from "../ui/SegmentedControl";
 import { reportExportClient } from "../lib/reportExportClient";
 import type { ExportMode, ExportSelection } from "../lib/reportExportClient";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Issue } from "../lib/issues";
 import type { PipelineReport } from "../lib/reviewTypes";
 import { reportFindingOrder } from "../lib/reportPresentation";
@@ -24,6 +24,7 @@ import { confirmDialog, notify } from "./DialogService";
 import ReportFormatItems, {
   ExportItem,
   manuscriptFormat,
+  type MarkedEdits,
 } from "./ReportFormatItems";
 import ExportResultCard, {
   ExportProgress,
@@ -31,6 +32,7 @@ import ExportResultCard, {
 } from "./ExportResultCard";
 import { useArtifactLabels } from "./report-viewer/artifactLabels";
 import {
+  editDecisions,
   findingsMarkdown,
   parseNotes,
   readNotes,
@@ -73,7 +75,7 @@ const CUSTOM_ITEMS: [keyof ExportSelection, string][] = [
   ["report", "Full report · Includes unverified findings"],
   ["verifiedFindings", "Verified findings and limitations"],
   ["provenance", "Report details with private information removed"],
-  ["workflow", "Saved review design"],
+  ["workflow", "Saved workflow"],
   ["supportingArtifacts", "Supporting files · May contain private information"],
   ["sourceDocuments", "Source documents · Sensitive"],
   ["rawResponses", "Raw reviewer responses · Sensitive"],
@@ -134,6 +136,30 @@ export default function ExportControls({
   const [progress, setProgress] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedExport | null>(null);
   const manuscript = runId ? manuscriptFormat(inputPath) : null;
+  // A report of edits puts those on the manuscript. Decisions are read each
+  // time the dialog opens, so the last one counts.
+  const edits = report?.products?.edits;
+  const [marked, setMarked] = useState<MarkedEdits>();
+  useEffect(() => {
+    if (!menuOpen || !runId || !edits) return;
+    let live = true;
+    editDecisions(runId, edits).then(
+      ({ accepted, undecided }) => {
+        if (live)
+          setMarked(
+            accepted.length
+              ? { ids: accepted, accepted: true }
+              : { ids: undecided, accepted: false },
+          );
+      },
+      (cause: unknown) => {
+        if (live) notify(`Couldn't read your decisions: ${reason(cause)}`);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [menuOpen, runId, edits]);
 
   const customSensitive = useMemo(
     () =>
@@ -256,7 +282,7 @@ export default function ExportControls({
     setMenuOpen(false);
     if (mode === "forensic") {
       const confirmed = await confirmDialog(
-        "Export the complete review? It includes source documents, raw model responses, logs, the review design, settings, and file list. These may contain private information.",
+        "Export the complete review? It includes source documents, raw model responses, logs, the workflow, settings, and file list. These may contain private information.",
         {
           title: "Export sensitive complete archive",
           confirmLabel: "Export archive",
@@ -353,11 +379,12 @@ export default function ExportControls({
           />
           {purpose === "read" ? (
             <>
-              {manuscript && (
+              {manuscript && (!edits || marked) && (
                 <ExportGroup title="On your manuscript">
                   <ReportFormatItems
                     runId={runId!}
                     formats={[manuscript]}
+                    edits={edits ? marked : undefined}
                     busy={Boolean(progress)}
                     onStart={startFormat}
                     onFinish={finishFormat}

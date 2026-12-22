@@ -197,6 +197,11 @@
   background: var(--ui-sunken) !important;
   color: var(--ui-text);
 }
+/* Prose in a code block wraps. Anywhere, because a path has no spaces. */
+.file-code-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .file-code-toolbar {
   display: flex;
   justify-content: space-between;

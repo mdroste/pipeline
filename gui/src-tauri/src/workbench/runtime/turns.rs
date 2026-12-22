@@ -34,6 +34,8 @@ pub(crate) struct ActiveTurnState {
     /// Other processes must leave this native turn open until it ends.
     pub(crate) session_lease: Option<crate::workbench::submission::SessionLease>,
     pub(crate) owner: Option<TurnOwner>,
+    /// The conversation's second model is answering, not its own.
+    pub(crate) second: bool,
     pub(crate) project: TurnProject,
     /// Admission order. It tells one admission of a conversation from the next,
     /// and it is the order the renderer lists running turns in.

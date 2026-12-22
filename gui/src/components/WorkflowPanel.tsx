@@ -1,11 +1,13 @@
 import { workflowDescription } from "../lib/workflowDescriptions";
 import { useSetupReads } from "./reviewSetupReads";
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import Select from "../ui/Select";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import Skeleton from "../ui/Skeleton";
-import Tooltip from "../ui/Tooltip";
+import IconButton from "../ui/IconButton";
+import { Icon } from "../ui/icons";
+import { Menu, MenuItem } from "../ui/Menu";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import type { PipelineConfig, ProfileSummary } from "../lib/workflowTypes";
@@ -27,13 +29,15 @@ export default function WorkflowPanel({
 }: Props) {
   const selectId = useId();
   const [comparing, setComparing] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLButtonElement>(null);
   const [config, setConfig] = useState<PipelineConfig | null>(null);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [activeId, setActiveId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A failed switch leaves the current design active, so it is reported under
+  // A failed switch leaves the current workflow active, so it is reported under
   // the picker instead of replacing it the way a failed load does.
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -83,7 +87,7 @@ export default function WorkflowPanel({
   };
 
   if (loading) {
-    return <Skeleton label="Loading review design…" lines={2} />;
+    return <Skeleton label="Loading workflow…" lines={2} />;
   }
   if (error || !config) {
     return (
@@ -99,7 +103,7 @@ export default function WorkflowPanel({
           </Button>
         }
       >
-        Couldn't load the review design{error ? `. ${error}` : "."}
+        Couldn't load the workflow{error ? `. ${error}` : "."}
         <ReportIssueLink />
       </Notice>
     );
@@ -117,54 +121,55 @@ export default function WorkflowPanel({
     own.length > 0
       ? [
           ...builtins.map((p) => option(p, "Built-in")),
-          ...own.map((p) => option(p, "Your designs")),
+          ...own.map((p) => option(p, "Your workflows")),
         ]
       : profiles.map((p) => option(p));
-  const editButton = (
-    <Button size="sm" variant="link" onClick={onConfigure} disabled={disabled}>
-      {active?.builtin ? "Duplicate to edit" : "Edit design"}
-    </Button>
-  );
   return (
     <div className="review-workflow-picker">
-      <label id={selectId}>Review design</label>
-      <Select
-        labelledBy={selectId}
-        value={activeId}
-        options={options}
-        onChange={(id) => void handleSwitch(id)}
-        disabled={disabled || switching}
-        className="w-full"
-      />
-      {profiles.find((p) => p.id === activeId) && (
-        <div className="mt-2.5 space-y-1.5 text-ui-meta leading-5 text-ink-muted">
-          <p>
-            {
-              workflowDescription(profiles.find((p) => p.id === activeId)!)
-                .outcome
-            }
-          </p>
+      <div className="review-design-row">
+        <div className="review-design-copy">
+          <label id={selectId}>Workflow</label>
+          {active && <p>{workflowDescription(active).outcome}</p>}
         </div>
-      )}
-      <div className="review-workflow-actions">
-        <Button
-          size="sm"
-          variant="quiet"
-          aria-label="Compare review designs"
+        <Select
+          labelledBy={selectId}
+          value={activeId}
+          options={options}
+          onChange={(id) => void handleSwitch(id)}
           disabled={disabled || switching}
-          onClick={() => setComparing(true)}
+          className="review-design-select"
+        />
+        <IconButton
+          ref={actionsRef}
+          label="Workflow actions"
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+          disabled={disabled || switching}
+          onClick={() => setActionsOpen(!actionsOpen)}
         >
-          Compare designs
-        </Button>
-        {active?.builtin ? (
-          <Tooltip
-            label={`${active.name} is built in and stays as shipped. Open it in the designer to make your own version.`}
+          <Icon name="more" className="h-4 w-4" />
+        </IconButton>
+        <Menu
+          open={actionsOpen && !disabled && !switching}
+          onClose={() => setActionsOpen(false)}
+          anchorRef={actionsRef}
+          label="Workflow actions"
+          align="end"
+        >
+          <MenuItem onSelect={() => setComparing(true)}>
+            Compare workflows…
+          </MenuItem>
+          <MenuItem
+            description={
+              active?.builtin
+                ? "Built-in workflows stay as shipped."
+                : undefined
+            }
+            onSelect={onConfigure}
           >
-            {editButton}
-          </Tooltip>
-        ) : (
-          editButton
-        )}
+            {active?.builtin ? "Duplicate to edit…" : "Edit workflow"}
+          </MenuItem>
+        </Menu>
       </div>
       {comparing && (
         <ReviewWorkflowComparison
@@ -188,13 +193,13 @@ export default function WorkflowPanel({
       {/* While the comparison is open it reports the switch itself. */}
       {switchError && !comparing && (
         <p role="alert" className="mt-1 text-ui-meta text-danger">
-          Couldn’t switch the review design. {switchError}
+          Couldn’t switch the workflow. {switchError}
           <ReportIssueLink />
         </p>
       )}
       {switching && !comparing && (
         <p role="status" className="mt-1 text-ui-meta text-ink-muted">
-          Switching review design…
+          Switching workflow…
         </p>
       )}
     </div>

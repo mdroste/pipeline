@@ -96,9 +96,9 @@ async fn parse(
     // The baseline both verifies parser completeness and enforces the page
     // cap, so it is required: without it a corrupt or encrypted PDF could
     // enter the sidecar unbounded and unverified.
-    let baseline = {
+    let (baseline, printed) = {
         let pdf = staged_pdf.clone();
-        crate::run_scope::spawn_blocking(move || pdftotext_page_metrics(&pdf))
+        crate::run_scope::spawn_blocking(move || pdftotext_page_map(&pdf))
             .await
             .map_err(|error| format!("pdftotext baseline task failed: {error}"))?
     }
@@ -152,6 +152,7 @@ async fn parse(
     );
     let total_timeout = std::time::Duration::from_secs(budget_secs);
     let mut baseline = Some(baseline);
+    let printed = std::sync::Arc::new(printed);
     let root = paddle_full_cache_root(&hash)
         .ok_or_else(|| "Could not create PaddleOCR-VL full-parser cache path".to_string())?;
     fs::create_dir_all(&root)
@@ -165,20 +166,24 @@ async fn parse(
         let (returned, cached) = {
             let (structure_path, path, hash) =
                 (structure_path.clone(), path.to_path_buf(), hash.to_string());
+            let printed = printed.clone();
             crate::run_scope::spawn_blocking(move || {
                 let cached =
                     read_utf8_capped(&structure_path, crate::pipeline::claude::MAX_STDOUT_BYTES)
                         .map(|text| {
                             serde_json::from_str::<PaddleStructure>(&text)
                                 .ok()
-                                .and_then(|structure| {
-                                    full_parser_extraction_from_structure(
+                                .and_then(|mut structure| {
+                                    let repaired = exhibits::repair(&mut structure, &printed);
+                                    let extraction = full_parser_extraction_from_structure(
                                         &structure,
                                         &path,
                                         &hash,
                                         baseline.as_deref(),
                                     )
-                                    .ok()
+                                    .ok()?;
+                                    let saved = save_repair(&structure_path, &structure, repaired);
+                                    Some((extraction, saved))
                                 })
                         });
                 (baseline, cached)
@@ -188,7 +193,10 @@ async fn parse(
         };
         baseline = returned;
         {
-            if let Some(extraction) = cached? {
+            if let Some((extraction, saved)) = cached? {
+                if let Some(line) = saved {
+                    extraction_log(app, line);
+                }
                 // Cache bookkeeping must never fail a successful extraction,
                 // nor leave another parse's figures recorded as this one's.
                 if let Err(error) = activate_paddle_full_cache(&root, &fingerprint) {
@@ -347,7 +355,7 @@ async fn parse(
         extraction_log(app, format!("PaddleOCR parser: {line}"));
     }
     // Off the async workers: the output can be many MB of JSON.
-    let (mut extraction, structured_pages) = {
+    let (mut extraction, structured_pages, saved) = {
         let (staged_structure, path, hash) = (
             staged_structure.clone(),
             path.to_path_buf(),
@@ -356,14 +364,25 @@ async fn parse(
         crate::run_scope::spawn_blocking(move || {
             let structure_text =
                 read_utf8_capped(&staged_structure, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
-            let structure: PaddleStructure = serde_json::from_str(&structure_text)
+            let mut structure: PaddleStructure = serde_json::from_str(&structure_text)
                 .map_err(|error| format!("Failed to parse managed full-parser output: {error}"))?;
-            full_parser_extraction_from_structure(&structure, &path, &hash, baseline.as_deref())
-                .map(|extraction| (extraction, structure.pages.len()))
+            let repaired = exhibits::repair(&mut structure, &printed);
+            let extraction = full_parser_extraction_from_structure(
+                &structure,
+                &path,
+                &hash,
+                baseline.as_deref(),
+            )?;
+            let saved = save_repair(&staged_structure, &structure, repaired);
+            Ok::<_, String>((extraction, structure.pages.len(), saved))
         })
         .await
         .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()))?
     };
+
+    if let Some(line) = saved {
+        extraction_log(app, line);
+    }
 
     // The parse is finished and verified; saving it for reuse and figures is
     // best effort and never costs the review its text.
@@ -395,6 +414,24 @@ async fn parse(
         ),
     );
     Ok(extraction)
+}
+
+/// Save a repaired structure over the parser's own, so the figures and the
+/// document bundle, which read it back, match the text. The line to log, if
+/// anything was repaired. A failed save never costs the review its text.
+fn save_repair(path: &Path, structure: &PaddleStructure, pages: usize) -> Option<String> {
+    if pages == 0 {
+        return None;
+    }
+    let saved = serde_json::to_vec_pretty(structure)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| atomic_write_cache(path, &bytes));
+    Some(match saved {
+        Ok(()) => format!("Restored figure and table captions or panel order on {pages} page(s)"),
+        Err(error) => {
+            format!("WARNING: the corrected figure captions could not be saved for reuse: {error}")
+        }
+    })
 }
 
 /// Move a finished parse into the cache. The prior parse for this fingerprint

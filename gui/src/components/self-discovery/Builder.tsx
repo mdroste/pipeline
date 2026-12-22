@@ -250,9 +250,9 @@ export default function Builder({
             ],
             ["Computation", definition.allowComputation ? "Allowed" : "Off"],
             [
-              "Review design",
+              "Workflow",
               profiles.find((item) => item.id === definition.reviewProfileId)
-                ?.name ?? "Default review design",
+                ?.name ?? "Default workflow",
             ],
             [
               "Results",

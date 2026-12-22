@@ -1,8 +1,9 @@
 //! Dynamic provider model discovery and durable selection resolution.
 //!
-//! Availability comes from the installed CLI or authenticated API. Role,
-//! pricing, and deprecation policy is bundled with the signed application so
-//! mutable remote content cannot change model selection behavior.
+//! Availability comes from the installed CLI or authenticated API. The tiers,
+//! prices, and deprecation policy are bundled with the signed application. A
+//! provider's list can move a tier only to a later version of the same family
+//! (see `tiers`), so other remote content cannot change model selection.
 
 use crate::agent_runtime::process::build_provider_command;
 use crate::settings::{ModelSelection, Settings};
@@ -135,10 +136,16 @@ struct Policy {
     updated_at: String,
     #[serde(default)]
     transports: HashMap<String, TransportPolicy>,
+    #[serde(default)]
+    prices: Vec<pricing::PriceEntry>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
 struct TransportPolicy {
+    /// Tiers filled by the newest listed model that fits a name pattern.
+    #[serde(default)]
+    newest: HashMap<String, String>,
+    /// Tiers pinned to one model or CLI alias.
     #[serde(default)]
     roles: HashMap<String, String>,
     #[serde(default)]
@@ -152,10 +159,6 @@ struct PolicyModel {
     deprecated: bool,
     #[serde(default)]
     replacement: Option<String>,
-    #[serde(default)]
-    input_price_per_million: Option<f64>,
-    #[serde(default)]
-    output_price_per_million: Option<f64>,
 }
 
 fn now_epoch() -> u64 {
@@ -409,14 +412,13 @@ fn infer_roles(provider: &str, models: &[ModelCatalogEntry]) -> Vec<ModelRole> {
             );
         }
         "codex" => {
-            let quality = models
-                .iter()
-                .find(|m| !m.id.contains("mini") && !m.id.contains("nano"))
-                .map(|m| m.id.clone());
-            let fast = models
-                .iter()
-                .find(|m| m.id.contains("mini") || m.id.contains("nano"))
-                .map(|m| m.id.clone());
+            let small = |m: &&ModelCatalogEntry| {
+                ["mini", "nano", "luna"]
+                    .iter()
+                    .any(|word| m.id.contains(word))
+            };
+            let quality = models.iter().find(|m| !small(m)).map(|m| m.id.clone());
+            let fast = models.iter().find(small).map(|m| m.id.clone());
             add(
                 "quality",
                 "Quality",
@@ -447,29 +449,41 @@ fn apply_policy(catalog: &mut ModelCatalog, policy: &Policy) {
         if let Some(meta) = transport_policy.models.iter().find(|m| m.id == model.id) {
             model.deprecated = meta.deprecated;
             model.replacement.clone_from(&meta.replacement);
-            model.input_price_per_million = meta.input_price_per_million;
-            model.output_price_per_million = meta.output_price_per_million;
+        }
+        if catalog.transport == "api" {
+            let price = pricing::list_price(&model.id, 0);
+            model.input_price_per_million = price.map(|price| price.input);
+            model.output_price_per_million = price.map(|price| price.output);
         }
     }
     if catalog.roles.is_empty() {
         catalog.roles = infer_roles(&catalog.provider, &catalog.models);
     }
-    for (id, model) in &transport_policy.roles {
-        if catalog.models.is_empty()
-            || catalog.models.iter().any(|m| m.id == *model)
-            || catalog.transport == "cli"
-        {
-            let role = ModelRole {
-                id: id.clone(),
-                label: display_name(id),
-                description: format!("Provider {id} tier"),
-                model: model.clone(),
-            };
-            if let Some(existing) = catalog.roles.iter_mut().find(|role| role.id == *id) {
-                *existing = role;
-            } else {
-                catalog.roles.push(role);
-            }
+    let pinned = transport_policy
+        .roles
+        .iter()
+        .filter(|(_, model)| {
+            catalog.models.is_empty()
+                || catalog.models.iter().any(|m| m.id == **model)
+                || catalog.transport == "cli"
+        })
+        .map(|(id, model)| (id, model.clone()));
+    let newest = transport_policy
+        .newest
+        .iter()
+        .filter_map(|(id, pattern)| Some((id, tiers::newest(pattern, &catalog.models)?)));
+    let filled: Vec<_> = pinned.chain(newest).collect();
+    for (id, model) in filled {
+        let role = ModelRole {
+            id: id.clone(),
+            label: display_name(id),
+            description: format!("Provider {id} tier"),
+            model,
+        };
+        if let Some(existing) = catalog.roles.iter_mut().find(|role| role.id == *id) {
+            *existing = role;
+        } else {
+            catalog.roles.push(role);
         }
     }
     if catalog.recommended_model.is_none() {
@@ -493,11 +507,11 @@ fn base_catalog(provider: &str, transport: &str, source: &str) -> ModelCatalog {
     }
 }
 
-/// The direct OpenAI transport uses Chat Completions with function tools.
-/// `/v1/models` also returns embeddings, media, realtime, search, and
-/// Responses-only coding models, so endpoint compatibility must be an
-/// allowlist plus explicit specialty exclusions rather than a broad denylist.
-fn is_openai_chat_model(id: &str) -> bool {
+/// The direct OpenAI transport uses function tools and one streamed reply.
+/// `/v1/models` also returns embeddings, media, realtime, search, and coding
+/// models, so compatibility must be an allowlist plus explicit specialty
+/// exclusions rather than a broad denylist.
+fn is_openai_model(id: &str) -> bool {
     let id = id.to_ascii_lowercase();
     if id.starts_with("ft:") {
         return false;
@@ -526,9 +540,10 @@ fn is_openai_chat_model(id: &str) -> bool {
         // Completions-only, such as gpt-3.5-turbo-instruct.
         "instruct",
     ];
-    // o1-pro, o3-pro and gpt-5*-pro work only on the Responses API.
-    let responses_only = id.split('-').any(|segment| segment == "pro");
-    general_family && !responses_only && !specialty.iter().any(|word| id.contains(word))
+    // o1-pro, o3-pro and gpt-5*-pro can work in silence for longer than a
+    // conversation waits; OpenAI has them run in the background.
+    let background = id.split('-').any(|segment| segment == "pro");
+    general_family && !background && !specialty.iter().any(|word| id.contains(word))
 }
 
 fn local_models_base(base_url: &str) -> &str {
@@ -585,16 +600,12 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             let mut discovered = Vec::new();
             for item in value["data"].as_array().into_iter().flatten() {
                 if let Some(id) = item["id"].as_str() {
-                    if is_openai_chat_model(id) {
+                    if is_openai_model(id) {
                         let mut model = entry(id);
-                        if !id.contains("pro")
-                            && (id.starts_with("gpt-5")
-                                || id.starts_with("o3")
-                                || id.starts_with("o4-mini"))
-                        {
-                            model.supported_efforts =
-                                ["low", "medium", "high"].map(str::to_owned).to_vec();
-                        }
+                        model.supported_efforts = crate::connections::openai::efforts(id)
+                            .iter()
+                            .map(|level| level.to_string())
+                            .collect();
                         discovered.push((item["created"].as_u64().unwrap_or(0), model));
                     }
                 }
@@ -686,7 +697,9 @@ mod chatgpt;
 mod choice;
 mod discovery;
 pub(crate) mod effort;
+mod pricing;
 mod resolution;
+mod tiers;
 
 pub use choice::{
     cli_default_model, describe_resolution, model_chooser, recorded_effort_label,
@@ -694,7 +707,9 @@ pub use choice::{
 };
 use discovery::cli_catalog;
 pub(crate) use discovery::rpc_exchange;
-pub use resolution::{discover, discover_connection, price_for_model, resolve};
+pub(crate) use pricing::{list_price, ListPrice};
+pub(crate) use resolution::bundled_model;
+pub use resolution::{discover, discover_connection, resolve};
 
 #[cfg(test)]
 use discovery::{populate_claude_models, provider_discovery_error, read_discovery_output};

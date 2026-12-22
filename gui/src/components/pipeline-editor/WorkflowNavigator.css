@@ -178,7 +178,7 @@
   cursor: pointer;
   font-weight: 500;
 }
-/* A built-in design is read-only: a quiet note under the title says so and
+/* A built-in workflow is read-only: a quiet note under the title says so and
    points to the copy that can be edited. */
 .designer-builtin-note {
   display: flex;

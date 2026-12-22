@@ -3,6 +3,23 @@
 //! commentary. Each item is completed once, matching the projector's replay key.
 use super::*;
 
+/// Whether a `result` carries Claude's answer. Claude Code marks a finished
+/// answer as an error when Automatic review could not check some of its actions.
+/// Those did not run, Claude was told so, and the answer still stands.
+pub(super) fn succeeded(result: &Value) -> bool {
+    let unchecked = || {
+        result["terminal_reason"] == "completed"
+            && result["permission_denials"]
+                .as_array()
+                .is_some_and(|denied| {
+                    denied
+                        .iter()
+                        .any(|action| !action["auto_mode_unchecked"].is_null())
+                })
+    };
+    result["subtype"] == "success" && (result["is_error"] == false || unchecked())
+}
+
 #[derive(Default)]
 pub(super) struct Answers {
     pub index: usize,
@@ -14,7 +31,9 @@ impl Answers {
     pub fn stream_index(&self) -> usize {
         self.index + usize::from(self.pending.is_some())
     }
-    pub fn observe(&mut self, value: &Value, turn: &Turn) -> Vec<NormalizedEvent> {
+    /// `last` says whether a successful result ends the turn. One that does not
+    /// is followed by the answer to a message added while Claude worked.
+    pub fn observe(&mut self, value: &Value, turn: &Turn, last: bool) -> Vec<NormalizedEvent> {
         let mut events = Vec::new();
         match value["type"].as_str() {
             Some("assistant") if value["parent_tool_use_id"].is_null() => {
@@ -36,7 +55,7 @@ impl Answers {
                 }
             }
             Some("result") => {
-                let success = value["is_error"] == false && value["subtype"] == "success";
+                let success = succeeded(value);
                 let text = if success {
                     value["result"]
                         .as_str()
@@ -47,8 +66,9 @@ impl Answers {
                     self.pending.take()
                 };
                 if let Some(text) = text {
-                    events.push(self.event(turn, &text, true, success));
-                    self.final_received = success;
+                    events.push(self.event(turn, &text, true, success && last));
+                    self.final_received = success && last;
+                    self.index += usize::from(!last);
                 }
                 self.pending = None;
             }

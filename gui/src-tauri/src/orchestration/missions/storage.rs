@@ -8,7 +8,9 @@ pub fn get(s: &Store, id: &str) -> Result<Mission> {
     let body: String = s
         .connection()?
         .query_row("SELECT body FROM missions WHERE id=?1", [id], |r| r.get(0))
-        .map_err(err)?;
+        .optional()
+        .map_err(err)?
+        .ok_or(DELETED)?;
     serde_json::from_str(&body).map_err(err)
 }
 pub fn previous(s: &Store, operation: &str, fingerprint: &str) -> Result<Option<Mission>> {

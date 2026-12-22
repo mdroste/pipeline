@@ -238,6 +238,44 @@ pub(crate) fn specialist_donor(config: &PipelineConfig) -> Option<&StepConfig> {
         .find(|step| step.enabled && step.phase == Phase::Parallel && step.kind.is_model())
 }
 
+/// The models this run's specialists use, as a copy of their donor step: the
+/// review's own specialist choice when it made one, else the donor's.
+pub(crate) fn specialist_policy(
+    config: &PipelineConfig,
+    settings: &crate::settings::Settings,
+) -> Option<StepConfig> {
+    let mut step = specialist_donor(config)?.clone();
+    if let Some(models) = &settings.specialist_models {
+        set_models(&mut step, models);
+    }
+    Some(step)
+}
+
+fn set_models(step: &mut StepConfig, models: &crate::settings::StepModels) {
+    step.model.clear();
+    step.effort.clear();
+    step.agents = models.agents.clone();
+    step.model_overrides = models.model_overrides.clone();
+    step.effort_overrides = models.effort_overrides.clone();
+}
+
+/// Gives the specialists `materialize_config` added to `materialized` the
+/// models this review chose for them. The workflow's own steps keep theirs.
+pub(crate) fn apply_specialist_models(
+    materialized: &mut PipelineConfig,
+    workflow: &PipelineConfig,
+    settings: &crate::settings::Settings,
+) {
+    let Some(models) = &settings.specialist_models else {
+        return;
+    };
+    for step in &mut materialized.steps {
+        if !workflow.steps.iter().any(|saved| saved.id == step.id) {
+            set_models(step, models);
+        }
+    }
+}
+
 /// The error for a saved step that has the ID of a catalog specialist, which
 /// would collide with that specialist whenever the router selects it.
 fn reserved_step_id_error(step: &StepConfig, specialist: &str) -> String {

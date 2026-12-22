@@ -44,6 +44,7 @@ mod status;
 mod tests;
 
 pub use actions::{claim_project, perform, Action, ActionResult};
+pub(super) use errors::explain as explain_failure;
 pub(super) use guard::ReadGuard;
 
 /// Keeps Pipeline's scratch folders out of Git in the repository holding

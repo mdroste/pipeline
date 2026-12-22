@@ -4,9 +4,9 @@ A project keeps papers, slide decks, other documents, files, notes, and conversa
 **Files**, and **Notes** areas. [Write and review](analysis-and-writing.md)
 covers **Documents**, **Reviews**, and **Changes**.
 
-Choose **Explore an example project** in **Help**, or on **Home** before you
-create your first project, for a guided walkthrough using the fictional Port
-Harlan paper from the Reviews tutorial. Try the
+Choose **Explore an example project** in **Help**, or under **New to
+Pipeline?** at the bottom of **Home**, for a guided walkthrough using the
+fictional Port Harlan paper from the Reviews tutorial. Try the
 project controls, edit sample notes, and track action items without a model
 connection. Sample changes are discarded when you close the tutorial.
 
@@ -35,12 +35,27 @@ there as you change the view. **⋯** holds **Show sources**, **Refresh**,
 
 ### Make a view
 
-Choose **⋯ → New view** or **⋯ → Duplicate view**. Enter a name, then choose
-**Add section**. You can add the same section twice. For example, put
+Choose **Customize** to arrange the current view, or **⋯ → New view** or
+**⋯ → Duplicate view** to start another. The view tabs stay visible, so you can
+arrange several views before you save.
+
+Drag a section to move it. The other sections make room as you drag. Drag a
+side edge to make a section half or full width, the bottom edge to make it one,
+two, or three rows tall, or the corner for both. Taller sections list more
+items. Each section keeps the size you give it.
+
+The panel beside the layout has three tabs. **Section** sets the selected
+section's projects, size, and position, and holds **Remove section**. **Add
+section** lists every section and adds the one you choose after the selected
+section. You can add the same section twice. For example, put
 **Conversations** for one paper beside **Conversations** set to **No project**.
-Drag the grip or use the arrows to reorder sections. Choose the width and number
-of rows, then **Save layout**. **Cancel** discards layout changes. Removing a
-section leaves its contents in the project.
+**View** holds the name, the view's projects, **Duplicate view**, and
+**Restore starter layout** or **Delete view**. With a keyboard, use the size
+buttons, **Earlier**, and **Later** in **Section**, or focus a section's resize
+handle and press the arrow keys.
+
+Choose **Save layout** to keep your changes or **Cancel** to discard them.
+Removing a section leaves its contents in the project.
 
 Use **Add to Dashboard** to save the current search and filters from
 **Browse conversations** or open **Action items**. In **Automations**, choose
@@ -66,8 +81,41 @@ arrive.
 - **Usage** shows account limits and reported token totals from saved reviews.
   These figures cover all projects even when the view shows one paper.
 
-Views, meeting times, work blocks, and due dates stay on this computer
-for the selected research data folder. They are separate from project exports.
+### More sections
+
+- **Paper pipeline** lists each project's paper by stage: **Drafting**,
+  **Submitted**, **Under review**, **Revise and resubmit**, or **Accepted**.
+  Choose a paper, or **Add a paper**, to set its stage, journal, submitted
+  date, and revision due date. These details belong to the project. The
+  revision date also appears in **Schedule** and **Deadlines**.
+- **Writing progress** shows the words added to each project's paper by day,
+  counted each time Pipeline reads the project. Set **Daily goal** in
+  **Customize** to see a streak.
+- **Reading queue** lists papers waiting in each project's reading inbox.
+  Choose **Mark read** or **Exclude**. Choose a **Zotero** library or
+  collection in **Customize** to add your newest Zotero items. In Zotero, turn
+  on **Allow other applications on this computer to communicate with Zotero**.
+- **Tasks** lists open Todoist tasks and Trello cards from connected sources.
+- **Citations** lists papers from the last 90 days that cite your work, from a
+  connected OpenAlex source. **New** marks papers you haven't seen.
+- **New papers** lists arXiv papers from the last 30 days that match the
+  section's **Search terms**, and OpenAlex papers when OpenAlex is connected.
+- **Deadlines** lists your own dates, such as grants, submissions, referee
+  reports, and teaching, with action-item due dates and revision dates.
+  Choose **Add deadline**.
+- **Code runs** lists the latest Stata, R, and Python runs, failures first.
+- **Quick capture** files a next step, question, decision, or action item in a
+  project.
+- **Weekly review** shows the last seven days of work in each project.
+
+**New papers** offers **Rank weekly with the assistant**, and **Weekly review**
+offers **Write a weekly review with the assistant**. Each sets up a weekly
+automation in a conversation you choose. It spends from that conversation's
+account or API connection, up to a set cap, and appears in **Automations**,
+where you can change or delete it.
+
+Views, meeting times, work blocks, deadlines, and due dates stay on this
+computer for the selected research data folder. They are separate from project exports.
 To open Dashboard at launch, see [Startup](settings.md#startup).
 
 ### Connect a calendar or issue list
@@ -86,6 +134,15 @@ already have a source, choose **Add source**. Pick the method that fits your sou
   Enable device flow, grant read-only access to issues, and install the app
   on the repositories you need. Enter its client ID in Pipeline. Enter the
   code shown by Pipeline on GitHub, then choose a repository in Pipeline.
+- **Todoist** needs your API token from **Settings → Integrations →
+  Developer** in Todoist. Choose **Load projects**, then a project or
+  **All tasks**.
+- **Trello board** needs an API key from Trello's Power-Up admin portal and a
+  token you allow for it. Choose **Load boards**, then a board. A Trello
+  calendar link still adds due dates to **Schedule**.
+- **OpenAlex** needs a free API key from your OpenAlex account. Enter your ORCID
+  or name, choose **Find author**, then your author record for **Citations**.
+  Choose **Paper searches only** to use the key for **New papers** alone.
 - **Google Calendar** uses a [Google Desktop app](https://developers.google.com/workspace/calendar/api/quickstart/python#authorize_credentials_for_a_desktop_application)
   with the Calendar API enabled. Enter its client ID and the client secret
   if provided. Choose **Sign in with Google**, allow read access in your
@@ -133,7 +190,7 @@ is backed up, for example with Git or Dropbox, so you can undo any changes an
 assistant makes. Then choose **Create project**.
 
 To start from an existing research folder or local Git repository, choose
-**Open folder** on Home, or **Open folder…** in the **⋯** menu on **All projects**.
+**Open folder…** in the **⋯** menu on **All projects**.
 **Discover outputs** looks for papers and presentations when you connect the folder.
 Review the selected files, adjust their titles or types, then add them together.
 A matching compiled PDF appears beneath its source. Two talks in different folders
@@ -176,8 +233,9 @@ keep their conversations, notes, and documents. Attach their folder in
 stops after the project is created, choose
 **Retry** to finish the same project.
 
-In the sidebar, click **Projects** or **Reviews** to show or hide its
-choices while staying on the current page. Choose **Projects →
+In the sidebar, click **Projects**, **Reviews**, or **Automations** to show
+or hide its choices while staying on the current page. Under **Projects**,
+**Recent** lists your three most recently active projects. Choose **Projects →
 All projects** to see **Pinned** and **Recently active** projects. Search
 by project name, research brief, or folder. Choose a project to open its
 **Overview**. To open another section, right-click the project and choose
@@ -205,9 +263,8 @@ there until you restore it.
 
 The strip at the top of the window shows where you are, such as the project
 and its section. Choose **Reviews → Review history** in the sidebar to see
-reviews across projects. **Reviews** also holds **New review**, which starts a
-review and stays highlighted while you set it up, then **Collections** and
-**Designer**.
+reviews across projects, or **Reviews → Designer** to edit workflows.
+Start a review from **New → New review**.
 
 The sidebar follows the window: it folds to icons when the window is narrow
 and shows labels when it's wide. Choose the button at the top left, or press
@@ -271,7 +328,7 @@ they are absent from the saved file list. Search reads local text and does not
 start extraction, reviews, or models.
 
 Press Command+/ on a Mac or Ctrl+/ on Windows and Linux to see every keyboard
-shortcut in **Help → Search and shortcuts**.
+shortcut in **Help → Keyboard shortcuts**.
 
 **Messages** results come from your messages and the assistant's answers in
 conversations. Each shows the surrounding text, who wrote it, the
@@ -468,6 +525,10 @@ When a command offers **Always allow in this conversation**, that choice also
 approves matching requests later in the same conversation. Use **Clear saved
 approvals** under **Access** to remove those choices.
 
+If **Automatic review** can't check a Claude Code command in a conversation,
+Pipeline asks you about it. That choice covers the one command, so **Always
+allow in this conversation** isn't offered.
+
 To keep the provider, model, thinking, and access in one menu, turn on
 **Settings → Conversations → Combine model settings in one menu**.
 
@@ -633,6 +694,13 @@ completes. If the response fails or you stop it, the message stays queued:
 choose **Send now** when you're ready. **Edit** puts it back in the message
 box, and **Remove** takes it out of the queue. A message for the second
 model can't be queued; send it once the response finishes.
+
+To correct or add to work already under way, choose **Send now** while the
+response runs. The message joins that response, and the assistant reads it at
+its next step, such as when a command finishes. If you stop the response first,
+the message stays in the conversation and the assistant reads it with your
+next one. **Send now** is available during a response from ChatGPT or Claude
+Code. API and local connections can take a message only when the response ends.
 
 **Activity and queued messages** in the conversation menu lists the same queue under
 **Follow-up messages**. You can also write a message there and choose
@@ -836,25 +904,28 @@ tables written with `esttab` or `estout`, including commands that name
 several estimates before `using`. The package check looks for an export
 command. The map also tries to match its destination to a file.
 
-Choose a check to see each file and line behind it. **Open** opens the file
-there, and **Show** opens the table or figure.
+Choose a check to see each file and line behind it. Choose a file's name to
+open it there, or **Show** to open the table or figure.
 
 `pipeline-cli project checks` runs the same checks from a terminal or a CI job;
 see [Check a project folder](cli.md#check-a-project-folder).
 
-**List of tables and programs** is the table a replication README carries,
-filled in from the paper and the code. **Copy as Markdown** copies it. A blank
-program means no script was found that writes the file.
+**List of tables and programs**, the last row under **Replication package**,
+is the table a replication README carries, filled in from the paper and the
+code. Choose it to see the table; **Copy as Markdown** copies it. A dash, or a
+blank in the copied table, means no script was found that writes the file.
 
-**Watch** on a check keeps an eye on it. When a watched check stops holding,
-the Checks view and the Overview say so, with when it changed, until you
-choose **Got it**. Watched checks are kept on this computer.
+To watch a check, point to it and choose the eye. When a watched check stops
+holding, the Checks view and the Overview say so, with when it changed, until
+you choose **Got it**. Watched checks are kept on this computer.
 
 **Slides** holds each slide deck's tables and figures against the paper's. It
 flags a slide that shows a stale table or figure or a file missing from the
 folder. It also flags another version of a file the paper shows, such as
 `fig1_v2.pdf` where the paper shows `fig1.pdf`.
 
+**How Pipeline reads this folder** shows which files it took as the paper,
+slides, code, outputs, and data. Beside it,
 **Write a map for coding assistants** shows a short block for `AGENTS.md`,
 which Claude Code, Codex, and similar assistants read first. The block names
 the paper, the code, how to build, and which script writes each table and
@@ -863,9 +934,9 @@ written until you choose **Write to AGENTS.md**. The block sits between marker
 comments; writing it again replaces only that block. **Copy instead** copies
 it.
 
-**How Pipeline reads this folder** shows which files it took as the paper,
-slides, code, outputs, and data. The checks you set up yourself are under
-**Research checks** on the same page.
+**Research checks** compares the citation keys in your TeX files with your
+bibliographies. **Configure and view history** chooses the files, checks them,
+and lists past results.
 
 ### Journal
 
@@ -1238,9 +1309,9 @@ folded away under **Earlier import decisions**. A later package closes the
 question if both sides now agree. If it changes the choice, review the new
 comparison before deciding.
 
-**Create a review design from saved research steps**, on the same page, turns
+**Create a workflow from saved research steps**, on the same page, turns
 completed action items into a draft review. Choose **Draft review**, then
-**Save draft…**, and open the file in the review designer.
+**Save draft…**, and open the file in the workflow designer.
 
 ### Research workflow tools
 

@@ -29,9 +29,9 @@ import type { WorkflowEditor } from "./useWorkflowEditor";
 export function useProfileOperations(
   editor: WorkflowEditor,
   settings: Settings | null,
-  /** Called after any change to the design New review uses (the active
+  /** Called after any change to the workflow New review uses (the active
    *  profile). A save passes the saved configuration, so the run setup can
-   *  keep an input that still fits. Opening another design in the designer
+   *  keep an input that still fits. Opening another workflow in the designer
    *  leaves New review alone. */
   onProfileChange?: (config?: PipelineConfig) => void,
 ) {
@@ -58,8 +58,8 @@ export function useProfileOperations(
     return () => clearTimeout(timer);
   }, [saved]);
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
-  // The design New review uses. The designer can show another one; only
-  // "Use for a new review" makes the open design this one.
+  // The workflow New review uses. The designer can show another one; only
+  // "Use for a new review" makes the open workflow this one.
   const [reviewProfile, setReviewProfile] = useState<string | null>(null);
   const reviewProfileRef = useRef<string | null>(null);
   reviewProfileRef.current = reviewProfile;
@@ -70,7 +70,7 @@ export function useProfileOperations(
   const [promptDialog, setPromptDialog] = useState<PromptDialogRequest | null>(
     null,
   );
-  /** Built-in designs are read-only: saving one makes a copy instead. */
+  /** Built-in workflows are read-only: saving one makes a copy instead. */
   const activeIsBuiltin = () =>
     Boolean(
       profiles.find((profile) => profile.id === activeProfileRef.current)
@@ -105,9 +105,9 @@ export function useProfileOperations(
       if (
         JSON.stringify(candidate) !== JSON.stringify(saved) &&
         (await confirmDialog(
-          "Pipeline found an unsaved draft for this review design. Restore it?",
+          "Pipeline found an unsaved draft for this workflow. Restore it?",
           {
-            title: "Recover design draft",
+            title: "Recover workflow draft",
             confirmLabel: "Restore draft",
           },
         ))
@@ -134,7 +134,7 @@ export function useProfileOperations(
       workflowProfileClient.active(),
     ])
       .then(async ([p, a]) => {
-        // Open the design asked for (the Gallery's "Open in designer"), or
+        // Open the workflow asked for (the Gallery's "Open in designer"), or
         // else the one New review uses.
         const open =
           requested && p.some((profile) => profile.id === requested)
@@ -198,7 +198,7 @@ export function useProfileOperations(
     }
   };
 
-  /** Open a design in the designer without making it New review's. */
+  /** Open a workflow in the designer without making it New review's. */
   const switchProfileForMutation = async (id: string, request: number) => {
     const previous = activeProfileRef.current;
     const newConfig = await workflowProfileClient.profileConfig({ id });
@@ -214,7 +214,7 @@ export function useProfileOperations(
     return true;
   };
 
-  /** Read which design New review uses after the backend may have changed
+  /** Read which workflow New review uses after the backend may have changed
    *  it (a deletion or a settings import), and tell New review. */
   const refreshReviewProfile = async () => {
     const active = await workflowProfileClient.active();
@@ -224,7 +224,7 @@ export function useProfileOperations(
     }
   };
 
-  /** Make the open design the one New review uses, then open New review. */
+  /** Make the open workflow the one New review uses, then open New review. */
   const handleUseForReview = async () => {
     const id = activeProfileRef.current;
     setUsingForReview(true);
@@ -235,7 +235,7 @@ export function useProfileOperations(
       await router.navigate({ page: "main" });
     } catch (e) {
       notify(
-        `Couldn't use this design for a new review. ${workbenchErrorMessage(e)}`,
+        `Couldn't use this workflow for a new review. ${workbenchErrorMessage(e)}`,
       );
     } finally {
       setUsingForReview(false);
@@ -249,7 +249,7 @@ export function useProfileOperations(
     if (
       dirty &&
       !(await confirmDialog(
-        "You have unsaved changes. Open the other review design and discard them?",
+        "You have unsaved changes. Open the other workflow and discard them?",
         {
           title: "Discard unsaved changes?",
           confirmLabel: "Discard changes",
@@ -264,7 +264,7 @@ export function useProfileOperations(
       await switchProfileForMutation(id, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
-        notify(`Couldn't open the review design. ${workbenchErrorMessage(e)}`);
+        notify(`Couldn't open the workflow. ${workbenchErrorMessage(e)}`);
       }
     } finally {
       finishProfileMutation(request);
@@ -273,7 +273,7 @@ export function useProfileOperations(
 
   const handleNewProfile = () => {
     setPromptDialog({
-      title: "New review design",
+      title: "New workflow",
       description:
         "Starts with one analysis step and a step that combines the results.",
       defaultValue: "",
@@ -283,7 +283,7 @@ export function useProfileOperations(
         if (
           dirty &&
           !(await confirmDialog(
-            "Create this review design and discard the current unsaved changes?",
+            "Create this workflow and discard the current unsaved changes?",
             {
               title: "Discard unsaved changes?",
               confirmLabel: "Discard and create",
@@ -304,9 +304,7 @@ export function useProfileOperations(
           await switchProfileForMutation(summary.id, request);
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(
-              `Couldn't create the review design. ${workbenchErrorMessage(e)}`,
-            );
+            notify(`Couldn't create the workflow. ${workbenchErrorMessage(e)}`);
           }
         } finally {
           finishProfileMutation(request);
@@ -315,22 +313,22 @@ export function useProfileOperations(
     });
   };
 
-  /** Copy the open design under a new name and open the copy. Unsaved edits
+  /** Copy the open workflow under a new name and open the copy. Unsaved edits
    *  go into the copy, so for a built-in this is also how changes are saved;
    *  the original keeps its saved version either way. */
   const handleDuplicateProfile = () => {
     const source = profiles.find((p) => p.id === activeProfileRef.current);
-    const sourceName = source?.name ?? "this design";
+    const sourceName = source?.name ?? "this workflow";
     const builtin = Boolean(source?.builtin);
     const carriesEdits = dirty;
     setPromptDialog({
       title:
         builtin && carriesEdits
-          ? "Save as a new design"
-          : "Duplicate review design",
+          ? "Save as a new workflow"
+          : "Duplicate workflow",
       description: builtin
         ? carriesEdits
-          ? `${sourceName} is built in, so it stays as shipped. Your changes are saved in a new design you can edit, rename, or delete.`
+          ? `${sourceName} is built in, so it stays as shipped. Your changes are saved in a new workflow you can edit, rename, or delete.`
           : `Make your own version of ${sourceName}. The copy starts the same and is yours to change; ${sourceName} stays as shipped.`
         : carriesEdits
           ? `The copy includes your unsaved changes. ${sourceName} keeps its last saved version.`
@@ -388,13 +386,13 @@ export function useProfileOperations(
     const profile = activeProfile;
     if (current?.builtin) {
       notify(
-        "Built-in review designs keep their names. Duplicate one to make a version you can rename.",
+        "Built-in workflows keep their names. Duplicate one to make a version you can rename.",
         "info",
       );
       return;
     }
     setPromptDialog({
-      title: "Rename review design",
+      title: "Rename workflow",
       defaultValue: current?.name ?? "",
       confirmLabel: "Rename",
       validate: (name) => profileNameProblem(name, profiles, profile),
@@ -414,9 +412,7 @@ export function useProfileOperations(
           await refreshProfiles(request);
         } catch (e) {
           if (profileMutationIsCurrent(request)) {
-            notify(
-              `Couldn't rename the review design. ${workbenchErrorMessage(e)}`,
-            );
+            notify(`Couldn't rename the workflow. ${workbenchErrorMessage(e)}`);
           }
         } finally {
           finishProfileMutation(request);
@@ -428,7 +424,7 @@ export function useProfileOperations(
   const handleDeleteProfile = async () => {
     const profile = activeProfileRef.current;
     if (profiles.find((candidate) => candidate.id === profile)?.builtin) {
-      notify("Built-in review designs cannot be deleted.", "info");
+      notify("Built-in workflows cannot be deleted.", "info");
       return;
     }
     const current = profiles.find((candidate) => candidate.id === profile);
@@ -449,21 +445,19 @@ export function useProfileOperations(
       await workflowProfileClient.remove({ id: profile });
       if (!profileMutationIsCurrent(request)) return;
       await refreshProfiles(request);
-      // Deleting New review's design hands it back to Paper Review.
+      // Deleting New review's workflow hands it back to Paper Review.
       await refreshReviewProfile();
       await switchProfileForMutation(DEFAULT_PROFILE_ID, request);
     } catch (e) {
       if (profileMutationIsCurrent(request)) {
-        notify(
-          `Couldn't delete the review design. ${workbenchErrorMessage(e)}`,
-        );
+        notify(`Couldn't delete the workflow. ${workbenchErrorMessage(e)}`);
       }
     } finally {
       finishProfileMutation(request);
     }
   };
 
-  /** "changed" means the save succeeded but the design was edited, or
+  /** "changed" means the save succeeded but the workflow was edited, or
    *  another profile opened, while it was in flight. */
   const persistCurrentConfig = async (): Promise<
     "saved" | "changed" | "failed"
@@ -490,12 +484,12 @@ export function useProfileOperations(
         setDirty(!isCurrentVersion);
       }
       await refreshProfiles();
-      // Only a save of New review's design changes what it will run.
+      // Only a save of New review's workflow changes what it will run.
       if (profileToSave === reviewProfileRef.current)
         onProfileChange?.(configToSave);
       return isCurrentVersion ? "saved" : "changed";
     } catch (e) {
-      notify(`Couldn't save the review design. ${workbenchErrorMessage(e)}`);
+      notify(`Couldn't save the workflow. ${workbenchErrorMessage(e)}`);
       return "failed";
     } finally {
       setSaving(false);
@@ -514,7 +508,7 @@ export function useProfileOperations(
     if (!dirty) return true;
     if (activeIsBuiltin()) {
       return confirmDialog(
-        `This built-in design can't be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new design first to export them. Export anyway?`,
+        `This built-in workflow can't be changed, so ${what} is exported as shipped, without your unsaved changes. Save them as a new workflow first to export them. Export anyway?`,
         {
           title: "Export without your changes?",
           confirmLabel: "Export as shipped",
@@ -523,7 +517,7 @@ export function useProfileOperations(
     }
     if (
       !(await confirmDialog(
-        `Exporting ${what} requires saving this design's unsaved edits first. Save and continue?`,
+        `Exporting ${what} requires saving this workflow's unsaved edits first. Save and continue?`,
         { title: "Save before exporting?", confirmLabel: "Save and export" },
       ))
     ) {
@@ -533,7 +527,7 @@ export function useProfileOperations(
     // A failed save has already said why; only explain the other cancel.
     if (result === "changed") {
       notify(
-        "Export cancelled because the design changed while it was being saved.",
+        "Export cancelled because the workflow changed while it was being saved.",
         "info",
       );
     }
@@ -561,7 +555,7 @@ export function useProfileOperations(
   const handleExportProfile = async () => {
     const suggestedName = `pipeline-profile-${activeProfile}.json`;
     try {
-      if (!(await saveBeforeExport("the review design"))) return;
+      if (!(await saveBeforeExport("the workflow"))) return;
       await workflowProfileClient.exportProfile({
         id: activeProfile,
         suggestedName,
@@ -650,12 +644,12 @@ export function useProfileOperations(
             logicalCalls * ((settings?.max_retries ?? 0) + 1) + mergeCalls;
           if (
             !(await confirmDialog(
-              `Import review design “${envelope.name}”? It opens here; New review keeps its current design until you choose this one.\n\n` +
+              `Import workflow “${envelope.name}”? It opens here; New review keeps its current workflow until you choose this one.\n\n` +
                 `${enabled.length} enabled steps; up to ${maxAttempts} provider attempts per report (including retries and merges).\n` +
                 `Tools: ${tools.join(", ") || "none"}\n` +
                 `Agents: ${agents.join(", ") || "review default"}\n\n` +
                 "Check the imported prompts in the designer before you start the review.",
-              { title: "Import review design?", confirmLabel: "Import" },
+              { title: "Import workflow?", confirmLabel: "Import" },
             ))
           )
             return;
@@ -669,10 +663,10 @@ export function useProfileOperations(
         case "bundle": {
           if (
             !(await confirmDialog(
-              `Import ${envelope.profiles.length} review designs plus provider/settings configuration?\n\n` +
-                "Existing review designs with the same ID will be overwritten. API-key fields and the design New review uses may change. Check it before running a review.",
+              `Import ${envelope.profiles.length} workflows plus provider/settings configuration?\n\n` +
+                "Existing workflows with the same ID will be overwritten. API-key fields and the workflow New review uses may change. Check it before running a review.",
               {
-                title: "Import designs and settings?",
+                title: "Import workflows and settings?",
                 confirmLabel: "Import and overwrite",
                 destructive: true,
               },

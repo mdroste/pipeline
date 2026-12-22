@@ -63,6 +63,8 @@ export type AppRoute =
       documentHash?: string;
       documentPage?: number;
       noteId?: string;
+      /** Select this assistant edit, on the edits destination. */
+      editId?: string;
     }
   | {
       page: "tasks";
@@ -91,8 +93,21 @@ export type AppRoute =
   | { page: "help"; section?: HelpSection }
   | { page: "activity" };
 
-/** Help topics another page can open Help at. */
-export type HelpSection = "privacy" | "shortcuts";
+/** Every Help topic, in the order Help lists them. The first is the default. */
+export const HELP_SECTIONS = [
+  "setup",
+  "reviews",
+  "workflows",
+  "documents",
+  "projects",
+  "conversations",
+  "automations",
+  "shortcuts",
+  "backup",
+  "privacy",
+  "troubleshooting",
+] as const;
+export type HelpSection = (typeof HELP_SECTIONS)[number];
 
 // Hash paths use product vocabulary; internal page ids keep their older names
 // (see "Names in the app and in the code" in docs/architecture.md).
@@ -147,6 +162,7 @@ export function serializeRoute(route: AppRoute): string {
       if (route.file) query.set("file", route.file);
       if (route.revisionId) query.set("revision", route.revisionId);
       if (route.noteId) query.set("note", route.noteId);
+      if (route.editId) query.set("edit", route.editId);
       if (route.file && route.filePage)
         query.set("filePage", String(route.filePage));
       if (route.file && route.fileLine)
@@ -253,6 +269,7 @@ export function parseRoute(
             ? { revisionId: query.get("revision")! }
             : {}),
           ...(query.get("note") ? { noteId: query.get("note")! } : {}),
+          ...(query.get("edit") ? { editId: query.get("edit")! } : {}),
           ...(query.get("file") && position("filePage") !== undefined
             ? { filePage: position("filePage") }
             : {}),
@@ -321,14 +338,10 @@ export function parseRoute(
           ...(rest[0] ? { section: rest[0] } : {}),
           ...(query.get("target") ? { targetId: query.get("target")! } : {}),
         };
-      case "help":
-        return {
-          page,
-          ...(query.get("section") === "privacy" ||
-          query.get("section") === "shortcuts"
-            ? { section: query.get("section") as HelpSection }
-            : {}),
-        };
+      case "help": {
+        const section = HELP_SECTIONS.find((id) => id === query.get("section"));
+        return section ? { page, section } : { page };
+      }
       default:
         return { page };
     }

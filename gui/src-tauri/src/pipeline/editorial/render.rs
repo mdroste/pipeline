@@ -1,19 +1,33 @@
-//! Deterministic publication of accepted edits. Literal fences are always
-//! top-level and longer than every backtick run in the payload, so Markdown
-//! rendering and math normalization cannot reinterpret exact source strings.
-use super::{Context, Edit, Verification};
+//! The edit list as Markdown, for exports, the CLI, and Tasks. Pipeline's own
+//! reader draws the structured list instead. Passages are block quotes, so they
+//! wrap and typeset like the document; the exact text to insert is in the
+//! structured list.
+use crate::models::{DocumentEdit, EditSet};
 
-fn literal(text: &str) -> String {
-    let longest = text
-        .split(|character| character != '`')
-        .map(str::len)
-        .max()
-        .unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    format!("{fence}text\n{text}\n{fence}\n\n")
+/// `text` on one line, cut at a word near `limit` characters.
+pub(super) fn clip(text: &str, limit: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= limit {
+        return flat;
+    }
+    let cut: String = flat.chars().take(limit).collect();
+    let end = cut.rfind(' ').unwrap_or(cut.len());
+    format!("{}…", &cut[..end])
 }
 
-// Explanatory prose is escaped for display; exact source payloads use literal.
+/// A passage quoted from the document. Every line stays inside the quote, and
+/// a comment in the source can't pass for one of Pipeline's own markers.
+fn quote(text: &str) -> String {
+    let mut quoted = String::new();
+    for line in text.trim().replace("<!--", "&lt;!--").lines() {
+        quoted.push_str(format!("> {line}").trim_end());
+        quoted.push('\n');
+    }
+    quoted.push('\n');
+    quoted
+}
+
+// Explanatory prose is escaped for display; quoted passages are not.
 fn prose(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut escaped = String::new();
@@ -23,137 +37,114 @@ fn prose(text: &str) -> String {
         }
         escaped.push(character);
     }
-    escaped.push_str("\n\n");
     escaped
 }
 
-pub(super) fn report(
-    context: &Context,
-    verification: &Verification,
-    accepted: &[Edit],
-) -> Result<String, String> {
-    let mut report = String::from("# Deslopify review\n\n");
-    for (label, value) in [
-        (
-            "Document",
-            context
-                .brief
-                .pointer("/document/type")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown"),
-        ),
-        (
-            "Audience",
-            context
-                .brief
-                .pointer("/document/audience")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown"),
-        ),
-        (
-            "Style target",
-            context.brief["style_target"]
-                .as_str()
-                .unwrap_or("unspecified"),
-        ),
-    ] {
-        report.push_str(&format!("**{label}**\n\n{}", prose(value)));
+fn place(page: Option<u32>, section: &str) -> String {
+    match (page, section.is_empty()) {
+        (Some(page), true) => format!("p. {page}"),
+        (Some(page), false) => format!("{}, p. {page}", prose(section)),
+        (None, _) => prose(section),
     }
-    report.push_str("Original passages are matched exactly to the captured readable text. Check extraction uncertainties against the original document.\n\n");
-    report.push_str(&format!("Readable-text SHA-256: `{}`\n\n", context.hash));
-    let mut limitations = context.warnings.clone();
-    limitations.extend(verification.coverage.limitations.clone());
-    limitations.sort();
-    limitations.dedup();
-    report.push_str(
-        if verification.coverage.incomplete || !limitations.is_empty() {
-            "**Coverage: Partial**\n\n"
-        } else {
-            "**Coverage reported by the editors**\n\n"
-        },
-    );
-    report.push_str(&prose(&verification.coverage.reviewed.join("; ")));
-    for limitation in limitations {
-        report.push_str(&prose(&limitation));
+}
+
+fn change(original: &str, replacement: &str) -> String {
+    if replacement.is_empty() {
+        return format!("**Delete**\n\n{}", quote(original));
     }
-    report.push_str("## Recommended edits\n\n");
-    let mut ordered: Vec<_> = accepted
+    format!(
+        "**Original**\n\n{}**Suggested**\n\n{}",
+        quote(original),
+        quote(replacement)
+    )
+}
+
+fn edit(number: usize, edit: &DocumentEdit, set: &EditSet) -> String {
+    let place = place(edit.page, &edit.section);
+    let heading = if edit.title.is_empty() {
+        place.clone()
+    } else {
+        prose(&edit.title)
+    };
+    let mut details = Vec::new();
+    if !edit.title.is_empty() {
+        details.push(place);
+    }
+    if !edit.kind.is_empty() {
+        details.push(prose(&edit.kind));
+    }
+    if edit.optional {
+        details.push("Optional".into());
+    }
+    details.retain(|detail| !detail.is_empty());
+    let mut text = format!("### {number}. {heading}\n\n");
+    if !details.is_empty() {
+        text.push_str(&format!("{}\n\n", details.join(" · ")));
+    }
+    text.push_str(&change(&edit.original, &edit.replacement));
+    for other in &edit.more {
+        text.push_str(&format!(
+            "**Also at {}**\n\n",
+            self::place(other.page, &other.section)
+        ));
+        text.push_str(&change(&other.original, &other.replacement));
+    }
+    text.push_str(&format!("{}\n\n", prose(&edit.reason)));
+    let companions: Vec<_> = set
+        .edits
         .iter()
-        .map(|edit| {
-            Ok((
-                edit,
-                super::validate::anchor(&context.source, &edit.anchor)?,
-            ))
-        })
-        .collect::<Result<_, String>>()?;
-    ordered.sort_by_key(|(_, span)| span.start);
-    if ordered.is_empty() {
-        report.push_str("No edits met the review standard within the material reviewed.\n\n");
+        .enumerate()
+        .filter(|(_, companion)| edit.requires.contains(&companion.id))
+        .map(|(index, _)| (index + 1).to_string())
+        .collect();
+    if !companions.is_empty() {
+        text.push_str(&format!(
+            "Accept together with edit {}.\n\n",
+            companions.join(", ")
+        ));
     }
-    for (index, (edit, span)) in ordered.iter().enumerate() {
-        report.push_str(&format!(
-            "### {}. {}\n\n",
-            index + 1,
-            if edit.priority == "recommended" {
-                "Recommended edit"
+    text
+}
+
+pub(super) fn report(set: &EditSet) -> Result<String, String> {
+    let mut report = String::new();
+    if !set.repeats.is_empty() {
+        report.push_str("## Repeated sentences\n\n");
+        for row in &set.repeats {
+            let pages: Vec<_> = row.pages.iter().map(u32::to_string).collect();
+            let pages = if pages.is_empty() {
+                String::new()
             } else {
-                "Optional edit"
-            }
-        ));
-        report.push_str(&format!(
-            "**Location**\n\n{}Readable-text byte range: {}–{} (end excluded).\n\n",
-            prose(&edit.location),
-            span.start,
-            span.end
-        ));
-        report.push_str("**Original**\n\n");
-        report.push_str(&literal(&edit.anchor.original));
-        if edit.operation == "delete" {
-            report.push_str("**Action: Delete**\n\n");
-        } else {
-            report.push_str("**Replacement**\n\n");
-            report.push_str(&literal(&edit.replacement));
-        }
-        let decision = verification
-            .decisions
-            .iter()
-            .find(|decision| decision.candidate_id == edit.id)
-            .ok_or("Accepted edit has no disposition")?;
-        report.push_str("**Reason**\n\n");
-        report.push_str(&prose(&edit.reason));
-        report.push_str("**Verification**\n\n");
-        report.push_str(&prose(&decision.reason));
-        if !edit.requires.is_empty() {
-            let companions: Vec<_> = ordered
-                .iter()
-                .enumerate()
-                .filter(|(_, (companion, _))| edit.requires.contains(&companion.id))
-                .map(|(number, _)| (number + 1).to_string())
-                .collect();
+                format!(" (pp. {})", pages.join(", "))
+            };
             report.push_str(&format!(
-                "**Accept together with edits:** {}.\n\n",
-                companions.join(", ")
+                "{}{} {} times{pages}.\n\n",
+                quote(&row.text),
+                match row.following {
+                    0 => "Appears".to_string(),
+                    1 => "With the sentence after it, appears".to_string(),
+                    more => format!("With the {more} sentences after it, appears"),
+                },
+                row.count
             ));
         }
-        for retained in &edit.retained_at {
-            report.push_str("**Content retained elsewhere**\n\n");
-            report.push_str(&literal(&retained.original));
-        }
     }
-    let unresolved = context
-        .upstream
-        .iter()
-        .flat_map(|set| &set.unresolved)
-        .chain(&verification.unresolved);
-    let mut seen = std::collections::HashSet::new();
-    for issue in unresolved {
-        if seen.insert((&issue.location, &issue.original, &issue.issue)) {
-            if seen.len() == 1 {
-                report.push_str("## Unresolved wording\n\n");
+    report.push_str("## Suggested edits\n\n");
+    if set.edits.is_empty() {
+        report.push_str("No edits met the review standard in the material the editors read.\n\n");
+    }
+    for (index, item) in set.edits.iter().enumerate() {
+        report.push_str(&edit(index + 1, item, set));
+    }
+    if !set.questions.is_empty() {
+        report.push_str("## Questions for you\n\n");
+        for item in &set.questions {
+            let place = place(item.page, &item.section);
+            if !place.is_empty() {
+                report.push_str(&format!("**{place}**\n\n"));
             }
-            for text in [&issue.location, &issue.original, &issue.issue] {
-                report.push_str(&literal(text));
-            }
+            report.push_str(&quote(&item.original));
+            report.push_str(&format!("{}\n\n", prose(&item.question)));
         }
     }
     if report.len() > crate::safety::MAX_EXPANDED_PROMPT_BYTES {

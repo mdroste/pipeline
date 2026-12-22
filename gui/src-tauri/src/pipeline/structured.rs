@@ -624,7 +624,7 @@ fn validate_schema_at(schema: &serde_json::Value, path: &str, depth: usize) -> R
         if depth != 0
             || !stage
                 .as_str()
-                .is_some_and(|stage| crate::pipeline::editorial::STAGES.contains(&stage))
+                .is_some_and(crate::pipeline::editorial::is_stage)
         {
             return Err(format!(
                 "{path}: unsupported or nested editorial contract stage"

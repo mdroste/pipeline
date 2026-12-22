@@ -128,6 +128,9 @@ pub(crate) async fn submit_turn(
     let owner_session = request.session_id.clone();
     let announcer = app.clone();
     begin_turn_setup(owner_session.clone(), origin, permit);
+    with_turn(&owner_session, |state| {
+        state.second = request.second.is_some()
+    });
     if let Some(app) = &announcer {
         announce_active_turn(app, None);
     }
@@ -532,7 +535,7 @@ pub(crate) async fn open_thread(
 /// Code for a submission that failed before the message left Pipeline. The
 /// message was definitely not sent, so the renderer can restore it as an
 /// unsent draft instead of reporting an uncertain delivery.
-const TURN_NOT_SENT: &str = "turn_not_sent";
+pub(super) const TURN_NOT_SENT: &str = "turn_not_sent";
 
 /// Whether a refused submission certainly never reached a runtime: a
 /// pre-hand-off failure, or an automated send refused at admission.

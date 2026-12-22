@@ -14,6 +14,7 @@ describe("routeLocation", () => {
     ]);
     expect(routeLocation({ page: "projects" }).trail).toEqual([
       "Reviews",
+      "Review history",
       "Collections",
     ]);
     expect(routeLocation({ page: "tasks", view: "scheduled" }).trail).toEqual([

@@ -152,16 +152,16 @@ fn every_format_reads_the_run_without_modifying_it_or_the_manuscript() {
     assert_eq!(run.export.meta.workflow, "Paper Review");
     assert_eq!(run.export.meta.status, "Completed");
 
-    let html = generate(&run, ReportFormat::Html).unwrap();
+    let html = generate(&run, ReportFormat::Html, None).unwrap();
     assert_eq!(html.suggested_name, "draft review.html");
     assert!(String::from_utf8(html.bytes)
         .unwrap()
         .contains("Anchored finding"));
-    let word = generate(&run, ReportFormat::Docx).unwrap();
+    let word = generate(&run, ReportFormat::Docx, None).unwrap();
     assert!(docx_text(&word.bytes)
         .unwrap()
         .contains("Unanchored finding"));
-    let commented = generate(&run, ReportFormat::DocxComments).unwrap();
+    let commented = generate(&run, ReportFormat::DocxComments, None).unwrap();
     assert_eq!((commented.anchored, commented.unanchored), (1, 1));
     assert_eq!(commented.suggested_name, "draft with review comments.docx");
     assert_eq!(commented.protected, vec![fixture.original.clone()]);
@@ -178,7 +178,9 @@ fn every_format_reads_the_run_without_modifying_it_or_the_manuscript() {
 fn annotation_requires_the_reviewed_version_and_matching_input_type() {
     let fixture = docx_fixture();
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
-    let error = generate(&run, ReportFormat::AnnotatedPdf).err().unwrap();
+    let error = generate(&run, ReportFormat::AnnotatedPdf, None)
+        .err()
+        .unwrap();
     assert!(error.contains("was not a PDF"), "{error}");
 
     std::fs::write(
@@ -186,7 +188,9 @@ fn annotation_requires_the_reviewed_version_and_matching_input_type() {
         docx(&["A revised draft with other words."]),
     )
     .unwrap();
-    let error = generate(&run, ReportFormat::DocxComments).err().unwrap();
+    let error = generate(&run, ReportFormat::DocxComments, None)
+        .err()
+        .unwrap();
     assert!(
         error.contains("has changed since this Review ran"),
         "{error}"
@@ -200,7 +204,7 @@ fn annotation_requires_the_reviewed_version_and_matching_input_type() {
     )
     .unwrap();
     std::fs::remove_file(&fixture.original).unwrap();
-    let commented = generate(&run, ReportFormat::DocxComments).unwrap();
+    let commented = generate(&run, ReportFormat::DocxComments, None).unwrap();
     assert_eq!(commented.anchored, 1);
 }
 
@@ -232,13 +236,17 @@ fn comments_on_a_captured_manuscript_survive_an_extractor_change() {
     capture_source(&fixture);
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
     assert_eq!(
-        generate(&run, ReportFormat::DocxComments).unwrap().anchored,
+        generate(&run, ReportFormat::DocxComments, None)
+            .unwrap()
+            .anchored,
         1
     );
     // The live file plays no part once the run holds its own copy.
     std::fs::write(&fixture.original, docx(&["A revised draft."])).unwrap();
     assert_eq!(
-        generate(&run, ReportFormat::DocxComments).unwrap().anchored,
+        generate(&run, ReportFormat::DocxComments, None)
+            .unwrap()
+            .anchored,
         1
     );
 }
@@ -255,7 +263,9 @@ fn a_captured_manuscript_that_changed_is_refused_even_with_matching_text() {
     let mut altered = bytes.clone();
     altered.extend_from_slice(b"appended");
     std::fs::write(fixture.run_dir.join("source-snapshot/draft.docx"), altered).unwrap();
-    let error = generate(&run, ReportFormat::DocxComments).err().unwrap();
+    let error = generate(&run, ReportFormat::DocxComments, None)
+        .err()
+        .unwrap();
     assert!(error.contains("has changed"), "{error}");
 }
 
@@ -280,12 +290,16 @@ fn a_manuscript_without_a_copy_is_compared_by_the_recorded_file_hash() {
     .unwrap();
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
     assert_eq!(
-        generate(&run, ReportFormat::DocxComments).unwrap().anchored,
+        generate(&run, ReportFormat::DocxComments, None)
+            .unwrap()
+            .anchored,
         1
     );
 
     std::fs::write(&fixture.original, docx(&["A revised draft."])).unwrap();
-    let error = generate(&run, ReportFormat::DocxComments).err().unwrap();
+    let error = generate(&run, ReportFormat::DocxComments, None)
+        .err()
+        .unwrap();
     assert!(error.contains("has changed"), "{error}");
 }
 
@@ -293,7 +307,9 @@ fn a_manuscript_without_a_copy_is_compared_by_the_recorded_file_hash() {
 fn an_older_run_with_no_byte_record_still_compares_text() {
     let fixture = fixture("draft.docx", &docx(PARAGRAPHS), OLDER_TEXT_HASH, QUOTE);
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
-    let error = generate(&run, ReportFormat::DocxComments).err().unwrap();
+    let error = generate(&run, ReportFormat::DocxComments, None)
+        .err()
+        .unwrap();
     assert!(error.contains("has changed"), "{error}");
 }
 
@@ -318,7 +334,7 @@ fn annotated_pdf_uses_the_verified_original() {
     let fixture = fixture("paper.pdf", &bytes, &short_hash(&bytes), QUOTE);
     let before = snapshot(&fixture.run_dir);
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
-    let annotated = generate(&run, ReportFormat::AnnotatedPdf).unwrap();
+    let annotated = generate(&run, ReportFormat::AnnotatedPdf, None).unwrap();
     assert_eq!((annotated.anchored, annotated.unanchored), (1, 1));
     assert!(annotated.bytes.starts_with(&bytes));
     assert_eq!(annotated.suggested_name, "paper with review highlights.pdf");
@@ -326,7 +342,7 @@ fn annotated_pdf_uses_the_verified_original() {
     assert_eq!(std::fs::read(&fixture.original).unwrap(), bytes);
 
     std::fs::write(&fixture.original, pdf("Different text")).unwrap();
-    assert!(generate(&run, ReportFormat::AnnotatedPdf)
+    assert!(generate(&run, ReportFormat::AnnotatedPdf, None)
         .err()
         .unwrap()
         .contains("has changed"));
@@ -381,7 +397,7 @@ fn ordinary_word_export_protects_original_and_preserves_revision_diff() {
     )
     .unwrap();
     let run = load_run(&fixture.run_dir, fixture.manifest).unwrap();
-    let word = generate(&run, ReportFormat::Docx).unwrap();
+    let word = generate(&run, ReportFormat::Docx, None).unwrap();
     assert!(check_destination(&fixture.original, &word.protected).is_err());
     assert_eq!(original, std::fs::read(&fixture.original).unwrap());
     let text = docx_text(&word.bytes).unwrap();

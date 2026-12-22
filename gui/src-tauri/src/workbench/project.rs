@@ -73,6 +73,7 @@ pub mod output_discovery;
 pub use index::{project_index, project_index_page, ProjectIndexItem};
 pub mod relations;
 pub mod repository;
+pub mod review_edits;
 pub mod version_control;
 pub use file_browser::{
     external_target, list_conversation_directory, list_workspace_directory, reveal_target,

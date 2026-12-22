@@ -17,6 +17,7 @@ import {
 import type {
   ModelCatalog,
   ModelSelection,
+  ReviewModelChoice,
   RosterEntry,
 } from "./reviewModelTypes";
 import type { Settings } from "./settingsTypes";
@@ -263,20 +264,30 @@ export function withoutDefaultModel(settings: Settings): Settings {
   return { ...settings, default_model: "", default_effort: "" };
 }
 
-/** One roster line's model, as in "Claude · Opus 5.5 · Max". */
-export function rosterModelSummary(
+/** One of a review's models, as its column and picker name it. `full` also
+ *  says when the connection picks the model. */
+export function reviewModelText(
   settings: Settings,
-  entry: RosterEntry,
+  choice: ReviewModelChoice,
   catalogs: Record<string, ModelCatalog>,
-): string {
-  const key = `${entry.provider}:${entry.transport}`;
-  return stageModelSummary(
-    withoutDefaultModel(settings),
-    entry.provider,
-    { [key]: entry.model, [entry.provider]: entry.model },
-    entry.effort ? { [key]: entry.effort, [entry.provider]: entry.effort } : {},
-    catalogs,
-  );
+): { name: string; full: string; thinking: string } {
+  const { provider, model, effort } = choice;
+  const catalog = catalogs[provider];
+  const bare = withoutDefaultModel(settings);
+  const full = model
+    ? stageModelDetails(
+        bare,
+        provider,
+        { [provider]: { mode: "pinned", model } },
+        undefined,
+        catalogs,
+      ).model
+    : unsetModelOption(bare, provider, catalog, !catalog);
+  return {
+    name: model ? full : (unsetModel(bare, provider, catalog).name ?? full),
+    full,
+    thinking: effort ? capitalize(effort) : "",
+  };
 }
 
 /** A single model can cover several steps in the preview. */
@@ -296,7 +307,7 @@ export function rosterSourceLabel(entry: RosterEntry): string {
     case "default":
       return "Default model";
     case "workflow":
-      return "Review design";
+      return "Workflow";
     default:
       return entry.stage === "fallback" ? "Settings" : "Settings exception";
   }

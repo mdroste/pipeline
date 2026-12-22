@@ -15,6 +15,7 @@ mod lifecycle;
 mod outputs;
 mod process;
 mod profiles;
+mod recent;
 mod results;
 mod tool_result;
 mod toolchains;
@@ -42,6 +43,7 @@ pub(crate) use profiles::get_execution_profile;
 use profiles::latex_engine;
 pub(super) use profiles::safe_relative_path;
 pub use profiles::{list_execution_profiles, save_execution_profile};
+pub use recent::{recent_executions, RecentExecution};
 pub(crate) use results::validate_result;
 pub use results::{
     compare_results, list_structured_results, record_structured_result, verify_evidence_results,

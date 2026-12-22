@@ -9,12 +9,22 @@ import { Inspect, useAction } from "../research-studio/shared";
 import { plainLabel } from "../research-panel/format";
 import { dateTimeLabel } from "../../lib/time";
 import { Button, Checkbox, TextField } from "../../ui";
+import { Icon } from "../../ui/icons";
 import ActionError from "./ActionError";
+import "./map/ChecksPage.css";
 
+/**
+ * The citation-key check a researcher sets up, with its past results. Its
+ * settings and results are read when asked for, so nothing here says whether
+ * the check holds until then.
+ */
 export default function ProjectChecks({
   workspaceId,
+  layout = "section",
 }: {
   workspaceId: string;
+  /** "row" on the Checks page, in the style of the checks above it. */
+  layout?: "section" | "row";
 }) {
   const [policy, setPolicy] = useState<CheckPolicy>({
     enabled: false,
@@ -41,18 +51,9 @@ export default function ProjectChecks({
     setRevision(policies[0]?.revision ?? 0);
     setHistory(receipts);
   };
-  return (
-    <section className="project-section space-y-3">
-      <h3>Research checks</h3>
-      <p className="text-xs text-ink-muted">
-        Check citation keys in your TeX files and bibliographies.
-      </p>
-      <Button
-        disabled={busy}
-        onClick={() => void run("Couldn't load the check settings.", load)}
-      >
-        Configure checks and view history
-      </Button>
+  const configure = () => void run("Couldn't load the check settings.", load);
+  const details = (
+    <>
       <ActionError lead={failed} error={error} />
       {revision !== null && (
         <>
@@ -129,6 +130,47 @@ export default function ProjectChecks({
         </details>
       ))}
       {notice && <p role="status">{notice}</p>}
+    </>
+  );
+  if (layout === "row")
+    return (
+      <section className="checks-section" aria-label="Research checks">
+        <div className="checks-head">
+          <h2>Research checks</h2>
+        </div>
+        <ul className="checks-rows">
+          <li>
+            <div className="checks-row checks-fact">
+              <Icon name="book" />
+              <span className="checks-title">Citation keys</span>
+              <span className="checks-detail">
+                Checks the citation keys in your TeX files against your
+                bibliographies.
+              </span>
+              <button
+                type="button"
+                className="checks-action"
+                disabled={busy}
+                onClick={configure}
+              >
+                Configure and view history
+              </button>
+            </div>
+            <div className="checks-setup space-y-3">{details}</div>
+          </li>
+        </ul>
+      </section>
+    );
+  return (
+    <section className="project-section space-y-3">
+      <h3>Research checks</h3>
+      <p className="text-xs text-ink-muted">
+        Check citation keys in your TeX files and bibliographies.
+      </p>
+      <Button disabled={busy} onClick={configure}>
+        Configure and view history
+      </Button>
+      {details}
     </section>
   );
 }

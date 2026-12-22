@@ -1,11 +1,10 @@
-import { Icon } from "../ui/icons";
-import IconButton from "../ui/IconButton";
 import { prepareReportMarkdown } from "../lib/legacyMathMarkdown";
 import PagedReport from "./report-viewer/PagedReport";
 import { REPORT_CHUNK_CHARS } from "../lib/reportChunks";
 import {
   buildNavigationIndex,
   navigationIdPlugin,
+  printedLabels,
   sectionMarkdown,
   type PreparedReport,
   type ReportNavigationEntry,
@@ -21,6 +20,7 @@ import {
   buildReaderIndex,
   type ReviewReaderData,
 } from "./report-viewer/ReviewReader";
+import FindBar from "./report-viewer/FindBar";
 import ReportContents from "./report-viewer/ReportContents";
 import {
   useQuoteHighlight,
@@ -34,7 +34,10 @@ import {
 import rehypeNumericColumns from "./report-viewer/numericColumns";
 import Notice from "../ui/Notice";
 import type { ReportParts } from "./report-viewer/PagedReport";
-import { stripLeadingReportHeading } from "../lib/reportPresentation";
+import {
+  keepsListOrder,
+  stripLeadingReportHeading,
+} from "../lib/reportPresentation";
 import useContainerWidth from "../hooks/useContainerWidth";
 import React, {
   memo,
@@ -120,18 +123,30 @@ const MARKDOWN_COMPONENTS: Components = {
       <table {...props} />
     </div>
   ),
-  // Detect comment headers: a paragraph whose only child is
-  // <strong>#N. Title</strong>  →  render as a styled card.
+  // Detect comment headers: a paragraph that is only
+  // <strong>#N. Title</strong>, or that and its labels such as
+  // "(high · Data)"  →  render as a styled card.
   p: ({ children, node: _node, ...props }) => {
     const childArray = React.Children.toArray(children);
-    if (childArray.length === 1 && React.isValidElement(childArray[0])) {
+    const labels =
+      childArray.length === 2 && typeof childArray[1] === "string"
+        ? printedLabels(childArray[1])
+        : null;
+    if (
+      (childArray.length === 1 || labels) &&
+      React.isValidElement(childArray[0])
+    ) {
       const child = childArray[0] as React.ReactElement<{
         children?: React.ReactNode;
       }>;
       const split = splitCommentPrefix(child.props?.children);
       if (split) {
         return (
-          <FindingHeading {...props} number={split.num}>
+          <FindingHeading
+            {...props}
+            number={split.num}
+            printed={labels ?? undefined}
+          >
             {split.rest}
           </FindingHeading>
         );
@@ -368,7 +383,10 @@ function ReportViewerContent({
     [normalizedMarkdown, prepared],
   );
   const published =
-    review?.findings.paper_review && allIssues?.length === review.issues.length
+    review &&
+    !review.embedded &&
+    keepsListOrder(review.findings) &&
+    allIssues?.length === review.issues.length
       ? allIssues
       : undefined;
   const indexedIssues = published ?? navigationIndex.issues;
@@ -379,7 +397,11 @@ function ReportViewerContent({
   const firstHere = navigationIndex.issues.find((entry) =>
     index.has(anchorPrefix + entry.id),
   );
-  const firstAnchor = firstHere ? anchorPrefix + firstHere.id : null;
+  // A report with sections of its own opens above its findings, so none is
+  // current until the reader reaches it.
+  const embedded = !!review?.embedded && index.size > 0;
+  const firstAnchor =
+    firstHere && !embedded ? anchorPrefix + firstHere.id : null;
   const selected = selectedId ? index.get(selectedId) : undefined;
   const onlyEvidence = !!selected && readerWidth !== null && readerWidth < 840;
   const compact = readerWidth !== null && readerWidth < (selected ? 1100 : 760);
@@ -453,7 +475,7 @@ function ReportViewerContent({
   return (
     <div
       ref={readerRef}
-      className={`report-reader ${index.size ? "review-reader" : ""} flex h-full min-h-0 min-w-0 relative ${compact ? "reader-compact flex-col" : ""}`}
+      className={`report-reader ${index.size ? "review-reader" : ""} ${embedded ? "reader-embedded" : ""} flex h-full min-h-0 min-w-0 relative ${compact ? "reader-compact flex-col" : ""}`}
       onClickCapture={(event) => {
         const link =
           event.target instanceof Element
@@ -484,59 +506,11 @@ function ReportViewerContent({
         target.focus({ preventScroll: true });
       }}
     >
-      {find.open && (
-        <div className="ui-overlay-frame absolute right-3 top-2 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 p-2">
-          <input
-            autoFocus
-            aria-label="Find in report"
-            value={find.query}
-            onChange={(e) => find.setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                e.shiftKey ? find.prev() : find.next();
-              }
-              if (e.key === "Escape") find.close();
-            }}
-            placeholder="Find in report…"
-            className="w-44 bg-transparent px-1.5 py-0.5 text-ui-body text-ink"
-          />
-          <span className="min-w-12 text-right text-ui-meta tabular-nums text-ink-muted">
-            {find.count > 0
-              ? `${find.current + 1}/${find.count}${find.capped ? "+" : ""}`
-              : "0/0"}
-          </span>
-          <IconButton
-            label="Previous match"
-            tooltip="Previous match (Shift+Enter)"
-            size="sm"
-            onClick={find.prev}
-            disabled={find.count === 0}
-          >
-            <Icon name="arrow-up" className="h-4 w-4" />
-          </IconButton>
-          <IconButton
-            label="Next match"
-            tooltip="Next match (Enter)"
-            size="sm"
-            onClick={find.next}
-            disabled={find.count === 0}
-          >
-            <Icon name="arrow-down" className="h-4 w-4" />
-          </IconButton>
-          <IconButton
-            label="Close find"
-            size="sm"
-            onClick={find.close}
-            tooltip="Close (Esc)"
-          >
-            <Icon name="close" className="h-4 w-4" />
-          </IconButton>
-          {parts && find.query.trim() && (
-            <PartMatches parts={parts} query={find.query.trim()} />
-          )}
-        </div>
-      )}
+      <FindBar find={find}>
+        {parts && find.query.trim() && (
+          <PartMatches parts={parts} query={find.query.trim()} />
+        )}
+      </FindBar>
       {!onlyEvidence && (
         <ReportContents
           index={index}
@@ -586,7 +560,7 @@ function ReportViewerContent({
                       break;
                     current = header.id;
                   }
-                  if (current) setActiveAnchor(current);
+                  if (current || embedded) setActiveAnchor(current);
                 }
               : undefined
           }

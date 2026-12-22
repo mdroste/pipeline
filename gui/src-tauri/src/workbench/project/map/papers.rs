@@ -34,6 +34,28 @@ pub(crate) fn supported_paper_root(path: &str) -> bool {
     kind(path).is_some()
 }
 
+/// The TeX documents in the folder that could be the paper, likeliest first.
+/// `named` is the main file a build names.
+pub(in crate::workbench::project) fn tex_papers(
+    folder: &Folder<'_>,
+    named: Option<&str>,
+) -> Vec<String> {
+    let context = Context {
+        root: named.map(str::to_owned),
+        ..Context::default()
+    };
+    let found = paper::candidates(folder, &mut Coverage::default());
+    paper::choose(found, &Index::new(folder.files), &context)
+        .map(|(main, others, _)| std::iter::once(main).chain(others).collect())
+        .unwrap_or_default()
+}
+
+/// The TeX files `root` is made of, itself first.
+pub(in crate::workbench::project) fn tex_sources(folder: &Folder<'_>, root: &str) -> Vec<String> {
+    let index = Index::new(folder.files);
+    super::flat::flatten(folder, &index, root, &mut Coverage::default()).files
+}
+
 pub(super) fn read(
     folder: &Folder<'_>,
     bytes: Option<Bytes<'_>>,

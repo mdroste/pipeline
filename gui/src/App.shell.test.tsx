@@ -557,14 +557,16 @@ describe("App shell", () => {
 
     expect(screen.getByTestId("run-setup-panel")).toBeVisible();
     await openTools(user);
-    // New review leads the Reviews section and shows as current while open.
+    // New review belongs to the Reviews section, which has no row for it.
     expect(
       screen.getByRole("button", { name: /^Reviews/, expanded: true }),
     ).toHaveAttribute("data-active", "true");
-    expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      within(screen.getByRole("group", { name: "Reviews" })).queryByRole(
+        "button",
+        { name: "New review" },
+      ),
+    ).toBeNull();
 
     await openTools(user);
     await user.click(screen.getByRole("button", { name: "Review history" }));
@@ -574,18 +576,6 @@ describe("App shell", () => {
       screen.getByRole("button", { name: "Review history" }),
     ).toHaveAttribute("aria-current", "page");
 
-    expect(
-      screen.getByRole("button", { name: "New review" }),
-    ).not.toHaveAttribute("aria-current");
-
-    await user.click(screen.getByRole("button", { name: "New review" }));
-    expect(await screen.findByTestId("run-setup-panel")).toBeVisible();
-    expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-
-    await user.click(screen.getByRole("button", { name: "Review history" }));
     await user.click(screen.getByRole("button", { name: "New" }));
     await user.click(screen.getByRole("menuitem", { name: /^New review/ }));
     expect(await screen.findByTestId("run-setup-panel")).toBeVisible();

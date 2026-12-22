@@ -10,6 +10,7 @@ import ConnectionPill from "./ConnectionPill";
 import Button from "../../ui/Button";
 import Tooltip from "../../ui/Tooltip";
 import Notice from "../../ui/Notice";
+import ClaudeSignInWarning from "../ClaudeSignInWarning";
 
 /** A provider card's status pill and connection check. */
 export default function ConnectionStatus({
@@ -136,6 +137,9 @@ export default function ConnectionStatus({
         check
       ) : (
         <Tooltip label="This check is free.">{check}</Tooltip>
+      )}
+      {provider === "claude" && subscription && !error && (
+        <ClaudeSignInWarning dependencies={dependencies} className="mt-2" />
       )}
       {(error ||
         (!subscription &&

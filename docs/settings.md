@@ -14,7 +14,7 @@ jump to one setting from anywhere, press Command/Ctrl+K and type its name.
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
 | Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
 | Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, PDF extraction, revision comparison, and review history |
-| Dashboard sources | [Dashboard calendars and GitHub issues](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
+| Dashboard sources | [Dashboard calendars, GitHub issues, Todoist, Trello, and OpenAlex](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
 | Data & Storage | Research data folder, Dropbox sync, backups, disk use, cleanup, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
 | Advanced | Logging, research tools found on this computer, and command-line tools |
@@ -36,9 +36,10 @@ to stay. Saving a preference leaves changes to other
 settings in another window intact. If the local server address has changed,
 reopen Settings and check the address before saving its key.
 
-Review defaults apply to reviews you start afterward. Use **New review →
-Advanced** to opt into saved stage and workflow model choices. A running review
-keeps the settings it started with.
+Review defaults apply to reviews you start afterward. **New review** starts
+with them, including any models you set for single stages, and you can change
+them there for one review. A running review keeps the settings it started
+with.
 
 Choose each conversation’s provider, model, and thinking level with the
 selectors below its message box. **Assistant settings → Manage assistant
@@ -136,10 +137,10 @@ Choose **Anthropic**, **OpenAI**, **Google**, or **Local / custom** under
 below the field explains which sign-in or key it uses. OpenAI offers a ChatGPT
 account or the OpenAI API. **Set up connection** opens the provider's setup.
 
-- **New review** uses it as Primary for the whole review, including PDF model
-  extraction. Add extra reviewers for independent opinions, or use **Advanced**
-  to enable stage choices from **Settings → Reviews → Review models** and saved
-  workflow pins.
+- **New review** uses it for the whole review, including PDF model extraction.
+  Stages with their own model under **Settings → Reviews → Review models**
+  start with that model instead. See
+  [Choose models for this review](reviews.md#choose-models-for-this-review).
 - A new conversation copies it when it starts. Changing the default leaves
   existing conversations as they are, and you can change any conversation with
   the selectors below its message box.
@@ -209,9 +210,8 @@ to **Home** on the next launch. If a page could not be displayed, the next launc
 opens **Home** instead of that page.
 **General → Startup → Guided setup**, or **Set up Pipeline** in **Help**, reopens
 the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
-tools that reviews need are missing and below your recent work until you start a
-project or review. It has two steps, and each step's name shows when it
-is done.
+tools that reviews need are missing and otherwise at the bottom of the page.
+It has two steps, and each step's name shows when it is done.
 
 **Connect a model** works without leaving the guide. Choose **Sign in to
 ChatGPT**, check a Claude Code sign-in made in Terminal with **Check again**, or

@@ -8,6 +8,8 @@ import type { ConversationTurn } from "../../lib/workbench/sessionTypes";
 const PENDING = new Set(["queued", "dispatching", "running", "attention"]);
 
 export interface QueueOptions {
+  /** Whether the response now running can take a message before it ends. */
+  joinable?: boolean;
   /** The model and thinking the queued message will use. */
   model: string;
   effort: string;
@@ -18,6 +20,7 @@ export interface QueueOptions {
   onError: (message: string) => void;
 }
 
+const same = (row: Followup) => (other: Followup) => other.id === row.id;
 const pendingRows = (rows: unknown): Followup[] =>
   Array.isArray(rows)
     ? (rows as Followup[]).filter((row) => PENDING.has(row.state))
@@ -29,7 +32,8 @@ const pendingRows = (rows: unknown): Followup[] =>
  * Activity panel lists, which is read only once a response runs. A message
  * queued here goes out once, when the response it waited for completes; one
  * queued earlier, or held back because that response failed or was stopped,
- * waits for Send now. An uncertain send is never retried.
+ * waits for Send now. While a response runs, Send now adds the message to it
+ * instead. An uncertain send is never retried.
  */
 export default function useQueuedMessages({
   sessionId,
@@ -47,6 +51,9 @@ export default function useQueuedMessages({
 }) {
   const [rows, setRows] = useState<Followup[]>([]);
   const [working, setWorking] = useState(false);
+  // Messages added to the response now running. The transcript is read again
+  // when it ends, and shows them from then on.
+  const [added, setAdded] = useState<Followup[]>([]);
   const scope = useRef(sessionId);
   scope.current = sessionId;
   // Queued from this message box since the page opened: only these go out
@@ -68,7 +75,12 @@ export default function useQueuedMessages({
   useEffect(() => {
     setRows([]);
     setListed(null);
+    setAdded([]);
   }, [sessionId]);
+  const newestEnded = turns[0]?.terminalAt;
+  useEffect(() => {
+    if (!busy && newestEnded) setAdded([]);
+  }, [busy, newestEnded]);
   useEffect(() => {
     if (!sessionId || !enabled || listed === sessionId) return;
     setListed(sessionId);
@@ -167,6 +179,19 @@ export default function useQueuedMessages({
         settings?.onDispatch(false);
       }
     });
+  /** Adds a queued message to the response now running. */
+  const addNow = (row: Followup) =>
+    run(async (session) => {
+      const list = await programClient.queue(session, {
+        action: "steer",
+        id: row.id,
+        fingerprint: row.fingerprint,
+      });
+      accept(session, list);
+      // An unconfirmed message stays in the list for the researcher.
+      if (scope.current === session && !pendingRows(list).some(same(row)))
+        setAdded((old) => [...old, row]);
+    });
   // Send the next message queued here once the response it waited for has
   // completed and its turn is saved. A failed or stopped response holds it.
   const waiting = useRef(false);
@@ -197,6 +222,7 @@ export default function useQueuedMessages({
   }, [sessionId]);
   return {
     rows,
+    added,
     working,
     held,
     /** Whether a row goes out by itself when the response finishes. */
@@ -204,6 +230,8 @@ export default function useQueuedMessages({
     enqueue,
     cancel,
     dismiss,
-    sendNow,
+    sendNow: busy ? addNow : sendNow,
+    /** Whether Send now can do anything at this moment. */
+    sendable: !busy || Boolean(options?.joinable),
   };
 }

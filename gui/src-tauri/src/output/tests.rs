@@ -231,9 +231,9 @@ fn capitalize_multibyte() {
 
 #[test]
 fn model_price_matches_aliases_and_ids() {
-    assert_eq!(model_price("opus"), Some((15.0, 75.0)));
-    assert_eq!(model_price("claude-opus-4-8"), Some((15.0, 75.0)));
-    assert_eq!(model_price("sonnet"), Some((3.0, 15.0)));
+    assert_eq!(model_price("opus"), Some((4.0, 20.0)));
+    assert_eq!(model_price("claude-opus-4-8"), Some((5.0, 25.0)));
+    assert_eq!(model_price("sonnet"), Some((2.0, 10.0)));
     assert_eq!(model_price("gemini-2.5-flash"), Some((0.30, 2.50)));
     // Specific-before-broad: the mini variant must not match plain gpt-4.1.
     assert_eq!(model_price("gpt-4.1-mini"), Some((0.40, 1.60)));
@@ -244,9 +244,9 @@ fn model_price_matches_aliases_and_ids() {
 
 #[test]
 fn estimate_cost_computes_from_tokens() {
-    // 1M input + 1M output on opus = 15 + 75 = 90.
+    // 1M input + 1M output on opus = 4 + 20 = 24.
     let c = estimate_cost("opus", 1_000_000, 1_000_000, 0, 0).unwrap();
-    assert!((c - 90.0).abs() < 1e-9);
+    assert!((c - 24.0).abs() < 1e-9);
     assert!(estimate_cost("unknown", 100, 100, 0, 0).is_none());
 }
 
@@ -389,10 +389,12 @@ fn empty_published_findings_render_as_a_human_result_not_raw_json() {
             source_step_label: "Validate".into(),
             taxonomy: Vec::new(),
             paper_review: None,
+            by_importance: false,
             findings: Vec::new(),
         }),
         validation_dispositions: Vec::new(),
         named: Vec::new(),
+        edits: None,
     };
 
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
@@ -418,6 +420,7 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
             source_step_label: "Findings".into(),
             taxonomy: Vec::new(),
             paper_review: None,
+            by_importance: false,
             findings: vec![crate::models::Finding {
                 id: "finding".into(),
                 title: "Finding".into(),
@@ -428,6 +431,7 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
         }),
         validation_dispositions: Vec::new(),
         named: Vec::new(),
+        edits: None,
     };
 
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
@@ -459,17 +463,17 @@ fn run_summary_labels_api_and_cli_cost_estimates() {
     assert!(sub.contains("Technical"));
     assert!(sub.contains("500.0k logical in = 500.0k fresh · 100.0k out"));
     assert!(sub.contains("1m 30s"));
-    assert!(sub.contains("$15.00"));
+    assert!(sub.contains("$4.00"));
     assert!(sub.contains("API-equivalent list-price estimate"));
 
-    // API mode: cost estimated (0.5*15 + 0.1*75 = 7.5 + 7.5 = 15.00).
+    // API mode: cost estimated (0.5*4 + 0.1*20 = 2 + 2 = 4.00).
     let s = Settings {
         anthropic_api_key: "sk-x".into(),
         claude_access_mode: "api".into(),
         ..Default::default()
     };
     let api = render_run_summary(&report, &s).unwrap();
-    assert!(api.contains("$15.00"));
+    assert!(api.contains("$4.00"));
     assert!(api.contains("API-billed calls"));
 }
 

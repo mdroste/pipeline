@@ -13,7 +13,43 @@ fn evidence(quote: &str, page: Option<u32>, status: &str) -> ExportEvidence {
         page,
         locator: page.map(|page| format!("Page {page}")).unwrap_or_default(),
         quote: quote.to_string(),
+        suggestion: None,
     }
+}
+
+/// A Review whose accepted edits change two places, one of them deleted, and
+/// skip a third.
+fn edited() -> ReportExport {
+    use crate::models::{DocumentEdit, EditChange, EditSet};
+    let edit = |id: &str, original: &str, replacement: &str| DocumentEdit {
+        id: id.into(),
+        title: "Pads the result".into(),
+        kind: "Wordiness".into(),
+        page: Some(1),
+        original: original.into(),
+        replacement: replacement.into(),
+        reason: "Shorter.".into(),
+        ..Default::default()
+    };
+    let mut first = edit(
+        "a",
+        "The estimate $ \\hat{\\beta} $ is notably very large.",
+        "The estimate is large.",
+    );
+    first.more = vec![EditChange {
+        page: Some(1),
+        original: "It is important to note this.".into(),
+        ..Default::default()
+    }];
+    let set = EditSet {
+        edits: vec![
+            edit("skipped", "This one stays as it is.", ""),
+            first,
+            edit("lost", "This passage is in no document at all.", "Gone."),
+        ],
+        ..Default::default()
+    };
+    ReportExport::default().with_edits(&set, &["a".into(), "lost".into()])
 }
 
 fn finding(

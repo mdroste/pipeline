@@ -5,7 +5,7 @@ import { useId, useMemo } from "react";
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { RosterEntry } from "../lib/reviewModelTypes";
 import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
-import { buildProgressStages } from "../lib/progressStages";
+import { buildProgressStages, numberedStages } from "../lib/progressStages";
 import { STAGE_LABELS } from "../lib/stageLabels";
 import {
   adaptiveAgentCount as getAdaptiveAgentCount,
@@ -177,10 +177,12 @@ export default function RunPreview({
   const previewSteps = useMemo(
     () =>
       autoAssembled && plan.stages.length
-        ? buildProgressStages({
-            state: { kind: "idle" },
-            plan: plan.stages,
-          }).stages.filter((stage) => stage.number != null)
+        ? numberedStages(
+            buildProgressStages({
+              state: { kind: "idle" },
+              plan: plan.stages,
+            }).stages,
+          ).filter((stage) => stage.number != null)
         : [],
     [autoAssembled, plan.stages],
   );
@@ -402,13 +404,11 @@ export default function RunPreview({
           <SummaryRow label="Estimated use">
             <p className="font-medium">About {workLabel} model calls</p>
             <p className={SUMMARY_NOTE}>
-              Based on the design. Usage and cost estimates are unavailable.
+              Based on the workflow. Usage and cost estimates are unavailable.
             </p>
           </SummaryRow>
         )}
-        <SummaryRow label="Review design">
-          {designName || plan.profileId}
-        </SummaryRow>
+        <SummaryRow label="Workflow">{designName || plan.profileId}</SummaryRow>
         {matchWriting && (
           <SummaryRow label="Your writing">
             Editors match your writing

@@ -1,13 +1,18 @@
 /** An investigation's detail pane, in the order every automation type
- * shares: status, name and reason; Results; Start, Pause, Resume, Stop and
- * Open conversation; the investigation's views; Technical details. */
+ * shares: status, name and reason; Results; Start, Pause, Resume, Stop, Open
+ * conversation and Delete; the investigation's views; Technical details. */
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
 import Tabs from "../../ui/Tabs";
-import { confirmStop, Status, StatusDetail } from "../tasks/shared";
+import {
+  confirmStop,
+  DeleteButton,
+  Status,
+  StatusDetail,
+} from "../tasks/shared";
 import Results from "../tasks/Results";
 import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
 import MissionPlan from "./MissionPlan";
@@ -94,12 +99,14 @@ export default function MissionDetail({
   onUpdated,
   onClose,
   onConversation,
+  onDelete,
   onTask,
 }: {
   mission: Mission;
   onUpdated: (m: Mission) => void;
   onClose: () => void;
   onConversation?: (id: string) => void | Promise<void>;
+  onDelete?: () => Promise<void>;
   onTask?: (id: string) => void | Promise<void>;
 }) {
   const [tab, setTab] = useState<MissionTab>("agenda");
@@ -139,6 +146,18 @@ export default function MissionDetail({
     setError("");
     try {
       onUpdated(await missionClient.control(m, action));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!onDelete) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onDelete();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -318,6 +337,9 @@ export default function MissionDetail({
           <Button onClick={() => navigate(onConversation, m.sourceSessionId)}>
             Open conversation
           </Button>
+        )}
+        {onDelete && terminal && (
+          <DeleteButton disabled={busy} onDelete={() => void remove()} />
         )}
       </div>
       {m.state === "attention" && (

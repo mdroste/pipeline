@@ -16,7 +16,7 @@ export default function CloseProtectionBanner({
   return (
     <Banner tone="warning" role="alert" onDismiss={onDismiss}>
       Pipeline cannot warn you about unsaved changes when you quit. Save your
-      review designs and settings first.
+      workflows and settings first.
       <ReportIssueLink />
     </Banner>
   );

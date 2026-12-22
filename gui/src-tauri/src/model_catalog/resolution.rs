@@ -291,20 +291,7 @@ async fn discover_uncached(
             catalog.warning = Some(format!(
                 "Could not load the model list. Provider default still works. {error}"
             ));
-            if let Some(transport_policy) = policy_for(&policy, provider, transport) {
-                catalog.models = transport_policy
-                    .models
-                    .iter()
-                    .map(|model| {
-                        let mut entry = entry(&model.id);
-                        entry.deprecated = model.deprecated;
-                        entry.replacement.clone_from(&model.replacement);
-                        entry.input_price_per_million = model.input_price_per_million;
-                        entry.output_price_per_million = model.output_price_per_million;
-                        entry
-                    })
-                    .collect();
-            }
+            catalog.models = bundled_models(&policy, provider, transport);
             apply_policy(&mut catalog, &policy);
             Ok(catalog)
         }
@@ -416,28 +403,26 @@ pub async fn resolve(
     })
 }
 
-/// Pricing remains available synchronously to report rendering and is tied to
-/// the policy embedded in the signed application build.
-pub fn price_for_model(model: &str) -> Option<(f64, f64)> {
-    let model = model.to_ascii_lowercase();
+/// The models bundled for use when a provider's list can't be loaded.
+fn bundled_models(policy: &Policy, provider: &str, transport: &str) -> Vec<ModelCatalogEntry> {
+    policy_for(policy, provider, transport)
+        .into_iter()
+        .flat_map(|transport| &transport.models)
+        .map(|model| entry(&model.id))
+        .collect()
+}
+
+/// The API model that fills `role` when nothing resolved one from the
+/// provider's own list.
+pub(crate) fn bundled_model(provider: &str, role: &str) -> String {
     let policy = bundled_policy();
-    policy
-        .transports
-        .values()
-        .flat_map(|p| p.models.iter())
-        .filter(|m| {
-            model == m.id.to_ascii_lowercase() || model.contains(&m.id.to_ascii_lowercase())
-        })
-        // A full model id can contain another valid id (for example,
-        // `gpt-4.1-mini` contains `gpt-4.1`). Prefer the most specific match
-        // instead of depending on policy-file ordering.
-        .filter_map(|m| {
-            Some((
-                m.id.len(),
-                m.input_price_per_million?,
-                m.output_price_per_million?,
-            ))
-        })
-        .max_by_key(|(specificity, _, _)| *specificity)
-        .map(|(_, input, output)| (input, output))
+    let mut catalog = base_catalog(provider, "api", "bundled_policy");
+    catalog.models = bundled_models(&policy, provider, "api");
+    apply_policy(&mut catalog, &policy);
+    catalog
+        .roles
+        .into_iter()
+        .find(|filled| filled.id == role)
+        .map(|filled| filled.model)
+        .unwrap_or_default()
 }

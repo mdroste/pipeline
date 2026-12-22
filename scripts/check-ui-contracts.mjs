@@ -26,7 +26,7 @@ const RATCHET = {
   // <select> outside ui/: use ui/Select.
   nativeSelects: 0,
   // <button> drawn with raw utilities to look like a button: ui/Button.
-  handStyledButtons: 7,
+  handStyledButtons: 6,
   // title= on <button> or <Button>: use ui/Tooltip, Button's tooltip or
   // IconButton. A title stays right only for the full text of a truncated
   // row, which is rarely a button.
@@ -44,7 +44,7 @@ const RATCHET = {
   arbitraryZIndex: 0,
   // !important in CSS outside ui/ and App.css (whose accessibility and
   // print overrides need it): use :where() or a component prop instead.
-  cssImportant: 22,
+  cssImportant: 21,
 };
 const NATIVE_SELECT_ALLOWED = new Set([
   // "components/example/VirtualGrid.tsx",

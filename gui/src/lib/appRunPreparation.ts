@@ -17,6 +17,8 @@ export interface RunProfileSnapshot {
   inputMode: string;
   variables: VarSpec[];
   inputSlots: InputSlot[];
+  /** The workflow suggests replacement prose. */
+  editsProse?: boolean;
   /** The workflow's editors use style examples and About you has some. */
   matchWritingAvailable?: boolean;
 }
@@ -72,7 +74,40 @@ export function configForRunPreview(
   overrides: RunParallelOverrides | null,
   mergeAgent?: string | null,
   sequentialAgent?: string,
+  roster?: RosterEntry[],
 ): PipelineConfig {
+  // Added models are assigned by stage and step, which the plan's own list
+  // of calls already resolves.
+  if (overrides?.added_models?.length && roster) {
+    const merge = roster.find((entry) => entry.stage === "merge");
+    return {
+      ...config,
+      merge: merge
+        ? { ...config.merge, agents: [merge.provider] }
+        : config.merge,
+      steps: config.steps.map((step) => {
+        const calls = roster.filter((entry) =>
+          entry.step_ids.includes(step.id),
+        );
+        return calls.length
+          ? {
+              ...step,
+              agents: calls.map((entry) => entry.provider),
+              model: "",
+              model_overrides: Object.fromEntries(
+                calls.map((entry) => [entry.provider, entry.model]),
+              ),
+              effort: "",
+              effort_overrides: Object.fromEntries(
+                calls
+                  .filter((entry) => entry.effort)
+                  .map((entry) => [entry.provider, entry.effort]),
+              ),
+            }
+          : step;
+      }),
+    };
+  }
   return {
     ...config,
     merge: mergeAgent

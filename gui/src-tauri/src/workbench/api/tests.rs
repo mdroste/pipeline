@@ -45,7 +45,14 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
                 json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Checking the source"},{"functionCall":{"name":"project_read","args":{"path":"paper.tex"}}}]}}]}),
                 json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":answer}]}}]}),
             ),
-            _ => (
+            Provider::OpenAi => (
+                json!({"status":"completed","output":[
+                    {"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"Checking the source"}]},
+                    {"type":"function_call","call_id":"call","name":"project_read","arguments":"{\"path\":\"paper.tex\"}"}]}),
+                json!({"status":"completed","output":[
+                    {"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":answer}]}]}),
+            ),
+            Provider::Local => (
                 json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":"Checking the source","tool_calls":[{"id":"call","type":"function","function":{"name":"project_read","arguments":"{\"path\":\"paper.tex\"}"}}]}}]}),
                 json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":answer}}]}),
             ),
@@ -116,7 +123,10 @@ fn all_protocols_preserve_tool_calls_and_feed_results_back() {
     let fixtures = [
         (
             Provider::OpenAi,
-            json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"project_read","arguments":"{\"path\":\"paper.tex\"}"}}]}}],"usage":{"total_tokens":17}}),
+            json!({"status":"completed","output":[
+                {"type":"reasoning","id":"rs","summary":[],"encrypted_content":"opaque-thinking"},
+                {"type":"function_call","id":"fc","call_id":"call-1","name":"project_read","arguments":"{\"path\":\"paper.tex\"}"}],
+                "usage":{"input_tokens":17,"output_tokens":3}}),
         ),
         (
             Provider::Local,
@@ -139,7 +149,7 @@ fn all_protocols_preserve_tool_calls_and_feed_results_back() {
         let result =
             json!({"success":true,"contentItems":[{"type":"inputText","text":"paper contents"}]});
         let mut messages = wire::initial(provider, "instructions", "question");
-        messages.push(reply.message.clone());
+        messages.extend(reply.history.clone());
         messages.extend(wire::tool_results(
             provider,
             vec![(&reply.calls[0], result)],
@@ -152,8 +162,16 @@ fn all_protocols_preserve_tool_calls_and_feed_results_back() {
         if provider == Provider::Anthropic {
             assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call-1");
         }
-        if provider == Provider::OpenAi || provider == Provider::Local {
+        if provider == Provider::Local {
             assert_eq!(body["messages"][3]["tool_call_id"], "call-1");
+        }
+        if provider == Provider::OpenAi {
+            assert_eq!(body["store"], false);
+            assert_eq!(body["input"][0]["role"], "developer");
+            assert_eq!(body["input"][2]["encrypted_content"], "opaque-thinking");
+            assert_eq!(body["input"][3]["type"], "function_call");
+            assert_eq!(body["input"][4]["type"], "function_call_output");
+            assert_eq!(body["input"][4]["call_id"], "call-1");
         }
     }
 }
@@ -165,7 +183,17 @@ fn incomplete_empty_and_malformed_responses_fail_before_tools() {
         json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":""}}]}),
         json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{"id":"1","type":"function","function":{"name":"project_read","arguments":"[]"}}]}}]}),
     ] {
-        assert!(wire::parse(Provider::OpenAi, response).is_err());
+        assert!(wire::parse(Provider::Local, response).is_err());
+    }
+    for response in [
+        json!({}),
+        json!({"status":"completed","output":[]}),
+        json!({"status":"completed","output":[{"type":"function_call","call_id":"1","name":"project_read","arguments":"[]"}]}),
+        json!({"status":"completed","output":[{"type":"function_call","call_id":"1","name":"project_read","arguments":"{"}]}),
+        json!({"status":"failed","error":{"code":"server_error","message":"secret"},"output":[]}),
+    ] {
+        let error = wire::parse(Provider::OpenAi, response).err().unwrap();
+        assert!(!error.contains("secret"), "{error}");
     }
 }
 
@@ -174,6 +202,10 @@ fn refusals_and_content_blocks_stay_errors_and_are_not_called_length_stops() {
     for (provider, response) in [
         (
             Provider::OpenAi,
+            json!({"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}]}),
+        ),
+        (
+            Provider::Local,
             json!({"choices":[{"finish_reason":"content_filter","message":{"role":"assistant","content":"partial"}}]}),
         ),
         (
@@ -255,7 +287,13 @@ fn length_stop_stream(provider: Provider) -> String {
         Provider::Google => sse(&[
             json!({"candidates":[{"content":{"parts":[{"text":"The long draft"},{"functionCall":{"name":"project_read","args":{}}}]},"finishReason":"MAX_TOKENS"}]}),
         ]),
-        _ => format!(
+        Provider::OpenAi => sse(&[
+            json!({"type":"response.output_text.delta","output_index":0,"delta":"The long draft"}),
+            json!({"type":"response.output_item.done","output_index":0,"item":{"type":"message","status":"incomplete","content":[{"type":"output_text","text":"The long draft"}]}}),
+            json!({"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","status":"incomplete","call_id":"call","name":"project_read","arguments":"{\"pa"}}),
+            json!({"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}),
+        ]),
+        Provider::Local => format!(
             "{}data: [DONE]\n\n",
             sse(&[
                 json!({"choices":[{"index":0,"delta":{"content":"The long draft","tool_calls":[{"index":0,"id":"call","type":"function","function":{"name":"project_read","arguments":"{\"pa"}}]}}]}),
@@ -353,6 +391,10 @@ fn a_length_stop_without_text_still_names_the_limit() {
         ),
         (
             Provider::OpenAi,
+            json!({"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning","summary":[]}]}),
+        ),
+        (
+            Provider::Local,
             json!({"choices":[{"finish_reason":"length","message":{"role":"assistant","content":null}}]}),
         ),
         (
@@ -365,28 +407,6 @@ fn a_length_stop_without_text_still_names_the_limit() {
         assert!(drive::has_tool_calls(&reply)
             .unwrap_err()
             .contains("length limit"));
-    }
-}
-
-#[test]
-fn reply_ceilings_follow_each_providers_format() {
-    let mut anthropic = connection(Provider::Anthropic);
-    anthropic.effort = Some("high".into());
-    let body = wire::body(&anthropic, "instructions", &[], &[]);
-    assert_eq!(body["max_tokens"], wire::OUTPUT_LIMITS[0]);
-    let mut google = connection(Provider::Google);
-    google.effort = Some("high".into());
-    google.thinking = Some(json!({"thinkingLevel":"high"}));
-    let body = wire::body(&google, "instructions", &[], &[]);
-    assert_eq!(
-        body["generationConfig"]["maxOutputTokens"],
-        wire::OUTPUT_LIMITS[0]
-    );
-    // OpenAI and local servers apply each model's own maximum.
-    for provider in [Provider::OpenAi, Provider::Local] {
-        let body = wire::body(&connection(provider), "instructions", &[], &[]);
-        assert!(body.get("max_tokens").is_none());
-        assert!(body.get("max_completion_tokens").is_none());
     }
 }
 
@@ -475,43 +495,6 @@ async fn every_ceiling_refused_ends_with_a_plain_message() {
         })
         .collect();
     assert_eq!(sent, wire::OUTPUT_LIMITS);
-}
-
-#[test]
-fn tool_schemas_and_images_use_each_providers_wire_format() {
-    let spec = json!({"name":"project_read","description":"Read","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}});
-    let call = wire::Call {
-        id: "call".into(),
-        name: "research_paper_page".into(),
-        response_id: None,
-        arguments: json!({}),
-    };
-    let result = json!({"success":true,"contentItems":[{"type":"inputImage","imageUrl":"data:image/png;base64,aGVsbG8="}]});
-    for provider in [
-        Provider::OpenAi,
-        Provider::Local,
-        Provider::Anthropic,
-        Provider::Google,
-    ] {
-        let body = wire::body(
-            &connection(provider),
-            "instructions",
-            &[],
-            std::slice::from_ref(&spec),
-        );
-        let schema = match provider {
-            Provider::Anthropic => &body["tools"][0]["input_schema"],
-            Provider::Google => {
-                &body["tools"][0]["functionDeclarations"][0]["parametersJsonSchema"]
-            }
-            _ => &body["tools"][0]["function"]["parameters"],
-        };
-        assert_eq!(schema, &spec["inputSchema"]);
-        let results = wire::tool_results(provider, vec![(&call, result.clone())]);
-        assert!(serde_json::to_string(&results)
-            .unwrap()
-            .contains("aGVsbG8="));
-    }
 }
 
 async fn server(status: &str, response: String) -> (String, tokio::task::JoinHandle<String>) {
@@ -1090,7 +1073,8 @@ async fn streaming_http_requests_and_json_fallback_use_one_exchange() {
         let event = match provider {
             Provider::Anthropic => "data: {\"type\":\"message_stop\"}\n\n",
             Provider::Google => "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
-            _ => "data: [DONE]\n\n",
+            Provider::OpenAi => "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
+            Provider::Local => "data: [DONE]\n\n",
         };
         let (endpoint, server) =
             server_with_type("200 OK", event.into(), "text/event-stream; charset=utf-8").await;
@@ -1132,38 +1116,4 @@ async fn streaming_http_requests_and_json_fallback_use_one_exchange() {
         "complete"
     );
     server.await.unwrap();
-}
-
-#[test]
-fn thinking_controls_use_each_providers_wire_format() {
-    for provider in [
-        Provider::OpenAi,
-        Provider::Local,
-        Provider::Anthropic,
-        Provider::Google,
-    ] {
-        let mut conn = connection(provider);
-        conn.effort = Some("high".into());
-        conn.thinking = match provider {
-            Provider::Anthropic => Some(json!({"type":"adaptive"})),
-            Provider::Google => Some(json!({"thinkingLevel":"high"})),
-            _ => None,
-        };
-        let body = wire::body(&conn, "instructions", &[], &[]);
-        match provider {
-            Provider::Anthropic => {
-                assert_eq!(body["output_config"]["effort"], "high");
-                assert_eq!(body["thinking"]["type"], "adaptive");
-                assert!(body.get("reasoning_effort").is_none());
-            }
-            Provider::Google => {
-                assert_eq!(
-                    body["generationConfig"]["thinkingConfig"]["thinkingLevel"],
-                    "high"
-                );
-                assert!(body.get("reasoning_effort").is_none());
-            }
-            _ => assert_eq!(body["reasoning_effort"], "high"),
-        }
-    }
 }

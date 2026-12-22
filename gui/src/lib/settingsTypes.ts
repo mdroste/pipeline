@@ -125,6 +125,8 @@ export interface DepStatus {
   authenticated?: boolean;
   /** The installed CLI's own session, independent of direct-API readiness. */
   cli_auth_status?: "signed_in" | "signed_out" | "unknown";
+  /** When the CLI's saved sign-in ends for good (ISO 8601), if it says. */
+  sign_in_ends?: string;
 }
 
 export interface DepsReport {

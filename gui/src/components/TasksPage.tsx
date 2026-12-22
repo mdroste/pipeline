@@ -19,14 +19,17 @@ import {
   AUTOMATION_TYPES,
   automationClient,
   automationListQuery,
+  isDeletedAutomation,
   type AutomationRef,
   type AutomationDetail,
   type AutomationSummary,
 } from "../lib/automationClient";
+import { discoveryTitle } from "../lib/discoveryClient";
 import NewAutomation from "./tasks/NewAutomation";
 import Detail from "./tasks/Detail";
 import ScheduleCard from "./tasks/ScheduleCard";
 import AutomationRows from "./tasks/AutomationRows";
+import { confirmDelete } from "./tasks/shared";
 import PageHeader from "../ui/PageHeader";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
@@ -41,6 +44,8 @@ import { router, type AutomationView } from "../lib/router";
 import { useNavRailSlot } from "./nav-rail/navRailSlot";
 import "./TasksPage.css";
 import ReportIssueLink from "./ReportIssueLink";
+import ClaudeSignInWarning from "./ClaudeSignInWarning";
+import type { DepsReport } from "../lib/settingsTypes";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
 const DiscoveryDetail = lazy(() => import("./self-discovery/Detail"));
 const NO_FILTERS = { query: "", project: "", kind: "", state: "" };
@@ -60,6 +65,8 @@ export default function TasksPage({
   initialAutomatePath,
   initialView,
   initialCreate = false,
+  dependencies,
+  onCheckDependencies,
 }: {
   entryRequest?: number;
   initialSessionId?: string | null;
@@ -73,6 +80,9 @@ export default function TasksPage({
   initialView?: AutomationView;
   /** Open the starting points for a new automation. */
   initialCreate?: boolean;
+  /** The last connection check, for a sign-in about to end. */
+  dependencies?: DepsReport | null;
+  onCheckDependencies?: () => void;
 }) {
   const { route } = useRouteSnapshot();
   const investigationId = route.page === "tasks" ? route.investigationId : null;
@@ -105,7 +115,10 @@ export default function TasksPage({
     setOffset(0);
   };
   const [view, setView] = useState<AutomationView>(initialView ?? "active");
-  const views: AutomationView[] = ["active", "scheduled", "history"];
+  // All automations has the Active and History tabs. Schedules is its own
+  // page, opened from the sidebar; its address keeps view=scheduled.
+  const views: AutomationView[] = ["active", "history"];
+  const schedulesPage = view === "scheduled";
   // Type and status filters differ between schedules and runs, and the
   // status groups differ between Active and History.
   const showView = (id: AutomationView) => {
@@ -188,11 +201,13 @@ export default function TasksPage({
               queriedFiltered ? automationListQuery(view, queried) : undefined,
             ),
         view === "scheduled" ? taskClient.schedules() : Promise.resolve([]),
-        // Task cleanup can remove a run a saved route still names. Research
-        // records persist, so failed reads should preserve their open detail.
+        // Task cleanup can remove a run a saved route still names, and any
+        // automation can be deleted. Other research records persist, so
+        // failed reads should preserve their open detail.
         selectedId
           ? automationClient.get(selectedId).catch((e) => {
-              if (selectedId.kind === "task") return null;
+              if (selectedId.kind === "task" || isDeletedAutomation(e))
+                return null;
               throw e;
             })
           : Promise.resolve(null),
@@ -298,11 +313,18 @@ export default function TasksPage({
       .then(setBackground)
       .catch((e) => setError(String(e)));
   }, []);
-  // The sidebar marks the open tab, and a relaunch returns to it.
+  // The sidebar marks the page and the open automation, and a relaunch
+  // returns to the page.
   const setRailReport = useNavRailSlot()?.setAutomations;
+  const openKind = selected?.kind;
+  const openId = selected?.run.id;
   useEffect(() => {
-    setRailReport?.({ view, creating });
-  }, [setRailReport, view, creating]);
+    setRailReport?.({
+      view,
+      creating,
+      open: openKind && openId ? { kind: openKind, id: openId } : null,
+    });
+  }, [setRailReport, view, creating, openKind, openId]);
   useEffect(() => () => setRailReport?.(null), [setRailReport]);
   useEffect(() => {
     const current = router.route;
@@ -336,6 +358,19 @@ export default function TasksPage({
   const closeDetail = () => {
     selectedRef.current = null;
     setSelected(null);
+  };
+  /** Asks first, then deletes for good. Rejects when it couldn't. */
+  const remove = async (ref: AutomationRef, name: string) => {
+    if (!(await confirmDelete(name, ref.kind))) return;
+    try {
+      await automationClient.delete(ref);
+    } catch (e) {
+      // Another window deleted it first, which is what was asked for.
+      if (!isDeletedAutomation(e)) throw e;
+    }
+    const current = selectedRef.current;
+    if (current?.kind === ref.kind && current.id === ref.id) closeDetail();
+    await refresh();
   };
   const openDetail = async (ref: AutomationRef) => {
     if (!(await leaveSetup())) return;
@@ -454,8 +489,12 @@ export default function TasksPage({
       ) : (
         <PageHeader
           variant="standard"
-          title="All automations"
-          description="Scheduled, repeated, and autonomous work across your projects."
+          title={schedulesPage ? "Schedules" : "All automations"}
+          description={
+            schedulesPage
+              ? "Automations that repeat on a schedule or start when something happens."
+              : "Scheduled, repeated, and autonomous work across your projects."
+          }
           action={
             <>
               {headerCreate && (
@@ -501,27 +540,35 @@ export default function TasksPage({
       )}
       {!creating && (
         <>
-          <div className="ui-page-toolbar">
-            <div
-              className="ui-page-tabs"
-              role="tablist"
-              aria-label="Automations view"
-            >
-              {views.map((v) => (
-                <button {...tabList.tabProps(v)} key={v}>
-                  {v.charAt(0).toUpperCase() + v.slice(1)}
-                </button>
-              ))}
+          {!schedulesPage && (
+            <div className="ui-page-toolbar">
+              <div
+                className="ui-page-tabs"
+                role="tablist"
+                aria-label="Automations view"
+              >
+                {views.map((v) => (
+                  <button {...tabList.tabProps(v)} key={v}>
+                    {v.charAt(0).toUpperCase() + v.slice(1)}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           <div
             className="ui-page-toolbar task-collection-filters"
-            aria-label="Filter automations"
+            aria-label={
+              schedulesPage ? "Filter schedules" : "Filter automations"
+            }
           >
             <input
               className="ui-input"
-              aria-label="Search automations"
-              placeholder="Search automations…"
+              aria-label={
+                schedulesPage ? "Search schedules" : "Search automations"
+              }
+              placeholder={
+                schedulesPage ? "Search schedules…" : "Search automations…"
+              }
               value={filters.query}
               onChange={(e) => updateFilter("query", e.target.value)}
             />
@@ -566,6 +613,16 @@ export default function TasksPage({
             {filtered && <Button onClick={clearFilters}>Clear filters</Button>}
           </div>
         </>
+      )}
+      {(creating || (schedulesPage && schedules.some((s) => s.enabled))) && (
+        <ClaudeSignInWarning
+          dependencies={dependencies}
+          action={
+            <Button size="sm" onClick={onCheckDependencies}>
+              Check again
+            </Button>
+          }
+        />
       )}
       {issues?.length > 0 && (
         <Notice
@@ -632,12 +689,11 @@ export default function TasksPage({
         />
       ) : (
         <>
-          {views
-            .filter((id) => id !== view)
-            .map((id) => (
-              <div key={id} {...tabList.panelProps(id)} hidden />
-            ))}
-          <div {...tabList.panelProps(view)}>
+          {!schedulesPage &&
+            views
+              .filter((id) => id !== view)
+              .map((id) => <div key={id} {...tabList.panelProps(id)} hidden />)}
+          <div {...(schedulesPage ? {} : tabList.panelProps(view))}>
             <div
               ref={contentRef}
               className={`tasks-content ${selected ? "tasks-content--split" : ""}`}
@@ -656,7 +712,8 @@ export default function TasksPage({
                         onOpenRun={async (id) => {
                           const run = await taskClient.get(id);
                           if (!(await leaveSetup())) return;
-                          setView("active");
+                          // All automations, without the schedule filters.
+                          showView("active");
                           select(run);
                         }}
                       />
@@ -678,6 +735,11 @@ export default function TasksPage({
                           : null
                       }
                       onOpen={(ref) => void openDetail(ref)}
+                      onDelete={(run) =>
+                        void remove(run, run.name).catch((e) =>
+                          setError(String(e)),
+                        )
+                      }
                     />
                     <div className="task-actions">
                       <span className="task-muted">
@@ -719,6 +781,12 @@ export default function TasksPage({
                   onUpdated={(run) => updateDetail({ kind: "task", run })}
                   onClose={closeDetail}
                   onConversation={onConversation}
+                  onDelete={() =>
+                    remove(
+                      { kind: "task", id: selected.run.id },
+                      selected.run.name,
+                    )
+                  }
                 />
               )}
               {selected?.kind === "research" && (
@@ -729,6 +797,12 @@ export default function TasksPage({
                     onUpdated={(run) => updateDetail({ kind: "research", run })}
                     onClose={closeDetail}
                     onConversation={onConversation}
+                    onDelete={() =>
+                      remove(
+                        { kind: "research", id: selected.run.id },
+                        selected.run.definition.name,
+                      )
+                    }
                     onTask={async (id) => {
                       setView("active");
                       await openDetail({ kind: "task", id });
@@ -746,6 +820,12 @@ export default function TasksPage({
                     }
                     onClose={closeDetail}
                     onConversation={onConversation}
+                    onDelete={() =>
+                      remove(
+                        { kind: "discovery", id: selected.run.id },
+                        discoveryTitle(selected.run.definition.prompt),
+                      )
+                    }
                   />
                 </Suspense>
               )}

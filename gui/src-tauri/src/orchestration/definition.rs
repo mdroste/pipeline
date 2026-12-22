@@ -84,6 +84,18 @@ pub enum Action {
     LiteratureLookup {
         query: String,
     },
+    /// Recent arXiv submissions matching the search words. Reads only; no
+    /// model, files or project records.
+    PaperSearch {
+        query: String,
+        #[serde(default = "a_week")]
+        days: u32,
+    },
+    /// The week's work across projects as counts and short lists. Reads only.
+    Digest {
+        #[serde(default = "a_week")]
+        days: u32,
+    },
     Deliver {
         input: Binding,
     },
@@ -128,6 +140,9 @@ pub enum Action {
 }
 fn document() -> String {
     "document".into()
+}
+fn a_week() -> u32 {
+    7
 }
 fn paper_name() -> String {
     "paper.md".into()
@@ -283,6 +298,16 @@ fn validate_steps(steps: &[Step], depth: usize, ids: &mut BTreeSet<String>) -> R
                 if query.trim().is_empty() || query.len() > 500 || query.contains('\0') =>
             {
                 return Err("Literature lookup requires 1–500 bytes of public topic terms".into());
+            }
+            Action::PaperSearch { query, days }
+                if crate::scholarly::words(query).is_empty()
+                    || query.len() > 200
+                    || !(1..=90).contains(days) =>
+            {
+                return Err("Paper search needs search words and 1–90 days".into());
+            }
+            Action::Digest { days } if !(1..=31).contains(days) => {
+                return Err("A digest covers 1–31 days".into());
             }
             Action::Workspace { prompt, .. } if prompt.is_empty() || prompt.len() > 65536 => {
                 return Err("Workspace prompt must contain 1–65536 bytes".into())

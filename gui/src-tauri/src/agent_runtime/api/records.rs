@@ -50,6 +50,30 @@ pub struct AnthropicServerToolUsage {
 
 // ── OpenAI-specific types ──────────────────────────────────────────
 
+/// A request in OpenAI's own format; see `responses` for its rules.
+#[derive(Debug, Clone, Serialize)]
+pub struct ResponsesRequest {
+    pub model: String,
+    pub input: Vec<serde_json::Value>,
+    pub store: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<serde_json::Value>,
+    /// e.g. {"effort": "high"}, or omitted for the model's default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
+    /// Keeps requests with the same prepared paper/orientation prefix routed
+    /// together for OpenAI's prompt cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<String>,
+    /// The structured output format.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<serde_json::Value>,
+}
+
+// ── Chat Completions types, for local and custom servers ───────────
+
 #[derive(Debug, Clone, Serialize)]
 pub struct OpenAIRequest {
     pub model: String,
@@ -60,10 +84,6 @@ pub struct OpenAIRequest {
     pub reasoning_effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_completion_tokens: Option<u32>,
-    /// Keeps requests with the same prepared paper/orientation prefix routed
-    /// together for OpenAI's automatic prompt cache.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prompt_cache_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub response_format: Option<serde_json::Value>,
 }

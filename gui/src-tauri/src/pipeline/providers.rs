@@ -391,7 +391,7 @@ pub async fn call_llm(
                 // Local OpenAI-compatible server (Ollama, LM Studio, llama.cpp, vLLM).
                 // Always direct HTTP — there is no CLI fallback for this provider.
                 ConnectionId::Local => {
-                    return crate::pipeline::api_openai::call_local_api(
+                    return crate::pipeline::api_local::call_local_api(
                         app,
                         prompt,
                         allowed_tools,

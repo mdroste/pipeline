@@ -9,6 +9,8 @@ use crate::agent_runtime::api::streaming;
 #[cfg(test)]
 mod concurrency_tests;
 #[cfg(test)]
+mod format_tests;
+#[cfg(test)]
 mod streaming_tests;
 #[cfg(test)]
 mod tests;

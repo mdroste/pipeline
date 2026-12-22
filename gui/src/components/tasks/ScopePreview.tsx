@@ -120,7 +120,7 @@ export default function ScopePreview({
             </dd>
           </>
         )}
-        <dt>Review designs</dt>
+        <dt>Workflows</dt>
         <dd>
           {Object.values(run.scope.profiles)
             .map((profile) => profile.profileName)
@@ -192,8 +192,8 @@ export default function ScopePreview({
         </div>
       ))}
       <p className="task-muted">
-        Reviews use this automation’s saved designs and model settings, with the
-        account signed in at run time.
+        Reviews use this automation’s saved workflows and model settings, with
+        the account signed in at run time.
       </p>
       <section aria-label="Where and when this runs" className="task-readiness">
         <h4>Runs on this computer</h4>

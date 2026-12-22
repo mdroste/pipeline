@@ -19,12 +19,12 @@ import { uniqueProfileName } from "../lib/profileNames";
 import { requestDesign } from "./pipeline-editor/designRequest";
 
 interface Props {
-  /** Called when a design becomes the one New review uses. */
+  /** Called when a workflow becomes the one New review uses. */
   onInstalled: (config: PipelineConfig) => void;
 }
 
-/** Ready-made review designs. Adding one copies it into your designs and
- * leaves New review's design alone; "Use for a new review" then opens New
+/** Ready-made workflows. Adding one copies it into your workflows and
+ * leaves New review's workflow alone; "Use for a new review" then opens New
  * review with the copy selected. */
 export default function WorkflowGalleryPage({ onInstalled }: Props) {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
@@ -41,7 +41,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
     );
   const target = menu.target;
   const addLabel = (item: WorkflowGalleryItem) =>
-    previouslyInstalled(item) ? "Add another copy" : "Add design";
+    previouslyInstalled(item) ? "Add another copy" : "Add workflow";
 
   useEffect(() => {
     workflowProfileClient
@@ -88,7 +88,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
           .remove({ id: created.id })
           .catch(() => undefined);
       }
-      setError(`Couldn't add the design. ${workbenchErrorMessage(caught)}`);
+      setError(`Couldn't add the workflow. ${workbenchErrorMessage(caught)}`);
     } finally {
       setInstalling(null);
     }
@@ -103,7 +103,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
       await router.navigate({ page: "main" });
     } catch (caught) {
       setError(
-        `Couldn't use the design for a new review. ${workbenchErrorMessage(caught)}`,
+        `Couldn't use the workflow for a new review. ${workbenchErrorMessage(caught)}`,
       );
     } finally {
       setUsing(false);
@@ -113,8 +113,8 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
   return (
     <div className="ui-page ui-page--index">
       <PageHeader
-        title="Design gallery"
-        description="Ready-made review designs. Add one to your designs, then use it for a new review or change it in the designer."
+        title="Workflow gallery"
+        description="Ready-made workflows. Add one to your workflows, then use it for a new review or change it in the designer."
       />
 
       {error && (
@@ -150,12 +150,12 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
           }
           onDismiss={() => setInstalled(null)}
         >
-          Added “{installed.name}” to your review designs.
+          Added “{installed.name}” to your workflows.
         </Notice>
       )}
 
       <div className="ui-page-toolbar">
-        <div className="ui-page-tabs" aria-label="Review design categories">
+        <div className="ui-page-tabs" aria-label="Workflow categories">
           {categories.map((value) => (
             <button
               type="button"
@@ -205,7 +205,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               <div className="mt-auto flex items-center gap-3 pt-6">
                 {previouslyInstalled(item) && (
                   <span className="text-ui-meta text-ink-muted">
-                    In your designs
+                    In your workflows
                   </span>
                 )}
                 <Button
@@ -222,7 +222,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
       </div>
       <ContextMenu
         menu={menu}
-        label={`Actions for ${target?.name ?? "this design"}`}
+        label={`Actions for ${target?.name ?? "this workflow"}`}
       >
         {target && (
           <MenuItem

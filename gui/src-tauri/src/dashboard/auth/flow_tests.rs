@@ -151,3 +151,140 @@ async fn desktop_login_uses_loopback_and_exchanges_the_matching_verifier() {
         })
         .await;
 }
+
+fn quiet() -> Channel<Prompt> {
+    Channel::new(|_| panic!("token sign-in opens no browser"))
+}
+
+#[tokio::test]
+async fn task_tokens_reach_only_their_service_and_feeds_keep_titles_and_links() {
+    let service = Box::new(
+        |url: &Url, bearer: Option<&str>, _form: Option<&[(&str, &str)]>| match url.host_str() {
+            Some("api.todoist.com") => {
+                assert_eq!(bearer, Some("todo-token"));
+                match url.path() {
+                    "/api/v1/projects" => json!({"results":[{"id":"6X","name":"Paper"}]}),
+                    "/api/v1/tasks" => {
+                        assert_eq!(
+                            url.query_pairs()
+                                .find(|(k, _)| k == "project_id")
+                                .unwrap()
+                                .1,
+                            "6X"
+                        );
+                        json!({"results":[{"id":"9","content":"Email editor","due":{"date":"2026-12-21"},"description":"private"},{"id":"8","content":"Done","checked":true}]})
+                    }
+                    _ => panic!(),
+                }
+            }
+            Some("api.trello.com") => {
+                assert_eq!(bearer, Some("trello-token"));
+                match url.path() {
+                    "/1/members/me" => json!({"username":"lab"}),
+                    "/1/members/me/boards" => {
+                        json!([{"id":"64aa","name":"Revisions","prefs":{"permissionLevel":"private"}}])
+                    }
+                    "/1/boards/64aa/lists" => json!([{"id":"l1","name":"Doing"}]),
+                    "/1/boards/64aa/cards/open" => {
+                        json!([{"id":"c1","name":"Rerun tables","due":null,"idList":"l1","shortUrl":"https://trello.com/c/abc","desc":"private"}])
+                    }
+                    _ => panic!(),
+                }
+            }
+            _ => panic!("unexpected host {url}"),
+        },
+    );
+    SERVICE
+        .scope(service, async {
+            let todoist = sign_in(
+                Login::Todoist {
+                    token: " todo-token ".into(),
+                },
+                quiet(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(todoist.choices.resources[0].name, "All tasks");
+            let rows =
+                providers::feed(&todoist.grant, &todoist.choices.resources[1].address, false)
+                    .await
+                    .unwrap();
+            assert!(rows.contains("Email editor") && rows.contains("app.todoist.com/app/task/9"));
+            assert!(
+                !rows.contains("Done") && !rows.contains("private") && !rows.contains("todo-token")
+            );
+            let trello = sign_in(
+                Login::Trello {
+                    key: "k".into(),
+                    token: "trello-token".into(),
+                },
+                quiet(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(trello.choices.account, "@lab");
+            let rows = providers::feed(&trello.grant, &trello.choices.resources[0].address, false)
+                .await
+                .unwrap();
+            assert!(rows.contains("Rerun tables") && rows.contains("Doing"));
+            assert!(!rows.contains("private") && !rows.contains("trello-token"));
+            assert!(sign_in(
+                Login::Todoist {
+                    token: "two words".into()
+                },
+                quiet()
+            )
+            .await
+            .is_err());
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn openalex_finds_the_author_and_lists_new_citations_with_the_cited_title() {
+    let service = Box::new(
+        |url: &Url, bearer: Option<&str>, _form: Option<&[(&str, &str)]>| {
+            assert_eq!(url.host_str(), Some("api.openalex.org"));
+            assert!(bearer.is_none());
+            assert!(url
+                .query_pairs()
+                .any(|(k, v)| k == "api_key" && v == "alex-key"));
+            match url.path() {
+                "/authors/orcid:0000-0002-1825-0097" => {
+                    json!({"id":"https://openalex.org/A7","display_name":"Ada","works_count":3})
+                }
+                "/works" if url.as_str().contains("author.id") => {
+                    json!({"results":[{"id":"https://openalex.org/W1","display_name":"My paper"}]})
+                }
+                "/works" => {
+                    json!({"results":[{"id":"https://openalex.org/W9","display_name":"Builds on Ada","publication_date":"2026-12-01","referenced_works":["https://openalex.org/W1"]}]})
+                }
+                _ => panic!("unexpected {url}"),
+            }
+        },
+    );
+    SERVICE
+        .scope(service, async {
+            let ready = sign_in(
+                Login::OpenAlex {
+                    key: "alex-key".into(),
+                    author: "0000-0002-1825-0097".into(),
+                },
+                quiet(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(ready.choices.resources[0].address, "A7");
+            assert_eq!(ready.choices.resources.last().unwrap().address, "search");
+            let rows = providers::feed(&ready.grant, "A7", false).await.unwrap();
+            assert!(rows.contains("Builds on Ada") && rows.contains("My paper"));
+            assert!(!rows.contains("alex-key"));
+            assert_eq!(
+                providers::feed(&ready.grant, "search", false)
+                    .await
+                    .unwrap(),
+                "[]"
+            );
+        })
+        .await;
+}

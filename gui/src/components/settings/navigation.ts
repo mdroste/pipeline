@@ -61,7 +61,7 @@ export const SECTION_INFO: Record<
   workflow: {
     title: "Reviews",
     description:
-      "How reviews choose models, read PDFs, and keep history. A review design can override these.",
+      "How reviews choose models, read PDFs, and keep history. A workflow can override these.",
   },
   conversations: {
     title: "Conversations",

@@ -31,6 +31,12 @@ interface Props {
   setContentsWidth: (width: number) => void;
   contentsOpen: boolean;
   setContentsOpen: Dispatch<SetStateAction<boolean>>;
+  /** The list's heading, when it holds something other than sections. */
+  heading?: string;
+  /** A short count beside the heading. */
+  summary?: string;
+  /** What the researcher decided about an entry, by its id. */
+  decided?: ReadonlyMap<string, "accept" | "reject">;
 }
 export default function ReportContents({
   index,
@@ -49,24 +55,27 @@ export default function ReportContents({
   setContentsWidth,
   contentsOpen,
   setContentsOpen,
+  heading = "Contents",
+  summary,
+  decided,
 }: Props) {
   const entryMenu = useContextMenu<ReportNavigationEntry>();
   const menuEntry = entryMenu.target;
   const [byTopic, setByTopic] = topicOrder;
   const topics = new Map<string, ReportNavigationEntry[]>();
   const entries = contents.filter((entry) => entry.kind === "issue");
-  const canGroup =
-    entries.length > 0 &&
-    entries.every((entry) => index.get(anchorPrefix + entry.id)?.topic);
-  if (canGroup)
+  if (entries.every((entry) => index.get(anchorPrefix + entry.id)?.topic))
     for (const entry of entries) {
       const topic = index.get(anchorPrefix + entry.id)!.topic!;
       if (!topics.has(topic)) topics.set(topic, []);
       topics.get(topic)!.push(entry);
     }
+  // One group per finding would say nothing the list does not.
+  const canGroup = topics.size > 0 && topics.size < entries.length;
   function link(entry: ReportNavigationEntry) {
     const finding = index.get(anchorPrefix + entry.id);
     const label = finding?.shortTitle;
+    const decision = decided?.get(entry.id);
     return (
       <li key={entry.id}>
         <a
@@ -83,7 +92,7 @@ export default function ReportContents({
               : entry.level === 1
                 ? "toc-h1"
                 : "toc-h2"
-          }`}
+          } ${decision === "reject" ? "opacity-60" : ""}`}
         >
           {entry.kind === "issue" && (
             <span className="toc-issue-number">#{entry.number}</span>
@@ -95,6 +104,17 @@ export default function ReportContents({
                 severity={finding.issue.severity}
                 className="toc-issue-severity"
               />
+            )}
+            {decision === "accept" && (
+              <Icon
+                name="check"
+                className="ml-1.5 inline h-3.5 w-3.5 text-success"
+              />
+            )}
+            {decision && (
+              <span className="sr-only">
+                {decision === "accept" ? ", accepted" : ", skipped"}
+              </span>
             )}
           </span>
         </a>
@@ -172,7 +192,7 @@ export default function ReportContents({
           onClick={() => setCompactContentsOpen((value) => !value)}
           className="reader-contents-toggle"
         >
-          Contents <span aria-hidden="true">{outlineVisible ? "−" : "+"}</span>
+          {heading} <span aria-hidden="true">{outlineVisible ? "−" : "+"}</span>
         </button>
       )}
       {shown && outlineVisible && (
@@ -183,7 +203,12 @@ export default function ReportContents({
           style={{ width: compact ? "100%" : contentsWidth }}
         >
           <div className="mb-4 flex items-center justify-between gap-2">
-            <h4 className="text-ui-label font-semibold text-ink">Contents</h4>
+            <h4 className="text-ui-label font-semibold text-ink">{heading}</h4>
+            {summary && (
+              <span className="ml-auto text-ui-meta tabular-nums text-ink-muted">
+                {summary}
+              </span>
+            )}
             <IconButton size="sm" label="Hide contents" onClick={hideContents}>
               <Icon name="chevron-left" className="h-3.5 w-3.5" />
             </IconButton>

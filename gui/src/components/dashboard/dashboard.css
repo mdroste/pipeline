@@ -1,7 +1,10 @@
 /* Dashboard is a standard page (ui/page.css): PageHeader, one toolbar, then
    quiet cards on .ui-page-card. Rows are text with a status label and time;
-   no icon tiles. */
+   no icon tiles. Cards sit on a two-column grid whose rows have a minimum
+   height, so a section's size (see layout.ts) is the same in every mode;
+   rows still grow with their content. Layout mode is in customize.css. */
 .dash {
+  --dash-row: 18rem;
   container-type: inline-size;
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-snug);
@@ -43,19 +46,13 @@
 .dash-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(var(--dash-row), auto);
   gap: var(--ui-space-4);
   align-items: stretch;
 }
 .dash-card {
   padding: var(--ui-space-4) var(--ui-space-6);
   overflow-wrap: anywhere;
-}
-.dash-card.full {
-  grid-column: 1/-1;
-}
-.dash-card.drop {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
 }
 .dash-cardhead {
   min-height: var(--ui-control-height-sm);
@@ -186,7 +183,6 @@
   color: var(--ui-text);
   font-weight: 500;
 }
-.dash-editor,
 .dash-sources {
   display: grid;
   gap: var(--ui-space-3);
@@ -197,28 +193,6 @@
 .dash-sources .ui-input {
   flex: 1;
   min-width: min(14rem, 100%);
-}
-.dash-editor button[aria-pressed="true"] {
-  background: var(--ui-inverse);
-  color: var(--ui-on-inverse);
-}
-.dash-edit {
-  padding-bottom: var(--ui-space-3);
-  margin-bottom: var(--ui-space-3);
-  border-bottom: 1px dashed var(--ui-border-strong);
-  gap: var(--ui-space-1);
-}
-.dash-grip {
-  cursor: grab;
-  touch-action: none;
-  padding: var(--ui-space-1);
-  color: var(--ui-muted);
-}
-.dash-grip:active {
-  cursor: grabbing;
-}
-.dash-content[inert] {
-  opacity: 0.72;
 }
 .dash-meter {
   display: grid;
@@ -336,4 +310,56 @@
 .dash-connect-form .ui-segmented {
   max-width: 100%;
   flex-wrap: wrap;
+}
+
+/* Section pieces added with the section library. */
+.dash-capture {
+  display: grid;
+  gap: var(--ui-space-2);
+}
+.dash-capture textarea {
+  resize: vertical;
+  min-height: 3.5rem;
+}
+.dash-overdue {
+  color: var(--ui-danger);
+  font-size: var(--ui-text-meta);
+}
+/* Twelve weeks of days, one column a week, in neutral steps of gray. */
+.dash-heat {
+  display: grid;
+  flex: none;
+  grid-auto-columns: 6px;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 6px);
+  gap: 2px;
+  align-self: center;
+}
+.dash-heat i {
+  border-radius: 1px;
+  background: var(--ui-border);
+}
+.dash-heat i[data-level="1"] {
+  background: color-mix(in srgb, var(--ui-text) 22%, transparent);
+}
+.dash-heat i[data-level="2"] {
+  background: color-mix(in srgb, var(--ui-text) 42%, transparent);
+}
+.dash-heat i[data-level="3"] {
+  background: color-mix(in srgb, var(--ui-text) 64%, transparent);
+}
+.dash-heat i[data-level="4"] {
+  background: color-mix(in srgb, var(--ui-text) 86%, transparent);
+}
+.dash-review {
+  display: grid;
+  gap: var(--ui-space-1);
+  margin-bottom: var(--ui-space-2);
+  padding-bottom: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
+}
+.dash-review p {
+  margin: 0;
+  line-height: var(--ui-leading-relaxed);
+  white-space: pre-wrap;
 }

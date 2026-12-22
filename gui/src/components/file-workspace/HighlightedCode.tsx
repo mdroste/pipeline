@@ -31,9 +31,14 @@ export default function HighlightedCode({
   );
   const [status, setStatus] = useState("");
   const menu = useContextMenu<true>();
+  // Prose quoted in a report wraps. Text laid out in columns keeps its lines.
+  const wrap =
+    copy &&
+    languageId(language) === "plaintext" &&
+    !/\S(?: {2,}|\t)\S|[│├└|]/.test(text);
   return (
     <div
-      className="file-code-block"
+      className={`file-code-block ${wrap ? "file-code-wrap" : ""}`}
       onContextMenu={copy ? menu.onContextMenu(true) : undefined}
     >
       {copy && (

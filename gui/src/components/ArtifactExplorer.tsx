@@ -1,10 +1,11 @@
-import { Icon } from "../ui/icons";
-// Manifest-driven Workflow artifact surface, shown to researchers as the
-// review's saved outputs. Reads stay behind the run-owned client.
+// A review's sources: the paper, its figures and tables, every saved file, and
+// each reviewer's work. Reads stay behind the run-owned client, and what is on
+// screen follows one selection (artifact-explorer/sources.ts).
 // A compact explorer is the source pane beside the findings: it shows only the
-// requested file, never the file list or file tabs.
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
-import type { ArtifactExplorerProps } from "../lib/artifactTypes";
+// requested file, never the sources list or file tabs.
+import { Icon } from "../ui/icons";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import type { ArtifactExplorerProps, RunExhibit } from "../lib/artifactTypes";
 export type {
   ArtifactContent,
   ArtifactExplorerPreload,
@@ -14,25 +15,55 @@ export type {
   SourceReturn,
 } from "../lib/artifactTypes";
 import { artifactFileAdapter } from "../lib/fileWorkspaceClient";
+import { readableDocument } from "../lib/htmlTables";
 import RunMarkdown from "./file-workspace/RunMarkdown";
 import ReportViewer from "./ReportViewer";
-import ArtifactTree from "./artifact-explorer/ArtifactTree";
 import { Viewer } from "./artifact-explorer/ArtifactViewer";
+import {
+  ExhibitDetail,
+  ExhibitGallery,
+} from "./artifact-explorer/ExhibitViews";
+import FilesView from "./artifact-explorer/FilesView";
+import PaperView from "./artifact-explorer/PaperView";
+import ReviewerView from "./artifact-explorer/ReviewerView";
+import SourcesNav from "./artifact-explorer/SourcesNav";
 import useArtifactSelection from "./artifact-explorer/useArtifactSelection";
-import { PAGE_SELECTION_PREFIX } from "./artifact-explorer/navigation";
+import { useExhibits, usePictures } from "./artifact-explorer/useExhibits";
+import { comparableProducer } from "./artifact-explorer/grouping";
+import { pageSelection } from "./artifact-explorer/navigation";
+import {
+  FIGURES,
+  FILES,
+  TABLES,
+  exhibitSelection,
+  placeOf,
+  resultCounts,
+  reviewersOf,
+  type SourcesPlace,
+} from "./artifact-explorer/sources";
 import ReportIssueLink from "./ReportIssueLink";
 import { Button, Notice, Spinner } from "../ui";
 import { QuoteBar, ReturnToFinding } from "./artifact-explorer/SourceBars";
 const FileWorkspace = lazy(() => import("./file-workspace/FileWorkspace"));
 
+const NO_EXHIBITS: RunExhibit[] = [];
+const NO_STEPS: NonNullable<ArtifactExplorerProps["stepOutputs"]> = [];
+
+/** What a figure or reviewer is called in the way back to it. */
+function placeName(place: SourcesPlace): string | null {
+  if (place.kind === "exhibit")
+    return place.exhibit.label || place.exhibit.title;
+  return place.kind === "reviewer" ? place.reviewer.label : null;
+}
+
 export default function ArtifactExplorer({
   runId,
   fallbackMarkdown,
-  deferInitialArtifact = false,
   preload = null,
   selectionRequest = null,
   compact = false,
   returnTo = null,
+  stepOutputs = NO_STEPS,
 }: ArtifactExplorerProps) {
   const {
     fileTab,
@@ -47,18 +78,47 @@ export default function ArtifactExplorer({
     loadError,
     navigationOpen,
     setNavigationOpen,
-    artifactsByGroup,
     selectArtifact,
-    goBack,
+    goBackTo,
     entry,
     quote,
-  } = useArtifactSelection({
+  } = useArtifactSelection({ runId, preload, selectionRequest, compact });
+  const listed = useExhibits(
     runId,
-    deferInitialArtifact,
-    preload,
-    selectionRequest,
-    compact,
-  });
+    !compact || selected.startsWith("artifacts/figures/"),
+  );
+  const exhibits = listed ?? NO_EXHIBITS;
+  const loadPicture = usePictures(runId, manifest);
+  const reviewers = useMemo(() => {
+    // A step its condition skipped wrote only a note that it was skipped.
+    const skipped = stepOutputs
+      .filter((step) => step.skipped)
+      .map(({ step_id }) => comparableProducer(step_id));
+    return manifest
+      ? reviewersOf(manifest).filter(({ key }) => !skipped.includes(key))
+      : [];
+  }, [manifest, stepOutputs]);
+  const counts = useMemo(() => resultCounts(stepOutputs), [stepOutputs]);
+  const place = useMemo<SourcesPlace>(
+    () =>
+      manifest
+        ? placeOf(selected, manifest, reviewers, exhibits)
+        : { kind: "files" },
+    [exhibits, manifest, reviewers, selected],
+  );
+  // The paper stays open behind the other sources, so coming back to it does
+  // not read the PDF again.
+  const paper = useRef<Extract<SourcesPlace, { kind: "paper" }> | null>(null);
+  if (!manifest) paper.current = null;
+  else if (place.kind === "paper") paper.current = place;
+  const isPaper = place.kind === "paper";
+  const shown = useMemo(
+    () =>
+      isPaper && content?.text
+        ? { ...content, text: readableDocument(content.text) }
+        : content,
+    [content, isPaper],
+  );
   // Whether the text on screen contains the quotation; null until a text
   // view has looked, and for views that cannot mark it.
   const [quoteFound, setQuoteFound] = useState<{
@@ -77,7 +137,7 @@ export default function ArtifactExplorer({
       ),
     [runId, manifest],
   );
-  // A choice in the file list or a preview shows that file, so it leaves the
+  // A choice in the list or a preview shows that source, so it leaves the
   // file tabs, which would otherwise cover it.
   const showArtifact = useCallback(
     (next: string) => {
@@ -85,6 +145,10 @@ export default function ArtifactExplorer({
       selectArtifact(next);
     },
     [selectArtifact, setFileTab],
+  );
+  const showPage = useCallback(
+    (page: number) => showArtifact(pageSelection(page)),
+    [showArtifact],
   );
 
   // Graceful degradation: no manifest → plain report view.
@@ -117,56 +181,151 @@ export default function ArtifactExplorer({
     );
   }
   if (!manifest) return <Spinner label="Loading saved outputs…" />;
-  // Back steps through this explorer's own history of figures and pages.
-  const showHistory =
-    !fileTab &&
-    !compact &&
-    !!content &&
-    (content.kind === "image" || content.kind === "pdf");
-  const showFileTabsToggle =
-    !compact &&
-    (!!fileTab || (!!selected && !selected.startsWith(PAGE_SELECTION_PREFIX)));
+
+  // From a figure or a finding to its page, and back.
+  const origin =
+    place.kind === "paper" && !returnTo
+      ? selectionHistory
+          .map((earlier) => placeOf(earlier, manifest, reviewers, exhibits))
+          .map(({ kind }) => kind !== "paper")
+          .lastIndexOf(true)
+      : -1;
+  const originName =
+    origin >= 0
+      ? placeName(
+          placeOf(selectionHistory[origin], manifest, reviewers, exhibits),
+        )
+      : null;
+  const isFile = !compact && (place.kind === "file" || !!fileTab);
+
+  const loaded = loadError ? (
+    <Notice tone="error" className="m-6">
+      Couldn’t read this file. {loadError}
+    </Notice>
+  ) : !selected ? null : content ? (
+    <RunMarkdown
+      runId={runId}
+      path={selected}
+      onOpen={(location) => setFileTab(location)}
+    >
+      {place.kind === "reviewer" && !compact ? (
+        <ReviewerView
+          key={place.reviewer.key}
+          reviewer={place.reviewer}
+          selected={selected}
+          content={content}
+          onSelect={showArtifact}
+          onPage={showPage}
+          highlightQuote={quote}
+          onQuoteResult={onQuoteResult}
+        />
+      ) : (
+        <Viewer
+          runId={runId}
+          entry={entry}
+          content={shown ?? content}
+          artifacts={manifest.artifacts}
+          pageArtifacts={manifest.page_artifacts}
+          onSelectArtifact={showArtifact}
+          highlightQuote={quote}
+          onQuoteResult={onQuoteResult}
+        />
+      )}
+    </RunMarkdown>
+  ) : (
+    <Spinner label={`Loading ${entry?.label ?? "file"}…`} />
+  );
+
+  const view = () => {
+    if (place.kind === "gallery")
+      return listed ? (
+        <ExhibitGallery
+          key={place.exhibits}
+          exhibits={listed.filter(({ kind }) => kind === place.exhibits)}
+          load={loadPicture}
+          onOpen={({ id }) => showArtifact(exhibitSelection(id))}
+        />
+      ) : (
+        <Spinner
+          label={`Loading ${place.exhibits === "figure" ? "figures" : "tables"}…`}
+        />
+      );
+    if (place.kind === "exhibit") {
+      const { exhibit } = place;
+      return (
+        <ExhibitDetail
+          exhibit={exhibit}
+          siblings={exhibits.filter(({ kind }) => kind === exhibit.kind)}
+          load={loadPicture}
+          bare={compact}
+          onOpen={({ id }) => showArtifact(exhibitSelection(id))}
+          onList={() =>
+            showArtifact(exhibit.kind === "figure" ? FIGURES : TABLES)
+          }
+          onPage={showPage}
+        />
+      );
+    }
+    if (place.kind === "files" && !compact)
+      return (
+        <FilesView
+          runId={runId}
+          manifest={manifest}
+          reviewers={reviewers}
+          onSelect={showArtifact}
+        />
+      );
+    if (place.kind === "paper" && !compact) return null;
+    return <div className="h-full overflow-auto">{loaded}</div>;
+  };
 
   return (
     <div className="flex h-full min-h-0">
       {!compact && (
-        <ArtifactTree
-          navigationOpen={navigationOpen}
-          setNavigationOpen={setNavigationOpen}
+        <SourcesNav
+          open={navigationOpen}
+          setOpen={setNavigationOpen}
           manifest={manifest}
-          artifactsByGroup={artifactsByGroup}
-          selected={selected}
-          selectArtifact={showArtifact}
+          place={place}
+          exhibits={listed}
+          reviewers={reviewers}
+          findingCounts={counts}
+          onSelect={showArtifact}
         />
       )}
-      {/* Viewer */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {(returnTo || showHistory || showFileTabsToggle) && (
+        {(returnTo || originName || isFile) && (
           <div className="file-toolbar bg-surface">
             {returnTo && <ReturnToFinding returnTo={returnTo} />}
-            {showHistory && (
+            {originName && (
+              <ReturnToFinding
+                returnTo={{
+                  label: `Back to ${originName}`,
+                  onReturn: () => goBackTo(origin),
+                }}
+              />
+            )}
+            {isFile && (
               <>
                 <button
                   type="button"
-                  onClick={goBack}
-                  disabled={selectionHistory.length === 0}
-                  className="inline-flex items-center gap-1.5 font-medium"
+                  onClick={() => showArtifact(FILES)}
+                  className="inline-flex items-center gap-1 font-medium text-ink"
                 >
                   <Icon name="chevron-left" className="h-3.5 w-3.5" />
-                  Back
+                  All files
                 </button>
-                <span className="min-w-0 truncate text-ui-meta text-ink-muted">
-                  {entry?.label ?? "Figure"}
-                </span>
+                <span className="min-w-0 truncate">{entry?.label}</span>
+                <button
+                  type="button"
+                  className="ml-auto"
+                  onClick={() =>
+                    setFileTab(fileTab ? null : { path: selected })
+                  }
+                >
+                  {fileTab ? "Return to file preview" : "Open in tabs"}
+                </button>
               </>
-            )}
-            {showFileTabsToggle && (
-              <button
-                className={showHistory ? "ml-auto" : undefined}
-                onClick={() => setFileTab(fileTab ? null : { path: selected })}
-              >
-                {fileTab ? "Return to file preview" : "Open in tabs"}
-              </button>
             )}
           </div>
         )}
@@ -193,37 +352,21 @@ export default function ArtifactExplorer({
             </Suspense>
           </div>
         )}
-        <div className={fileTab ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
-          <div className="min-h-0 flex-1 overflow-auto">
-            {loadError ? (
-              <Notice tone="error" className="m-6">
-                Couldn’t read this file. {loadError}
-              </Notice>
-            ) : !selected ? (
-              <div className="flex h-full items-center justify-center p-8 text-center text-sm text-ink-muted">
-                Select a file to preview it.
-              </div>
-            ) : content ? (
-              <RunMarkdown
-                runId={runId}
-                path={selected}
-                onOpen={(location) => setFileTab(location)}
-              >
-                <Viewer
-                  runId={runId}
-                  entry={entry}
-                  content={content}
-                  artifacts={manifest.artifacts}
-                  pageArtifacts={manifest.page_artifacts}
-                  onSelectArtifact={showArtifact}
-                  highlightQuote={quote}
-                  onQuoteResult={onQuoteResult}
-                />
-              </RunMarkdown>
-            ) : (
-              <Spinner label={`Loading ${entry?.label ?? "file"}…`} />
-            )}
-          </div>
+        <div className={fileTab ? "hidden" : "min-h-0 flex-1"}>
+          {!compact && paper.current && (
+            <PaperView
+              key={runId}
+              runId={runId}
+              manifest={manifest}
+              place={paper.current}
+              selected={selected}
+              hidden={place.kind !== "paper"}
+              onSelect={showArtifact}
+            >
+              {loaded}
+            </PaperView>
+          )}
+          {view()}
         </div>
       </div>
     </div>

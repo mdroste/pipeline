@@ -18,6 +18,7 @@ import {
 import { runModels } from "../../lib/stepUsageTable";
 import type { PipelineReport, ReportQuality } from "../../lib/reviewTypes";
 import { DetailHeading, FactRow, Stat } from "./DetailParts";
+import EditingFacts from "./EditingFacts";
 import ReportChecks from "./ReportChecks";
 import ReviewerDecisions from "./ReviewerDecisions";
 import StepUsageTable from "./StepUsageTable";
@@ -234,9 +235,16 @@ export default function ProvenancePanel({
         <div className="mt-6 flex flex-wrap gap-x-12 gap-y-6 [&>*]:min-w-0 [&>:first-child]:flex-[1_1_22rem] [&>:nth-child(2)]:flex-[1.35_1_28rem]">
           <RunFacts provenance={provenance} quality={quality} />
           {(ledger || !!manualChecks?.length) && (
-            <ReportChecks quality={ledger} manualChecks={manualChecks} />
+            <ReportChecks
+              quality={ledger}
+              manualChecks={manualChecks}
+              edits={!!report?.products?.edits}
+            />
           )}
         </div>
+        {report?.products?.edits && (
+          <EditingFacts set={report.products.edits} />
+        )}
         <StepUsageTable provenance={provenance} report={report} />
         {report && <ReviewerDecisions report={report} />}
         {authorNote && (

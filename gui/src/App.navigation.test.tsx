@@ -478,21 +478,22 @@ describe("App navigation", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(screen.getByRole("button", { name: "Data and privacy" }));
-    const heading = await screen.findByRole("heading", {
-      name: "Data & privacy",
-    });
-    expect(heading).toBeVisible();
-    expect(heading.closest("details")).toHaveAttribute("open");
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Data and privacy",
+      }),
+    ).toBeVisible();
     expect(screen.getByText(/plan and data-use terms/i)).toBeVisible();
   });
 
-  it("opens the PaddleOCR install card from the Help setup section", async () => {
+  it("opens the PaddleOCR install card from Getting started in Help", async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(
-      await screen.findByRole("button", { name: "Install in Settings" }),
+      await screen.findByRole("button", { name: "Full Parser" }),
     );
 
     expect(await screen.findByText("Settings workspace")).toBeVisible();
@@ -582,8 +583,8 @@ describe("App navigation", () => {
   it("keeps collection edits on the page when a save fails, then allows a successful retry", async () => {
     const user = userEvent.setup();
     render(<App />);
-    // Reached by route here; the sidebar's Reviews → Collections and a
-    // project's Reviews view lead to the same page.
+    // Reached by route here; Review history's ⋯ menu and a project's Reviews
+    // view lead to the same page.
     await act(async () => {
       await router.navigate({ page: "projects" });
     });

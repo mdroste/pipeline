@@ -85,3 +85,71 @@ describe("Paper and Code Check gallery entry", () => {
     expect(step("map").label).toBe("Map Paper and Code");
   });
 });
+
+describe("Thesis Chapter Review gallery entry", () => {
+  const { config } = WORKFLOW_GALLERY.find(
+    (entry) => entry.id === "thesis-chapter-review",
+  )!;
+  const step = (id: string) => config.steps.find((entry) => entry.id === id)!;
+
+  it("reviews the chapters it lists, not every file a pattern matches", () => {
+    expect(config.steps.map((entry) => entry.id)).toEqual([
+      "list_chapters",
+      "chapter_review",
+      "cross_chapter",
+    ]);
+    expect(step("chapter_review").for_each).toEqual({
+      glob: "",
+      max: 20,
+      artifact: { step: "list_chapters", pointer: "/chapters" },
+    });
+    expect(step("chapter_review").prompt).toContain("{item}");
+    expect(step("list_chapters").output_schema).toMatchObject({
+      required: ["chapters", "left_out"],
+    });
+  });
+
+  it("has no report when no chapter was reviewed", () => {
+    expect(config.outputs?.primary_step).toBe("cross_chapter");
+    expect(step("cross_chapter").dependency_policy?.required).toEqual([
+      "chapter_review",
+    ]);
+  });
+});
+
+describe("Revision Response Check gallery entry", () => {
+  const { config, outcome } = WORKFLOW_GALLERY.find(
+    (entry) => entry.id === "revision-response-check",
+  )!;
+  const step = (id: string) => config.steps.find((entry) => entry.id === id)!;
+
+  it("reports every referee comment and keeps the open ones as findings", () => {
+    expect(outcome).toContain("every referee comment");
+    expect(config.outputs).toEqual({
+      primary_step: "revision_report",
+      findings_step: "revision_verdict",
+    });
+    const report = step("revision_report");
+    expect(report.output_schema).toBeUndefined();
+    expect(report.prompt).toContain(
+      "| Comment | What the response says | What the manuscript shows | Status |",
+    );
+    expect(report.dependency_policy?.required).toEqual([
+      "verify_claims",
+      "revision_verdict",
+    ]);
+  });
+
+  it("gives the check and the report the same statuses", () => {
+    for (const status of [
+      "Verified",
+      "Partial",
+      "Unsupported",
+      "Unanswered",
+      "Not checkable",
+    ]) {
+      expect(step("verify_claims").prompt).toContain(`- ${status}: `);
+      expect(step("revision_report").prompt).toContain(`- ${status}: `);
+    }
+  });
+});

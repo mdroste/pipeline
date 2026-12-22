@@ -1,3 +1,4 @@
+import { connectionDescription } from "../lib/connections";
 import { startTiming } from "../lib/performanceTrace";
 import { assistantLabel } from "../lib/secondModel";
 import useSecondModel from "../hooks/workspace/useSecondModel";
@@ -959,6 +960,9 @@ function WorkspacePage({
               queue={
                 snapshot
                   ? {
+                      // A direct API request can't take a message once sent.
+                      joinable:
+                        connectionDescription(runtime)?.access !== "api",
                       model,
                       effort,
                       onDispatch: (value) => {

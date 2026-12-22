@@ -152,6 +152,16 @@ async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
             p.run.reason = SETTLING.into();
             return save(c, &mut p, state, None).await;
         }
+        // A run that couldn't be ended at its deadline is tried again later, and
+        // says so once.
+        let again = p
+            .run
+            .deadline_passed()
+            .then(|| now() + store::RECORD_RETRY_SECS);
+        if state == "attention" && p.run.state == state && p.run.reason == e {
+            p.run.due_at = again;
+            return touch(c, &p).await;
+        }
         p.run.reason = e;
         if state == "blocked" {
             if let Some(id) = p.run.active_child.clone() {
@@ -165,7 +175,7 @@ async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
             }
         } else {
             p.run.state = "attention".into();
-            p.run.due_at = None;
+            p.run.due_at = again;
         }
         save(c, &mut p, state, None).await?;
     }
@@ -309,7 +319,14 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
         return save(c, p, "selectionClock", None).await;
     }
     if p.run.deadline_passed() && p.run.state != "stopping" {
-        p.run.reason = "Elapsed research deadline reached; all recorded work is retained".into();
+        p.run.reason = if p.run.state == "attention" {
+            format!(
+                "The time limit passed while this run needed you; all recorded work is retained. It had stopped because: {}",
+                p.run.reason
+            )
+        } else {
+            "Elapsed research deadline reached; all recorded work is retained".into()
+        };
         if let Some(id) = p.run.active_child.clone() {
             super::missions::stop_child(c, &id).await?;
             p.run.state = "stopping".into();

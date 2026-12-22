@@ -425,6 +425,40 @@ fn paddle_block_assets(
     asset_ids
 }
 
+/// Name the figure images after their exhibits, and return the asset that
+/// shows each exhibit whole, by file stem.
+fn name_exhibit_assets(
+    bundle: &mut DocumentBundle,
+    exhibits: &[crate::pipeline::extract::exhibits::Exhibit],
+) -> HashMap<String, String> {
+    let images = crate::pipeline::extract::exhibits::image_labels(exhibits);
+    let mut titles: HashMap<String, (String, u32)> = HashMap::new();
+    let mut pages: HashMap<&str, u32> = HashMap::new();
+    for exhibit in exhibits {
+        for (index, part) in exhibit.parts.iter().enumerate() {
+            titles.insert(exhibit.image_stem(index), (exhibit.full_title(), part.page));
+            for image in part.panels.iter().flat_map(|panel| &panel.images) {
+                pages.insert(image, part.page);
+            }
+        }
+    }
+    let mut whole = HashMap::new();
+    for asset in bundle.assets.iter_mut().filter(|a| a.kind == "figure") {
+        let path = Path::new(&asset.rel_path);
+        let name = path.file_name().and_then(|name| name.to_str());
+        let stem = path.file_stem().and_then(|stem| stem.to_str());
+        if let Some((title, page)) = stem.and_then(|stem| titles.get(stem)) {
+            asset.label.clone_from(title);
+            asset.page = Some(*page);
+            whole.insert(stem.unwrap_or_default().to_string(), asset.id.clone());
+        } else if let Some((name, label)) = name.and_then(|name| images.get_key_value(name)) {
+            asset.label.clone_from(label);
+            asset.page = pages.get(name.as_str()).copied();
+        }
+    }
+    whole
+}
+
 pub(super) fn add_paddle_structured_nodes(
     bundle: &mut DocumentBundle,
     structure: &crate::pipeline::extract::PaddleStructure,
@@ -440,6 +474,9 @@ pub(super) fn add_paddle_structured_nodes(
             "parser_settings": structure.settings,
         }));
     }
+    let exhibits = crate::pipeline::extract::exhibits::exhibits(&structure.pages);
+    let whole = name_exhibit_assets(bundle, &exhibits);
+    let roles = crate::pipeline::extract::exhibits::block_roles(&structure.pages, &exhibits);
     let mut heading_stack: [Option<String>; 6] = std::array::from_fn(|_| None);
     for page in &structure.pages {
         let formula_matches = match_paddle_formula_numbers(page);
@@ -451,7 +488,13 @@ pub(super) fn add_paddle_structured_nodes(
                 continue;
             }
             let kind = paddle_node_kind(block);
-            let asset_ids = paddle_block_assets(bundle, block, page.number, kind);
+            let mut asset_ids = paddle_block_assets(bundle, block, page.number, kind);
+            let role = roles.get(&block.block_id);
+            // A caption leads to the image that shows its exhibit whole.
+            asset_ids.extend(
+                role.and_then(|role| role.image_stem.as_deref())
+                    .and_then(|stem| whole.get(stem).cloned()),
+            );
             let mut representations = vec![paddle_block_representation(block, &block.text)];
             let number_block = formula_matches
                 .get(&block_index)
@@ -466,7 +509,10 @@ pub(super) fn add_paddle_structured_nodes(
                 bundle,
                 kind,
                 Some(page.number),
-                Some(paddle_node_label(kind, page.number)),
+                Some(role.map_or_else(
+                    || paddle_node_label(kind, page.number),
+                    |role| format!("{} on page {}", role.label, page.number),
+                )),
                 number.or_else(|| block.note_marker.clone()),
                 block.text.clone(),
                 asset_ids,

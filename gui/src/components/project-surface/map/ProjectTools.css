@@ -323,7 +323,7 @@
   font-size: var(--ui-text-meta);
 }
 
-/* Lists in the Theory, Responses and Slides cards */
+/* Lists in the Theory and Responses cards */
 .map-list {
   display: grid;
   gap: var(--ui-space-1);
@@ -372,60 +372,6 @@
   margin-bottom: var(--ui-space-2);
   color: var(--ui-warning);
   font-size: var(--ui-text-label);
-}
-
-/* Standing checks */
-.checks-rows > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  column-gap: var(--ui-space-2);
-}
-.checks-rows > li > .checks-evidence {
-  grid-column: 1 / -1;
-}
-.checks-watch {
-  padding: 0 var(--ui-space-2);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-  opacity: 0;
-}
-.checks-rows > li:hover .checks-watch,
-.checks-watch:focus-visible,
-.checks-watch[aria-pressed="true"] {
-  opacity: 1;
-}
-.checks-watch:hover {
-  background: var(--ui-sunken);
-  color: var(--ui-text);
-}
-.checks-watch[aria-pressed="true"] {
-  background: var(--ui-selection-soft);
-  color: var(--ui-selection);
-}
-@media (hover: none) {
-  .checks-watch {
-    opacity: 1;
-  }
-}
-.watch-notice {
-  margin-bottom: var(--ui-space-4);
-}
-.watch-notice ul {
-  display: grid;
-  gap: var(--ui-space-1);
-}
-
-/* Slides */
-.slides-deck {
-  display: grid;
-  gap: var(--ui-space-1);
-  margin-bottom: var(--ui-space-3);
-}
-.slides-deck h3 {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
 }
 
 /* The assistants' map */

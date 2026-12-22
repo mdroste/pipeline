@@ -12,9 +12,9 @@ use crate::{agent_runtime::api::authorize, connections::ApiProvider};
 // Every exit (including a later HTTP/tool failure or cancellation) accounts for
 // the responses already received. Successful callers use the returned totals
 // for display only, avoiding double counting warm-up and consumer calls.
-struct UsageReceipt<'a> {
-    app: &'a crate::emit::EventBus,
-    usage: Usage,
+pub(super) struct UsageReceipt<'a> {
+    pub app: &'a crate::emit::EventBus,
+    pub usage: Usage,
 }
 impl std::ops::Deref for UsageReceipt<'_> {
     type Target = Usage;
@@ -63,12 +63,10 @@ pub(crate) fn anthropic_stop_error(
 }
 
 /// Why an OpenAI-compatible reply fails the call, or `None` when it is
-/// complete. A warm-up accepts the output cap: see [`anthropic_stop_error`].
-/// A `message.refusal` fails the call even when the finish reason is `stop`.
+/// complete. A `message.refusal` fails the call even when the finish reason is `stop`.
 pub(crate) fn openai_stop_error(
     finish_reason: Option<&str>,
     refusal: Option<&str>,
-    accept_output_cap: bool,
     provider: &str,
     label: &str,
 ) -> Option<String> {
@@ -77,8 +75,7 @@ pub(crate) fn openai_stop_error(
             "{API_REFUSAL_MARKER} {provider} declined to complete {label}: {refusal}"
         ));
     }
-    let stopped_at_cap = finish_reason == Some("length");
-    (openai_output_incomplete(finish_reason) && !(stopped_at_cap && accept_output_cap)).then(|| {
+    openai_output_incomplete(finish_reason).then(|| {
         format!(
             "{provider} did not complete {label} (finish reason: {})",
             finish_reason.unwrap_or("unknown")
@@ -330,28 +327,79 @@ pub async fn anthropic_tool_loop(
     }
 }
 
+/// What one function call of an OpenAI or local model may use.
+pub(super) struct FunctionScope<'a> {
+    pub app: &'a crate::emit::EventBus,
+    pub label: &'a str,
+    pub tools: &'a [serde_json::Value],
+    pub access: &'a ToolAccess,
+    pub clock: StepClock,
+    pub tool_rounds: usize,
+}
+
+/// Runs one call. A mistake the model can correct comes back as its result.
+pub(super) async fn run_function(
+    scope: FunctionScope<'_>,
+    name: &str,
+    arguments: &str,
+    tool_budget: &mut ToolBudget,
+    web_budget: &mut web::Budget,
+) -> Result<ToolResult, String> {
+    let input = match serde_json::from_str::<serde_json::Value>(arguments) {
+        Ok(input) => input,
+        Err(error) => {
+            return Ok(ToolResult::Error(format!(
+                "Tool arguments were not valid JSON: {error}"
+            )))
+        }
+    };
+    if !web::declared(scope.tools, name) {
+        return Ok(ToolResult::Error(format!(
+            "Tool {name} is not enabled for this step"
+        )));
+    }
+    if web::is_web(name) {
+        return web::within_deadline(
+            web::execute(scope.app, name, &input, scope.label, web_budget),
+            scope.clock.remaining(),
+            crate::pipeline::logging::current_pass().as_deref(),
+        )
+        .await;
+    }
+    Ok(execute_tool(
+        scope.app,
+        name,
+        &input,
+        scope.label,
+        scope.tool_rounds,
+        tool_budget,
+        scope.access,
+        &OPENAI_MEDIA_POLICY,
+    )
+    .await)
+}
+
 /// Run the tool-use loop for an OpenAI-compatible Chat Completions endpoint.
 /// Returns (text, usage).
 ///
+/// Only local and custom servers use it; OpenAI has `responses_tool_loop`.
 /// `base_url` is the API root without the `/chat/completions` suffix
-/// (e.g. "https://api.openai.com/v1", "http://localhost:11434/v1").
-/// The provider determines the rate limit and the label in error messages.
-/// For local servers, a 400 response to a
-/// request that declared tools retries once without tools unless web search
-/// was requested. Search must never be silently disabled by that fallback.
+/// (e.g. "http://localhost:11434/v1").
+/// A 400 response to a request that declared tools retries once without tools
+/// unless web search was requested. Search must never be silently disabled by
+/// that fallback.
 #[allow(clippy::too_many_arguments)]
 pub async fn openai_tool_loop(
     app: &crate::emit::EventBus,
     client: &reqwest::Client,
     base_url: &str,
     api_key: &str,
-    identity: ApiProvider,
     mut request: OpenAIRequest,
     clock: StepClock,
     label: &str,
-    accept_output_cap: bool,
     access: &ToolAccess,
 ) -> Result<(String, Usage), String> {
+    let identity = ApiProvider::Local;
     let mut usage = UsageReceipt {
         app,
         usage: Usage::default(),
@@ -431,11 +479,7 @@ pub async fn openai_tool_loop(
                 effort_retry_used = true;
                 continue;
             }
-            if identity == ApiProvider::Local
-                && !tools_retry_used
-                && status.as_u16() == 400
-                && !request.tools.is_empty()
-            {
+            if !tools_retry_used && status.as_u16() == 400 && !request.tools.is_empty() {
                 if web::declared(&request.tools, "WebSearch") {
                     return Err(format!("{provider} rejected a request with Web search enabled. Choose a tool-capable model or turn off Web search for this step. {}", format_api_error(provider, status.as_u16(), &body)));
                 }
@@ -490,7 +534,6 @@ pub async fn openai_tool_loop(
         if let Some(error) = openai_stop_error(
             choice.finish_reason.as_deref(),
             openai_refusal(&bytes).as_deref(),
-            accept_output_cap && choice.message.tool_calls.as_ref().is_none_or(Vec::is_empty),
             provider,
             label,
         ) {
@@ -520,48 +563,24 @@ pub async fn openai_tool_loop(
                 // Execute each tool and append results
                 let mut pending_images = Vec::new();
                 for tc in tool_calls {
-                    let result = if !budget_left {
-                        ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
+                    let result = if budget_left {
+                        run_function(
+                            FunctionScope {
+                                app,
+                                label,
+                                tools: &request.tools,
+                                access,
+                                clock,
+                                tool_rounds,
+                            },
+                            &tc.function.name,
+                            &tc.function.arguments,
+                            &mut tool_budget,
+                            &mut web_budget,
+                        )
+                        .await?
                     } else {
-                        match serde_json::from_str::<serde_json::Value>(&tc.function.arguments) {
-                            Ok(_) if !web::declared(&request.tools, &tc.function.name) => {
-                                ToolResult::Error(format!(
-                                    "Tool {} is not enabled for this step",
-                                    tc.function.name
-                                ))
-                            }
-                            Ok(input) if web::is_web(&tc.function.name) => {
-                                let remaining = clock.remaining();
-                                web::within_deadline(
-                                    web::execute(
-                                        app,
-                                        &tc.function.name,
-                                        &input,
-                                        label,
-                                        &mut web_budget,
-                                    ),
-                                    remaining,
-                                    pass_key.as_deref(),
-                                )
-                                .await?
-                            }
-                            Ok(input) => {
-                                execute_tool(
-                                    app,
-                                    &tc.function.name,
-                                    &input,
-                                    label,
-                                    tool_rounds,
-                                    &mut tool_budget,
-                                    access,
-                                    &OPENAI_MEDIA_POLICY,
-                                )
-                                .await
-                            }
-                            Err(error) => ToolResult::Error(format!(
-                                "Tool arguments were not valid JSON: {error}"
-                            )),
-                        }
+                        ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
                     };
                     append_openai_tool_result(
                         &mut request.messages,

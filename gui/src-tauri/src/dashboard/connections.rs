@@ -197,7 +197,7 @@ impl Store {
             } => {
                 let index = find(&all, &id)?;
                 let connection = &mut all[index].connection;
-                if connection.provider == "GitHub"
+                if !calendar(&connection.provider)
                     || series.is_empty()
                     || series.len() > 2048
                     || project_id.len() > 512
@@ -282,20 +282,26 @@ impl Store {
                         None => (None, None, None, false),
                     },
                 };
-                let google = grant
-                    .as_ref()
-                    .is_some_and(|g| g.provider == Provider::Google);
-                let target = if google {
-                    None
-                } else {
-                    Some(super::target(address).ok_or(INVALID)?)
+                // A signed-in account names its service; a pasted link is
+                // named by its host. Only links and GitHub repositories are
+                // web addresses.
+                let kind = grant.as_ref().map(|g| g.provider);
+                let target = match kind {
+                    None | Some(Provider::Github) => Some(super::target(address).ok_or(INVALID)?),
+                    Some(_) => None,
                 };
-                let provider = match target.as_ref().and_then(reqwest::Url::host_str) {
-                    Some("api.github.com") => "GitHub",
-                    Some("trello.com") => "Trello",
-                    _ => "Google Calendar",
+                let provider = match kind {
+                    Some(Provider::Google) => "Google Calendar",
+                    Some(Provider::Todoist) => "Todoist",
+                    Some(Provider::Trello) => "Trello cards",
+                    Some(Provider::OpenAlex) => "OpenAlex",
+                    _ => match target.as_ref().and_then(reqwest::Url::host_str) {
+                        Some("api.github.com") => "GitHub",
+                        Some("trello.com") => "Trello",
+                        _ => "Google Calendar",
+                    },
                 };
-                if (grant.is_some() && !google && provider != "GitHub")
+                if (kind == Some(Provider::Github) && provider != "GitHub")
                     || old.is_some_and(|s| s.connection.provider != provider)
                 {
                     return Err("Use the same service or add a new connection.".into());
@@ -342,7 +348,7 @@ impl Store {
                         resource,
                         private,
                         project_id,
-                        busy: busy && provider != "GitHub",
+                        busy: busy && calendar(provider),
                         minutes,
                         remember,
                         projects: old
@@ -369,6 +375,11 @@ impl Store {
     }
 }
 
+/// Calendars alone hide event titles and link a series to a project.
+fn calendar(provider: &str) -> bool {
+    matches!(provider, "Google Calendar" | "Trello")
+}
+
 fn find(sources: &[Source], id: &str) -> Result<usize, String> {
     sources
         .iter()
@@ -390,6 +401,21 @@ pub(super) fn resolve(id: &str) -> Result<Source, String> {
     let mut sources = Store::current()?.read()?;
     let index = find(&sources, id)?;
     Ok(sources.swap_remove(index))
+}
+
+/// The first connection of a service, from this session or saved, such as
+/// the OpenAlex key New papers borrows.
+pub(super) fn first_of(provider: &str) -> Result<Option<String>, String> {
+    let session = SESSION.lock().map_err(|_| READ_ERROR)?;
+    if let Some(s) = session.iter().find(|s| s.connection.provider == provider) {
+        return Ok(Some(s.connection.id.clone()));
+    }
+    drop(session);
+    Ok(Store::current()?
+        .read()?
+        .into_iter()
+        .find(|s| s.connection.provider == provider)
+        .map(|s| s.connection.id))
 }
 
 // A GitHub refresh consumes the previous refresh token. Serialize renewals

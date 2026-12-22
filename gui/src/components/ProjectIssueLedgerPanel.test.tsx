@@ -197,7 +197,7 @@ describe("ProjectIssueLedgerPanel", () => {
 
     await chooseOption(
       user,
-      screen.getByRole("combobox", { name: "Finding review design filter" }),
+      screen.getByRole("combobox", { name: "Finding workflow filter" }),
       "Code Review",
     );
     expect(screen.getByText("Retry loop has no bound")).toBeVisible();
@@ -554,7 +554,7 @@ describe("ProjectIssueLedgerPanel", () => {
     );
     const page = render(view(project.id));
     await screen.findByText("Identification assumption is unstated");
-    for (const label of ["Status", "Severity", "Review design", "Report"]) {
+    for (const label of ["Status", "Severity", "Workflow", "Report"]) {
       const filter = screen.getByRole("combobox", {
         name: `Finding ${label.toLowerCase()} filter`,
       });

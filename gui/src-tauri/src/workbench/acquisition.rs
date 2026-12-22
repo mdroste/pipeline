@@ -521,6 +521,72 @@ pub fn inbox_state(
     )
 }
 
+/// A paper in a project's reading inbox, as the Dashboard lists it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedReading {
+    pub id: String,
+    pub workspace_id: String,
+    pub title: String,
+    pub provider: String,
+    pub retrieved_at: Option<String>,
+    pub url: Option<String>,
+}
+/// Papers waiting to be read in each project, newest first: current inbox
+/// records whose full text is ready. Nothing is fetched or changed.
+pub fn reading_queue(
+    store: &Store,
+    workspace_ids: &[String],
+    limit: usize,
+) -> WorkbenchResult<Vec<QueuedReading>> {
+    if workspace_ids.len() > 100 {
+        return Err(WorkbenchError::invalid("Too many projects for one read"));
+    }
+    let limit = limit.clamp(1, 20) as i64;
+    let connection = store.connection()?;
+    let mut statement = connection
+        .prepare(
+            "SELECT id, workspace_id, title, body_json FROM desk_records a
+             WHERE workspace_id=?1 AND kind='acquisition'
+               AND json_extract(body_json,'$.state')='ready_to_read'
+               AND NOT EXISTS(SELECT 1 FROM desk_records n WHERE n.supersedes=a.id)
+             ORDER BY created_at DESC, id LIMIT ?2",
+        )
+        .map_err(err)?;
+    let mut queue = Vec::new();
+    for ws in workspace_ids {
+        if ws.is_empty() || ws.len() > 200 {
+            return Err(WorkbenchError::invalid("Invalid project ID"));
+        }
+        let rows = statement
+            .query_map(params![ws, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(err)?;
+        for row in rows {
+            let (id, workspace_id, title, body) = row.map_err(err)?;
+            let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            queue.push(QueuedReading {
+                id,
+                workspace_id,
+                title,
+                provider: body["provider"].as_str().unwrap_or("").into(),
+                retrieved_at: body["retrievedAt"].as_str().map(String::from),
+                url: body["canonicalUrl"]
+                    .as_str()
+                    .filter(|u| u.starts_with("https://"))
+                    .map(String::from),
+            });
+        }
+    }
+    Ok(queue)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -620,5 +686,36 @@ mod tests {
         assert!(set_crossref_contact(&store, Some("you@example.com")).is_err());
         assert_eq!(set_crossref_contact(&store, Some("  ")).unwrap(), None);
         assert_eq!(crossref_contact(&store).unwrap(), None);
+    }
+    #[test]
+    fn the_reading_queue_lists_only_current_papers_ready_to_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_at(&temp.path().join("store")).unwrap();
+        let ws = store
+            .create_legacy_workspace(crate::workbench::store::CreateWorkspaceRequest {
+                name: "Reading".into(),
+                root: None,
+                operation_id: "reading".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let insert = |id: &str, state: &str, supersedes: Option<&str>, at: &str| {
+            store.connection().unwrap().execute(
+                "INSERT INTO desk_records(id,workspace_id,kind,title,body_json,content_hash,supersedes,created_at) VALUES(?1,?2,'acquisition',?1,?3,'h',?4,?5)",
+                params![id, ws, json!({"provider":"explicit_url","state":state,"canonicalUrl":"https://example.org/p.pdf"}).to_string(), supersedes, at],
+            ).unwrap();
+        };
+        insert("old", "ready_to_read", None, "2026-12-01");
+        insert("old-read", "read", Some("old"), "2026-12-02");
+        insert("fresh", "ready_to_read", None, "2026-12-03");
+        insert("abstract", "metadata_only", None, "2026-12-04");
+        let queue = reading_queue(&store, std::slice::from_ref(&ws), 10).unwrap();
+        assert_eq!(
+            queue.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["fresh"]
+        );
+        assert_eq!(queue[0].url.as_deref(), Some("https://example.org/p.pdf"));
+        assert!(reading_queue(&store, &vec![ws; 101], 10).is_err());
     }
 }

@@ -212,6 +212,150 @@ it("groups links without renumbering the report and opens the same cited page in
   );
 });
 
+/** A report from a workflow with its own step names and finding format. */
+function setupPlain(primary: string, markdown: string, byImportance = false) {
+  const report = {
+    step_outputs: ["ledger", "report"].map((id) => ({
+      step_id: id,
+      step_label: id,
+      phase: "sequential",
+      raw_text: "Text",
+    })),
+    products: {
+      schema_version: 1,
+      primary_step_id: primary,
+      findings: {
+        schema_version: 1,
+        source_step_id: "ledger",
+        by_importance: byImportance || undefined,
+        findings: [
+          {
+            id: "agreement",
+            title: "The agreement is not signed",
+            category: "Feasibility",
+            priority: "high",
+            body: "No fallback is given.",
+            evidence: [{ page: 2, quote: "in preparation" }],
+          },
+          {
+            id: "wave",
+            title: "The second wave is missing",
+            category: "Consistency",
+            priority: "medium",
+            body: "The timeline lists one wave.",
+          },
+          ...(byImportance
+            ? [
+                {
+                  id: "aims",
+                  title: "The aims are vague",
+                  category: "Feasibility",
+                  priority: "medium",
+                  body: "No outcome is named.",
+                },
+              ]
+            : []),
+        ],
+      },
+    },
+  } as unknown as PipelineReport;
+  render(<ReportWorkspace runId="run" markdown={markdown} report={report} />);
+  return userEvent.setup();
+}
+
+it("shows severity and evidence in the report of any workflow, whatever its steps are called", async () => {
+  const user = setupPlain(
+    "ledger",
+    "## Feasibility\n\n**#1. The agreement is not signed**\n\nNo fallback is given.\n\n## Consistency\n\n**#2. The second wave is missing**\n\nThe timeline lists one wave.",
+  );
+  const finding = (
+    await screen.findByRole("heading", { name: "The agreement is not signed" })
+  ).closest<HTMLElement>(".reader-finding")!;
+  expect(finding).toHaveTextContent("Finding 1 of 2");
+  expect(within(finding).getByText("High")).toBeVisible();
+  await user.click(within(finding).getByRole("button", { name: "Evidence 1" }));
+  expect(
+    screen.getByRole("complementary", { name: "Evidence for finding 1" }),
+  ).toHaveTextContent("in preparation");
+});
+
+it("attaches findings that a report with its own sections prints", async () => {
+  setupPlain(
+    "report",
+    "## Coverage\n\nTwo tables.\n\n## Findings\n\n### Feasibility\n\n**#1. The agreement is not signed** (high)\n\nNo fallback is given.\n\n### Consistency\n\n**#2. Another title** (medium)\n\nThe timeline lists one wave.",
+  );
+  const nav = within(
+    await screen.findByRole("navigation", { name: "Table of contents" }),
+  );
+  expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "Coverage",
+    "Findings",
+    "#1The agreement is not signedHigh",
+    "#2Another title",
+  ]);
+  // The report opens above its findings, so none is current yet.
+  expect(
+    nav
+      .getAllByRole("link")
+      .every((link) => !link.hasAttribute("aria-current")),
+  ).toBe(true);
+  const card = (name: string) =>
+    screen
+      .getByRole("heading", { name })
+      .closest<HTMLElement>(".reader-finding")!;
+  expect(
+    within(card("The agreement is not signed")).getByRole("button", {
+      name: "Evidence 1",
+    }),
+  ).toBeVisible();
+  // The same number under another title never borrows a finding's evidence; it
+  // keeps the severity the report prints.
+  const other = card("Another title");
+  expect(within(other).queryByRole("button")).toBeNull();
+  expect(within(other).getByText("Medium")).toBeVisible();
+});
+
+it("lists findings by importance with their category as a label", async () => {
+  const user = setupPlain(
+    "ledger",
+    "**#1. The agreement is not signed** (high · Feasibility)\n\nNo fallback is given.\n\n**#2. The second wave is missing** (medium · Consistency)\n\nThe timeline lists one wave.\n\n**#3. The aims are vague** (medium · Feasibility)\n\nNo outcome is named.",
+    true,
+  );
+  const title = await screen.findByRole("heading", {
+    name: "The second wave is missing",
+  });
+  const finding = title.closest<HTMLElement>(".reader-finding")!;
+  // The label says it once: what the report prints is not repeated as text.
+  expect(finding).toHaveTextContent(
+    /^Finding 2 of 3MediumConsistencyThe second wave is missing$/,
+  );
+  const nav = within(
+    screen.getByRole("navigation", { name: "Table of contents" }),
+  );
+  const order = () =>
+    nav.getAllByRole("link").map((link) => link.textContent!.slice(0, 2));
+  expect(order()).toEqual(["#1", "#2", "#3"]);
+  await user.click(nav.getByRole("radio", { name: "By topic" }));
+  expect(order()).toEqual(["#1", "#3", "#2"]);
+  // Findings gives each the number the report does.
+  await user.click(screen.getByRole("tab", { name: /Findings/ }));
+  const panel = within(
+    await screen.findByRole("tabpanel", { name: /Findings/ }),
+  );
+  const rows = await panel.findAllByText(/^#\d$/);
+  expect(rows.map((row) => row.textContent)).toEqual(["#1", "#2", "#3"]);
+});
+
+it("leaves a report that prints no findings as plain text", async () => {
+  setupPlain(
+    "report",
+    "Two comments are open.\n\n| Comment | Status |\n| --- | --- |\n| 1.1 | Partial |",
+  );
+  expect(await screen.findByText("Two comments are open.")).toBeVisible();
+  expect(document.querySelector(".review-reader")).toBeNull();
+  expect(screen.getByRole("tab", { name: /Findings/ })).toBeVisible();
+});
+
 it("shows deferred checks even without an index of reviewer comments", async () => {
   const user = setup("legacy");
   await user.click(await screen.findByRole("tab", { name: "Details" }));

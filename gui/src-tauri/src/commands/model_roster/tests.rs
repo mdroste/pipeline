@@ -52,14 +52,7 @@ fn roster_for(
         apply_model_overrides(&mut settings, &mut config, overrides).unwrap();
     }
     apply_agent_defaults(&mut config, &settings);
-    model_roster(
-        &settings,
-        &config,
-        &raw,
-        overrides.is_some_and(|o| o.review.is_some()),
-        overrides.is_some_and(|o| !o.agents.is_empty()),
-        false,
-    )
+    model_roster(&settings, &config, &raw, overrides, false)
 }
 
 fn find<'a>(roster: &'a [RosterEntry], stage: &str) -> &'a RosterEntry {
@@ -335,4 +328,222 @@ fn a_backup_claude_subscription_calls_cannot_use_is_not_listed_as_active() {
         find(&roster, "fallback").note.as_deref(),
         Some("Only after a usage limit, and never for Claude subscription calls")
     );
+}
+
+/// New review's grid: the review model plus added models, assigned to stages
+/// and steps by position, with Settings and workflow choices set aside.
+fn grid(
+    added: &[(&str, &str, &str)],
+    stages: &[(&str, &[usize])],
+    steps: &[(&str, &[usize])],
+) -> RunModelOverrides {
+    let assigned = |entries: &[(&str, &[usize])]| {
+        entries
+            .iter()
+            .map(|(key, positions)| (key.to_string(), positions.to_vec()))
+            .collect()
+    };
+    RunModelOverrides {
+        clear_settings_exceptions: true,
+        override_workflow_pins: true,
+        added_models: added
+            .iter()
+            .map(|(provider, model, effort)| ReviewModelChoice {
+                provider: provider.to_string(),
+                model: model.to_string(),
+                effort: effort.to_string(),
+            })
+            .collect(),
+        stage_models: assigned(stages),
+        step_models: assigned(steps),
+        ..opus_max()
+    }
+}
+
+/// Paper Review's shape: two reviewers, specialists, a check and a ranking.
+fn paper() -> PipelineConfig {
+    let mut raw = workflow(vec![
+        step("claims", Phase::Parallel, &[]),
+        step("literature", Phase::Parallel, &["codex"]),
+        step("check", Phase::Sequential, &[]),
+        step("rank", Phase::Sequential, &[]),
+    ]);
+    raw.merge.enabled = true;
+    raw.orientation_schema = Some(crate::auto_review::orientation_schema());
+    raw
+}
+
+fn models(roster: &[RosterEntry]) -> Vec<(String, String)> {
+    roster
+        .iter()
+        .map(|entry| {
+            let who = if entry.step_ids.is_empty() {
+                entry.stage.to_string()
+            } else {
+                entry.step_ids.join("+")
+            };
+            let model = match &entry.model {
+                ModelSelection::Pinned { model } => model.clone(),
+                _ => "automatic".into(),
+            };
+            (who, format!("{}/{model}/{}", entry.provider, entry.effort))
+        })
+        .collect()
+}
+
+#[test]
+fn a_review_can_give_each_stage_its_own_model() {
+    let choice = grid(
+        &[("codex", "gpt-mini", "low"), ("codex", "gpt-big", "high")],
+        &[("plan", &[1]), ("review", &[0, 2]), ("check", &[1])],
+        &[],
+    );
+    let roster = roster_for(settings_with_exceptions(), paper(), Some(&choice));
+    let opus = "claude/claude-opus-5-5/max".to_string();
+    let mini = "codex/gpt-mini/low".to_string();
+    let big = "codex/gpt-big/high".to_string();
+    assert_eq!(
+        models(&roster),
+        [
+            ("orientation".into(), mini.clone()),
+            ("claims".into(), opus.clone()),
+            ("claims".into(), big.clone()),
+            ("literature".into(), opus.clone()),
+            ("literature".into(), big.clone()),
+            ("adaptive".into(), opus),
+            ("adaptive".into(), big),
+            // Combining feedback belongs to the checking stage.
+            ("merge".into(), mini.clone()),
+            ("check+rank".into(), mini),
+        ]
+    );
+    assert!(
+        roster.iter().all(|entry| entry.source == "review"),
+        "{roster:#?}"
+    );
+}
+
+#[test]
+fn a_step_choice_wins_over_its_stage_and_stays_on_that_step() {
+    let choice = grid(
+        &[("codex", "gpt-big", "high")],
+        &[("check", &[1])],
+        // `claims` is the step specialists copy when nothing is chosen.
+        &[("claims", &[1]), ("rank", &[0])],
+    );
+    let roster = roster_for(settings_with_exceptions(), paper(), Some(&choice));
+    let opus = "claude/claude-opus-5-5/max".to_string();
+    let big = "codex/gpt-big/high".to_string();
+    assert_eq!(
+        models(&roster),
+        [
+            ("orientation".into(), opus.clone()),
+            ("claims".into(), big.clone()),
+            ("literature".into(), opus.clone()),
+            ("adaptive".into(), opus.clone()),
+            ("check".into(), big),
+            ("rank".into(), opus),
+        ]
+    );
+}
+
+#[test]
+fn specialists_and_combining_take_their_own_models() {
+    let choice = grid(
+        &[("codex", "gpt-big", "high")],
+        &[],
+        &[("@specialists", &[0, 1]), ("@combine", &[1])],
+    );
+    let roster = roster_for(settings_with_exceptions(), paper(), Some(&choice));
+    let adaptive: Vec<_> = roster
+        .iter()
+        .filter(|entry| entry.stage == "adaptive")
+        .map(|entry| entry.provider.as_str())
+        .collect();
+    assert_eq!(adaptive, ["claude", "codex"]);
+    assert_eq!(find(&roster, "merge").provider, "codex");
+    assert_eq!(find(&roster, "parallel").provider, "claude");
+
+    // Readiness covers a provider only the specialists use.
+    let mut settings = settings_with_exceptions();
+    let mut config = paper();
+    let only_specialists = grid(
+        &[("codex", "gpt-big", "high")],
+        &[],
+        &[("@specialists", &[1])],
+    );
+    apply_model_overrides(&mut settings, &mut config, &only_specialists).unwrap();
+    settings.usage_limit_fallback_agent.clear();
+    apply_agent_defaults(&mut config, &settings);
+    assert_eq!(
+        crate::deps::run_providers(&settings, &config, false, None, None),
+        ["claude", "codex"]
+    );
+}
+
+#[test]
+fn specialists_added_during_the_run_use_the_models_chosen_for_them() {
+    let mut settings = settings_with_exceptions();
+    let mut config = paper();
+    let choice = grid(
+        &[("codex", "gpt-big", "high")],
+        &[("review", &[1])],
+        &[("claims", &[0])],
+    );
+    apply_model_overrides(&mut settings, &mut config, &choice).unwrap();
+    apply_agent_defaults(&mut config, &settings);
+    let mut running = config.clone();
+    running
+        .steps
+        .insert(2, step("subject_labor", Phase::Parallel, &["claude"]));
+    crate::auto_review::apply_specialist_models(&mut running, &config, &settings);
+    let agents = |id: &str| {
+        let step = running.steps.iter().find(|step| step.id == id).unwrap();
+        step.agents.join("+")
+    };
+    assert_eq!(agents("subject_labor"), "codex");
+    assert_eq!(agents("claims"), "claude");
+    assert_eq!(agents("literature"), "codex");
+}
+
+#[test]
+fn choices_that_do_not_fit_the_workflow_are_refused() {
+    let big = ("codex", "gpt-big", "high");
+    for (choice, reason) in [
+        (grid(&[big], &[], &[("removed", &[1])]), "no longer match"),
+        (grid(&[big], &[("plan", &[2])], &[]), "no longer match"),
+        (grid(&[big], &[("check", &[0, 1])], &[]), "no longer match"),
+        (grid(&[big], &[("later", &[0])], &[]), "no longer match"),
+        (grid(&[big], &[], &[("rank", &[])]), "no longer match"),
+        (
+            grid(
+                &[big, ("codex", "gpt-mini", "low")],
+                &[("review", &[1, 2])],
+                &[],
+            ),
+            "can't run two",
+        ),
+    ] {
+        let error = apply_model_overrides(&mut settings_with_exceptions(), &mut paper(), &choice)
+            .unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn a_review_without_added_models_keeps_its_saved_form() {
+    let json = serde_json::to_value(opus_max()).unwrap();
+    for field in ["added_models", "stage_models", "step_models"] {
+        assert!(json.get(field).is_none(), "{field}");
+    }
+    let choice = grid(
+        &[("codex", "gpt-big", "high")],
+        &[("check", &[1])],
+        &[("rank", &[0])],
+    );
+    let saved: RunModelOverrides =
+        serde_json::from_str(&serde_json::to_string(&choice).unwrap()).unwrap();
+    assert_eq!(saved.stage_models, choice.stage_models);
+    assert_eq!(saved.step_models, choice.step_models);
+    assert_eq!(saved.added_models, choice.added_models);
 }

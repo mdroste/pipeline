@@ -93,9 +93,9 @@ pub(super) fn resolve_rerun_workflow(
         },
     };
     let problem = if damaged {
-        "This run's saved review design could not be read"
+        "This run's saved workflow could not be read"
     } else {
-        "This run did not save its review design"
+        "This run did not save its workflow"
     };
     if profile_id.is_empty() {
         return Err(format!("{problem}. Start a new Review on this document."));
@@ -121,7 +121,7 @@ pub(super) fn resolve_rerun_workflow(
         ));
     } else {
         Some(format!(
-            "This run is from an older version of Pipeline and did not save its review design. Continuing uses the current '{}', which may have changed since the run.",
+            "This run is from an older version of Pipeline and did not save its workflow. Continuing uses the current '{}', which may have changed since the run.",
             parent.profile_name
         ))
     };

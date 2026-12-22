@@ -78,8 +78,7 @@ pub async fn prepare(chain: &Chain, session: Option<String>, inputs: &Value) -> 
                     &pin.settings,
                     &config,
                     &document.config,
-                    false,
-                    false,
+                    None,
                     false,
                 );
                 scope.review_models.insert(

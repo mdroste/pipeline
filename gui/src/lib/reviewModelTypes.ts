@@ -47,6 +47,9 @@ export interface ReviewModelChoice {
   effort: string;
 }
 
+/** The parts of a review that New review gives models to. */
+export type ReviewStage = "plan" | "review" | "check";
+
 /**
  * One-report model choices (mirrors the backend's RunModelOverrides).
  * `review` sets the model every inheriting call runs on; `agents` and the
@@ -60,6 +63,13 @@ export interface RunModelOverrides {
   clear_settings_exceptions?: boolean;
   /** Workflow-pinned steps use the review model for this report. */
   override_workflow_pins?: boolean;
+  /** Models beyond `review` that this review can use. */
+  added_models?: ReviewModelChoice[];
+  /** Which models run each stage, by position: 0 is `review`, 1 the first
+   *  added model. A stage left out runs on `review`. See lib/modelGrid. */
+  stage_models?: Partial<Record<ReviewStage, number[]>>;
+  /** The same for single steps, by step ID; these win over the stage. */
+  step_models?: Record<string, number[]>;
   agents: string[];
   model_overrides: Record<string, ModelSelection>;
   effort_overrides: Record<string, string>;

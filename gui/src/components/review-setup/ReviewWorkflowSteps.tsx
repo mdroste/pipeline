@@ -11,7 +11,7 @@ import Skeleton from "../../ui/Skeleton";
 import { Icon } from "../../ui/icons";
 import StepDetails from "./StepDetails";
 
-/** The chosen design's steps as a numbered list, for Review details before a
+/** The chosen workflow's steps as a numbered list, for Review details before a
  *  plan is prepared. Selecting a step shows its details in place, and the
  *  diagram opens in "Review steps"; only "Edit in designer" leaves setup. */
 export default function ReviewWorkflowSteps({

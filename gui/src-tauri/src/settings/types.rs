@@ -19,6 +19,14 @@ pub enum ModelSelection {
     },
 }
 
+/// Providers and their model policies for one group of calls.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StepModels {
+    pub agents: Vec<String>,
+    pub model_overrides: std::collections::HashMap<String, ModelSelection>,
+    pub effort_overrides: std::collections::HashMap<String, String>,
+}
+
 /// Persisted user settings at ~/.pipeline/settings.json.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
@@ -58,6 +66,12 @@ pub struct Settings {
     pub default_parallel_model_overrides: std::collections::HashMap<String, ModelSelection>,
     #[serde(default)]
     pub default_parallel_effort_overrides: std::collections::HashMap<String, String>,
+
+    /// What the specialists Auto Review adds run on when one review chooses
+    /// models by step. Set on a run's own copy of Settings and never saved;
+    /// otherwise specialists use the first reviewer's models.
+    #[serde(skip)]
+    pub specialist_models: Option<StepModels>,
 
     /// Provider and policy used to merge outputs from multi-agent Parallel
     /// steps. Empty preserves the pre-field behavior by inheriting the
@@ -469,6 +483,7 @@ impl Default for Settings {
             default_parallel_agents: Vec::new(),
             default_parallel_model_overrides: std::collections::HashMap::new(),
             default_parallel_effort_overrides: std::collections::HashMap::new(),
+            specialist_models: None,
             default_merge_agent: String::new(),
             default_merge_model_overrides: std::collections::HashMap::new(),
             default_merge_effort_overrides: std::collections::HashMap::new(),

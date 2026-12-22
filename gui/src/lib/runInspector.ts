@@ -172,11 +172,18 @@ export function subitemSelection(subitem: DisplaySubitem): RunSelection | null {
   return null;
 }
 
-/** A sequential wave that runs one pass shows that pass on its own row. */
+/** A stage that runs one pass shows that pass on its own row. */
 export function inlinePassOf(stage: DisplayStage): DisplaySubitem | null {
-  return stage.subitems.length === 1 && stage.subitems[0].label === stage.label
-    ? stage.subitems[0]
-    : null;
+  return stage.subitems.length === 1 ? stage.subitems[0] : null;
+}
+
+/** The stage the live view describes: the one under way, else the one that
+ *  stopped the review. Its row opens that view instead of a step. */
+export function liveStage(stages: DisplayStage[]): DisplayStage | undefined {
+  return (
+    stages.find((stage) => stage.status === "active") ??
+    [...stages].reverse().find((stage) => stage.status === "failed")
+  );
 }
 
 /** A stage row opens its single pass, or itself when it has no rows below. */

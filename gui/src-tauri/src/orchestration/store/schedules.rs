@@ -5,6 +5,36 @@ use super::{
 use crate::orchestration::{state::Progress, triggers::Trigger};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
+impl Store {
+    /// The output one step left in a schedule's newest finished run, with
+    /// when that run last changed; `None` until a run has finished.
+    pub fn latest_output(
+        &self,
+        schedule_id: &str,
+        step_id: &str,
+    ) -> Result<Option<serde_json::Value>> {
+        let body: Option<String> = self
+            .connection()?
+            .query_row(
+                "SELECT body FROM runs WHERE schedule_id=?1 AND state='finished' ORDER BY updated_at DESC, id DESC LIMIT 1",
+                [schedule_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let Some(body) = body else {
+            return Ok(None);
+        };
+        let run: TaskRun = serde_json::from_str(&body).map_err(err)?;
+        Ok(run
+            .progress
+            .outputs
+            .get(step_id)
+            .cloned()
+            .map(|output| serde_json::json!({"output": output, "updatedAt": run.updated_at})))
+    }
+}
+
 pub(super) struct ScheduleRow {
     pub(super) id: String,
     pub(super) revision: i64,

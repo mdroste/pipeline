@@ -18,9 +18,17 @@ import { Icon } from "../ui/icons";
 import { withShortcut } from "./app/shortcuts";
 import ActivityTray, { type ActivityTrayProps } from "./nav-rail/ActivityTray";
 import NavFlyout from "./nav-rail/NavFlyout";
-import { NavChild, NavGroup, NavIcon, NavRow } from "./nav-rail/NavRows";
+import {
+  NavBand,
+  NavChild,
+  NavGroup,
+  NavIcon,
+  NavMark,
+  NavRow,
+} from "./nav-rail/NavRows";
 import NewMenu from "./nav-rail/NewMenu";
 import { useNavRailSlot } from "./nav-rail/navRailSlot";
+import RailAutomations from "./nav-rail/RailAutomations";
 import useNavSections, { type NavSection } from "./nav-rail/useNavSections";
 import "./nav-rail/NavRail.css";
 import ResizeHandle from "./ResizeHandle";
@@ -51,8 +59,6 @@ interface Props extends Partial<
   batchActive?: boolean;
   /** The review on screen. */
   activeRunKey?: string | null;
-  /** New review's setup is the page on screen. */
-  newReviewOpen?: boolean;
   dependenciesReady: boolean | null;
   dependenciesLoading: boolean;
   dependenciesError?: string | null;
@@ -75,10 +81,7 @@ interface Props extends Partial<
 const NO_RUNS: NonNullable<Props["runs"]> = [];
 const NONE_UNSEEN: ReadonlySet<string> = new Set();
 
-/** Sections whose rows open and close; Automations is a single row. */
-type GroupSection = Exclude<NavSection, "automations">;
-
-const pageSection = (page: AppPage): GroupSection | null => {
+const pageSection = (page: AppPage): NavSection | null => {
   if (page === "workspace" || page === "project-index") return "projects";
   if (
     ["main", "history", "batch", "pipeline", "gallery", "projects"].includes(
@@ -86,6 +89,7 @@ const pageSection = (page: AppPage): GroupSection | null => {
     )
   )
     return "reviews";
+  if (page === "tasks") return "automations";
   return null;
 };
 
@@ -97,7 +101,6 @@ export default function NavRail({
   runs = NO_RUNS,
   runLimit = 1,
   activeRunKey = null,
-  newReviewOpen = false,
   unseenRuns = NONE_UNSEEN,
   onOpenRun,
   onCancelRun,
@@ -168,10 +171,11 @@ export default function NavRail({
   const workspace = activePage === "workspace" ? rail?.workspace : null;
   const section = pageSection(activePage);
   const { isOpen, toggle } = useNavSections(section, transientNavigation);
-  const [flyout, setFlyout] = useState<GroupSection | null>(null);
+  const [flyout, setFlyout] = useState<NavSection | null>(null);
   const flyoutAnchors = {
     projects: useRef<HTMLButtonElement>(null),
     reviews: useRef<HTMLButtonElement>(null),
+    automations: useRef<HTMLButtonElement>(null),
   };
   const dismissRef = rail?.dismissRef;
   useEffect(() => {
@@ -221,22 +225,25 @@ export default function NavRail({
       />
     ) : recentProjects.length ? (
       <>
-        {recentProjects.slice(0, 3).map((project) => (
-          <div
-            key={project.id}
-            onContextMenu={projectMenu.onContextMenu(project)}
-          >
-            <NavChild
-              label={project.name}
-              onClick={pick(() => onOpenProject?.(project.id))}
-              suffix={
-                project.missingRootAt ? (
-                  <Badge kind="attention" label="Folder unavailable" />
-                ) : undefined
-              }
-            />
-          </div>
-        ))}
+        <NavBand label="Recent">
+          {recentProjects.slice(0, 3).map((project) => (
+            <div
+              key={project.id}
+              onContextMenu={projectMenu.onContextMenu(project)}
+            >
+              <NavChild
+                label={project.name}
+                leading={<NavMark icon="project" />}
+                onClick={pick(() => onOpenProject?.(project.id))}
+                suffix={
+                  project.missingRootAt ? (
+                    <Badge kind="attention" label="Folder unavailable" />
+                  ) : undefined
+                }
+              />
+            </div>
+          ))}
+        </NavBand>
         {menuProject && (
           <ContextMenu
             menu={projectMenu}
@@ -310,20 +317,14 @@ export default function NavRail({
       {transientProjectNavigation ?? (workspace ? slot : recentProjectChildren)}
     </>
   );
-  // Every row is a place, with one exception the researcher asked for: New
-  // review leads Reviews, because it opens the setup page and marks it while
-  // it is open. Other creation actions, such as New automation, stay in the
-  // New menu, Home, and the pages' own main actions.
+  // Every row is a place. Starting a review belongs to the New menu, Home, and
+  // Review history's main action. Collections opens from Review history's ⋯
+  // menu, so Review history stays marked while it is open.
   const reviewChildren = (
     <>
       <NavChild
-        label="New review"
-        current={activePage === "main" && newReviewOpen}
-        onClick={pick(onNewRun)}
-      />
-      <NavChild
         label="Review history"
-        current={activePage === "history"}
+        current={activePage === "history" || activePage === "projects"}
         onClick={pick(() => onNavigate("history"))}
       />
       {(batchActive || activePage === "batch") && (
@@ -334,11 +335,6 @@ export default function NavRail({
         />
       )}
       <NavChild
-        label="Collections"
-        current={activePage === "projects"}
-        onClick={pick(() => onNavigate("projects"))}
-      />
-      <NavChild
         label="Designer"
         current={activePage === "pipeline" || activePage === "gallery"}
         onClick={pick(() => onNavigate("pipeline"))}
@@ -346,8 +342,19 @@ export default function NavRail({
     </>
   );
   const newAutomation = onNewAutomation ?? (() => onNavigate("tasks"));
+  const automationChildren = (
+    <RailAutomations
+      report={activePage === "tasks" ? rail?.automations : null}
+      enabled={
+        !transientNavigation &&
+        (collapsed ? flyout === "automations" : isOpen("automations"))
+      }
+      pick={pick}
+      onAllAutomations={() => onNavigate("tasks")}
+    />
+  );
   const sections: Record<
-    GroupSection,
+    NavSection,
     {
       label: string;
       icon: "assistant" | "project" | "review" | "tasks";
@@ -369,8 +376,14 @@ export default function NavRail({
       suffix: reviewStatus,
       children: reviewChildren,
     },
+    automations: {
+      label: "Automations",
+      icon: "tasks",
+      suffix: automationStatus,
+      children: automationChildren,
+    },
   };
-  const group = (id: GroupSection) => {
+  const group = (id: NavSection) => {
     const entry = sections[id];
     return (
       <NavGroup
@@ -385,7 +398,7 @@ export default function NavRail({
       </NavGroup>
     );
   };
-  const groupIcon = (id: GroupSection) => {
+  const groupIcon = (id: NavSection) => {
     const entry = sections[id];
     return (
       <NavIcon
@@ -524,16 +537,7 @@ export default function NavRail({
           {groupIcon("projects")}
           {workspace?.projectId && <ProjectShortcuts workspace={workspace} />}
           {groupIcon("reviews")}
-          <NavIcon
-            icon="tasks"
-            label="Automations"
-            current={activePage === "tasks"}
-            onClick={() => onNavigate("tasks")}
-          >
-            {automationStatus && (
-              <span className="nav-icon-mark">{automationStatus}</span>
-            )}
-          </NavIcon>
+          {groupIcon("automations")}
         </nav>
         <div className="flex shrink-0 flex-col items-center gap-0.5 border-t border-line pt-2">
           {activity}
@@ -605,13 +609,7 @@ export default function NavRail({
         />
         {group("projects")}
         {group("reviews")}
-        <NavRow
-          icon="tasks"
-          label="Automations"
-          current={activePage === "tasks"}
-          onClick={() => onNavigate("tasks")}
-          suffix={automationStatus}
-        />
+        {group("automations")}
       </nav>
 
       <div className="mt-2 shrink-0 space-y-1 border-t border-line pt-2">

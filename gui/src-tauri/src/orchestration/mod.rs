@@ -15,6 +15,8 @@ pub mod commands;
 #[path = "coordinator/completion.rs"]
 mod completion;
 pub mod definition;
+#[path = "coordinator/deletion.rs"]
+pub mod deletion;
 pub mod discovery;
 mod durable;
 pub mod input_files;

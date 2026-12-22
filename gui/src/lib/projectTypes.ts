@@ -5,6 +5,7 @@ import type {
   ResearchNote,
 } from "./workbench/researchTypes";
 import type { ResearchExecution } from "./workbench/executionTypes";
+import type { Submission } from "./projectIndex";
 
 export interface ProjectRecord<T> {
   id: string;
@@ -33,6 +34,7 @@ export interface HomeSettings {
   excludedNoteIds: string[];
   ignoredPaths: string[];
   layout: string;
+  submission?: Submission | null;
 }
 export interface FileEntry {
   path: string;

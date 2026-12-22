@@ -134,7 +134,7 @@ export function useReviewLaunch(
   signatureRef.current = signature;
   const estimateKeyRef = useRef(estimateKey);
   estimateKeyRef.current = estimateKey;
-  // A reloaded setup (Settings, connections, the design) can change what the
+  // A reloaded setup (Settings, connections, the workflow) can change what the
   // last plan said, so neither it nor a stopped estimate stays current.
   useEffect(() => {
     estimateRequest.current += 1;

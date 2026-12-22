@@ -253,7 +253,9 @@ you switch views.
 ### Assistant edits
 
 **Assistant edits** lets the assistant change files in a separate copy. Your
-folder changes only when you accept.
+folder changes only when you accept. Edits you accepted in a Deslopify review
+arrive here too, when you choose
+[**Apply to LaTeX…**](reviews.md#use-the-edits-you-accepted) in its report.
 
 Edit conversations use **File changes → Review copy** by default. Pipeline
 prepares the copy automatically, keeps the same conversation, and collects
@@ -386,7 +388,13 @@ token. If a push or pull is refused, set up Git once:
 | Host | What to set up |
 | --- | --- |
 | GitHub | Run `gh auth login` from [GitHub CLI](https://cli.github.com), install [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), or add an SSH key |
-| Bitbucket | Create an [API token](https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/) with repository access, or add an SSH key. App passwords don't work |
+| Bitbucket, HTTPS address | Create an [API token](https://support.atlassian.com/bitbucket-cloud/docs/create-an-api-token/) with scopes to read and write Bitbucket repositories. Run `git fetch` in a terminal in the project folder, and sign in with your Bitbucket username and the token as the password. App passwords don't work |
+| Bitbucket, SSH address | Add an SSH key to your Bitbucket account and use an address that starts with `git@ssh.bitbucket.org:`. Addresses at `git@bitbucket.org:` stopped working in December 2026 |
+
+Git saves a sign-in from the terminal if your computer has a credential helper,
+as macOS and Git for Windows do. If Pipeline says Bitbucket's SSH address moved,
+choose **Update address**. If your SSH config has a section for `bitbucket.org`,
+change it to `ssh.bitbucket.org`.
 
 #### Work with coauthors
 

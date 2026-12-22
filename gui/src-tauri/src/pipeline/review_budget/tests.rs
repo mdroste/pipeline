@@ -87,7 +87,7 @@ async fn preparation_calls_reserve_capacity_and_keep_finished_spend() {
         );
         first.complete(
             "claude",
-            "claude-sonnet-test",
+            "claude-sonnet-4-6",
             CallUsage {
                 provider_attempts: 1,
                 input_tokens: 100_000,
@@ -98,7 +98,7 @@ async fn preparation_calls_reserve_capacity_and_keep_finished_spend() {
         );
         second.complete(
             "claude",
-            "claude-sonnet-test",
+            "claude-sonnet-4-6",
             CallUsage {
                 provider_attempts: 1,
                 ..Default::default()
@@ -124,7 +124,7 @@ async fn extraction_cost_and_preparation_time_stop_orientation_and_comparison() 
             let _budget = begin(&settings, Instant::now());
             admit().unwrap().complete(
                 "claude",
-                "claude-sonnet-test",
+                "claude-sonnet-4-6",
                 CallUsage {
                     provider_attempts: 1,
                     input_tokens: 100_000,

@@ -71,7 +71,7 @@ pub struct Built {
 /// What is kept between readings. Everything else is read again each time.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Kept {
+pub(super) struct Kept {
     /// Readings of each generated table, newest first.
     tables: BTreeMap<String, Vec<Grid>>,
     /// When a reading last showed each table, in milliseconds since 1970.
@@ -79,6 +79,10 @@ struct Kept {
     seen: BTreeMap<String, u64>,
     /// Number notes the researcher dismissed.
     dismissed: Vec<String>,
+    /// The paper's words on each day it was read, by local calendar day.
+    pub(super) words: BTreeMap<String, usize>,
+    /// The last day a reading looked for the paper, found or not.
+    pub(super) words_checked: Option<String>,
 }
 
 fn kept_path(store: &Store, workspace_id: &str) -> PathBuf {
@@ -88,7 +92,7 @@ fn kept_path(store: &Store, workspace_id: &str) -> PathBuf {
         .join(format!("{workspace_id}.json"))
 }
 
-fn kept(store: &Store, workspace_id: &str) -> Kept {
+pub(super) fn kept(store: &Store, workspace_id: &str) -> Kept {
     fs::read(kept_path(store, workspace_id))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -98,12 +102,12 @@ fn kept(store: &Store, workspace_id: &str) -> Kept {
 /// Each change reads, changes and writes the whole file, so changes take
 /// turns: otherwise a dismissal kept while a reading is remembered is lost.
 /// One turn serves every project, since each change is one small write.
-fn kept_turn() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn kept_turn() -> std::sync::MutexGuard<'static, ()> {
     static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     TURN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn keep(store: &Store, workspace_id: &str, kept: &Kept) -> WorkbenchResult<()> {
+pub(super) fn keep(store: &Store, workspace_id: &str, kept: &Kept) -> WorkbenchResult<()> {
     use std::io::Write as _;
     let path = kept_path(store, workspace_id);
     let folder = path.parent().expect("a file in a folder");
@@ -366,6 +370,13 @@ struct Reading {
     view: Arc<ProjectMapView>,
     /// Each generated table as read now.
     grids: SharedGrids,
+}
+
+impl Prepared {
+    /// The folder, what to leave out of it, and the main file a build names.
+    pub(in crate::workbench::project) fn paper(&self) -> (&Path, &[String], Option<&str>) {
+        (&self.root, &self.ignored, self.main.as_deref())
+    }
 }
 
 /// Read what a reading of the project's folder needs from the store.
@@ -814,7 +825,9 @@ pub fn earlier_tables(store: &Store, workspace_id: &str, path: &str) -> Vec<Grid
 /// held. The command takes the three steps apart.
 pub fn inspect(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectMapView> {
     let found = prepare(store, workspace_id)?.read_map(Instant::now())?;
-    Ok(found.remember(store))
+    let view = found.remember(store);
+    super::writing::record_words(store, workspace_id, &view);
+    Ok(view)
 }
 
 /// Dismiss one number note, or bring it back.

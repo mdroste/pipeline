@@ -15,6 +15,24 @@ export interface ProjectIndexEntry {
   kind: string;
 }
 
+export const submissionStages = {
+  drafting: "Drafting",
+  submitted: "Submitted",
+  under_review: "Under review",
+  revise_resubmit: "Revise and resubmit",
+  accepted: "Accepted",
+} as const;
+export type SubmissionStage = keyof typeof submissionStages;
+/** A paper's place in the publication process, kept in project settings.
+ * Dates are calendar days, "YYYY-MM-DD". */
+export interface Submission {
+  stage: SubmissionStage;
+  journal: string;
+  submittedOn: string | null;
+  dueOn: string | null;
+  stageSince: string | null;
+}
+
 export interface ProjectIndexItem {
   id: string;
   name: string;
@@ -27,6 +45,7 @@ export interface ProjectIndexItem {
   nextTask: ProjectIndexEntry | null;
   proposedNotes: number;
   interruptedEdits: number;
+  submission?: Submission | null;
 }
 
 export const listProjectIndex = () =>

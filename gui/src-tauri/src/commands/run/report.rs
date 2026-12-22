@@ -34,6 +34,10 @@ pub(in crate::commands) fn assemble_report(
     named_sources: &std::collections::HashMap<String, String>,
 ) -> PipelineReport {
     let mut products = crate::findings::build_run_products(execution_config, &result.outputs);
+    products.edits =
+        crate::pipeline::editorial::product::from_outputs(&result.outputs, &orientation, || {
+            Some(extraction.text.clone())
+        });
     crate::findings::check_publication(
         execution_config,
         &result.outputs,

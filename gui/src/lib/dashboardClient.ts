@@ -11,6 +11,9 @@ export type Login =
   | { method: "google"; clientId: string; clientSecret: string }
   | { method: "github"; clientId: string }
   | { method: "token"; token: string }
+  | { method: "todoist"; token: string }
+  | { method: "trello"; key: string; token: string }
+  | { method: "openalex"; key: string; author: string }
   | { method: "existing"; id: string };
 
 type Preferences = {
@@ -26,7 +29,13 @@ export type Connection = Preferences & {
   resource?: string | null;
   private?: boolean;
   id: string;
-  provider: "Google Calendar" | "Trello" | "GitHub";
+  provider:
+    | "Google Calendar"
+    | "Trello"
+    | "GitHub"
+    | "Todoist"
+    | "Trello cards"
+    | "OpenAlex";
   projects: Record<string, string>;
 };
 export type Change =
@@ -40,8 +49,28 @@ export type Change =
   | { action: "assign"; id: string; series: string; projectId: string }
   | { action: "remove"; id: string };
 
+/** A paper from arXiv or OpenAlex, with the few fields Dashboard shows. */
+export type Work = {
+  id: string;
+  title: string;
+  authors: string;
+  venue: string;
+  date: string;
+  url: string | null;
+  doi: string | null;
+  /** Titles of the researcher's own works this one cites. */
+  cites?: string[];
+  source: "arXiv" | "OpenAlex";
+};
+export type Papers = {
+  works: Work[];
+  attribution: string | null;
+  problems: string[];
+};
+
 export const dashboardClient = {
   feed: (id: string) => invoke<string>("dashboard_feed", { id }),
+  papers: (query: string) => invoke<Papers>("dashboard_papers", { query }),
   connections: (change: Change) =>
     invoke<Connection[]>("dashboard_connections", { change }),
   cancelSignIn: (attempt: string) =>

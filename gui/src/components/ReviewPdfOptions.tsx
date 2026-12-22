@@ -98,7 +98,7 @@ export default function ReviewPdfOptions({
         <Select
           labelledBy={labelId}
           value={value?.extraction_method ?? defaultMethod ?? ""}
-          placeholder="Design’s default"
+          placeholder="Workflow’s default"
           disabled={disabled}
           align="end"
           className="w-full"

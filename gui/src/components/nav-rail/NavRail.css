@@ -176,6 +176,25 @@
     transform: translateY(-4px);
   }
 }
+/* Specific things under a section's pages: a caption, then marked rows. */
+.nav-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.0625rem;
+}
+.nav-mark {
+  display: grid;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  place-items: center;
+  color: var(--nav-text);
+}
+.nav-mark > svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  opacity: 0.75;
+}
 .nav-slot {
   grid-template-columns: minmax(0, 1fr);
   display: grid;

@@ -334,7 +334,7 @@ export default function Builder({
         }
       : pristine && kind === "review" && !profile
         ? {
-            message: "Choose a review design.",
+            message: "Choose a workflow.",
             field: "automation-profile",
           }
         : pristine && kind !== "blank" && !prompt.trim() && !path
@@ -600,7 +600,7 @@ export default function Builder({
                   <div className="automation-step-row">
                     <SelectField
                       id="automation-profile"
-                      label="Review design"
+                      label="Workflow"
                       describedBy={
                         attempted && blocked?.field === "automation-profile"
                           ? "automation-blocked"

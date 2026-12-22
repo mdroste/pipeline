@@ -36,6 +36,7 @@ pub mod researcher;
 pub mod run_scope;
 pub mod runs;
 pub mod safety;
+mod scholarly;
 pub mod settings;
 mod stata;
 pub mod storage;
@@ -193,11 +194,13 @@ pub fn run() {
             orchestration::discovery::commands::discovery_events,
             orchestration::commands::task_list,
             orchestration::commands::automation_list,
+            orchestration::deletion::automation_delete,
             orchestration::commands::task_get,
             orchestration::commands::task_events,
             orchestration::commands::task_control,
             orchestration::commands::task_input,
             orchestration::commands::task_schedules,
+            orchestration::commands::automation_result,
             orchestration::commands::task_update_schedule,
             orchestration::commands::task_delete_schedule,
             orchestration::commands::task_mark_seen,
@@ -240,6 +243,8 @@ pub fn run() {
             commands::artifacts::open_run_artifact,
             commands::artifacts::open_run_artifact_stream,
             commands::artifacts::read_page_artifact,
+            commands::artifacts::list_run_exhibits,
+            commands::artifacts::read_run_page_region,
             commands::artifacts::list_runs,
             commands::artifacts::get_run_report,
             commands::artifacts::reconcile_runs,
@@ -303,6 +308,7 @@ pub fn run() {
             workbench::commands::workbench_draft_style_notes,
             workbench::commands::workbench_propose_passage_revision,
             workbench::commands::workbench_passage_comments,
+            workbench::commands::workbench_review_edit_plan,
             workbench::commands::workbench_add_passage_comment,
             workbench::commands::workbench_passage_build,
             workbench::commands::workbench_conversation_index,
@@ -342,6 +348,7 @@ pub fn run() {
             workbench::commands::workbench_github_inspect,
             workbench::commands::workbench_citations,
             workbench::commands::workbench_project_map,
+            workbench::commands::workbench_writing_progress,
             workbench::commands::workbench_project_map_dismiss,
             workbench::commands::workbench_project_checks,
             workbench::commands::workbench_project_since,
@@ -352,6 +359,9 @@ pub fn run() {
             workbench::commands::workbench_submission_capture,
             workbench::commands::workbench_submission_export,
             workbench::commands::workbench_zotero_preview,
+            workbench::commands::workbench_zotero_recent,
+            workbench::commands::workbench_reading_queue,
+            workbench::commands::workbench_reading_state,
             workbench::commands::workbench_zotero_import,
             workbench::commands::workbench_github_draft,
             workbench::commands::workbench_github_comment,
@@ -427,6 +437,8 @@ pub fn run() {
             workbench::commands::workbench_reconcile_job,
             workbench::commands::workbench_dismiss_job,
             workbench::commands::workbench_list_executions,
+            workbench::commands::workbench_recent_executions,
+            workbench::commands::workbench_weekly_digest,
             workbench::commands::workbench_execution_summary,
             workbench::commands::workbench_cancel_execution,
             workbench::commands::workbench_list_recipes,
@@ -540,6 +552,7 @@ pub fn run() {
             dashboard::auth::dashboard_cancel_sign_in,
             dashboard::connections::dashboard_connections,
             dashboard::dashboard_feed,
+            dashboard::papers::dashboard_papers,
             commands::maintenance::get_storage_settings,
             commands::maintenance::set_storage_directory,
             researcher::commands::researcher_profile,

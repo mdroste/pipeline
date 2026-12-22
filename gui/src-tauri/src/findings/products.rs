@@ -66,6 +66,10 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
         .unwrap_or_default();
     if let (Some(set), Some(output)) = (&mut findings, findings_output) {
         super::paper::attach_index(config, outputs, output, set, &validation_dispositions);
+        // A ranked Paper Review already has its editor's order.
+        if set.paper_review.is_none() {
+            super::render::order_by_importance(set);
+        }
     }
     let named = config
         .outputs
@@ -101,6 +105,7 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
         findings,
         validation_dispositions,
         named,
+        edits: None,
     }
 }
 
@@ -128,6 +133,7 @@ pub fn ensure_legacy_products(report: &mut PipelineReport) {
         findings,
         validation_dispositions: Vec::new(),
         named: Vec::new(),
+        edits: None,
     };
 }
 

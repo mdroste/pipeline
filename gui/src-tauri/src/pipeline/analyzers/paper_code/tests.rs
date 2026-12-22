@@ -399,7 +399,10 @@ fn the_report_leads_with_coverage_and_quotes_both_sides() {
     let coverage = markdown.find("## Coverage").unwrap();
     let findings = markdown.find("## Findings").unwrap();
     assert!(coverage < findings);
-    assert!(markdown.contains("### Standard errors and clustering"));
+    assert!(
+        markdown.contains("** (high · Standard errors and clustering)\n\n"),
+        "{markdown}"
+    );
     assert!(markdown.contains(
         "- Paper (page 3): \u{201c}Standard errors clustered by state in parentheses.\u{201d}"
     ));

@@ -117,6 +117,8 @@ function textContent(kind: string, text: string) {
 function mockBackend(contents: Record<string, unknown>) {
   invoke.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
     if (cmd === "get_run_manifest") return Promise.resolve(manifest);
+    if (cmd === "list_run_exhibits")
+      return Promise.resolve(contents.exhibits ?? []);
     if (cmd === "read_artifact") {
       const rel = args?.relPath as string;
       if (rel in contents) return Promise.resolve(contents[rel]);
@@ -136,164 +138,271 @@ function mockBackend(contents: Record<string, unknown>) {
   });
 }
 
+const pageImage = (page: number) => ({
+  kind: "image",
+  bytes: 500,
+  text: null,
+  base64: "aGVsbG8=",
+  truncated: false,
+  abs_path: `/runs/x/page-${page}.jpg`,
+});
+
+const imageFile = (path: string) => ({
+  ...pageImage(1),
+  abs_path: `/runs/x/${path}`,
+});
+
+const figure = {
+  id: "figure-1",
+  kind: "figure",
+  label: "Figure 1",
+  title: "Wages by region",
+  notes: "Notes: Invented data.",
+  appendix: false,
+  parts: [{ page: 1, rel_path: null, region: null, page_size: null }],
+  panels: [
+    {
+      letter: "A",
+      title: "North",
+      rel_paths: ["artifacts/figures/figure-1.png"],
+    },
+  ],
+  text: null,
+};
+
+/** The file tabs load on first use, which a busy machine can make slow. */
+const LAZY = { timeout: 8_000 };
+
+/** Open a saved file from the Files list. */
+async function openFile(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(await screen.findByRole("button", { name: /^Files/ }));
+  await user.click(await screen.findByRole("button", { name }));
+}
+
 describe("ArtifactExplorer", () => {
   beforeEach(() => {
     invoke.mockReset();
     openExternal.mockClear();
   });
 
-  it("renders the manifest tree grouped by section and shows the report by default", async () => {
+  it("opens on the paper and lists its figures, tables, files and reviewers", async () => {
     mockBackend({
-      "report.md": textContent("markdown", "# Final Report\n\nAll good."),
+      "page:1": pageImage(1),
+      exhibits: [figure, { ...figure, id: "table-1", kind: "table" }],
     });
     render(
       <ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="fallback" />,
     );
-
-    // Group headings (h4) — "Report" also names the artifact button, so
-    // query by role to disambiguate.
-    expect(
-      await screen.findByRole("heading", { name: "Report", level: 4 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Review inputs", level: 4 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", {
-        name: "Combined results by reviewer",
-        level: 4,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Analysis script" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("heading", { name: "Final Report" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
+    const rows = within(screen.getByRole("navigation", { name: "Sources" }));
+    expect(rows.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+      ["Paper", "Figures1", "Tables1", "Files9", "Technical"],
+    );
+    expect(rows.getByRole("button", { name: "Paper" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
-  it("orders agent reports by step and groups sibling agents with their merge", async () => {
-    const groupedManifest = {
-      ...manifest,
-      artifacts: [
-        {
-          rel_path:
-            "artifacts/agent-responses/technical-antigravity--111111111111--attempt-01-terminal-accepted.md",
-          label: "Technical antigravity · Attempt 1 · Terminal · Accepted",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "a1",
-          group: "agent_response",
-        },
-        {
-          rel_path:
-            "artifacts/agent-responses/merge-contribution--222222222222--attempt-01-terminal-accepted.md",
-          label: "Merge contribution · Attempt 1 · Terminal · Accepted",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "a2",
-          group: "agent_response",
-        },
-        {
-          rel_path:
-            "artifacts/agent-responses/contribution-codex--333333333333--attempt-01-terminal-accepted.md",
-          label: "Contribution codex · Attempt 1 · Terminal · Accepted",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "a3",
-          group: "agent_response",
-        },
-        {
-          rel_path: "artifacts/02_technical.md",
-          label: "Technical",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "s2",
-          group: "step",
-        },
-        {
-          rel_path:
-            "artifacts/agent-responses/contribution-claude--444444444444--attempt-01-terminal-accepted.md",
-          label: "Contribution claude · Attempt 1 · Terminal · Accepted",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "a4",
-          group: "agent_response",
-        },
-        {
-          rel_path: "artifacts/01_contribution.md",
-          label: "Contribution [Claude]",
-          kind: "markdown",
-          bytes: 80,
-          sha256: "s1",
-          group: "step",
-        },
-      ],
-    };
-    invoke.mockImplementation((cmd: string) => {
-      if (cmd === "get_run_manifest") return Promise.resolve(groupedManifest);
-      return Promise.reject(new Error(`unexpected command: ${cmd}`));
+  it("shows a figure whole, its page, and the way back", async () => {
+    const user = userEvent.setup();
+    mockBackend({
+      "page:1": pageImage(1),
+      exhibits: [figure, { ...figure, id: "figure-2", label: "Figure 2" }],
     });
+    render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
+    await user.click(await screen.findByRole("button", { name: /^Figures/ }));
+    await user.click(
+      await screen.findByRole("button", { name: "Figure 1. Wages by region" }),
+    );
+    expect(await screen.findByText("Notes: Invented data.")).toBeVisible();
+    expect(
+      await screen.findByRole("img", { name: "Figure 1. Wages by region" }),
+    ).toBeVisible();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText("Figure 2. Wages by region")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Next figure" })).toBeDisabled();
 
+    await user.click(screen.getByRole("button", { name: "Page 1" }));
+    expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to Figure 2" }));
+    expect(screen.getByText("Figure 2. Wages by region")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "All figures" }));
+    expect(
+      screen.getByRole("button", { name: "Figure 1. Wages by region" }),
+    ).toBeVisible();
+  });
+
+  it("opens the whole figure from a link to one of its panels", async () => {
+    mockBackend({
+      "page:1": pageImage(1),
+      "artifacts/figures/figure-1.png": imageFile("figure-1.png"),
+      exhibits: [figure],
+    });
     render(
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
+        selectionRequest={{ key: 1, relPath: "artifacts/figures/figure-1.png" }}
       />,
     );
-
-    expect(
-      await screen.findByRole("heading", {
-        name: "Reviewer responses",
-        level: 4,
-      }),
-    ).toBeInTheDocument();
-    const stepHeadings = screen.getAllByRole("heading", { level: 5 });
-    expect(stepHeadings.map((heading) => heading.textContent)).toEqual([
-      "Contribution",
-      "Technical",
-    ]);
-
-    const contribution = stepHeadings[0].closest("section");
-    expect(contribution).not.toBeNull();
-    expect(
-      within(contribution!)
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual([
-      "Contribution claude · Attempt 1 · Terminal · Accepted",
-      "Contribution codex · Attempt 1 · Terminal · Accepted",
-      "Merge contribution · Attempt 1 · Terminal · Accepted",
-    ]);
-    const technical = stepHeadings[1].closest("section");
-    expect(technical).not.toBeNull();
-    expect(
-      within(technical!).getByRole("button", {
-        name: "Technical antigravity · Attempt 1 · Terminal · Accepted",
-      }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Figure 1. Wages by region")).toBeVisible();
   });
 
-  it("can defer all artifact reads until the user chooses a source", async () => {
+  it("crops a figure from its page and shows a table as it was read", async () => {
+    const user = userEvent.setup();
+    const cropped = {
+      ...figure,
+      id: "table-2",
+      kind: "table",
+      label: "Table 2",
+      title: "Means",
+      parts: [
+        {
+          page: 1,
+          rel_path: null,
+          region: [100, 200, 300, 400],
+          page_size: [1000, 2000],
+        },
+      ],
+      text: {
+        format: "html",
+        content:
+          "<table><tr><td colspan=2>Wages</td></tr><tr><td>Mean</td><td>4.2</td></tr></table>",
+      },
+    };
+    mockBackend({ "page:1": pageImage(1), exhibits: [cropped] });
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      cmd === "read_run_page_region"
+        ? Promise.resolve({
+            mime: "image/jpeg",
+            base64: "aGVsbG8=",
+            crop: [0.25, 0.5, 0.75, 1],
+          })
+        : base(cmd, args),
+    );
+    render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
+    await user.click(await screen.findByRole("button", { name: /^Tables/ }));
+    await user.click(
+      await screen.findByRole("button", { name: "Table 2. Means" }),
+    );
+    const image = await screen.findByRole("img", { name: "Table 2. Means" });
+    expect(image.querySelector("img")).toHaveStyle({
+      width: "200%",
+      left: "-50%",
+      top: "-100%",
+    });
+    expect(invoke).toHaveBeenCalledWith("read_run_page_region", {
+      runId: manifest.run_id,
+      page: 1,
+      region: [100, 200, 300, 400],
+      pageSize: [1000, 2000],
+    });
+    const choice = screen.getByRole("radiogroup", {
+      name: "Show this table as",
+    });
+    await user.click(
+      within(choice).getByRole("radio", { name: "Extracted text" }),
+    );
+    expect(await screen.findByRole("cell", { name: "4.2" })).toBeVisible();
+  });
+
+  it("reads a reviewer's findings and follows a quotation to its page", async () => {
+    const user = userEvent.setup();
+    const finding = {
+      title: "The sample changes between columns",
+      problem: "Column 2 drops firms.",
+      what_would_help: "Hold the sample fixed.",
+      evidence: [{ page: 1, quote: "We drop firms with missing wages." }],
+    };
+    const base = manifest.artifacts.find(({ group }) => group === "step")!;
+    const review = {
+      ...base,
+      rel_path: "artifacts/02_methods.json",
+      label: "Methods",
+      kind: "json",
+    };
+    const response = (attempt: string, status: string) => ({
+      ...review,
+      rel_path: `artifacts/agent-responses/methods--aa--attempt-${attempt}-terminal-${status}.md`,
+      label: `Methods · Attempt ${Number(attempt)} · Terminal · ${status}`,
+      kind: "markdown",
+      group: "agent_response",
+    });
+    const rejected = response("01", "rejected-schema");
+    mockBackend({
+      "page:1": pageImage(1),
+      [review.rel_path]: textContent(
+        "json",
+        JSON.stringify({ findings: [finding] }),
+      ),
+      [rejected.rel_path]: textContent(
+        "markdown",
+        "> **Rejected** · Attempt: 1\n>\n> Not valid.\n\n---\n\nAn answer in prose.",
+      ),
+    });
+    const reply = invoke.getMockImplementation()!;
+    invoke.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+      cmd === "get_run_manifest"
+        ? Promise.resolve({
+            ...manifest,
+            artifacts: [
+              ...manifest.artifacts,
+              review,
+              rejected,
+              response("02", "accepted"),
+            ],
+          })
+        : reply(cmd, args),
+    );
+    render(
+      <ArtifactExplorer
+        runId={manifest.run_id}
+        fallbackMarkdown=""
+        stepOutputs={[
+          {
+            step_id: "methods",
+            raw_text: JSON.stringify({ findings: [finding] }),
+          },
+        ]}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: /^Methods/ }));
+    expect(screen.getByRole("button", { name: /^Methods/ })).toHaveTextContent(
+      "Methods1",
+    );
+    expect(await screen.findByText(finding.title)).toBeVisible();
+    expect(screen.getByText("Column 2 drops firms.")).toBeVisible();
+
+    await user.click(screen.getByRole("combobox", { name: "Saved response" }));
+    await user.click(
+      await screen.findByRole("option", { name: "Attempt 1 (rejected)" }),
+    );
+    expect(await screen.findByText("An answer in prose.")).toBeVisible();
+    expect(screen.queryByText(/Not valid/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Methods/ }));
+    await user.click(await screen.findByRole("button", { name: "p. 1" }));
+    expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to Methods" }));
+    expect(await screen.findByText(finding.title)).toBeVisible();
+  });
+
+  it("reads only the source on screen", async () => {
     const user = userEvent.setup();
     mockBackend({
+      "page:1": pageImage(1),
       "artifacts/01_technical.md": textContent(
         "markdown",
         "# Technical source",
       ),
     });
-    render(
-      <ArtifactExplorer
-        runId={manifest.run_id}
-        fallbackMarkdown=""
-        deferInitialArtifact
-      />,
-    );
-
-    expect(
-      await screen.findByText("Select a file to preview it."),
-    ).toBeVisible();
+    render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
+    await screen.findByRole("img", { name: "Page 1" });
     expect(
       invoke.mock.calls.filter(([command]) => command === "read_artifact"),
     ).toHaveLength(0);
@@ -302,10 +411,14 @@ describe("ArtifactExplorer", () => {
     expect(
       await screen.findByRole("heading", { name: "Technical source" }),
     ).toBeVisible();
-    expect(invoke).toHaveBeenCalledWith("read_artifact", {
-      runId: manifest.run_id,
-      relPath: "artifacts/01_technical.md",
-    });
+    expect(
+      invoke.mock.calls.filter(([command]) => command === "read_artifact"),
+    ).toEqual([
+      [
+        "read_artifact",
+        { runId: manifest.run_id, relPath: "artifacts/01_technical.md" },
+      ],
+    ]);
   });
 
   it("uses the readable document preloaded by the report workspace", async () => {
@@ -314,11 +427,11 @@ describe("ArtifactExplorer", () => {
       "markdown",
       "# Readable paper\n\nPrepared in the background.",
     );
+    mockBackend({});
     render(
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         preload={{
           runId: manifest.run_id,
           manifest: Promise.resolve(manifest),
@@ -328,7 +441,7 @@ describe("ArtifactExplorer", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "Readable document" }),
+      await screen.findByRole("radio", { name: "Extracted text" }),
     );
     expect(
       await screen.findByRole("heading", { name: "Readable paper" }),
@@ -339,40 +452,21 @@ describe("ArtifactExplorer", () => {
     });
   });
 
-  it("uses a compact direct page navigator and lets the artifact rail collapse", async () => {
+  it("pages through the paper and lets the sources list collapse", async () => {
     const user = userEvent.setup();
-    mockBackend({
-      "report.md": textContent("markdown", "# R"),
-      "page:1": {
-        kind: "image",
-        bytes: 500,
-        text: null,
-        base64: "aGVsbG8=",
-        truncated: false,
-        abs_path: "/runs/x/page-1.jpg",
-      },
-    });
+    mockBackend({ "page:1": pageImage(1) });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
 
-    const pageInput = await screen.findByRole("textbox", {
-      name: "Page number",
-    });
-    expect(pageInput).toBeVisible();
-    expect(
-      screen.queryByRole("textbox", { name: "Search pages" }),
-    ).not.toBeInTheDocument();
-    await user.type(pageInput, "1{enter}");
     expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
-    expect(invoke).toHaveBeenCalledWith("read_page_artifact", {
-      runId: manifest.run_id,
-      page: 1,
-    });
-    await user.click(screen.getByRole("button", { name: "Hide file list" }));
+    expect(screen.getByRole("textbox", { name: "Page number" })).toHaveValue(
+      "1",
+    );
+    await user.click(screen.getByRole("button", { name: "Hide sources list" }));
     expect(
-      screen.queryByRole("textbox", { name: "Page number" }),
+      screen.queryByRole("navigation", { name: "Sources" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Show file list" }));
-    expect(screen.getByRole("textbox", { name: "Page number" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show sources list" }));
+    expect(screen.getByRole("navigation", { name: "Sources" })).toBeVisible();
   });
 
   it("opens a compact page from an external evidence request", async () => {
@@ -390,7 +484,6 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, page: 1 }}
       />,
     );
@@ -415,7 +508,6 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, relPath: "context/document.md", line: 3 }}
       />,
     );
@@ -436,39 +528,31 @@ describe("ArtifactExplorer", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("leaves file tabs when a page or another file is chosen in the file list", async () => {
+  it("leaves file tabs when another source is chosen in the list", async () => {
     localStorage.clear();
     const user = userEvent.setup();
     mockBackend({
       "report.md": textContent("markdown", "# R"),
       "artifacts/01_technical.md": textContent("markdown", "# Technical"),
-      "page:1": {
-        kind: "image",
-        bytes: 500,
-        text: null,
-        base64: "aGVsbG8=",
-        truncated: false,
-        abs_path: "/runs/x/page-1.jpg",
-      },
+      "page:1": pageImage(1),
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await screen.findByRole("heading", { name: "R" });
     const openFiles = () =>
       screen.queryByRole("tablist", { name: "Open files" });
+    await openFile(user, "Report");
+    await openFile(user, "Report");
+    await screen.findByRole("heading", { name: "R" });
     await user.click(screen.getByRole("button", { name: "Open in tabs" }));
-    await waitFor(() => expect(openFiles()).not.toBeNull());
-    await user.type(
-      screen.getByRole("textbox", { name: "Page number" }),
-      "1{enter}",
-    );
+    await waitFor(() => expect(openFiles()).not.toBeNull(), LAZY);
+    await user.click(screen.getByRole("button", { name: "Paper" }));
     expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
     expect(openFiles()).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Technical" }));
+    await openFile(user, "Report");
     await user.click(screen.getByRole("button", { name: "Open in tabs" }));
-    await waitFor(() => expect(openFiles()).not.toBeNull());
-    await user.click(screen.getByRole("button", { name: "Report" }));
-    expect(await screen.findByRole("heading", { name: "R" })).toBeVisible();
+    await waitFor(() => expect(openFiles()).not.toBeNull(), LAZY);
+    await user.click(screen.getByRole("button", { name: "All files" }));
+    expect(screen.getByRole("columnheader", { name: "Size" })).toBeVisible();
     expect(openFiles()).toBeNull();
   });
 
@@ -478,7 +562,6 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, page: 412 }}
       />,
     );
@@ -502,14 +585,13 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, page: 412 }}
       />,
     );
     await screen.findByRole("status");
     await user.click(screen.getByRole("button", { name: "Technical" }));
     expect(
-      await screen.findByRole("heading", { name: "Technical" }),
+      await screen.findByRole("heading", { name: "Technical", level: 1 }),
     ).toBeVisible();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -531,12 +613,15 @@ describe("ArtifactExplorer", () => {
     const view = render(
       <ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />,
     );
+    await openFile(user, "Report");
     await screen.findByRole("heading", { name: "R" });
     await user.click(screen.getByRole("button", { name: "Open in tabs" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("tablist", { name: "Open files" }),
-      ).not.toBeNull(),
+    await waitFor(
+      () =>
+        expect(
+          screen.queryByRole("tablist", { name: "Open files" }),
+        ).not.toBeNull(),
+      LAZY,
     );
     view.rerender(
       <ArtifactExplorer
@@ -580,7 +665,6 @@ describe("ArtifactExplorer", () => {
       <ArtifactExplorer
         runId={manifest.run_id}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, page: 2 }}
       />,
     );
@@ -630,9 +714,12 @@ describe("ArtifactExplorer", () => {
     expect(
       screen.queryByRole("button", { name: /^Page \d+$/ }),
     ).not.toBeInTheDocument();
+    await user.clear(pageInput);
     await user.type(pageInput, "26{enter}");
     expect(await screen.findByRole("img", { name: "Page 26" })).toBeVisible();
-    expect(pageInput).toHaveValue("26");
+    expect(screen.getByRole("textbox", { name: "Page number" })).toHaveValue(
+      "26",
+    );
     expect(invoke).toHaveBeenCalledWith("read_page_artifact", {
       runId: manifest.run_id,
       page: 26,
@@ -640,7 +727,6 @@ describe("ArtifactExplorer", () => {
   });
 
   it("keeps legacy per-page manifest entries readable", async () => {
-    const user = userEvent.setup();
     const legacyManifest = {
       ...manifest,
       page_artifacts: undefined,
@@ -678,10 +764,6 @@ describe("ArtifactExplorer", () => {
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
 
-    await user.type(
-      await screen.findByRole("textbox", { name: "Page number" }),
-      "1{enter}",
-    );
     expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
     expect(invoke).toHaveBeenCalledWith("read_artifact", {
       runId: manifest.run_id,
@@ -701,9 +783,7 @@ describe("ArtifactExplorer", () => {
     const { container } = render(
       <ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />,
     );
-    await user.click(
-      await screen.findByRole("button", { name: "Analysis script" }),
-    );
+    await openFile(user, "Analysis script");
 
     await waitFor(() => {
       expect(container.querySelector("pre code")).not.toBeNull();
@@ -715,7 +795,7 @@ describe("ArtifactExplorer", () => {
     expect(container.querySelector("[class*='hljs-']")).not.toBeNull();
   });
 
-  it("shows every document artifact group and renders a human-readable bundle inspection", async () => {
+  it("renders a human-readable inspection of the extracted document", async () => {
     const user = userEvent.setup();
     const bundle = {
       schema_version: "1.0",
@@ -843,16 +923,7 @@ describe("ArtifactExplorer", () => {
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
 
-    expect(
-      await screen.findByRole("heading", { name: "Document", level: 4 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Pages", level: 4 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Figures", level: 4 }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Document bundle" }));
+    await openFile(user, "Extracted document");
 
     expect(
       await screen.findByRole("heading", {
@@ -919,11 +990,12 @@ describe("ArtifactExplorer", () => {
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
+    await openFile(user, "Report");
     expect(
       await screen.findByRole("heading", { name: "Previous report" }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Analysis script" }));
+    await openFile(user, "Analysis script");
     await waitFor(() => {
       expect(
         screen.queryByRole("heading", { name: "Previous report" }),
@@ -942,16 +1014,14 @@ describe("ArtifactExplorer", () => {
       ),
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await user.click(
-      await screen.findByRole("button", { name: "Results table" }),
-    );
+    await openFile(user, "Results table");
 
     expect(await screen.findByRole("table")).toBeInTheDocument();
     expect(screen.getByText("alpha")).toBeInTheDocument();
     expect(screen.getByText("beta")).toBeInTheDocument();
   });
 
-  it("renders PDF artifacts inline and returns to the previous artifact", async () => {
+  it("renders PDF artifacts inline and returns to the files list", async () => {
     const user = userEvent.setup();
     mockBackend({
       "report.md": textContent("markdown", "# R"),
@@ -972,7 +1042,7 @@ describe("ArtifactExplorer", () => {
       },
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await user.click(await screen.findByRole("button", { name: "Model PDF" }));
+    await openFile(user, "Model PDF");
 
     expect(
       await screen.findByRole("img", { name: "Model PDF, page 1" }),
@@ -985,8 +1055,8 @@ describe("ArtifactExplorer", () => {
     expect(
       screen.queryByRole("button", { name: "Open in system viewer" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("heading", { name: "R" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "All files" }));
+    expect(screen.getByRole("button", { name: "Model PDF" })).toBeVisible();
     expect(openExternal).not.toHaveBeenCalled();
   });
 
@@ -1016,7 +1086,7 @@ describe("ArtifactExplorer", () => {
       },
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await user.click(await screen.findByRole("button", { name: "Model PDF" }));
+    await openFile(user, "Model PDF");
     expect(
       await screen.findByRole("img", { name: "Model PDF, page 1" }),
     ).toBeVisible();
@@ -1032,29 +1102,16 @@ describe("ArtifactExplorer", () => {
     ).toHaveLength(1);
   });
 
-  it("shows Back when previewing an image artifact", async () => {
+  it("shows a saved image that belongs to no figure as a file", async () => {
     const user = userEvent.setup();
     mockBackend({
-      "report.md": textContent("markdown", "# R"),
-      "artifacts/figures/figure-1.png": {
-        kind: "image",
-        bytes: 500,
-        text: null,
-        base64: "aGVsbG8=",
-        truncated: false,
-        abs_path: "/runs/x/artifacts/figures/figure-1.png",
-      },
+      "artifacts/figures/figure-1.png": imageFile("figure-1.png"),
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await user.click(
-      await screen.findByRole("button", { name: "figure_1.png" }),
-    );
-
+    await openFile(user, "figure_1.png");
     expect(
       await screen.findByRole("img", { name: "figure_1.png" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("heading", { name: "R" })).toBeVisible();
   });
 
   it("surfaces system-viewer plugin failures for other binary artifacts", async () => {
@@ -1095,9 +1152,7 @@ describe("ArtifactExplorer", () => {
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
-    await user.click(
-      await screen.findByRole("button", { name: "Data archive" }),
-    );
+    await openFile(user, "Data archive");
     await user.click(
       await screen.findByRole("button", { name: "Open in system viewer" }),
     );
@@ -1133,16 +1188,13 @@ describe("ArtifactExplorer", () => {
         return Promise.reject(new Error("temporary failure"));
       }
       if (cmd === "get_run_manifest") return Promise.resolve(manifest);
-      if (cmd === "read_artifact")
-        return Promise.resolve(textContent("markdown", "# Recovered"));
+      if (cmd === "read_page_artifact") return Promise.resolve(pageImage(1));
       return Promise.reject(new Error("unexpected"));
     });
     render(<ArtifactExplorer runId={manifest.run_id} fallbackMarkdown="" />);
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "Retry" }));
-    expect(
-      await screen.findByRole("heading", { name: "Recovered" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "Page 1" })).toBeVisible();
   });
 });

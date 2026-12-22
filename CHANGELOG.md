@@ -3,6 +3,116 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.8.3 — 2026-12-21
+
+- Find your way around a review's **Sources**. It opens on the paper, with its
+  figures and tables in galleries, one row for each reviewer, and every saved
+  file in one list. Each figure appears whole, with its number, title, notes,
+  and page, instead of as numbered pieces. Earlier reviews open the same way.
+- Keep figure and table captions in the text reviewers read when the Full
+  Parser reads a PDF. Captions that looked like page headers were left out,
+  and chart panels could follow the wrong heading. Reviewers can also open
+  each figure and table as one image.
+- Add a message to a response while it runs. Queue it, then choose **Send
+  now**, and ChatGPT or Claude Code reads it at its next step instead of after
+  the response ends.
+- Use the newest OpenAI, Claude, and Gemini models automatically with an API
+  key. Pipeline follows the provider's own list, so a new release no longer
+  needs an update.
+- Read files, search the web, and run commands with GPT-6 and other recent
+  models over the **OpenAI API** connection. OpenAI no longer accepts tools
+  together with thinking in the request format Pipeline used. You can also
+  choose every thinking level each model offers.
+- Correct API cost estimates, which counted Opus at three to four times its
+  price and had no price for Fable or GPT-6. Cost limits use the corrected
+  prices and the higher rates some models charge for long prompts.
+- Search the full text of arXiv papers in **Contribution & Literature** and
+  **Literature Positioning Scan** with recent ChatGPT models. A related
+  result is often mentioned only in the body of a paper.
+- Warn before a Claude sign-in ends, from ten days ahead, so scheduled
+  automations don't stop overnight.
+- Ask about a Claude Code command that **Automatic review** can't check. Claude
+  refused these, and Pipeline showed the finished answer as a failed response.
+- Read a **Deslopify** report as a list of edits. Each shows the passage with
+  its changes marked, its page, and a short reason, and you can **Accept** or
+  **Skip** it. Passages wrap instead of scrolling sideways. Sentences your
+  document repeats word for word come first, and the editors' instructions and
+  caveats moved to **Details**. Earlier Deslopify reviews open the same way.
+- Find prose that sounds like a language model with **Deslopify**. It now looks
+  for denials of things nobody claimed, defensive caveats, abstract jargon,
+  packed sentences, and nine other patterns, and labels each edit with one. It
+  no longer suggests general copyedits, so a sentence that is only long or
+  formal stays as it is.
+- Get Deslopify edits for the whole document. Separate editors take the
+  abstract, introduction, and conclusion, the body, and the exhibits and
+  appendices. A search of the text points them to repeated sentences, sentences
+  with several signs of model-written prose, and signs your document overuses.
+  A small slip in an editor's answer no longer repeats the whole call.
+- Use the Deslopify edits you accept. **Apply to LaTeX…** in the report works
+  them into a project's LaTeX, even when you reviewed the PDF, and opens them
+  under **Changes → Assistant edits** for you to accept. Citations,
+  cross-references, and formulas stay as you wrote them. **Export** can also
+  put the edits on a copy of your Word document or PDF as comments or
+  highlights.
+- Switch to the LaTeX file in one step when you choose a PDF for Deslopify and
+  its LaTeX is in the same folder.
+- Follow a running review in a simpler step list, with one row and one time
+  per step. Optional steps your document doesn't need are no longer listed as
+  skipped.
+- Start the **Revision Response Check** report with a table of every referee
+  comment and its status, followed by the concerns still open. The report used
+  to list only the problems.
+- Find a thesis's chapters before **Thesis Chapter Review** reads them. It
+  took the first 20 `.tex` files in the folder, which could all be tables. A
+  thesis with no chapter it can read no longer reads as completed. If you
+  added either workflow from the gallery, add it again to get the new version.
+- Show each finding's severity and its **Evidence** in the report for every
+  review that lists its findings there, including **Grant Proposal Review** and
+  the gallery reviews. Only Paper Review and Slide Review did. The findings of
+  **Paper and Code Check** now appear in its contents too. Reports you already
+  have open the same way.
+- List findings from the most to the least serious in every review. Grouping by
+  category could put a medium finding above a high one. Each finding now shows
+  its category as a label, and **By topic** in the contents groups them.
+  Exports print the severity and category with each title. Reports you already
+  have keep their order and numbers.
+- List the findings of **Paper and Code Check** in the contents of its PDF.
+- Title a failed check in **Replication Package Readiness** with the problem,
+  such as "Code uses absolute paths". The titles stated the requirement, so a
+  failure read as a pass.
+- Accept a reference that leaves out the subtitle in **Reference Check**. It
+  was reported as a different work, or as not found, and a retraction of the
+  cited work was not stated plainly.
+- Show one **Help** topic at a time beside a short list of topics, as Settings
+  does. Starting a review and reading its report are one topic, the names of
+  pages in the text open them, and search opens the closest match. Several
+  instructions named controls that had moved or been renamed.
+- Read a project's **Checks** more easily. Marks line up with the first line
+  of each check, checks that need a look stand out, and choosing a file's name
+  opens it. The list of tables and programs opens as a table, and slides use
+  the same rows as the checks.
+- Arrange a **Dashboard** view by dragging. **Customize** resizes each section
+  by its edges, lists every section you can add, and keeps the view tabs in
+  reach until you choose **Save layout**. The keyboard can do all of it.
+- Add ten sections to **Dashboard**: **Paper pipeline**, **Writing progress**,
+  **Reading queue**, **Tasks**, **Citations**, **New papers**, **Deadlines**,
+  **Code runs**, **Quick capture**, and **Weekly review**. They can draw on
+  Zotero, Todoist, Trello, OpenAlex, and arXiv. The assistant can rank new
+  papers or write the weekly review on a schedule you set up.
+- Set up a review in one column. **New review** starts with your default model,
+  and **Add a model** gives a second opinion or splits the stages between
+  models. Saved steps are called a **Workflow** everywhere.
+- Delete a finished or stopped automation with **Delete…**. Files it delivered,
+  reviews it ran, and its project stay.
+- See which automations need you from the sidebar. **Automations** opens to
+  **All automations**, **Schedules**, and up to three that are **Underway**.
+  **Reviews** now holds **Review history** and **Designer**.
+- Read what went wrong when a pull or push fails, with a button for the fix
+  when there is one, including Bitbucket's move to a new SSH address.
+- Shorten the **Get started** guide. It explains a row only when something
+  needs a choice or a fix, and lists the research tools it found with their
+  versions and locations.
+
 ## 1.8.2 — 2026-12-18
 
 - Go back and forward with ⌘[ and ⌘] on macOS, Alt+← and Alt+→ on Windows

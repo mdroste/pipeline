@@ -16,6 +16,7 @@ import type { PipelineReport } from "../../lib/reviewTypes";
 import type { RunManifest } from "../../lib/artifactTypes";
 import { reportStatusDisplay } from "../../lib/reportPresentation";
 import { workspaceClient } from "../../lib/workbench/workspaceClient";
+import ApplyEdits from "./ApplyEdits";
 import ReportAttention, {
   type ReportAttentionNotices,
 } from "./ReportAttention";
@@ -156,6 +157,9 @@ export default function ReportHeader({
   const moreAnchor = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const automatePath = runManifest?.input_path;
+  const inputPath = runManifest?.input_path;
+  const edits = report?.products?.edits;
+  const isWord = /\.docx?$/i.test(inputPath ?? "");
   const quotes =
     (report?.quality?.partially_verified_evidence ?? 0) +
     (report?.quality?.unverified_evidence ?? 0);
@@ -184,6 +188,15 @@ export default function ReportHeader({
       {report && provenance && (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <ReportRevisionsButton />
+          {exportEnabled && runId && edits && inputPath && !isWord && (
+            <ApplyEdits
+              runId={runId}
+              set={edits}
+              inputPath={inputPath}
+              projectId={projectId}
+              handoffId={runManifest?.input_identity?.review_handoff_id}
+            />
+          )}
           {exportEnabled ? (
             <ExportControls
               runId={runId}

@@ -6,7 +6,7 @@
 //! number of round trips rather than with the document alone. Rounds after
 //! the first are counted as cached input and priced at the cached rate.
 use super::RunBudget;
-use crate::auto_review::{adaptive_agent_count_range, specialist_donor};
+use crate::auto_review::{adaptive_agent_count_range, specialist_policy};
 use crate::findings::review;
 use crate::pipeline_config::{ArtifactSelector, Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
@@ -79,8 +79,7 @@ fn provider_pricing(provider: &str, settings: &Settings, model: String) -> Provi
     } else {
         crate::output::model_price(&model)
     };
-    let cached_input_price =
-        price.map(|(input, _)| crate::output::cached_input_price(&model, input));
+    let cached_input_price = price.and_then(|_| crate::output::cached_input_price(&model));
     ProviderPricing {
         provider: provider.into(),
         model,
@@ -284,8 +283,8 @@ pub fn estimate_usage(
         .iter()
         .filter(|step| step.phase == Phase::Parallel)
         .count() as u64;
-    let adaptive = specialist_donor(config).zip(adaptive_agent_count_range(config));
-    let specialists_high = adaptive.map_or(0, |(_, (_, high))| high as u64);
+    let adaptive = specialist_policy(config, settings).zip(adaptive_agent_count_range(config));
+    let specialists_high = adaptive.as_ref().map_or(0, |(_, (_, high))| *high as u64);
     for step in &enabled {
         let providers: Vec<&str> = if step.agents.is_empty() {
             vec![settings.preferred_provider.as_str()]
@@ -380,7 +379,7 @@ pub fn estimate_usage(
     if let Some((donor, (low, high))) = adaptive {
         let (low, high) = (low as u64, high as u64);
         let input = document_tokens + PROMPT_TOKENS;
-        let rounds = agent_rounds(donor);
+        let rounds = agent_rounds(&donor);
         let calls = |rounds| {
             let call = one_call(input, (3_000, 8_000), rounds);
             Calls::units(low, high, &call, &call)

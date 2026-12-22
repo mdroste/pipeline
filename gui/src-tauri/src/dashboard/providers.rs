@@ -1,12 +1,16 @@
 //! Read-only account discovery and Dashboard data. The provider, never a
-//! pasted link, selects the host that receives an account's bearer token.
+//! pasted link, selects the host that receives an account's credential.
+//! Task services and OpenAlex live in their own files.
+mod scholar;
+mod tasks;
 use super::auth::{Grant, Provider};
+use super::Credential;
 use chrono::{Duration, Utc};
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::Value;
 
-const INVALID: &str = "Invalid account response. Check access and try again.";
+pub(super) const INVALID: &str = "Invalid account response. Check access and try again.";
 
 #[derive(Clone, Serialize)]
 pub(crate) struct Resource {
@@ -16,7 +20,7 @@ pub(crate) struct Resource {
     pub(super) private: bool,
 }
 
-fn text(value: &Value, field: &str) -> Result<String, String> {
+pub(super) fn text(value: &Value, field: &str) -> Result<String, String> {
     value[field]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 1024)
@@ -24,15 +28,32 @@ fn text(value: &Value, field: &str) -> Result<String, String> {
         .ok_or_else(|| INVALID.into())
 }
 
-async fn get(grant: &Grant, url: Url) -> Result<Value, String> {
+pub(super) async fn get(grant: &Grant, url: Url) -> Result<Value, String> {
     let host = match grant.provider {
         Provider::Github => "api.github.com",
         Provider::Google => "www.googleapis.com",
+        Provider::Todoist => "api.todoist.com",
+        Provider::Trello => "api.trello.com",
+        Provider::OpenAlex => crate::scholarly::openalex::HOST,
     };
     if url.host_str() != Some(host) {
         return Err(INVALID.into());
     }
-    let body = super::request(url, Some(&grant.access), None).await?;
+    let (url, credential) = match grant.provider {
+        Provider::Trello => (
+            url,
+            Some(Credential::Trello {
+                key: grant.key(),
+                token: &grant.access,
+            }),
+        ),
+        Provider::OpenAlex => (
+            crate::scholarly::openalex::with_key(url, &grant.access),
+            None,
+        ),
+        _ => (url, Some(Credential::Bearer(&grant.access))),
+    };
+    let body = super::request(url, credential, None).await?;
     serde_json::from_str(&body).map_err(|_| INVALID.into())
 }
 
@@ -50,10 +71,13 @@ fn github_repo(row: &Value) -> Option<Resource> {
     })
 }
 
-pub(super) async fn discover(grant: &Grant) -> Result<(String, Vec<Resource>), String> {
+pub(super) async fn discover(grant: &Grant, hint: &str) -> Result<(String, Vec<Resource>), String> {
     let mut resources = Vec::new();
     let mut account = None;
     match grant.provider {
+        Provider::Todoist => return tasks::todoist_discover(grant).await,
+        Provider::Trello => return tasks::trello_discover(grant).await,
+        Provider::OpenAlex => return scholar::discover(grant, hint).await,
         Provider::Github => {
             let user = get(grant, Url::parse("https://api.github.com/user").unwrap()).await?;
             account = Some(format!("@{}", text(&user, "login")?));
@@ -140,6 +164,9 @@ fn events_url(calendar: &str, busy: bool) -> Result<Url, String> {
 
 pub(super) async fn feed(grant: &Grant, address: &str, busy: bool) -> Result<String, String> {
     let rows: Vec<Value> = match grant.provider {
+        Provider::Todoist => tasks::todoist_feed(grant, address).await?,
+        Provider::Trello => tasks::trello_feed(grant, address).await?,
+        Provider::OpenAlex => scholar::citations(grant, address).await?,
         Provider::Google => {
             let response = get(grant, events_url(address, busy)?).await?;
             let events = response["items"].as_array().ok_or(INVALID)?;

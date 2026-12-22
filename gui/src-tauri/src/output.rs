@@ -18,8 +18,10 @@ pub(crate) use quality::describe_orientation;
 pub use quality::{build_report_quality, review_is_complete, status_label, status_notes};
 pub(crate) use render::capitalize;
 pub use render::render_markdown;
+#[cfg(test)]
+pub(crate) use summary::estimate_cost;
 pub use summary::{api_cost_of, model_price};
-pub(crate) use summary::{cached_input_price, estimate_cost};
+pub(crate) use summary::{cached_input_price, estimate_request_cost};
 
 #[cfg(test)]
 mod tests;

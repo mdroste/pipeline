@@ -8,6 +8,7 @@ import { useSettingsOperation } from "../settings/SaveState";
 import { SectionHeader, SettingsCard } from "../settings/controls";
 import ConnectionPill from "../settings/ConnectionPill";
 import AccountPicker from "./AccountPicker";
+import TokenPicker, { type TokenService } from "./TokenPicker";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import { Icon } from "../../ui/icons";
@@ -51,7 +52,14 @@ function Editor({
   const [minutes, interval] = useState(String(feed?.minutes ?? 15));
   const [selection, choose] = useState<Selection>();
   const [mode, setMode] = useState(feed?.account ? "saved" : "link");
-  const picking = mode === "github" || mode === "google";
+  const token = (["todoist", "trello", "openalex"] as const).find(
+    (m) => m === mode,
+  ) as TokenService | undefined;
+  const picking = mode === "github" || mode === "google" || !!token;
+  const tokenFeed = ["Todoist", "Trello cards", "OpenAlex"].includes(
+    feed?.provider ?? "",
+  );
+  const calendar = !token && !(mode === "saved" && tokenFeed);
   const [linkGithub, setGithub] = useState(feed?.provider === "GitHub");
   const github =
     mode === "github" ||
@@ -77,6 +85,18 @@ function Editor({
           },
         ]
       : []),
+    ...(
+      [
+        ["todoist", "Todoist", "Todoist"],
+        ["trello", "Trello cards", "Trello board"],
+        ["openalex", "OpenAlex", "OpenAlex"],
+      ] as const
+    )
+      .filter(([, provider]) => !feed || feed.provider === provider)
+      .map(([value, , label]) => ({
+        value,
+        label: feed?.account ? "Reconnect " + label : label,
+      })),
   ];
   const [disconnect, setDisconnect] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -119,9 +139,9 @@ function Editor({
           finish();
       }}
     >
-      {modes.length > 1 && (
-        <div className="dash-tools">
-          <SegmentedControl
+      {modes.length > 4 ? (
+        <div className="dash-connect-fields">
+          <Select
             label="Connection method"
             options={modes}
             value={mode}
@@ -131,8 +151,30 @@ function Editor({
             }}
           />
         </div>
+      ) : (
+        modes.length > 1 && (
+          <div className="dash-tools">
+            <SegmentedControl
+              label="Connection method"
+              options={modes}
+              value={mode}
+              onChange={(v) => {
+                choose(undefined);
+                setMode(v);
+              }}
+            />
+          </div>
+        )
       )}
-      {picking && (
+      {token && (
+        <TokenPicker
+          key={mode}
+          service={token}
+          selection={selection}
+          onChoose={choose}
+        />
+      )}
+      {picking && !token && (
         <AccountPicker
           key={mode}
           github={github}
@@ -208,7 +250,7 @@ function Editor({
           defaultChecked={feed?.remember ?? true}
           label="Remember on this computer"
         />
-        {!github && (
+        {!github && calendar && (
           <Checkbox
             name="busy"
             defaultChecked={feed?.busy}
@@ -276,7 +318,7 @@ function Editor({
 }
 
 const INTRO =
-  "Connect Google Calendar or a Trello calendar to Schedule. Add GitHub issues from public or private repositories to Action items. Access is read-only across all Dashboard views in this research folder.";
+  "Connect Google Calendar or a Trello calendar to Schedule, GitHub issues to Action items, Todoist and Trello to Tasks, and OpenAlex to Citations and New papers. Access is read-only across all Dashboard views in this research folder.";
 
 export default function Sources({
   connections,
@@ -384,7 +426,12 @@ export default function Sources({
                     Last refreshed {date(f.updated)} ·{" "}
                     {github
                       ? f.issues.length + " issues"
-                      : f.events.length + " events in the next 60 days"}
+                      : f.provider === "Todoist" ||
+                          f.provider === "Trello cards"
+                        ? f.tasks.length + " open items"
+                        : f.provider === "OpenAlex"
+                          ? f.works.length + " citing works"
+                          : f.events.length + " events in the next 60 days"}
                   </span>
                 )}
               </div>

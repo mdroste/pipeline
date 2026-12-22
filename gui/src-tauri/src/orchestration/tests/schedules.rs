@@ -257,7 +257,7 @@ fn select_overrides(w: &crate::workbench::store::Store, session: &str, overrides
 }
 
 /// A schedule prepared the way a researcher prepares one, on a real conversation.
-async fn prepared_schedule() -> (crate::workbench::store::Store, String, Schedule) {
+pub(super) async fn prepared_schedule() -> (crate::workbench::store::Store, String, Schedule) {
     let w = super::disposable_workspace();
     let operation = store::id();
     let session =

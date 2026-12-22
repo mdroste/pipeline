@@ -8,7 +8,7 @@ import ReportIssueLink from "./ReportIssueLink";
 import Button from "../ui/Button";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem } from "../ui/Menu";
-import Tooltip from "../ui/Tooltip";
+import IconButton from "../ui/IconButton";
 
 const DOCUMENT_EXTENSIONS = ["pdf", "tex", "docx", "pptx"];
 
@@ -191,113 +191,60 @@ export default function PaperSelector({
     };
   }, [environment]);
 
+  const replace =
+    selection?.selectionKind === "folder" ? handleDir : handleFile;
+  const summary =
+    selection && selection.paths.length > 1
+      ? `${selection.paths.length} documents · each gets its own review`
+      : selectedPath;
   return (
     <div ref={rootRef} className="review-input-picker">
-      <div className="flex gap-2">
-        {inputMode !== "folder" && (
-          <Button
-            onClick={handleFile}
-            disabled={disabled || picking}
-            align="start"
-            className="review-file-button min-w-0 flex-1"
-          >
-            <span className="review-file-icon">
-              <Icon name="file" className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 truncate">
-              {selection?.selectionKind === "file"
-                ? selection.paths.length === 1
-                  ? selectedName
-                  : `${selection.paths.length} files selected`
-                : "Choose files…"}
-            </span>
-            {selection?.selectionKind === "file" && (
-              <span
-                className="ml-auto shrink-0 text-ui-label font-normal text-ink-muted underline underline-offset-4"
-                aria-hidden="true"
-              >
-                Change
+      {selectedPath ? (
+        <div className="review-selection-details">
+          <div className="review-file-row">
+            <Icon
+              name={selection?.selectionKind === "folder" ? "folder" : "file"}
+              className="h-[18px] w-[18px] shrink-0 text-ink-muted"
+            />
+            <div className="review-file-name">
+              <strong>
+                {selection && selection.paths.length > 1
+                  ? `${selection.paths.length} files selected`
+                  : selectedName}
+              </strong>
+              <span title={selection?.paths.join(", ") ?? selectedPath}>
+                {summary}
               </span>
-            )}
-          </Button>
-        )}
-        {inputMode === "folder" ? (
-          <button
-            type="button"
-            onClick={handleDir}
-            disabled={disabled || picking}
-            className="ui-button shrink-0 flex-1 justify-start"
-          >
-            <Icon name="folder-open" className="inline w-4 h-4" />
-            <span className="ml-2">
-              {selectedPath
-                ? selectedPath.split(/[/\\]/).pop()
-                : "Choose folder…"}
-            </span>
-          </button>
-        ) : (
-          <Tooltip label="Choose folder…">
-            <button
-              type="button"
-              onClick={handleDir}
-              disabled={disabled || picking}
-              aria-label="Choose folder…"
-              className="ui-button shrink-0"
-            >
-              <Icon name="folder-open" className="inline w-4 h-4" />
-            </button>
-          </Tooltip>
-        )}
-      </div>
-      <p hidden={!!selectedPath} className="mt-2 text-ui-meta text-ink-muted">
-        {inputMode === "folder"
-          ? "Drop a folder here, or use the folder picker."
-          : "Or drop files here · PDF, Word, PowerPoint, or LaTeX"}
-      </p>
-      {selectedPath && (
-        <div className="review-selection-details mt-2 space-y-1.5">
-          <div className="review-selected-path flex min-w-0 items-center gap-3 text-ui-meta">
-            <p
-              className="min-w-0 flex-1 truncate text-ink-muted"
-              title={selection?.paths.join(", ") ?? selectedPath}
-            >
-              {selection?.paths.length === 1
-                ? selectedPath
-                : `${selection?.paths.length} documents · each gets its own review`}
-            </p>
-            {selection && selection.paths.length > 1 && (
-              <details>
-                <summary>Selected files</summary>
-                <ul>
-                  {selection.paths.map((path) => (
-                    <li key={path} className="break-all">
-                      {path}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <div className="flex gap-2 text-xs">
-              <button
-                type="button"
-                onClick={
-                  selection?.selectionKind === "folder" ? handleDir : handleFile
-                }
-                disabled={disabled || picking}
-                className="ui-button ui-button--quiet ui-button--sm"
-              >
-                Replace
-              </button>
-              <button
-                type="button"
-                onClick={clearSelection}
-                disabled={disabled}
-                className="ui-button ui-button--quiet ui-button--sm"
-              >
-                Clear selection
-              </button>
             </div>
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={replace}
+              disabled={disabled || picking}
+            >
+              Replace
+            </Button>
+            <IconButton
+              size="sm"
+              label="Clear selection"
+              onClick={clearSelection}
+              disabled={disabled}
+            >
+              <Icon name="close" className="h-3.5 w-3.5" />
+            </IconButton>
           </div>
+          {selection && selection.paths.length > 1 && (
+            <details className="review-selected-files">
+              <summary>Selected files</summary>
+              <ul>
+                {selection.paths.map((path) => (
+                  <li key={path} className="break-all">
+                    {path}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {selection?.selectionKind === "folder" && (
             <div className="review-input-options">
               <button
@@ -353,6 +300,43 @@ export default function PaperSelector({
               </Menu>
             </div>
           )}
+        </div>
+      ) : (
+        <div className="review-drop">
+          <Icon
+            name={inputMode === "folder" ? "folder" : "file"}
+            className="h-[18px] w-[18px] shrink-0 text-ink-muted"
+          />
+          <div className="review-drop-copy">
+            <strong>
+              {inputMode === "folder"
+                ? "Drop a folder here"
+                : "Drop files here"}
+            </strong>
+            <span>
+              {inputMode === "folder"
+                ? "Reviewers can browse the files in it."
+                : "PDF, Word, PowerPoint, or LaTeX"}
+            </span>
+          </div>
+          <div className="review-drop-actions">
+            {inputMode !== "folder" && (
+              <Button
+                size="sm"
+                onClick={handleFile}
+                disabled={disabled || picking}
+              >
+                Choose files…
+              </Button>
+            )}
+            <Button
+              size="sm"
+              onClick={handleDir}
+              disabled={disabled || picking}
+            >
+              Choose folder…
+            </Button>
+          </div>
         </div>
       )}
       {pickerError && (

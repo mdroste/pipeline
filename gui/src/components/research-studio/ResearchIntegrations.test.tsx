@@ -143,7 +143,7 @@ it("loading check configuration and saving opt-in do not run analysis", async ()
   );
   render(<ProjectChecks workspaceId="ws" />);
   expect(invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Configure checks and view history"));
+  fireEvent.click(screen.getByText("Configure and view history"));
   const optIn = await screen.findByLabelText(
     "Check after saving one of these files in Pipeline",
   );

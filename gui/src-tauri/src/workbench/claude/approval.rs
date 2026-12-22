@@ -8,6 +8,9 @@ use tokio::sync::oneshot;
 
 pub(crate) const METHOD: &str = "claude/bash/requestApproval";
 
+const UNCHECKED: &str =
+    "Automatic review can't check commands in this conversation, so this one needs your decision.";
+
 struct Pending {
     epoch: u64,
     id: Value,
@@ -100,6 +103,9 @@ pub(super) async fn answer(
     {
         return Ok(deny());
     }
+    // Automatic review could not check this command, so only a fresh decision
+    // counts: it is never remembered, and a remembered one does not answer it.
+    let unchecked = request["auto_mode_unchecked"] == true;
     let id = json!(format!(
         "claude-approval-{}",
         protocol::identity().map_err(|e| e.message)?
@@ -114,7 +120,12 @@ pub(super) async fn answer(
             "command": command,
             "sandboxRoot": root,
             "inputKey": super::super::chat_approval::input_key(input),
-            "reason": input["description"],
+            "reason": if unchecked {
+                json!(UNCHECKED)
+            } else {
+                input["description"].clone()
+            },
+            "unchecked": unchecked,
             "availableDecisions": ["accept", "decline"],
         }),
     };
@@ -255,6 +266,34 @@ mod tests {
             }
             assert!(pending_for(&turn).is_none());
             assert!(resolve(turn.epoch, &request_id, Some(&json!({"decision":"accept"}))).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_automatic_review_cannot_check_asks_for_one_fresh_decision() {
+        let turn = turn("unchecked-thread");
+        let events = RecordedEvents::default();
+        let ask = |unchecked: bool| json!({"request":{"tool_name":"Bash","input":{"command":"make","description":"Build"},"auto_mode_unchecked":unchecked}});
+        for (unchecked, reason) in [(true, UNCHECKED), (false, "Build")] {
+            let frame = ask(unchecked);
+            let mut waiting = Box::pin(answer(&frame, Some((&turn, &events))));
+            tokio::select! {
+                biased;
+                _ = &mut waiting => panic!("Bash returned before an approval decision"),
+                _ = std::future::ready(()) => {}
+            }
+            let Some(NormalizedEvent::ServerRequest {
+                request_id, params, ..
+            }) = pending_for(&turn)
+            else {
+                panic!("Claude command was not pending");
+            };
+            assert_eq!(params["reason"], reason);
+            let rememberable =
+                crate::workbench::chat_approval::command_key(METHOD, &params).is_some();
+            assert_eq!(rememberable, !unchecked);
+            resolve(turn.epoch, &request_id, Some(&json!({"decision":"accept"}))).unwrap();
+            assert_eq!(waiting.await.unwrap()["behavior"], "allow");
         }
     }
 }

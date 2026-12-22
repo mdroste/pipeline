@@ -173,6 +173,20 @@ async fn execute_inner(
         }
     }
     let result = match &ready.step.action {
+        Action::PaperSearch { query, days } => {
+            mark()?;
+            tokio::select! {
+                result = super::search::paper_search(query, *days) => result?,
+                _ = stop.changed() => return Err("Paper search stopped".into()),
+            }
+        }
+        Action::Digest { days } => {
+            mark()?;
+            let days = *days;
+            run_store(move |s| crate::workbench::digest::digest(&s, days))
+                .await
+                .map_err(|e| e.message)?
+        }
         Action::LiteratureLookup { query } => {
             mark()?;
             tokio::select! { result=crate::workbench::discovery::acquire(

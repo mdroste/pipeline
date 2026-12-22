@@ -372,3 +372,36 @@ fn out_of_range_cited_pages_fall_back_to_a_note_on_the_first_page() {
     let kinds: Vec<String> = annotations(&document, 1).iter().map(subtype).collect();
     assert_eq!(kinds, vec!["Text", "Popup"]);
 }
+
+#[test]
+fn each_place_an_accepted_edit_changes_is_highlighted_with_its_suggestion() {
+    let lines = [
+        "The estimate b is notably very large.",
+        "It is important to note this.",
+    ];
+    let original = pdf_fixture(&[FixturePage {
+        lines: &lines,
+        rotate: None,
+        existing_annotation: false,
+    }]);
+    let made = annotate_pdf(&original, &[page_words(1, &lines)], &edited(), DATE).unwrap();
+    assert_eq!((made.anchored, made.unanchored), (2, 1));
+    let document = Document::load_mem(&made.bytes).unwrap();
+    let notes: Vec<_> = annotations(&document, 1)
+        .iter()
+        .filter(|annotation| subtype(annotation) != "Popup")
+        .map(|annotation| (subtype(annotation), contents(annotation)))
+        .collect();
+    assert_eq!(
+        notes[0],
+        (
+            "Highlight".to_string(),
+            "#2 · Pads the result\n\nSuggested: The estimate is large.\n\nShorter.".to_string()
+        )
+    );
+    assert!(notes[1].1.contains("Suggested: delete this passage."));
+    assert_eq!(notes[2].0, "Text");
+    assert!(notes[2]
+        .1
+        .contains("“This passage is in no document at all.”"));
+}

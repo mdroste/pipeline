@@ -274,6 +274,18 @@ pub(super) fn recover_resumable_run_dir(
     } else {
         crate::findings::ensure_legacy_products(&mut report);
     }
+    report.products.edits = crate::pipeline::editorial::product::from_outputs(
+        &report.step_outputs,
+        &report.orientation,
+        || {
+            read_utf8_at_most(
+                &dir.join("context").join("document.md"),
+                MAX_RECOVERY_CONTEXT_BYTES,
+                "Readable document",
+            )
+            .ok()
+        },
+    );
     let report_json = super::serialize_report(&report)?;
     write_text_atomic(dir, "report.json", &report_json)?;
     let settings = crate::settings::load();

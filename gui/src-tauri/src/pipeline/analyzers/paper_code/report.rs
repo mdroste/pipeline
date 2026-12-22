@@ -202,56 +202,41 @@ fn findings_markdown(findings: &[Value]) -> String {
             .trim()
             .to_owned()
     };
-    let mut categories: Vec<String> = Vec::new();
-    for finding in findings {
-        let category = field(finding, "category");
-        if !categories.contains(&category) {
-            categories.push(category);
-        }
-    }
+    // The order and numbers of the published findings, so that a finding has
+    // one number in the report and in Findings.
+    let mut ordered: Vec<&Value> = findings.iter().collect();
+    ordered.sort_by_key(|finding| crate::findings::severity_rank(&field(finding, "severity")));
     let mut markdown = String::new();
-    let mut number = 0usize;
-    for category in categories {
+    for (index, finding) in ordered.into_iter().enumerate() {
         markdown.push_str(&format!(
-            "### {}\n\n",
-            if category.is_empty() {
-                "Other"
-            } else {
-                &category
-            }
+            "**#{}. {}**{}\n\n",
+            index + 1,
+            field(finding, "title"),
+            crate::findings::printed_labels(
+                &field(finding, "severity"),
+                &field(finding, "category")
+            ),
         ));
-        for finding in findings
-            .iter()
-            .filter(|finding| field(finding, "category") == category)
-        {
-            number += 1;
-            let severity = field(finding, "severity");
-            markdown.push_str(&format!("**#{number}. {}**", field(finding, "title")));
-            if !severity.is_empty() {
-                markdown.push_str(&format!(" ({severity})"));
-            }
+        let problem = field(finding, "problem");
+        if !problem.is_empty() {
+            markdown.push_str(&format!("{problem}\n\n"));
+        }
+        let quotes: Vec<String> = finding
+            .get("evidence")
+            .and_then(Value::as_array)
+            .map(|evidence| evidence.iter().filter_map(evidence_line).collect())
+            .unwrap_or_default();
+        if !quotes.is_empty() {
+            markdown.push_str(&quotes.join("\n"));
             markdown.push_str("\n\n");
-            let problem = field(finding, "problem");
-            if !problem.is_empty() {
-                markdown.push_str(&format!("{problem}\n\n"));
-            }
-            let quotes: Vec<String> = finding
-                .get("evidence")
-                .and_then(Value::as_array)
-                .map(|evidence| evidence.iter().filter_map(evidence_line).collect())
-                .unwrap_or_default();
-            if !quotes.is_empty() {
-                markdown.push_str(&quotes.join("\n"));
-                markdown.push_str("\n\n");
-            }
-            let consequence = field(finding, "consequence");
-            if !consequence.is_empty() {
-                markdown.push_str(&format!("{consequence}\n\n"));
-            }
-            let action = field(finding, "recommended_action");
-            if !action.is_empty() {
-                markdown.push_str(&format!("**Suggested change:** {action}\n\n"));
-            }
+        }
+        let consequence = field(finding, "consequence");
+        if !consequence.is_empty() {
+            markdown.push_str(&format!("{consequence}\n\n"));
+        }
+        let action = field(finding, "recommended_action");
+        if !action.is_empty() {
+            markdown.push_str(&format!("**Suggested change:** {action}\n\n"));
         }
     }
     markdown

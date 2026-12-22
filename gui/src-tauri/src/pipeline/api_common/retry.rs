@@ -250,7 +250,7 @@ fn format_http_error(provider: &str, e: &reqwest::Error) -> String {
 /// Providers name quota exhaustion in structured fields, not always in the
 /// message, so OpenAI's `code` and `type` and Google's `status` stay beside it.
 /// A plain request-rate `code` must not read as exhaustion.
-fn api_error_detail(body: &str) -> String {
+pub(super) fn api_error_detail(body: &str) -> String {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return body.chars().take(200).collect();
     };

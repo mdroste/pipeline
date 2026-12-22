@@ -51,7 +51,7 @@ function mockBuiltin(extra: Record<string, (args: never) => unknown> = {}) {
   });
 }
 
-describe("PipelinePage built-in designs", () => {
+describe("PipelinePage built-in workflows", () => {
   beforeEach(resetPipelinePageMocks);
 
   it("marks a built-in read-only and offers a copy instead of edits to it", async () => {
@@ -62,7 +62,7 @@ describe("PipelinePage built-in designs", () => {
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent("Paper Review is built in, so it stays");
     expect(
-      screen.getByRole("combobox", { name: "Review design" }),
+      screen.getByRole("combobox", { name: "Workflow" }),
     ).toHaveTextContent("Built-in");
     expect(
       screen.getByRole("button", { name: "Duplicate to edit" }),
@@ -70,7 +70,7 @@ describe("PipelinePage built-in designs", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
     expect(
       screen.getByRole("menuitem", { name: "Duplicate to edit…" }),
@@ -79,7 +79,7 @@ describe("PipelinePage built-in designs", () => {
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
   });
 
-  it("saves edits to a built-in as a new design and opens it", async () => {
+  it("saves edits to a built-in as a new workflow and opens it", async () => {
     const user = userEvent.setup();
     mockBuiltin();
     render(<PipelinePage onClose={() => {}} />);
@@ -89,7 +89,7 @@ describe("PipelinePage built-in designs", () => {
     // Cmd+S on a built-in asks for the copy's name rather than saving.
     fireEvent.keyDown(window, { key: "s", metaKey: true });
     const dialog = await screen.findByRole("dialog", {
-      name: "Save as a new design",
+      name: "Save as a new workflow",
     });
     expect(dialog).toHaveTextContent("Paper Review is built in");
     const name = screen.getByRole("textbox", { name: "Name" });
@@ -99,7 +99,7 @@ describe("PipelinePage built-in designs", () => {
     await user.clear(name);
     await user.type(name, "my paper review");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "A design named “My Paper Review” already exists.",
+      "A workflow named “My Paper Review” already exists.",
     );
     expect(screen.getByRole("button", { name: "Save copy" })).toBeDisabled();
 
@@ -141,7 +141,7 @@ describe("PipelinePage built-in designs", () => {
     await user.click((await screen.findAllByText("Technical"))[0]);
     await user.type(await screen.findByLabelText("Step label"), "!");
     await user.click(
-      screen.getByRole("button", { name: "Save as new design…" }),
+      screen.getByRole("button", { name: "Save as new workflow…" }),
     );
     await user.click(screen.getByRole("button", { name: "Save copy" }));
 

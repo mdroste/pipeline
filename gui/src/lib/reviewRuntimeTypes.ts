@@ -90,6 +90,9 @@ export interface RuntimeStage {
   mergeStepLabels?: string[];
   passes: Record<string, PassStatus>;
   status: "active" | "done" | "failed" | "skipped";
+  /** When this window saw the stage start and end; unknown after a reload. */
+  startedAt?: number;
+  endedAt?: number;
 }
 
 export interface ReviewRoutingSummary {

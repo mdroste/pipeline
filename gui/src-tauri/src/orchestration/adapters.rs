@@ -10,6 +10,7 @@ pub(crate) mod idea_team;
 mod prepare;
 mod preview;
 mod review;
+mod search;
 mod snapshots;
 
 #[cfg(test)]

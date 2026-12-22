@@ -123,6 +123,7 @@ pub(super) async fn settled(c: &Coordinator, id: &str) -> TaskRun {
 mod contracts;
 mod conversations;
 mod coordinator;
+mod deletion;
 
 mod availability;
 mod event_schedules;

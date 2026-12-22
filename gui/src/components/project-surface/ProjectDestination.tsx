@@ -3,6 +3,7 @@ import {
   destinationHints,
   workspaceDestinations,
 } from "../../lib/workspaceNavigation";
+import useRouteSnapshot from "../../hooks/useRouteSnapshot";
 import { flushDrafts } from "../../lib/flushDrafts";
 import { projectClient } from "../../lib/projectClient";
 import {
@@ -129,6 +130,20 @@ export default function ProjectDestination({
     id?: string;
     request: number;
   }>({ request: 0 });
+  const { route, revision } = useRouteSnapshot();
+  const linkedEdit =
+    route.page === "workspace" &&
+    route.projectId === workspaceId &&
+    route.destination === "edits"
+      ? route.editId
+      : undefined;
+  useEffect(() => {
+    if (linkedEdit)
+      setCheckpointTarget((previous) => ({
+        id: linkedEdit,
+        request: previous.request + 1,
+      }));
+  }, [linkedEdit, revision]);
   const [reviewsBeside, setReviewsBeside] = useState(false);
   const [responseTarget, setResponseTarget] = useState<{
     id?: string;

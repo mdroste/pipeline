@@ -195,6 +195,41 @@ it("shows why a connection check failed without an error prefix", async () => {
   expect(await screen.findByText(/Install Claude Code\./)).toBeVisible();
   expect(screen.queryByText(/Error:/)).not.toBeInTheDocument();
 });
+it("shows on the Anthropic card when the Claude sign-in is about to end", () => {
+  const card = (
+    days: number,
+    mode: "subscription" | "api" = "subscription",
+  ) => (
+    <ConnectionStatus
+      provider="claude"
+      settings={{ ...makeSettings(), claude_access_mode: mode }}
+      onCheck={vi.fn()}
+      dependencies={{
+        ready: true,
+        deps: [
+          {
+            name: "Claude CLI",
+            found: true,
+            version: "2.1.354",
+            path: "",
+            required: true,
+            hint: "",
+            cli_auth_status: "signed_in",
+            sign_in_ends: new Date(Date.now() + days * 864e5).toISOString(),
+          },
+        ],
+      }}
+    />
+  );
+  const { rerender } = render(card(60));
+  expect(screen.queryByText(/Your Claude sign-in/)).toBeNull();
+  rerender(card(4));
+  expect(screen.getByText(/Your Claude sign-in ends on/)).toBeVisible();
+  expect(screen.getByText("claude auth login")).toBeVisible();
+  // An API key does not use that sign-in.
+  rerender(card(4, "api"));
+  expect(screen.queryByText(/Your Claude sign-in/)).toBeNull();
+});
 it("discards an old sign-in check when the connection changes", async () => {
   const user = userEvent.setup();
   let finish!: (value: unknown) => void;

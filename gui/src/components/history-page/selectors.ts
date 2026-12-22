@@ -48,7 +48,7 @@ export const NO_HISTORY_FILTERS: HistoryFilters = {
   date: "all",
 };
 
-/** The design a run used, by name; an older run may have only its id. */
+/** The workflow a run used, by name; an older run may have only its id. */
 export const runDesign = (run: RunSummary) =>
   run.profile_name || run.profile_id;
 

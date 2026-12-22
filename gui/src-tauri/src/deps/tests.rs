@@ -191,6 +191,7 @@ fn a_backup_is_flagged_only_when_it_could_not_run() {
         hint: String::new(),
         help_url: None,
         authenticated,
+        sign_in_ends: None,
         cli_auth_status: None,
     };
     let settings = |backup: &str| crate::settings::Settings {
@@ -679,6 +680,56 @@ fn claude_auth_requires_success_status_for_signed_in_payload() {
 }
 
 #[test]
+#[cfg(unix)]
+fn claude_sign_in_end_is_read_only_from_a_valid_sign_in() {
+    use super::checks::check_claude_auth_mode;
+    use crate::agent_runtime::claude::AuthMode;
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let bin = temp.path().join("bin");
+    let signed_in = r#""loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","forcedLoginMethod":"claudeai","subscriptionType":"max""#;
+    for (name, fields, exit, ends) in [
+        (
+            "ends",
+            format!(r#"{signed_in},"loginExpiresAt":"2027-01-04T09:30:00Z""#),
+            0,
+            Some("2027-01-04T09:30:00Z"),
+        ),
+        ("older-cli", signed_in.to_string(), 0, None),
+        (
+            "no-date",
+            format!(r#"{signed_in},"loginExpiresAt":null"#),
+            0,
+            None,
+        ),
+        (
+            "unreadable",
+            format!(r#"{signed_in},"loginExpiresAt":"soon""#),
+            0,
+            None,
+        ),
+        (
+            "signed-out",
+            r#""loggedIn":false,"loginExpiresAt":"2027-01-04T09:30:00Z""#.to_string(),
+            1,
+            None,
+        ),
+    ] {
+        let cli = bin.join(name);
+        write_fixture(
+            &cli,
+            &format!("#!/bin/sh\nprintf '%s\\n' '{{{fields}}}'\nexit {exit}\n"),
+        );
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let command = resolve_command_in(name, std::slice::from_ref(&bin), false, None).unwrap();
+        let sign_in = check_claude_auth_mode(&command, AuthMode::Subscription).unwrap();
+        assert_eq!(sign_in.valid, exit == 0, "{name}");
+        assert_eq!(sign_in.ends.as_deref(), ends, "{name}");
+    }
+}
+
+#[test]
 fn cli_auth_status_is_tri_state_and_only_applies_to_installed_clis() {
     assert_eq!(cli_auth_status(false, None), None);
     assert_eq!(
@@ -738,6 +789,7 @@ fn unverified_cli_authentication_fails_closed() {
         hint: String::new(),
         help_url: None,
         authenticated: None,
+        sign_in_ends: None,
         cli_auth_status: Some(CliAuthStatus::Unknown),
     };
     assert!(!dependency_ready(&status("Codex CLI", true)));
@@ -756,6 +808,7 @@ fn model_access_requires_every_required_provider() {
         hint: String::new(),
         help_url: None,
         authenticated,
+        sign_in_ends: None,
         cli_auth_status: None,
     };
     // An available but unrequired provider must not mask a missing required
@@ -784,6 +837,7 @@ fn required_native_dependencies_do_not_need_authentication_metadata() {
         hint: String::new(),
         help_url: None,
         authenticated: None,
+        sign_in_ends: None,
         cli_auth_status: None,
     };
     assert!(dependency_ready(&status(true)));

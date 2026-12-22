@@ -28,7 +28,7 @@ const STEP_PREFIX = "step:";
 
 /**
  * How the editor selects a step. A step whose id is also a pseudo-stage's,
- * from an older or imported design, gets a prefix step ids cannot contain.
+ * from an older or imported workflow, gets a prefix step ids cannot contain.
  */
 export function stepSelection(id: string): WaveSelection {
   return STAGE_SELECTIONS.has(id) ? `${STEP_PREFIX}${id}` : id;

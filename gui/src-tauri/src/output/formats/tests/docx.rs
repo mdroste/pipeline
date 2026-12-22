@@ -414,3 +414,25 @@ fn structured_findings_read_as_plain_text_in_comments_and_notes() {
     assert!(comments.contains("A missing passage."), "{comments}");
     assert!(!comments.contains("**"), "{comments}");
 }
+
+#[test]
+fn each_place_an_accepted_edit_changes_gets_its_suggestion() {
+    let original = original_docx(
+        "<w:p><w:r><w:t>The estimate b is notably very large. It is important to note this.</w:t></w:r></w:p>",
+        None,
+    );
+    let made = annotate_docx(&original, &edited(), "2026-10-28T00:00:00Z").unwrap();
+    assert_eq!((made.anchored, made.unanchored), (2, 1));
+    let comments = part(&made.bytes, "word/comments.xml");
+    for text in [
+        "#2 · Pads the result",
+        "Suggested: The estimate is large.",
+        "Suggested: delete this passage.",
+        "Shorter.",
+        "1 suggestion could not be attached",
+        "Passage: “This passage is in no document at all.”",
+    ] {
+        assert!(comments.contains(text), "{text}: {comments}");
+    }
+    assert!(!comments.contains("Unrated") && !comments.contains("Evidence"));
+}

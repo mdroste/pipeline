@@ -121,6 +121,88 @@ fn interleaved_categories_render_grouped_without_duplicate_headers() {
     assert!(markdown.contains("**#3. Underpowered design**"));
 }
 
+/// The findings a run publishes when its last step returns `items`.
+fn published(items: serde_json::Value) -> FindingSet {
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    let step = config.outputs.primary_step.clone();
+    config.outputs.findings_step = step.clone();
+    let mut produced = output(&serde_json::json!({ "issues": items }).to_string());
+    produced.step_id = step;
+    produced.structured_json = true;
+    build_run_products(&config, &[produced]).findings.unwrap()
+}
+
+#[test]
+fn a_new_report_lists_the_most_severe_findings_first_whatever_their_category() {
+    let item = |id: &str, severity: &str, category: &str| serde_json::json!({"id": id, "title": id, "severity": severity, "section": category, "body": "Text."});
+    let set = published(serde_json::json!([
+        item("timeline", "medium", "Design"),
+        item("typo", "low", "Design"),
+        item("aim", "high", "Aims"),
+        item("access", "critical", "Design"),
+        item("scope", "medium", "Aims"),
+    ]));
+    assert!(set.by_importance);
+    let listed: Vec<(u32, &str)> = set
+        .findings
+        .iter()
+        .map(|finding| (finding.rank, finding.id.as_str()))
+        .collect();
+    // The reviewer's own order decides within a level.
+    assert_eq!(
+        listed,
+        [
+            (1, "aim"),
+            (2, "access"),
+            (3, "timeline"),
+            (4, "scope"),
+            (5, "typo")
+        ]
+    );
+    let markdown = render_markdown(&set);
+    assert!(!markdown.contains("## "), "{markdown}");
+    assert!(markdown.starts_with("**#1. aim** (high · Aims)\n\nText."));
+    assert!(markdown.contains("**#3. timeline** (medium · Design)"));
+
+    // The report is numbered as saved, so a set read back keeps its numbers.
+    let saved: FindingSet = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
+    assert_eq!(render_markdown(&saved), markdown);
+    // A report from before this order has no marker and keeps its categories.
+    let earlier = FindingSet {
+        by_importance: false,
+        ..set.clone()
+    };
+    assert!(serde_json::to_value(&earlier)
+        .unwrap()
+        .get("by_importance")
+        .is_none());
+    assert!(render_markdown(&earlier).contains("## Aims\n\n**#1. aim**\n\n"));
+}
+
+#[test]
+fn findings_without_severities_stay_grouped_by_category() {
+    let set = published(serde_json::json!([
+        {"id": "a", "title": "A", "section": "Data", "body": "Text."},
+        {"id": "b", "title": "B", "section": "Aims", "body": "Text."},
+        {"id": "c", "title": "C", "section": "Data", "body": "Text."},
+    ]));
+    assert!(!set.by_importance);
+    assert!(render_markdown(&set).contains("**#2. C**\n\n"));
+}
+
+#[test]
+fn a_printed_category_stays_plain_text() {
+    assert_eq!(
+        printed_labels("low", " chapters/ch_2.tex \n"),
+        " (low · chapters/ch_2.tex)"
+    );
+    assert_eq!(
+        printed_labels("", "Cost in $ and *n*"),
+        " (unrated · Cost in \\$ and \\*n\\*)"
+    );
+    assert_eq!(printed_labels("critical", ""), " (high)");
+}
+
 #[test]
 fn sources_are_parsed_and_bounded() {
     let parsed = parse_structured_output(&output(

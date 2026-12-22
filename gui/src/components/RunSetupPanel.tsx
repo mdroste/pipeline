@@ -1,4 +1,5 @@
 import ReviewInputs from "./review-setup/ReviewInputs";
+import LatexBeside from "./review-setup/LatexBeside";
 import { useEffect, useRef, useState } from "react";
 import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
@@ -33,6 +34,8 @@ interface Props {
   authorNoteFocusKey?: number;
   /** Offered when the workflow's editors use style examples and About you
    *  has some to send. */
+  /** The workflow edits prose, so LaTeX serves it better than a PDF. */
+  prefersLatex?: boolean;
   matchWritingAvailable?: boolean;
   matchWriting?: boolean;
   onMatchWritingChange?: (value: boolean) => void;
@@ -86,6 +89,7 @@ export default function RunSetupPanel({
   authorNote,
   onAuthorNoteChange,
   authorNoteFocusKey,
+  prefersLatex = false,
   matchWritingAvailable = false,
   matchWriting = false,
   onMatchWritingChange,
@@ -131,10 +135,10 @@ export default function RunSetupPanel({
   const optional = inputSlots.filter((slot) => !slot.required);
   const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
   const reason = configLoading
-    ? "Loading review design…"
+    ? "Loading workflow…"
     : configError
       ? typeof configError === "string"
-        ? "Reload the review design to continue."
+        ? "Reload the workflow to continue."
         : "Reload the window to reconnect."
       : missingInput
         ? "Choose a document to start."
@@ -156,7 +160,7 @@ export default function RunSetupPanel({
         : noteTooLong
           ? "review-note"
           : undefined;
-  // The design's name and whether it asks for run options, for the summary.
+  // The workflow's name and whether it asks for run options, for the summary.
   const reads = useSetupReads(configVersion);
   const [design, setDesign] = useState<{
     name: string | null;
@@ -191,6 +195,8 @@ export default function RunSetupPanel({
     const timer = setTimeout(() => estimate.current?.(), ESTIMATE_DELAY);
     return () => clearTimeout(timer);
   }, [estimateKey, estimated]);
+  // Models opens in place; its row takes focus once the choices load.
+  const [modelsFocusKey, setModelsFocusKey] = useState(0);
   useEffect(() => {
     if (focusSection) {
       document
@@ -198,6 +204,7 @@ export default function RunSetupPanel({
           focusSection === "models" ? "review-models" : "review-input",
         )
         ?.focus();
+      if (focusSection === "models") setModelsFocusKey((key) => key + 1);
       onFocusHandled?.();
     }
   }, [focusSection, onFocusHandled]);
@@ -234,80 +241,60 @@ export default function RunSetupPanel({
             title="New review"
             description="Structured comments on a paper, slides, code, or a replication package."
           />
-          <div className="review-setup-grid">
-            <div className="review-setup-column">
-              <section
-                id="review-input"
-                tabIndex={-1}
-                className="review-setup-card"
-                aria-label="Review document"
-              >
-                <h2>Document</h2>
-                {inputMode === "none" ? (
-                  <p>This review design runs without a source document.</p>
-                ) : (
-                  <PaperSelector
-                    key={selectionKey}
-                    inputMode={inputMode}
-                    selection={inputSelection}
-                    onPathChange={onPaperPathChange}
-                    onSelectionChange={onInputSelectionChange}
+          <div className="review-setup-cards">
+            <section
+              id="review-input"
+              tabIndex={-1}
+              className="review-setup-card"
+              aria-label="Review document"
+            >
+              <h2>Document</h2>
+              {inputMode === "none" ? (
+                <p>This workflow runs without a source document.</p>
+              ) : (
+                <PaperSelector
+                  key={selectionKey}
+                  inputMode={inputMode}
+                  selection={inputSelection}
+                  onPathChange={onPaperPathChange}
+                  onSelectionChange={onInputSelectionChange}
+                  disabled={configLoading || preparingRun}
+                />
+              )}
+              {prefersLatex &&
+                paperPath?.toLowerCase().endsWith(".pdf") &&
+                inputSelection?.paths.length === 1 &&
+                inputSelection.selectionKind === "file" && (
+                  <LatexBeside
+                    path={paperPath}
                     disabled={configLoading || preparingRun}
+                    onUse={(selection) => {
+                      onPaperPathChange(selection.paths[0]);
+                      onInputSelectionChange(selection);
+                    }}
                   />
                 )}
-                {paperPath?.toLowerCase().endsWith(".pdf") &&
-                  inputMode !== "none" && (
-                    <ReviewPdfOptions
-                      path={paperPath}
-                      value={parallelOverrides}
-                      onChange={onParallelOverridesChange}
-                      disabled={configLoading || preparingRun}
-                      refreshKey={configVersion}
-                    />
-                  )}
-                {required.length > 0 && onExtraInput && (
-                  <div className="mt-4" id="review-required-inputs">
-                    <ReviewInputs
-                      inputSlots={required}
-                      inputs={extraInputs}
-                      setInput={onExtraInput}
-                      disabled={configLoading || preparingRun}
-                    />
-                  </div>
+              {paperPath?.toLowerCase().endsWith(".pdf") &&
+                inputMode !== "none" && (
+                  <ReviewPdfOptions
+                    path={paperPath}
+                    value={parallelOverrides}
+                    onChange={onParallelOverridesChange}
+                    disabled={configLoading || preparingRun}
+                    refreshKey={configVersion}
+                  />
                 )}
-              </section>
-              <section
-                id="review-workflow"
-                className="review-setup-card"
-                aria-label="Review design"
-              >
-                <WorkflowPanel
-                  disabled={configLoading || preparingRun}
-                  onConfigure={() => onConfigureWorkflow()}
-                  onProfileChange={onProfileChange}
-                  refreshKey={configVersion}
-                />
-                {optional.length > 0 && onExtraInput && (
-                  <details
-                    className="mt-4 text-ui-label"
-                    open={optional.some((s) => extraInputs[s.key]) || undefined}
-                  >
-                    <summary className="cursor-pointer mb-2">
-                      Optional files and folders ({optional.length})
-                    </summary>
-                    <ReviewInputs
-                      inputSlots={optional}
-                      inputs={extraInputs}
-                      setInput={onExtraInput}
-                      disabled={configLoading || preparingRun}
-                    />
-                  </details>
-                )}
-              </section>
-              <section
-                id="review-note"
-                className="review-setup-card review-setup-note"
-              >
+              {required.length > 0 && onExtraInput && (
+                <div className="mt-4" id="review-required-inputs">
+                  <ReviewInputs
+                    inputSlots={required}
+                    inputs={extraInputs}
+                    setInput={onExtraInput}
+                    disabled={configLoading || preparingRun}
+                  />
+                </div>
+              )}
+              <div id="review-note" className="review-setup-note">
                 <AuthorNoteField
                   key={selectionKey}
                   value={authorNote}
@@ -325,28 +312,49 @@ export default function RunSetupPanel({
                     onChange={(checked) => onMatchWritingChange(checked)}
                   />
                 )}
-              </section>
-            </div>
-            <div
-              className="review-setup-column"
-              role="region"
-              aria-label="Review settings"
-              tabIndex={-1}
-              id="review-models"
-            >
-              <RunModelChoice
-                onLimits={onLimits}
-                value={parallelOverrides}
-                disabled={configLoading || preparingRun}
-                dependencies={dependencies}
-                localLlmActive={localLlmActive}
-                refreshKey={configVersion}
-                onChange={onParallelOverridesChange}
-                seed={parallelOverridesSeed}
-                onSeed={onParallelOverridesSeed}
-                onConnectModel={onConnectModel}
-              />
-            </div>
+              </div>
+            </section>
+            <RunModelChoice
+              onLimits={onLimits}
+              value={parallelOverrides}
+              disabled={configLoading || preparingRun}
+              dependencies={dependencies}
+              localLlmActive={localLlmActive}
+              refreshKey={configVersion}
+              onChange={onParallelOverridesChange}
+              seed={parallelOverridesSeed}
+              onSeed={onParallelOverridesSeed}
+              onConnectModel={onConnectModel}
+              focusModelsKey={modelsFocusKey}
+              leading={
+                <div id="review-workflow" className="review-design-section">
+                  <WorkflowPanel
+                    disabled={configLoading || preparingRun}
+                    onConfigure={() => onConfigureWorkflow()}
+                    onProfileChange={onProfileChange}
+                    refreshKey={configVersion}
+                  />
+                  {optional.length > 0 && onExtraInput && (
+                    <details
+                      className="review-optional-inputs"
+                      open={
+                        optional.some((s) => extraInputs[s.key]) || undefined
+                      }
+                    >
+                      <summary>
+                        Optional files and folders ({optional.length})
+                      </summary>
+                      <ReviewInputs
+                        inputSlots={optional}
+                        inputs={extraInputs}
+                        setInput={onExtraInput}
+                        disabled={configLoading || preparingRun}
+                      />
+                    </details>
+                  )}
+                </div>
+              }
+            />
           </div>
           {(configError || launchError || dependenciesError) && (
             <div role="alert" className="review-setup-errors">
@@ -360,7 +368,7 @@ export default function RunSetupPanel({
                       </Button>
                     }
                   >
-                    Couldn't load the review design. {configError}
+                    Couldn't load the workflow. {configError}
                   </Notice>
                 ) : (
                   <Notice tone="error">

@@ -19,16 +19,16 @@ const profileOrder = new Map([
 ]);
 
 export const workflowProfileClient = {
-  /** Drafts from the rejections saved for `profileId` (default: the design
+  /** Drafts from the rejections saved for `profileId` (default: the workflow
    *  New review uses). */
   calibration: (profileId?: string) =>
     invoke<CalibrationDraft>(
       "draft_calibration",
       profileId ? { profileId } : undefined,
     ),
-  /** The design New review uses (the active profile). */
+  /** The workflow New review uses (the active profile). */
   config: () => invoke<PipelineConfig>("get_pipeline_config"),
-  /** A saved design, opened without making it the one New review uses. */
+  /** A saved workflow, opened without making it the one New review uses. */
   profileConfig: (args: { id: string }) =>
     invoke<PipelineConfig>("get_profile_config", args),
   profiles: async () => {
@@ -40,8 +40,8 @@ export const workflowProfileClient = {
     );
   },
   active: () => invoke<string>("get_active_profile"),
-  /** Makes a design the one New review uses. Only New review and "Use for a
-   *  new review" call this; opening a design elsewhere does not. */
+  /** Makes a workflow the one New review uses. Only New review and "Use for a
+   *  new review" call this; opening a workflow elsewhere does not. */
   switch: (args: { id: string }) =>
     invoke<PipelineConfig>("switch_profile", args),
   create: (args: { name: string }) =>

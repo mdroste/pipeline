@@ -7,6 +7,7 @@ use super::*;
 use std::sync::{atomic::AtomicBool, Mutex};
 use tokio::sync::Notify;
 
+mod deletion;
 mod recovery;
 
 fn fixture() -> (tempfile::TempDir, Store, Mission) {

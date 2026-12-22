@@ -18,42 +18,10 @@ fn format_secs(total_secs: u64) -> String {
 }
 
 /// Published API list price for a model, as (input, output) US dollars per
-/// million tokens. Matched by substring so aliases ("opus") and full ids
-/// ("claude-opus-4-8") both resolve. Deliberately coarse and approximate —
-/// used only for a labelled *estimate* in the run summary, never billing.
-/// Order matters: more specific names are checked before broad ones.
+/// million tokens. Aliases ("opus") and full IDs ("claude-opus-4-8") both
+/// resolve. Used only for labelled estimates and cost limits, never billing.
 pub fn model_price(model: &str) -> Option<(f64, f64)> {
-    if let Some(price) = crate::model_catalog::price_for_model(model) {
-        return Some(price);
-    }
-    let m = model.to_ascii_lowercase();
-    // (needle, input $/Mtok, output $/Mtok)
-    const TABLE: &[(&str, f64, f64)] = &[
-        ("haiku", 0.80, 4.0),
-        ("sonnet", 3.0, 15.0),
-        ("opus", 15.0, 75.0),
-        ("o4-mini", 1.10, 4.40),
-        ("o3-mini", 1.10, 4.40),
-        ("o3", 2.0, 8.0),
-        ("gpt-5.6-sol", 5.0, 30.0),
-        ("gpt-5.6-terra", 2.50, 15.0),
-        ("gpt-5.6-luna", 1.0, 6.0),
-        ("gpt-4.1-mini", 0.40, 1.60),
-        ("gpt-4.1", 2.0, 8.0),
-        ("gpt-4o-mini", 0.15, 0.60),
-        ("gpt-4o", 2.50, 10.0),
-        ("gemini-3.1-pro-preview", 2.0, 12.0),
-        ("gemini-3.6-flash", 1.50, 7.50),
-        ("gemini-3.5-flash-lite", 0.30, 2.50),
-        ("gemini-2.5-flash", 0.30, 2.50),
-        ("gemini-2.5-pro", 1.25, 10.0),
-        ("gemini-1.5-flash", 0.075, 0.30),
-        ("gemini-1.5-pro", 1.25, 5.0),
-    ];
-    TABLE
-        .iter()
-        .find(|(needle, _, _)| m.contains(needle))
-        .map(|(_, i, o)| (*i, *o))
+    crate::model_catalog::list_price(model, 0).map(|price| (price.input, price.output))
 }
 
 /// Whether the selected connection uses API billing, including native Claude
@@ -74,39 +42,15 @@ fn call_uses_api_billing(call: &crate::models::StepCallRecord, settings: &Settin
         })
 }
 
-/// Cache-token list prices when Pipeline can identify the provider family.
-/// Unknown cache schedules deliberately fall back to ordinary input price so
-/// the estimate never treats reported cache reads as free.
-fn model_cache_prices(model: &str, input_price: f64) -> (f64, f64) {
-    let model = model.to_ascii_lowercase();
-    if model.contains("gpt-5.6") {
-        // OpenAI: cached reads are 10% of input; GPT-5.6 cache writes are
-        // currently charged at 1.25x ordinary input.
-        (input_price * 0.10, input_price * 1.25)
-    } else if model.contains("claude")
-        || model.contains("opus")
-        || model.contains("sonnet")
-        || model.contains("haiku")
-    {
-        // Anthropic's default five-minute prompt cache.
-        (input_price * 0.10, input_price * 1.25)
-    } else if model.contains("gemini") {
-        // Gemini implicit caching discounts cache hits; cache creation has no
-        // separately reported token rate in Pipeline.
-        (input_price * 0.10, input_price)
-    } else {
-        (input_price, input_price)
-    }
-}
-
 /// List price per million cached input tokens, used by the preflight estimate.
-pub(crate) fn cached_input_price(model: &str, input_price: f64) -> f64 {
-    model_cache_prices(model, input_price).0
+pub(crate) fn cached_input_price(model: &str) -> Option<f64> {
+    crate::model_catalog::list_price(model, 0).map(|price| price.cached_input)
 }
 
 /// Estimated cache-adjusted API list price of a call, or None when the model
 /// is unknown. Cached/cache-write counts partition logical input; they are not
-/// added on top of it.
+/// added on top of it. A call can span many requests, so its total says
+/// nothing about the length of any one prompt: this uses the ordinary rates.
 pub(crate) fn estimate_cost(
     model: &str,
     input_tokens: u64,
@@ -114,19 +58,48 @@ pub(crate) fn estimate_cost(
     cached_input_tokens: u64,
     cache_write_input_tokens: u64,
 ) -> Option<f64> {
-    let (pin, pout) = model_price(model)?;
-    let cached = cached_input_tokens.min(input_tokens);
-    let cache_write = cache_write_input_tokens.min(input_tokens.saturating_sub(cached));
-    let fresh = input_tokens
-        .saturating_sub(cached)
-        .saturating_sub(cache_write);
-    let (pcached, pwrite) = model_cache_prices(model, pin);
-    Some(
-        (fresh as f64 / 1_000_000.0) * pin
-            + (cached as f64 / 1_000_000.0) * pcached
-            + (cache_write as f64 / 1_000_000.0) * pwrite
-            + (output_tokens as f64 / 1_000_000.0) * pout,
-    )
+    Some(cost(
+        crate::model_catalog::list_price(model, 0)?,
+        [
+            input_tokens,
+            output_tokens,
+            cached_input_tokens,
+            cache_write_input_tokens,
+        ],
+    ))
+}
+
+/// [`estimate_cost`] for one request, whose length can raise its rates. Cost
+/// limits use this.
+pub(crate) fn estimate_request_cost(
+    model: &str,
+    input_tokens: u64,
+    output_tokens: u64,
+    cached_input_tokens: u64,
+    cache_write_input_tokens: u64,
+) -> Option<f64> {
+    Some(cost(
+        crate::model_catalog::list_price(model, input_tokens)?,
+        [
+            input_tokens,
+            output_tokens,
+            cached_input_tokens,
+            cache_write_input_tokens,
+        ],
+    ))
+}
+
+/// `tokens` holds input, output, cached input and cache writes.
+fn cost(price: crate::model_catalog::ListPrice, tokens: [u64; 4]) -> f64 {
+    let [input, output, cached, cache_write] = tokens;
+    let cached = cached.min(input);
+    let cache_write = cache_write.min(input.saturating_sub(cached));
+    let fresh = input.saturating_sub(cached).saturating_sub(cache_write);
+    (fresh as f64 * price.input
+        + cached as f64 * price.cached_input
+        + cache_write as f64 * price.cache_write
+        + output as f64 * price.output)
+        / 1_000_000.0
 }
 
 /// API list-price estimate of an output's direct-API calls, and the number of

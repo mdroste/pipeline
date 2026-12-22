@@ -119,6 +119,17 @@ pub(in crate::commands) fn load_run_report(run_id: &str) -> Result<PipelineRepor
     load_run_report_in(&crate::runs::runs_dir()?.join(run_id))
 }
 
+/// A run saved before edits were a product still holds their records.
+pub(in crate::commands) fn ensure_edits(report: &mut PipelineReport, run_dir: &std::path::Path) {
+    if report.products.edits.is_none() {
+        report.products.edits = crate::pipeline::editorial::product::from_outputs(
+            &report.step_outputs,
+            &report.orientation,
+            || read_run_file_in(run_dir, "context/document.md").ok(),
+        );
+    }
+}
+
 pub(in crate::commands) fn load_run_report_in(
     run_dir: &std::path::Path,
 ) -> Result<PipelineReport, String> {
@@ -127,6 +138,7 @@ pub(in crate::commands) fn load_run_report_in(
     let mut report: PipelineReport =
         serde_json::from_str(&json).map_err(|e| format!("Invalid report.json: {e}"))?;
     crate::findings::ensure_legacy_products(&mut report);
+    ensure_edits(&mut report, run_dir);
     refresh_planning_notices(&mut report.quality.limitations);
     Ok(report)
 }
@@ -173,6 +185,62 @@ mod tests {
                 "Page 4 was unreadable.",
             ]
         );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_prose_edit_saved_before_edit_lists_opens_with_one() {
+        let run = tempfile::tempdir().unwrap();
+        std::fs::create_dir(run.path().join("context")).unwrap();
+        std::fs::write(
+            run.path().join("context/document.md"),
+            "<!-- PAGE 1 -->\nTitle.\n\n<!-- PAGE 2 -->\nImportantly, wages may rise.\n",
+        )
+        .unwrap();
+        let coverage =
+            serde_json::json!({"reviewed": ["Results"], "limitations": [], "incomplete": false});
+        // As version 1.8.2 saved them: no titles, and the editors' text had a
+        // preamble, so its fingerprint is not the saved document's.
+        let candidates = serde_json::json!({
+            "stage": "consolidated-v1", "source_hash": "with-preamble", "coverage": coverage,
+            "unresolved": [], "edits": [{
+                "id": "declaude_editor:1", "location": "Results, p. 7",
+                "anchor": {"original": "Importantly, wages may rise.", "prefix": "", "suffix": ""},
+                "replacement": "Wages may rise.", "operation": "replace", "reason": "Filler.",
+                "priority": "recommended", "meaning": [], "referee_ids": [], "source_ids": [],
+                "requires": [], "deletion_basis": "not_deletion", "retained_at": []
+            }]
+        });
+        let verification = serde_json::json!({
+            "stage": "verified-v1", "source_hash": "with-preamble", "coverage": coverage,
+            "unresolved": [], "decisions": [{
+                "candidate_id": "declaude_editor:1", "decision": "accept", "reason": "Same claim.",
+                "meaning": [], "interaction_check": "Independent."
+            }]
+        });
+        let step = |id: &str, record: &serde_json::Value| {
+            serde_json::json!({
+                "step_id": id, "step_label": id, "phase": "sequential", "agent": "codex",
+                "raw_text": record.to_string(), "structured_json": true
+            })
+        };
+        let saved = serde_json::json!({
+            "products": {"schema_version": 2, "primary_step_id": "declaude_report"},
+            "step_outputs": [
+                step("declaude_editor", &candidates),
+                step("declaude_report", &verification)
+            ]
+        })
+        .to_string();
+        let path = run.path().join("report.json");
+        std::fs::write(&path, &saved).unwrap();
+
+        let report = load_run_report_in(run.path()).unwrap();
+        let edits = report.products.edits.unwrap();
+        assert_eq!(edits.edits.len(), 1);
+        assert_eq!(edits.edits[0].replacement, "Wages may rise.");
+        // The page is where the passage is, not where the editor said.
+        assert_eq!(edits.edits[0].page, Some(2));
         assert_eq!(std::fs::read_to_string(path).unwrap(), saved);
     }
 

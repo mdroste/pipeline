@@ -1,4 +1,4 @@
-// Opening Sources from a finding, and the way back. Evidence carries its
+// Opening Sources from a finding or an edit, and the way back. Evidence carries its
 // quotation into Sources; the toolbar there offers "Back to finding N", which
 // returns to the tab it came from. The tab panels keep their scroll position,
 // so only focus needs restoring.
@@ -9,8 +9,12 @@ import type {
 } from "../../lib/artifactTypes";
 import type { Issue, IssueEvidence } from "../../lib/issues";
 import { reportFindingOrder } from "../../lib/reportPresentation";
+import type { OpenPassage } from "../report-viewer/EditsReader";
 import { evidenceRequest } from "./FindingsWithSource";
 import type { WorkspaceTab } from "./types";
+
+/** The text the reviewers read, saved with every run that has a document. */
+const READABLE_DOCUMENT = "context/document.md";
 
 export default function useEvidenceReturn({
   issues,
@@ -38,8 +42,8 @@ export default function useEvidenceReturn({
   );
   const [origin, setOrigin] = useState<{
     tab: WorkspaceTab;
-    issueId: string;
-    number: number;
+    label: string;
+    issueId?: string;
   } | null>(null);
   const [findingFocus, setFindingFocus] = useState<{
     key: number;
@@ -55,7 +59,11 @@ export default function useEvidenceReturn({
       const number = issue && findingNumbers.get(issue.id);
       setOrigin(
         issue && number
-          ? { tab: currentTab.current, issueId: issue.id, number }
+          ? {
+              tab: currentTab.current,
+              label: `Back to finding ${number}`,
+              issueId: issue.id,
+            }
           : null,
       );
       setSourceRequest(request);
@@ -70,12 +78,29 @@ export default function useEvidenceReturn({
     },
     [openSource],
   );
+  /** Show where an edit's passage is; without a page, the readable text. */
+  const openPassage = useCallback<OpenPassage>(
+    ({ page, quote }, edit) => {
+      setOrigin({
+        tab: currentTab.current,
+        label: edit ? `Back to edit ${edit}` : "Back to edits",
+      });
+      setSourceRequest({
+        key: Date.now(),
+        page,
+        relPath: page ? undefined : READABLE_DOCUMENT,
+        quote,
+      });
+      setTab("sources");
+    },
+    [setSourceRequest, setTab],
+  );
   const returnTo: SourceReturn | null = origin
     ? {
-        label: `Back to finding ${origin.number}`,
+        label: origin.label,
         onReturn: () => {
           setTab(origin.tab);
-          if (origin.tab === "issues")
+          if (origin.tab === "issues" && origin.issueId)
             setFindingFocus({ key: Date.now(), id: origin.issueId });
         },
       }
@@ -85,6 +110,7 @@ export default function useEvidenceReturn({
     findingFocus,
     openSource,
     openEvidence,
+    openPassage,
     returnTo,
     clearReturn: () => setOrigin(null),
   };

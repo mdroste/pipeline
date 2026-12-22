@@ -3,6 +3,7 @@
 //! Native assistant parts are retained within a turn (including Gemini thought
 //! signatures), except Anthropic thinking that `make_room` would invalidate;
 //! tool arguments are validated before any host action.
+use super::responses;
 use crate::connections::{ApiConnection as Connection, ApiProvider as Provider};
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -31,7 +32,8 @@ const MODEL_TIMED_OUT: &str =
     "The model sent nothing for 10 minutes, so the request was stopped. It was not retried.";
 
 pub(crate) struct Reply {
-    pub message: Value,
+    /// The model's own parts, as the next request sends them back.
+    pub history: Vec<Value>,
     pub text: String,
     pub calls: Vec<Call>,
     pub usage: Value,
@@ -50,7 +52,11 @@ pub(crate) fn initial(provider: Provider, instructions: &str, prompt: &str) -> V
     match provider {
         Provider::Google => vec![json!({"role":"user","parts":[{"text":prompt}]})],
         Provider::Anthropic => vec![json!({"role":"user","content":prompt})],
-        _ => vec![
+        Provider::OpenAi => vec![
+            responses::message("developer", instructions),
+            responses::message("user", prompt),
+        ],
+        Provider::Local => vec![
             json!({"role":"system","content":instructions}),
             json!({"role":"user","content":prompt}),
         ],
@@ -70,9 +76,10 @@ pub(crate) fn body(
         Provider::Google => {
             json!({"systemInstruction":{"parts":[{"text":instructions}]},"contents":messages,"generationConfig":{"maxOutputTokens":OUTPUT_LIMITS[0]}})
         }
-        Provider::OpenAi | Provider::Local => {
-            json!({"model":connection.model,"messages":messages})
+        Provider::OpenAi => {
+            json!({"model":connection.model,"input":messages,"store":false})
         }
+        Provider::Local => json!({"model":connection.model,"messages":messages}),
     };
     if let Some(effort) = &connection.effort {
         match connection.provider {
@@ -88,8 +95,9 @@ pub(crate) fn body(
                 }
             }
             Provider::OpenAi => {
-                if let Some(effort) = crate::connections::thinking::openai_effort(effort) {
-                    body["reasoning_effort"] = json!(effort);
+                if let Some(effort) = crate::connections::openai::effort(&connection.model, effort)
+                {
+                    body["reasoning"] = json!({"effort":effort});
                 }
             }
             Provider::Local => body["reasoning_effort"] = json!(effort),
@@ -154,7 +162,8 @@ fn counting_matches_the_encoded_request() {
 /// So every thinking block from the first changed message on is left out, and
 /// stays out. The thinking still sent is the oldest, untouched, and any produced
 /// after the change, so each block follows the one it was produced after. Text,
-/// tool calls, and every other provider's parts stay byte-for-byte.
+/// tool calls, and every other provider's parts stay byte-for-byte. OpenAI drops
+/// such thinking itself.
 pub(crate) fn make_room(
     connection: &Connection,
     instructions: &str,
@@ -162,7 +171,7 @@ pub(crate) fn make_room(
     specs: &[Value],
 ) {
     let fixed = encoded(&body(connection, instructions, &[], specs));
-    // Streaming adds a few fields to the body just before it is sent.
+    // Streaming adds a field to the body just before it is sent.
     let budget = MAX_BODY.saturating_sub(fixed + 128);
     let provider = connection.provider;
     let mut size: usize = messages.iter().map(|message| encoded(message) + 1).sum();
@@ -206,7 +215,18 @@ fn is_tool_image(provider: Provider, part: &Value) -> bool {
     match provider {
         Provider::Anthropic => part["type"] == "image",
         Provider::Google => part.get("inlineData").is_some(),
-        _ => part["type"] == "image_url",
+        Provider::OpenAi => part["type"] == "input_image",
+        Provider::Local => part["type"] == "image_url",
+    }
+}
+
+/// Where a message keeps the parts that can be tool images, directly or, for
+/// Anthropic, one level down in each tool result.
+fn parts_key(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Google => "parts",
+        Provider::OpenAi => "output",
+        Provider::Anthropic | Provider::Local => "content",
     }
 }
 
@@ -220,8 +240,10 @@ fn image_parents(provider: Provider, message: &Value) -> Vec<&Vec<Value>> {
             .flatten()
             .filter_map(|block| block["content"].as_array())
             .collect(),
-        Provider::Google => message["parts"].as_array().into_iter().collect(),
-        _ => message["content"].as_array().into_iter().collect(),
+        _ => message[parts_key(provider)]
+            .as_array()
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -235,12 +257,7 @@ fn tool_images(provider: Provider, message: &Value) -> usize {
 
 /// Leaves out the message's first tool image and returns the bytes saved.
 fn leave_out_image(provider: Provider, message: &mut Value) -> Option<usize> {
-    let key = if provider == Provider::Google {
-        "parts"
-    } else {
-        "content"
-    };
-    let top = message.get_mut(key)?.as_array_mut()?;
+    let top = message.get_mut(parts_key(provider))?.as_array_mut()?;
     let parts: Vec<&mut Vec<Value>> = if provider == Provider::Anthropic {
         top.iter_mut()
             .filter_map(|block| block.get_mut("content")?.as_array_mut())
@@ -266,7 +283,7 @@ fn leave_out_image(provider: Provider, message: &mut Value) -> Option<usize> {
                 response["response"]["content"] = json!(format!("{content}\n{IMAGE_LEFT_OUT}"));
             }
         } else {
-            parts[index] = json!({"type":"text","text":IMAGE_LEFT_OUT});
+            parts[index] = text_part(provider, IMAGE_LEFT_OUT);
         }
         return Some(size.saturating_sub(IMAGE_LEFT_OUT.len()));
     }
@@ -309,9 +326,9 @@ pub(crate) async fn request(
     exchange(client, connection, &mut body.clone(), None).await
 }
 
-/// Stream fields belong to this exchange alone. Restore the retry body
-/// before yielding, even on an encoding error. Only the two extension
-/// fields move. The history and any images stay in place.
+/// The stream field belongs to this exchange alone. Restore the retry body
+/// before yielding, even on an encoding error. The history and any images stay
+/// in place.
 fn request_bytes(body: &mut Value, provider: Provider, stream: bool) -> Result<Vec<u8>, String> {
     if !stream || provider == Provider::Google {
         return serde_json::to_vec(body).map_err(|e| e.to_string());
@@ -320,20 +337,11 @@ fn request_bytes(body: &mut Value, provider: Provider, stream: bool) -> Result<V
         .as_object_mut()
         .ok_or("Expected a model request object")?;
     let original = map.insert("stream".into(), json!(true));
-    let options = (provider == Provider::OpenAi)
-        .then(|| map.insert("stream_options".into(), json!({"include_usage":true})));
     let encoded = serde_json::to_vec(&map).map_err(|e| e.to_string());
-    let mut restore = |key: &str, old: Option<Value>| {
-        if let Some(value) = old {
-            map.insert(key.into(), value);
-        } else {
-            map.remove(key);
-        }
+    match original {
+        Some(value) => map.insert("stream".into(), value),
+        None => map.remove("stream"),
     };
-    if let Some(old) = options {
-        restore("stream_options", old);
-    }
-    restore("stream", original);
     encoded
 }
 
@@ -347,15 +355,12 @@ fn stream_encoding_keeps_exact_bytes_and_the_retry_body() {
     ] {
         for mut body in [
             json!({"messages":["Δ","\n"]}),
-            json!({"stream":false,"stream_options":{"extra":true}}),
+            json!({"stream":false,"store":false}),
         ] {
             let before = body.clone();
             let mut expected = before.clone();
             if provider != Provider::Google {
                 expected["stream"] = json!(true);
-            }
-            if provider == Provider::OpenAi {
-                expected["stream_options"] = json!({"include_usage":true});
             }
             assert_eq!(
                 request_bytes(&mut body, provider, true).unwrap(),
@@ -474,10 +479,56 @@ fn build_client(no_proxy: bool) -> Result<reqwest::Client, String> {
 }
 
 pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
+    let reply = match provider {
+        Provider::OpenAi => parse_responses(value),
+        _ => parse_message(provider, value),
+    }?;
+    validate(reply)
+}
+
+fn parse_responses(value: Value) -> Result<Reply, String> {
+    let reply = responses::decode(value)?;
+    let truncated = match reply.stop {
+        responses::Stop::Complete => false,
+        responses::Stop::OutputLimit => true,
+        responses::Stop::Blocked(_) => return Err(BLOCKED.into()),
+        // The provider's own words can echo research text; don't journal them.
+        responses::Stop::Failed(_) => {
+            return Err("The model server could not finish this reply. It was not retried.".into())
+        }
+    };
+    let calls = reply.calls.into_iter().filter(|_| !truncated);
+    Ok(Reply {
+        history: reply.items,
+        text: reply.text,
+        calls: calls
+            .map(|call| {
+                Ok(Call {
+                    response_id: None,
+                    id: call.id,
+                    name: call.name,
+                    arguments: arguments(&call.arguments)?,
+                })
+            })
+            .collect::<Result<_, String>>()?,
+        usage: reply.usage,
+        truncated,
+    })
+}
+
+/// A server can send an empty string for a tool without arguments.
+fn arguments(text: &str) -> Result<Value, String> {
+    if text.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_str(text).map_err(|_| "Invalid tool arguments".into())
+}
+
+fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
     let truncated = match provider {
         Provider::Anthropic => value["stop_reason"] == "max_tokens",
         Provider::Google => value["candidates"][0]["finishReason"] == "MAX_TOKENS",
-        Provider::OpenAi | Provider::Local => value["choices"][0]["finish_reason"] == "length",
+        _ => value["choices"][0]["finish_reason"] == "length",
     };
     let (message, parts, usage) = match provider {
         Provider::Anthropic => {
@@ -525,7 +576,7 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
     };
     let mut text = String::new();
     let mut calls = Vec::new();
-    if matches!(provider, Provider::OpenAi | Provider::Local) {
+    if provider == Provider::Local {
         if message["role"] != "assistant" {
             return Err("Invalid assistant reply".into());
         }
@@ -540,19 +591,15 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
             if call["type"] != "function" {
                 return Err("Unsupported tool call type".into());
             }
-            let arguments = call["function"]["arguments"]
-                .as_str()
-                .ok_or("Missing tool arguments")?;
             calls.push(Call {
                 response_id: None,
                 id: call["id"].as_str().unwrap_or_default().into(),
                 name: call["function"]["name"].as_str().unwrap_or_default().into(),
-                // Local servers can send an empty string for a tool without arguments.
-                arguments: if arguments.trim().is_empty() {
-                    json!({})
-                } else {
-                    serde_json::from_str(arguments).map_err(|_| "Invalid tool arguments")?
-                },
+                arguments: arguments(
+                    call["function"]["arguments"]
+                        .as_str()
+                        .ok_or("Missing tool arguments")?,
+                )?,
             });
         }
     } else {
@@ -592,6 +639,18 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
             }
         }
     }
+    Ok(Reply {
+        history: vec![message],
+        text,
+        calls,
+        usage,
+        truncated,
+    })
+}
+
+/// What every reply must satisfy before its text or calls are used.
+fn validate(reply: Reply) -> Result<Reply, String> {
+    let calls = &reply.calls;
     if calls.len() > 128
         || calls.iter().any(|c| {
             c.id.is_empty()
@@ -608,16 +667,10 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
     if unique.len() != calls.len() {
         return Err("Duplicate tool call identifiers".into());
     }
-    if text.trim().is_empty() && calls.is_empty() && !truncated {
+    if reply.text.trim().is_empty() && calls.is_empty() && !reply.truncated {
         return Err("Model returned no assistant response".into());
     }
-    Ok(Reply {
-        message,
-        text,
-        calls,
-        usage,
-        truncated,
-    })
+    Ok(reply)
 }
 
 pub(crate) fn tool_results(provider: Provider, results: Vec<(&Call, Value)>) -> Vec<Value> {
@@ -633,7 +686,26 @@ pub(crate) fn tool_results(provider: Provider, results: Vec<(&Call, Value)>) -> 
             parts.extend(content(&result,provider).into_iter().filter(|p|p.get("inlineData").is_some())); parts
         }).collect::<Vec<_>>()}),
         ],
-        _ => {
+        // Images stay in the result they belong to. A message from the user here
+        // would start a new turn, which ends the model's use of its thinking.
+        Provider::OpenAi => results
+            .into_iter()
+            .map(|(call, result)| {
+                let text = json!({"success":result["success"],"content":text_content(&result)})
+                    .to_string();
+                let images: Vec<_> = content(&result, provider)
+                    .into_iter()
+                    .filter(|part| is_tool_image(provider, part))
+                    .collect();
+                if images.is_empty() {
+                    return responses::call_output(&call.id, text);
+                }
+                let mut parts = vec![responses::text_part(&text)];
+                parts.extend(images);
+                responses::call_output(&call.id, parts)
+            })
+            .collect(),
+        Provider::Local => {
             let mut messages = Vec::new();
             let mut images = Vec::new();
             for (call, result) in results {
@@ -649,6 +721,13 @@ pub(crate) fn tool_results(provider: Provider, results: Vec<(&Call, Value)>) -> 
             }
             messages
         }
+    }
+}
+fn text_part(provider: Provider, text: &str) -> Value {
+    match provider {
+        Provider::Google => json!({"text":text}),
+        Provider::OpenAi => responses::text_part(text),
+        Provider::Anthropic | Provider::Local => json!({"type":"text","text":text}),
     }
 }
 fn text_content(result: &Value) -> String {
@@ -667,11 +746,7 @@ fn content(result: &Value, provider: Provider) -> Vec<Value> {
         .flatten()
         .filter_map(|part| {
             if let Some(text) = part["text"].as_str() {
-                return Some(if provider == Provider::Google {
-                    json!({"text":text})
-                } else {
-                    json!({"type":"text","text":text})
-                });
+                return Some(text_part(provider, text));
             }
             let url = part["imageUrl"].as_str()?;
             let (mime, data) = url.strip_prefix("data:")?.split_once(";base64,")?;
@@ -680,7 +755,8 @@ fn content(result: &Value, provider: Provider) -> Vec<Value> {
                     json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
                 }
                 Provider::Google => json!({"inlineData":{"mimeType":mime,"data":data}}),
-                _ => json!({"type":"image_url","image_url":{"url":url}}),
+                Provider::OpenAi => responses::image_part(url),
+                Provider::Local => json!({"type":"image_url","image_url":{"url":url}}),
             })
         })
         .collect()

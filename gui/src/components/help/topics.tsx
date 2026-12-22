@@ -1,35 +1,24 @@
-// What the Help page says. The guide walks through Pipeline in the order a
-// researcher meets it; the reference holds what they look up later.
+// What Help says, one topic per page. Names of controls match the app, so
+// check them against the interface when either changes.
 import type { ReactNode } from "react";
-import type { IconName } from "../../ui/icons";
+import Button from "../../ui/Button";
 import { REPORT_WORKSPACE_TABS } from "../../lib/productMetadata";
+import type { HelpSection } from "../../lib/router";
 import { workspaceSections } from "../../lib/workspaceNavigation";
-import { SHORTCUT_KEYS, comboLabel } from "../app/shortcuts";
+import { MOD, SHORTCUT_KEYS, comboLabel } from "../app/shortcuts";
 import {
   Code,
   ExternalLink,
-  Go,
-  GoRow,
   Keys,
   Label,
-  MOD,
-  Note,
-  Option,
-  Options,
-  Path,
-  Points,
-  Steps,
-  Subhead,
+  Place,
   Terms,
   useHelp,
 } from "./parts";
 
 export interface HelpTopic {
-  id: string;
+  id: HelpSection;
   title: string;
-  icon: IconName;
-  /** One line under the title: the guide's lede, or the reference row's hint. */
-  summary: ReactNode;
   Body: () => ReactNode;
 }
 
@@ -43,13 +32,13 @@ export const BUILTIN_REVIEWS = [
     id: "auto-paper-review",
     name: "Paper Review",
     description:
-      "Assesses the argument, presentation, and contribution. It adds subject and method specialists, checks their comments against the paper, and ranks the findings.",
+      "Assesses the argument, presentation, and contribution. It adds subject and method specialists to suit the paper.",
   },
   {
     id: "slide-review",
     name: "Slide Review",
     description:
-      "Reviews a presentation’s argument, figures, readability, and slide order. Comments cite slide numbers.",
+      "Assesses the argument, figures, readability, and slide order. Comments cite slide numbers.",
   },
   {
     id: "grant-review",
@@ -61,550 +50,500 @@ export const BUILTIN_REVIEWS = [
     id: "declaude",
     name: "Deslopify",
     description:
-      "Finds formulaic prose and suggests replacements that fit the document's subject, audience, and style.",
+      "Finds passages that sound like a language model wrote them, and suggests replacements in your document's own voice.",
   },
 ];
 
-// --- Guide ---------------------------------------------------------------
-
-function SetupBody() {
-  const { goSettings, openPdfSettings } = useHelp();
-  const open =
-    goSettings && ((target: string) => () => goSettings("providers", target));
-  return (
-    <>
-      <Options>
-        <Option
-          title="ChatGPT plan"
-          action={
-            <Go
-              label="Open ChatGPT account"
-              onClick={open?.("workspace-provider")}
-            />
-          }
-        >
-          Install the Codex command-line tool, then choose{" "}
-          <Label>Sign in to ChatGPT</Label>.
-        </Option>
-        <Option
-          title="Claude plan"
-          action={
-            <Go
-              label="Open Anthropic connection"
-              onClick={open?.("anthropic-provider")}
-            />
-          }
-        >
-          Install Claude Code and run <Code>claude auth login</Code> in a
-          terminal. For reviews, choose{" "}
-          <Label>Claude Code · Subscription</Label> on the{" "}
-          <Label>Anthropic</Label> card.
-        </Option>
-        <Option
-          title="API key"
-          tag="Billed per call"
-          action={
-            <Go
-              label="Open model settings"
-              onClick={goSettings && (() => goSettings("providers"))}
-            />
-          }
-        >
-          Paste a key from OpenAI, Anthropic, or Google. The provider bills you
-          for each call.
-        </Option>
-        <Option
-          title="Local server"
-          action={
-            <Go label="Open Local server" onClick={open?.("local-provider")} />
-          }
-        >
-          Enter the address of a server such as Ollama or LM Studio.
-        </Option>
-      </Options>
-      <Note
-        icon="file"
-        action={<Go label="Install in Settings" onClick={openPdfSettings} />}
-      >
-        <p>
-          <strong className="help-ui">Recommended: the Full Parser.</strong> It
-          reads PDFs on your computer and keeps reading order, equations, and
-          tables. It needs about 4 GB of disk space and no model calls.
-        </p>
-      </Note>
-      <p>
-        When setup is complete, the bottom of the sidebar reads{" "}
-        <Label>System ready</Label>. Until then, it shows{" "}
-        <Label>Setup needed</Label>. Select it to see what’s missing.
-      </p>
-    </>
-  );
+/** `open("page")`, or nothing where Help can't navigate. */
+function useOpen() {
+  const { go, goSettings } = useHelp();
+  return {
+    page: (page: Parameters<NonNullable<typeof go>>[0]) =>
+      go && (() => go(page)),
+    settings: (section: string, target?: string) =>
+      goSettings && (() => goSettings(section, target)),
+  };
 }
 
-function ReviewBody() {
-  const { go, builtinReviews } = useHelp();
+function SetupBody() {
+  const { openPdfSettings, startTour } = useHelp();
+  const open = useOpen();
+  const connection = (name: string, target?: string) => (
+    <Place name={name} onOpen={open.settings("providers", target)} />
+  );
   return (
     <>
-      <Steps
+      <p>
+        Pipeline needs at least one AI model. The setup guide helps you connect
+        one, or you can do it in {connection("Settings › Models")}.
+      </p>
+      <Button variant="primary" onClick={() => startTour("setup")}>
+        Set up Pipeline
+      </Button>
+
+      <h2>Ways to connect a model</h2>
+      <Terms
         items={[
           {
-            title: "Add your document",
-            body: (
+            name: "ChatGPT plan",
+            label: connection("ChatGPT plan", "workspace-provider"),
+            description: (
               <>
-                Choose <Path items={["Reviews", "New review"]} /> in the
-                sidebar, or <Label>Review a document</Label> on Home. Add a PDF,
-                Word, PowerPoint, or LaTeX file, or a LaTeX project folder.
+                Install the Codex command-line tool, then choose{" "}
+                <Label>Sign in to ChatGPT</Label>.
               </>
             ),
           },
           {
-            title: "Pick a review design",
-            body: (
+            name: "Claude plan",
+            label: connection("Claude plan", "anthropic-provider"),
+            description: (
               <>
-                <Label>Paper Review</Label> reads the paper first, then adds
-                subject and method specialists to fit it.
+                Install Claude Code, then run <Code>claude auth login</Code> in
+                a terminal.
               </>
             ),
           },
           {
-            title: "Say what matters most",
-            body: (
-              <>
-                <Label>Additional instructions</Label> is optional. Use it to
-                point the reviewers at what you care about.
-              </>
-            ),
+            name: "API key",
+            label: connection("API key", "openai-provider"),
+            description:
+              "Paste a key from OpenAI, Anthropic, or Google. The provider bills you for each call.",
           },
           {
-            title: "Preview, then start",
-            body: (
-              <>
-                <Label>Preview</Label> shows each step, its model, the expected
-                usage, and what it can read. Choose <Label>Start review</Label>{" "}
-                when it looks right.
-              </>
-            ),
+            name: "Local server",
+            label: connection("Local server", "local-provider"),
+            description:
+              "Enter the address of a server such as Ollama or LM Studio.",
           },
         ]}
       />
       <p>
-        Reviews run in the background while you work. <Label>Activity</Label>,
-        at the bottom of the sidebar, lists running and queued reviews. To
-        review several documents, select several files, or choose a folder and
-        then <Label>Several documents</Label>. Each document gets its own
-        report.
+        The bottom of the sidebar reads <Label>System ready</Label> once setup
+        is complete.
       </p>
-      <Subhead>Review designs</Subhead>
-      <Terms items={builtinReviews} />
+
+      <h2>If you review PDFs</h2>
       <p>
-        The <Label>Gallery</Label> has more, such as Reference Check and Thesis
-        Chapter Review.
+        Install the <Place name="Full Parser" onOpen={openPdfSettings} />. It
+        reads PDFs on this computer and keeps equations, tables, and reading
+        order. It needs about 4 GB of disk space.
       </p>
-      <GoRow>
-        <Go label="Start a review" onClick={go && (() => go("main"))} />
-      </GoRow>
+
+      <h2>Try an example</h2>
+      <p>These work without a model.</p>
+      <Terms
+        items={[
+          {
+            name: "Example review",
+            label: (
+              <Place
+                name="See an example review"
+                onOpen={() => startTour("example")}
+              />
+            ),
+            description: "Follow an invented paper from setup to findings.",
+          },
+          {
+            name: "Example project",
+            label: (
+              <Place
+                name="Explore an example project"
+                onOpen={() => startTour("project-example")}
+              />
+            ),
+            description:
+              "Open a sample project with notes, action items, and a review.",
+          },
+        ]}
+      />
     </>
   );
 }
 
-function ReportBody() {
-  const { go } = useHelp();
+function ReviewsBody() {
+  const { showTopic } = useHelp();
+  const open = useOpen();
   return (
     <>
+      <p>
+        In a review, several AI reviewers read your draft. Pipeline checks their
+        comments against your text and ranks what they found.
+      </p>
+
+      <h2>Start a review</h2>
+      <ol>
+        <li>
+          Open <Place name="New › New review" onOpen={open.page("main")} /> and
+          add a PDF, Word, PowerPoint, or LaTeX file, or a LaTeX folder.
+        </li>
+        <li>
+          Use <Label>Additional instructions</Label> to tell the reviewers what
+          to focus on, if you like.
+        </li>
+        <li>
+          Choose a workflow and a model.{" "}
+          <Place name="Workflows" onOpen={() => showTopic("workflows")} />{" "}
+          describes each one.
+        </li>
+        <li>
+          Check the estimated use, then choose <Label>Start review</Label>.{" "}
+          <Label>Details</Label> lists every step and what it can read.
+        </li>
+      </ol>
+      <p>
+        Reviews run in the background. To review several documents, select
+        several files, or choose a folder and then{" "}
+        <Label>Several documents</Label>. Each gets its own report.
+      </p>
+
+      <h2>Read the report</h2>
+      <p>The report opens when the review finishes. It has these tabs:</p>
       <Terms
         items={REPORT_WORKSPACE_TABS.map((tab) => ({
           name: tab.label,
           description: tab.description,
         }))}
       />
-      <Subhead>Quote checks</Subhead>
       <p>
-        Pipeline looks up every quoted passage in your document and marks it{" "}
-        <Label>Quote found</Label>, <Label>Partial match</Label>,{" "}
-        <Label>Quote not found</Label>, or <Label>Not checkable</Label>. A found
-        quote confirms the passage, not the reasoning behind the comment.
+        Pipeline looks up every quotation in your document. If a finding is
+        marked <Label>Quote not found</Label>, check the source before you rely
+        on it.
       </p>
-      <Subhead>Share and revisit</Subhead>
+
+      <h2>Share and compare</h2>
       <p>
-        <Label>Export</Label> saves the report as PDF, HTML, or Word. For Word
-        and PDF inputs, <Label>Word with comments on the original</Label> and{" "}
-        <Label>PDF with highlights</Label> mark each finding on a copy of your
-        document. <Label>Shareable report</Label> leaves out your source
-        documents, raw model responses, and unverified findings.
+        <Label>Export</Label> saves the report as PDF, Word, or HTML. If you
+        reviewed a PDF or Word file, it can also mark each finding on a copy of
+        that file. For a coauthor, choose <Label>Share findings</Label>, which
+        leaves out your source files and unverified findings.
       </p>
       <p>
-        <Path items={["Reviews", "Review history"]} /> lists every report.{" "}
-        <Label>Resume</Label> continues an interrupted review,{" "}
-        <Label>Regenerate</Label> runs it again, and <Label>Compare</Label>{" "}
-        shows two reports side by side. <Label>Collections</Label> group reports
-        on successive drafts and track their findings. Deleted reports stay in
-        Trash for 30 days.
+        <Place name="Reviews › Review history" onOpen={open.page("history")} />{" "}
+        lists every report. <Label>Compare</Label> shows two side by side, and{" "}
+        <Label>Resume</Label> continues a review that was interrupted. To group
+        the reports on successive drafts, open <Label>Review collections</Label>{" "}
+        from the ⋯ menu. Deleted reports stay in Trash for 30 days.
       </p>
-      <GoRow>
-        <Go label="Open Review history" onClick={go && (() => go("history"))} />
-      </GoRow>
+    </>
+  );
+}
+
+function WorkflowsBody() {
+  const { builtinReviews } = useHelp();
+  const open = useOpen();
+  return (
+    <>
+      <p>A workflow is the set of steps a review runs.</p>
+      <Terms items={builtinReviews} />
+      <p>
+        The <Place name="Workflow gallery" onOpen={open.page("gallery")} /> has
+        more, including Reference Check and Thesis Chapter Review.
+      </p>
+
+      <h2>Make your own</h2>
+      <p>
+        Open a workflow in the{" "}
+        <Place name="Workflow designer" onOpen={open.page("pipeline")} /> and
+        choose <Label>Duplicate to edit</Label>. In your copy, you can:
+      </p>
+      <ul>
+        <li>Add, remove, reorder, or rewrite steps</li>
+        <li>
+          Choose each step’s model, what it can read, and whether it can search
+          the web
+        </li>
+        <li>Run one step with several models and merge the results</li>
+        <li>Run a step only under set conditions, or once for each file</li>
+        <li>Ask for values before a review starts</li>
+        <li>
+          Add a <Label>Pipeline check</Label>, which checks references or a
+          replication package without a model
+        </li>
+      </ul>
+      <p>
+        <Label>Export</Label> saves a workflow as a file you can share.
+      </p>
+    </>
+  );
+}
+
+function PdfsBody() {
+  const { openPdfSettings } = useHelp();
+  const open = useOpen();
+  return (
+    <>
+      <p>
+        Pipeline converts a PDF to text before the reviewers read it. If you
+        have the LaTeX or Word source, review that instead. Pipeline reads it
+        directly, so equations and tables come through intact.
+      </p>
+      <Terms
+        items={[
+          {
+            name: "Automatic",
+            description:
+              "Uses the Full Parser if it’s installed, and otherwise your selected model. This is the default.",
+          },
+          {
+            name: "Full Parser",
+            description: (
+              <>
+                Runs on this computer. Keeps reading order, headings, equations,
+                and tables.{" "}
+                {openPdfSettings && (
+                  <Place name="Install it" onOpen={openPdfSettings} />
+                )}
+              </>
+            ),
+          },
+          {
+            name: "Selected model",
+            description:
+              "Your model reads the PDF a few pages at a time. This adds to your usage.",
+          },
+          {
+            name: "pdftotext",
+            description:
+              "The fastest method. It loses the page layout and usually loses equations.",
+          },
+        ]}
+      />
+      <p>
+        Set the default in{" "}
+        <Place
+          name="Settings › Reviews › PDF extraction"
+          onOpen={open.settings("workflow", "workflow-extraction")}
+        />
+        . To change it for one review, use <Label>Read this PDF with</Label> on
+        New review.
+      </p>
+      <p>
+        To see the text your reviewers saw, open <Label>Sources</Label> in the
+        report.
+      </p>
     </>
   );
 }
 
 function ProjectsBody() {
-  const { go } = useHelp();
+  const open = useOpen();
   return (
     <>
-      <Steps
-        items={[
-          {
-            title: "Create the project",
-            body: (
-              <>
-                Choose <Path items={["Projects", "All projects"]} />, then{" "}
-                <Label>New project</Label>. To start from a research folder or
-                Git repository you already have, choose{" "}
-                <Label>Open folder</Label>.
-              </>
-            ),
-          },
-          {
-            title: "Choose what assistants may do",
-            body: (
-              <>
-                <Label>Read only</Label> lets them read the folder.{" "}
-                <Label>Allow edits</Label> lets them create and change files.
-                Keep the folder in Git or Dropbox so you can undo any change.
-              </>
-            ),
-          },
-          {
-            title: "Work in its areas",
-            body: (
-              <Terms
-                items={workspaceSections.map((section) => ({
-                  name: section.label,
-                  description: section.description,
-                }))}
-              />
-            ),
-          },
-        ]}
-      />
       <p>
-        By default, assistants edit a separate copy of your files. Your folder
-        changes only when you accept their edits under{" "}
-        <Path items={["Changes", "Assistant edits"]} />. <Label>Changes</Label>{" "}
-        also commits, pushes, and pulls with Git when you choose to.
+        A project keeps a paper’s folder, documents, notes, reviews, and
+        conversations together.
       </p>
-      <GoRow>
-        <Go label="Open Projects" onClick={go && (() => go("project-index"))} />
-      </GoRow>
+
+      <h2>Create a project</h2>
+      <p>
+        In{" "}
+        <Place
+          name="Projects › All projects"
+          onOpen={open.page("project-index")}
+        />
+        , choose <Label>New project</Label> and pick a folder. If you already
+        have a research folder or Git repository, choose{" "}
+        <Label>Open folder…</Label> in the ⋯ menu.
+      </p>
+      <p>
+        <Label>Read only</Label> lets assistants read the folder.{" "}
+        <Label>Allow edits</Label> also lets them change files. They work on a
+        separate copy by default, and your folder changes when you accept their
+        edits under <Label>Changes › Assistant edits</Label>.
+      </p>
+
+      <h2>What’s in a project</h2>
+      <Terms
+        items={workspaceSections.map((section) => ({
+          name: section.label,
+          description: section.description,
+        }))}
+      />
     </>
   );
 }
 
 function ConversationsBody() {
+  const open = useOpen();
   return (
-    <Points
-      items={[
-        {
-          lead: "Pick the model.",
-          body: (
-            <>
-              The selectors below the message box set the provider, model, and
-              thinking level. The conversation remembers them.
-            </>
-          ),
-        },
-        {
-          lead: "Share material.",
-          body: (
-            <>
-              Select a document or file and choose{" "}
-              <Label>Add to conversation</Label>. A document reaches the
-              assistant only when you add it or one of its tools reads it.
-            </>
-          ),
-        },
-        {
-          lead: "Set its role and access.",
-          body: (
-            <>
-              <Label>Assistant settings</Label>, the gear below the message box,
-              picks a profile (Default, Research, Writing, or Data & code) and
-              whether the assistant may edit files.
-            </>
-          ),
-        },
-        {
-          lead: "Give it context.",
-          body: (
-            <>
-              Your background from <Path items={["Settings", "About you"]} />{" "}
-              goes with every conversation, and accepted notes go with every
-              conversation in their project.
-            </>
-          ),
-        },
-        {
-          lead: "Keep several open.",
-          body: (
-            <>
-              Each conversation gets a tab. A reply keeps running when you
-              switch to another.
-            </>
-          ),
-        },
-      ]}
-    />
+    <>
+      <p>
+        A conversation is a chat with an AI assistant, in a project or on its
+        own. Start one with <Label>New › New conversation</Label>.
+      </p>
+      <Terms
+        items={[
+          {
+            name: "Model",
+            description:
+              "Choose the model and thinking level below the message box. The conversation remembers them.",
+          },
+          {
+            name: "Access",
+            description: (
+              <>
+                The menu beside the model sets what the assistant may do, from{" "}
+                <Label>Read only</Label> to <Label>Work freely</Label>.
+              </>
+            ),
+          },
+          {
+            name: "Sources",
+            description: (
+              <>
+                Choose <Label>Add to conversation</Label> on a document or file.
+                The assistant sees a document only when you add it or one of its
+                tools reads it.
+              </>
+            ),
+          },
+          {
+            name: "Profile",
+            description: (
+              <>
+                <Label>Assistant settings…</Label> in the conversation menu has
+                profiles for research, writing, and data work.
+              </>
+            ),
+          },
+          {
+            name: "Background",
+            description: (
+              <>
+                The assistant gets your background from{" "}
+                <Place
+                  name="Settings › About you"
+                  onOpen={open.settings("about")}
+                />{" "}
+                and, in a project, its saved notes.
+              </>
+            ),
+          },
+        ]}
+      />
+      <p>A reply keeps running when you switch to another conversation.</p>
+    </>
   );
 }
 
 const AUTOMATION_STARTS = [
-  [
-    "Review and revise",
-    "Draft or load a paper, review it, and revise within your limits.",
-  ],
-  [
-    "Follow up",
-    "Continue a conversation now, later, or on a recurring schedule.",
-  ],
+  ["Review and revise", "Reviews a paper and revises it within your limits."],
+  ["Follow up", "Continues a conversation now, later, or on a schedule."],
   [
     "Investigate a question",
-    "Investigate a research question and review the findings in repeated rounds.",
+    "Researches a question and reviews its findings in rounds.",
   ],
   [
     "Discover research projects",
-    "Explore a topic, compare proposals, and develop selected papers.",
+    "Explores a topic, compares proposals, and develops the papers you pick.",
   ],
-  [
-    "Wait for input",
-    "Ask for missing information, then continue the conversation.",
-  ],
-  [
-    "Custom steps",
-    "Build your own sequence of assistant work, reviews, and checks.",
-  ],
+  ["Wait for input", "Asks you for something, then continues."],
+  ["Custom steps", "Runs your own sequence of messages, reviews, and checks."],
 ] as const;
 
 function AutomationsBody() {
-  const { go } = useHelp();
+  const open = useOpen();
   return (
     <>
+      <p>
+        An automation runs conversations and reviews for you. Choose{" "}
+        <Label>New automation</Label> in{" "}
+        <Place name="Automations" onOpen={open.page("tasks")} />, then pick a
+        starting point.
+      </p>
       <Terms
         items={AUTOMATION_STARTS.map(([name, description]) => ({
           name,
           description,
         }))}
       />
-      <p>
-        Under <Label>When</Label>, run it <Label>Now</Label>,{" "}
-        <Label>Later</Label>, <Label>At an interval</Label>, or{" "}
-        <Label>On a schedule</Label>. <Label>When something happens</Label>{" "}
-        starts it after a build, a run, a file change, or new commits in the
-        project. Automations run while Pipeline is open and the computer is
-        awake. To keep them going after you close the window, turn on{" "}
-        <Label>Keep running when the window closes</Label> on the Automations
-        page.
-      </p>
-      <GoRow>
-        <Go label="Open Automations" onClick={go && (() => go("tasks"))} />
-      </GoRow>
-    </>
-  );
-}
 
-export const GUIDE: HelpTopic[] = [
-  {
-    id: "setup",
-    title: "Connect a model",
-    icon: "settings",
-    summary: (
-      <>
-        Pipeline sends your requests to an AI provider you choose. Add at least
-        one in <Path items={["Settings", "Models"]} />.
-      </>
-    ),
-    Body: SetupBody,
-  },
-  {
-    id: "review",
-    title: "Review a draft",
-    icon: "review",
-    summary:
-      "Several AI reviewers read your document. Pipeline checks their comments against your text and ranks the findings.",
-    Body: ReviewBody,
-  },
-  {
-    id: "report",
-    title: "Read the report",
-    icon: "result",
-    summary:
-      "The report opens when the review finishes. You can trace every comment to the reviewer who wrote it and the passage it cites.",
-    Body: ReportBody,
-  },
-  {
-    id: "projects",
-    title: "Organize a project",
-    icon: "project",
-    summary:
-      "A project keeps a paper together with its folder, documents, notes, and conversations.",
-    Body: ProjectsBody,
-  },
-  {
-    id: "conversations",
-    title: "Work with the assistant",
-    icon: "assistant",
-    summary: (
-      <>
-        A conversation is a chat with an AI assistant, in a project or on its
-        own. Start one with <Path items={["New", "New conversation"]} /> at the
-        top of the sidebar.
-      </>
-    ),
-    Body: ConversationsBody,
-  },
-  {
-    id: "automations",
-    title: "Automate repeated work",
-    icon: "tasks",
-    summary: (
-      <>
-        An automation runs steps for you: conversation turns, reviews, checks,
-        and pauses for your input. Start one with{" "}
-        <Path items={["Automations", "New automation"]} />.
-      </>
-    ),
-    Body: AutomationsBody,
-  },
-];
-
-// --- Reference -----------------------------------------------------------
-
-function DesignerBody() {
-  const { go } = useHelp();
-  return (
-    <>
+      <h2>When it runs</h2>
       <p>
-        The <Label>Review designer</Label> edits review designs. Start from a
-        built-in design or one from the <Label>Gallery</Label>, then:
+        Choose <Label>Now</Label>, <Label>Later</Label>,{" "}
+        <Label>At an interval</Label>, <Label>On a schedule</Label>, or{" "}
+        <Label>When something happens</Label>, such as a build, a file change,
+        or new commits in the project.
       </p>
-      <ul className="help-checklist">
-        <li>Add, remove, reorder, or rewrite steps</li>
-        <li>Choose what each step can read</li>
-        <li>
-          Pick a model for each step, or run one step with several models and
-          merge the results
-        </li>
-        <li>Turn on web search for a step</li>
-        <li>Run a step only under set conditions, or repeat it across files</li>
-        <li>Ask for values before a review starts</li>
-        <li>Import and export designs as files</li>
-      </ul>
       <p>
-        Steps that don't depend on each other run at the same time.{" "}
-        <Label>Pipeline check</Label> steps run without a model: one checks
-        references against Crossref, another checks a replication package.
-      </p>
-      <GoRow>
-        <Go
-          label="Open Review designer"
-          onClick={go && (() => go("pipeline"))}
-        />
-        <Go label="Open Gallery" onClick={go && (() => go("gallery"))} />
-      </GoRow>
-    </>
-  );
-}
-
-function DocumentsBody() {
-  return (
-    <>
-      <p>
-        Pipeline turns each document into text before the reviewers read it.
-        LaTeX and Word files are read directly, so equations and tables come
-        through intact. For PDFs, choose a method under{" "}
-        <Path items={["Settings", "Reviews", "PDF extraction"]} />, or change it
-        for one review.
-      </p>
-      <Options columns={3}>
-        <Option title="Full Parser" tag="On this computer">
-          Keeps reading order, headings, equations, and tables, even across
-          pages. About 4 GB to install.
-        </Option>
-        <Option title="Selected model" tag="Uses your provider">
-          Your model reads the PDF a few pages at a time. Each call counts
-          toward your usage.
-        </Option>
-        <Option title="pdftotext" tag="Built in">
-          The fastest method. It flattens the layout and usually loses
-          equations.
-        </Option>
-      </Options>
-      <p>
-        <Label>Automatic</Label>, the default, uses the Full Parser when it's
-        installed and your selected model otherwise. If extraction fails, the
-        review stops and shows the error.
+        Automations run while Pipeline is open and the computer is awake. To let
+        them run after you close the window, turn on{" "}
+        <Label>Keep running when the window closes</Label> in the ⋯ menu on
+        Automations.
       </p>
     </>
   );
 }
 
-function ShortcutsBody() {
+type Shortcut = readonly [description: ReactNode, keys: readonly string[]];
+
+function Shortcuts({ items }: { items: readonly Shortcut[] }) {
   return (
     <dl className="help-shortcuts">
-      {(
-        [
-          [
-            SHORTCUT_KEYS.search,
-            "Search projects, conversations, reviews, documents, notes, findings, files, and settings",
-          ],
-          [
-            SHORTCUT_KEYS.newConversation,
-            "Start a new conversation, in the open project if there is one",
-          ],
-          [SHORTCUT_KEYS.settings, "Open Settings"],
-          [SHORTCUT_KEYS.shortcuts, "Show these keyboard shortcuts"],
-          [SHORTCUT_KEYS.toggleSidebar, "Collapse or expand the sidebar"],
-          [
-            SHORTCUT_KEYS.back,
-            "Go back to the previous place, like your mouse's back button. In a text field or editor, the key stays with the field.",
-          ],
-          [SHORTCUT_KEYS.forward, "Go forward again after going back"],
-          [[MOD, "F"], "Find text in a report, PDF, or notebook"],
-          [[MOD, "P"], "Find a file by name in Files"],
-          [
-            [MOD, "J"],
-            "In a project, ask a question; type @ to mention a table, section, or file",
-          ],
-          [[MOD, "S"], "Save the open file"],
-          [
-            ["Enter"],
-            <>
-              Send a message. <Path items={["Settings", "Conversations"]} /> can
-              switch this to {comboLabel(["mod", "enter"])}.
-            </>,
-          ],
-          [["Esc"], "Stop the response while the message box has focus"],
-          [
-            ["↑"],
-            "In an empty message box, bring back your last message to edit",
-          ],
-          [
-            ["Shift", "F10"],
-            "Open the actions menu of the focused row, tab, or card. Right-click does the same.",
-          ],
-        ] as const
-      ).map(([keys, description]) => (
-        <div key={keys.join("+")} className="help-shortcut">
-          <dt>
-            <Keys keys={[...keys]} />
-          </dt>
-          <dd>{description}</dd>
+      {items.map(([description, keys]) => (
+        <div key={keys.join("+")}>
+          <dt>{description}</dt>
+          <dd>
+            <Keys keys={keys} />
+          </dd>
         </div>
       ))}
     </dl>
   );
 }
 
+function ShortcutsBody() {
+  const open = useOpen();
+  return (
+    <>
+      <h2>Anywhere</h2>
+      <Shortcuts
+        items={[
+          ["Search everything", SHORTCUT_KEYS.search],
+          ["New conversation", SHORTCUT_KEYS.newConversation],
+          ["Settings", SHORTCUT_KEYS.settings],
+          ["Keyboard shortcuts", SHORTCUT_KEYS.shortcuts],
+          ["Collapse or expand the sidebar", SHORTCUT_KEYS.toggleSidebar],
+          ["Back", SHORTCUT_KEYS.back],
+          ["Forward", SHORTCUT_KEYS.forward],
+          ["Actions for the focused row, tab, or card", ["Shift", "F10"]],
+        ]}
+      />
+      <h2>Projects and documents</h2>
+      <Shortcuts
+        items={[
+          ["Find text in a report, PDF, or notebook", [MOD, "F"]],
+          ["Find a file by name in Files", [MOD, "P"]],
+          ["Ask a question about the project", [MOD, "J"]],
+          ["Save the open file", [MOD, "S"]],
+        ]}
+      />
+      <h2>Conversations</h2>
+      <Shortcuts
+        items={[
+          ["Send a message", ["Enter"]],
+          ["Stop the response", ["Esc"]],
+          ["Edit your last message, from an empty message box", ["↑"]],
+        ]}
+      />
+      <p>
+        To send with {comboLabel(["mod", "enter"])} instead, go to{" "}
+        <Place
+          name="Settings › Conversations"
+          onOpen={open.settings("conversations")}
+        />
+        .
+      </p>
+    </>
+  );
+}
+
 function BackupBody() {
+  const open = useOpen();
+  const storage = (
+    <Place name="Settings › Data & Storage" onOpen={open.settings("storage")} />
+  );
   return (
     <>
       <Terms
@@ -613,12 +552,10 @@ function BackupBody() {
             name: "Research backup",
             description: (
               <>
-                Every project and conversation in one file. Open{" "}
-                <Path
-                  items={["Settings", "Data & Storage", "Manage research data"]}
-                />{" "}
-                and choose <Label>Export research backup</Label>. It leaves out
-                project folders, reviews, automations, and sign-ins.
+                Saves every project and conversation in one file. In {storage},
+                choose <Label>Manage research data</Label>, then{" "}
+                <Label>Export research backup</Label>. It leaves out project
+                folders, reviews, automations, and sign-ins.
               </>
             ),
           },
@@ -626,8 +563,8 @@ function BackupBody() {
             name: "Project package",
             description: (
               <>
-                Selected research for a coauthor. Open{" "}
-                <Path items={["Project settings", "Sharing"]} />.
+                Sends the research you select to a coauthor. Open{" "}
+                <Label>Project settings › Sharing</Label>.
               </>
             ),
           },
@@ -635,15 +572,32 @@ function BackupBody() {
             name: "Dropbox sync",
             description: (
               <>
-                Keeps projects, notes, and conversations in step across your own
-                computers. Set it up in{" "}
-                <Path items={["Settings", "Data & Storage"]} />.
+                Keeps projects, notes, and conversations current across your own
+                computers. Set it up in {storage}.
               </>
             ),
           },
         ]}
       />
-      <p>Keep your own backups of project folders and data files.</p>
+      <p>Back up your project folders and data files separately.</p>
+
+      <h2>Where Pipeline saves your work</h2>
+      <Terms
+        items={[
+          {
+            name: "Reviews",
+            description: <Code>~/.pipeline/runs/</Code>,
+          },
+          {
+            name: "Projects and conversations",
+            description: <Code>~/.pipeline/workbench/</Code>,
+          },
+        ]}
+      />
+      <p>
+        If you chose another research data folder, both folders are there
+        instead.
+      </p>
     </>
   );
 }
@@ -651,130 +605,124 @@ function BackupBody() {
 function PrivacyBody() {
   return (
     <>
-      <ul className="help-bullets">
-        <li>
-          Your research is saved on this computer. Pipeline has no account or
-          cloud storage, and it collects no analytics.
-        </li>
-        <li>
-          Reports, source documents, and logs are in{" "}
-          <Code>~/.pipeline/runs/</Code>. Conversations, research records, and
-          attachments are in <Code>~/.pipeline/workbench/</Code>. If you chose
-          another research data folder, both are there instead.
-        </li>
-        <li>
-          A conversation sends your messages, recent history, and any material
-          you add or an allowed tool reads to the provider you chose.
-        </li>
-        <li>
-          A review step sends its prompt and the material it can read to that
-          step's provider. The preview shows what each step can read.
-        </li>
-        <li>
-          With web search on, queries go to your provider's search tool or to
-          Bing. They can include terms from your paper, even when the model runs
-          on your computer.
-        </li>
-        <li>
-          Your provider's plan and data-use terms apply to everything it
-          receives. Saved API keys are encrypted.
-        </li>
-      </ul>
-      <ExternalLink url={PRIVACY_URL}>Full privacy details</ExternalLink>
+      <p>
+        Your research is saved on this computer. Pipeline has no accounts, cloud
+        storage, or analytics. It sends material only to the model providers and
+        search services you use.
+      </p>
+      <Terms
+        items={[
+          {
+            name: "Conversations",
+            description:
+              "Your messages, recent history, background, and any material you add or an allowed tool reads.",
+          },
+          {
+            name: "Reviews",
+            description: (
+              <>
+                Each step sends its prompt and the material it can read.{" "}
+                <Label>Details</Label> on New review shows what that is.
+              </>
+            ),
+          },
+          {
+            name: "Web search",
+            description:
+              "Queries go to your provider’s search tool or to Bing. They can include terms from your paper, even when the model runs on your computer.",
+          },
+        ]}
+      />
+      <p>
+        Your provider’s plan and data-use terms apply to what it receives. Saved
+        API keys are encrypted.
+      </p>
+      <p>
+        <ExternalLink url={PRIVACY_URL}>Full privacy details</ExternalLink>
+      </p>
     </>
   );
 }
 
 function TroubleshootingBody() {
+  const { showTopic } = useHelp();
+  const open = useOpen();
   return (
-    <dl className="help-fixes">
-      {(
-        [
-          [
-            <>
-              The sidebar shows <Label>Setup needed</Label>
-            </>,
-            "Select it to see what's missing.",
-          ],
-          [
-            "A provider fails",
+    <Terms
+      items={[
+        {
+          name: "Setup needed",
+          description: "Select it in the sidebar to see what’s missing.",
+        },
+        {
+          name: "A connection fails",
+          description: (
             <>
               Choose <Label>Check connection</Label> on its card in{" "}
-              <Path items={["Settings", "Models"]} />.
-            </>,
-          ],
-          [
-            "A review step fails",
+              <Place
+                name="Settings › Models"
+                onOpen={open.settings("providers")}
+              />
+              .
+            </>
+          ),
+        },
+        {
+          name: "A review step fails",
+          description: (
             <>
-              Select the step to read its log. Once the report opens, the log is
-              on the <Label>Activity log</Label> tab.
-            </>,
-          ],
-          [
-            "A PDF reads badly",
+              Select the step to read its log. To continue the review, choose{" "}
+              <Label>Resume unfinished steps</Label> at the top.
+            </>
+          ),
+        },
+        {
+          name: "A PDF reads badly",
+          description: (
             <>
-              Check the extracted text under <Label>Sources</Label>. Use the
-              LaTeX source or another PDF method, then run the review again.
-            </>,
-          ],
-          [
-            "Something else",
+              Review the LaTeX or Word source instead, or choose another{" "}
+              <Place
+                name="PDF extraction"
+                onOpen={() => showTopic("documents")}
+              />{" "}
+              method and run the review again.
+            </>
+          ),
+        },
+        {
+          name: "Something else",
+          description: (
             <ExternalLink url={ISSUES_URL}>
               Report a problem on GitHub
-            </ExternalLink>,
-          ],
-        ] as const
-      ).map(([problem, fix], index) => (
-        <div key={index} className="help-fix">
-          <dt>{problem}</dt>
-          <dd>{fix}</dd>
-        </div>
-      ))}
-    </dl>
+            </ExternalLink>
+          ),
+        },
+      ]}
+    />
   );
 }
 
-export const REFERENCE: HelpTopic[] = [
-  {
-    id: "designer",
-    title: "Customize a review",
-    icon: "designer",
-    summary: "Change steps, prompts, models, and what each step reads.",
-    Body: DesignerBody,
-  },
-  {
-    id: "documents",
-    title: "How Pipeline reads documents",
-    icon: "file",
-    summary: "LaTeX, Word, and three ways to read a PDF.",
-    Body: DocumentsBody,
-  },
-  {
-    id: "shortcuts",
-    title: "Search and shortcuts",
-    icon: "search",
-    summary: "Find anything, and the keys worth knowing.",
-    Body: ShortcutsBody,
-  },
-  {
-    id: "backup",
-    title: "Back up and share",
-    icon: "archive",
-    summary: "Backups, packages for coauthors, and Dropbox sync.",
-    Body: BackupBody,
-  },
-  {
-    id: "privacy",
-    title: "Data & privacy",
-    icon: "info",
-    summary: "What stays on this computer and what goes to your provider.",
-    Body: PrivacyBody,
-  },
-  {
-    id: "troubleshooting",
-    title: "Troubleshooting",
-    icon: "warning",
-    summary: "What to do when something doesn't work.",
-    Body: TroubleshootingBody,
-  },
+/** The contents, in two groups: how things work, then what people look up. */
+export const TOPIC_GROUPS: readonly (readonly HelpTopic[])[] = [
+  [
+    { id: "setup", title: "Getting started", Body: SetupBody },
+    { id: "reviews", title: "Reviews", Body: ReviewsBody },
+    { id: "workflows", title: "Workflows", Body: WorkflowsBody },
+    { id: "documents", title: "PDF extraction", Body: PdfsBody },
+    { id: "projects", title: "Projects", Body: ProjectsBody },
+    { id: "conversations", title: "Conversations", Body: ConversationsBody },
+    { id: "automations", title: "Automations", Body: AutomationsBody },
+  ],
+  [
+    { id: "shortcuts", title: "Keyboard shortcuts", Body: ShortcutsBody },
+    { id: "backup", title: "Storage and backup", Body: BackupBody },
+    { id: "privacy", title: "Data and privacy", Body: PrivacyBody },
+    {
+      id: "troubleshooting",
+      title: "Troubleshooting",
+      Body: TroubleshootingBody,
+    },
+  ],
 ];
+
+export const TOPICS: readonly HelpTopic[] = TOPIC_GROUPS.flat();

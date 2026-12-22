@@ -12,7 +12,7 @@ import StepDetails from "./review-setup/StepDetails";
 import Spinner from "../ui/Spinner";
 import Notice from "../ui/Notice";
 
-/** Live preview of the active review design on the New review screen: what
+/** Live preview of the active workflow on the New review screen: what
  * will actually run. Selecting a stage shows its details below the diagram;
  * only "Edit in designer" leaves setup. */
 export default function RunPlanPreview({

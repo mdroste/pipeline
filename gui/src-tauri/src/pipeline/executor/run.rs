@@ -9,8 +9,8 @@ use super::findings::collapse_findings_fan_out;
 use super::outputs::{effective_output_schema, enforce_merge_output_schemas};
 use super::parallel::run_parallel_wave;
 use super::schedule::{
-    base_id, dependency_policy_failure, emit_skip, mark_steps_done, ready_indices,
-    resolve_dependencies, skip_output,
+    base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, mark_steps_done,
+    ready_indices, resolve_dependencies, skip_output,
 };
 use super::sequential::{run_sequential_step, SequentialArtifacts, SequentialFailure};
 use super::step_call::is_cancellation_error;
@@ -759,6 +759,8 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         .ok();
 
         if let Some(error) = dependency_policy_failure(step, &state.successful) {
+            let error =
+                empty_fan_out_failure(step, &state.successful, &state.all_outputs).unwrap_or(error);
             let failure = StepFailure {
                 step_id: step.id.clone(),
                 step_label: step.label.clone(),

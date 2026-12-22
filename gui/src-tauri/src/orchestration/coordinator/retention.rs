@@ -3,7 +3,8 @@
 //! Only plain finished runs go, and only when no one can still need them: a run
 //! with a result stays until the researcher has opened it, and runs that belong
 //! to a research automation or seed a schedule are never candidates. Blobs are
-//! shared by content, so one goes only when no surviving record names it.
+//! shared by content, so one goes only when no surviving record names it. A
+//! deleted automation leaves its newest blobs for a later pass to sweep.
 use super::store::{err, is_operation, now, Result, Store, TaskRun};
 use super::{adapters, Coordinator};
 use rusqlite::params;
@@ -16,6 +17,8 @@ const PASS_INTERVAL_SECS: i64 = 86_400;
 const KEEP_SECS: i64 = 30 * 86_400;
 const RUNS_PER_PASS: i64 = 200;
 const LAST_PASS: &str = "retentionAt";
+/// When a deleted automation last left blobs that nothing may name.
+const BLOBS_UNNAMED: &str = "blobsUnnamedAt";
 /// A blob this new may belong to work that isn't recorded yet.
 const BLOB_GRACE: Duration = Duration::from_secs(86_400);
 const JOURNAL_LIMIT: u64 = 16 * 1024 * 1024;
@@ -61,7 +64,7 @@ impl Store {
     }
 
     /// Journals of this run, including attempts that a Retry replaced.
-    fn run_operations(&self, run: &TaskRun) -> Result<Vec<String>> {
+    pub(super) fn run_operations(&self, run: &TaskRun) -> Result<Vec<String>> {
         let c = self.connection()?;
         let mut q=c.prepare("SELECT DISTINCT json_extract(j.value,'$.operation') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.run_id=?1 AND e.kind='retry'").map_err(err)?;
         let mut operations = q
@@ -100,13 +103,7 @@ impl Store {
                         }
                     }
                 }
-                for operation in operations {
-                    let path = self.root.join("actions").join(operation);
-                    if path.try_exists().map_err(err)? {
-                        std::fs::remove_dir_all(path).map_err(err)?;
-                    }
-                }
-                Ok(())
+                self.clear_journals(&operations)
             };
             match clear() {
                 Ok(()) => removed.push(run.id.as_str()),
@@ -125,6 +122,24 @@ impl Store {
         }
         tx.commit().map_err(err)?;
         Ok(removed.len())
+    }
+
+    pub(super) fn clear_journals(&self, operations: &[String]) -> Result<()> {
+        for operation in operations {
+            let path = self.root.join("actions").join(operation);
+            if path.try_exists().map_err(err)? {
+                std::fs::remove_dir_all(path).map_err(err)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Records that a deletion left blobs unnamed, and sweeps now when `keep`
+    /// is given, which the caller does only with nothing dispatched. A sweep
+    /// spares blobs too new to judge, so later passes sweep again.
+    pub(super) fn blobs_unnamed(&self, time: i64, keep: Option<HashSet<String>>) -> Result<()> {
+        self.set_preference(BLOBS_UNNAMED, &json!(time))?;
+        keep.map_or(Ok(()), |named| self.sweep_blobs(named))
     }
 
     fn sweep_blobs(&self, mut named: HashSet<String>) -> Result<()> {
@@ -276,8 +291,13 @@ impl Coordinator {
             }
         }
         self.db(move |s| {
-            if s.remove_runs(&old)? > 0 {
+            let unnamed = s.preference(BLOBS_UNNAMED)?.and_then(|v| v.as_i64());
+            if s.remove_runs(&old)? > 0 || unnamed.is_some() {
                 s.sweep_blobs(pending.pending_digests)?;
+            }
+            // Every blob a deletion left was old enough to go this time.
+            if unnamed.is_some_and(|at| at + BLOB_GRACE.as_secs() as i64 <= time) {
+                s.set_preference(BLOBS_UNNAMED, &json!(null))?;
             }
             s.set_preference(LAST_PASS, &json!(time))
         })

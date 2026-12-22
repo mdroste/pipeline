@@ -113,7 +113,11 @@ export interface StagePayload {
   skipped?: boolean;
 }
 
-export function applyStage(view: RunView, payload: StagePayload): RunView {
+export function applyStage(
+  view: RunView,
+  payload: StagePayload,
+  now?: number,
+): RunView {
   if (view.terminal || !isStageKind(payload.stage)) return view;
   const {
     stage,
@@ -128,7 +132,11 @@ export function applyStage(view: RunView, payload: StagePayload): RunView {
   const sequence = view.stageSequence + 1;
   const stageHistory = view.stageHistory.map((entry, index) =>
     index === view.stageHistory.length - 1 && entry.status === "active"
-      ? { ...entry, status: "done" as const }
+      ? {
+          ...entry,
+          status: "done" as const,
+          ...(now !== undefined && { endedAt: now }),
+        }
       : entry,
   );
   stageHistory.push({
@@ -141,6 +149,7 @@ export function applyStage(view: RunView, payload: StagePayload): RunView {
     mergeStepLabels,
     passes: {},
     status: skipped ? "skipped" : "active",
+    ...(now !== undefined && { startedAt: now }),
   });
   const next = skipped || stage === "done" ? null : stateForStage(stage);
   return {

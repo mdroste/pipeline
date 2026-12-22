@@ -1,5 +1,7 @@
 import WorkStatus from "../../ui/WorkStatus";
+import Button from "../../ui/Button";
 import { confirmDialog } from "../DialogService";
+import { type AutomationKind } from "../../lib/automationClient";
 import { type Chain, type Step } from "../../lib/taskTypes";
 import { workStatus } from "../../lib/workStatus";
 import { describeStep } from "./language";
@@ -27,6 +29,45 @@ export function confirmStop(name: string) {
       cancelLabel: "Keep running",
       destructive: true,
     },
+  );
+}
+
+/** Delete asks first wherever it is offered, and says what stays. */
+export function confirmDelete(name: string, kind: AutomationKind) {
+  return confirmDialog(
+    `Its results, activity and records are deleted permanently.${
+      kind === "research" ? " So are methods you kept from it." : ""
+    } Files it already delivered and reviews it ran stay. Save anything else you want to keep first.`,
+    {
+      // A discovery is named by its topic, which can be a whole sentence.
+      title:
+        kind === "discovery"
+          ? `Delete the discovery “${name}”?`
+          : `Delete ${name}?`,
+      confirmLabel: "Delete automation",
+      cancelLabel: "Keep automation",
+      destructive: true,
+    },
+  );
+}
+
+/** The last action in an ended automation's details. */
+export function DeleteButton({
+  disabled,
+  onDelete,
+}: {
+  disabled: boolean;
+  onDelete: () => void;
+}) {
+  return (
+    <Button
+      variant="quiet"
+      className="text-danger"
+      disabled={disabled}
+      onClick={onDelete}
+    >
+      Delete…
+    </Button>
   );
 }
 

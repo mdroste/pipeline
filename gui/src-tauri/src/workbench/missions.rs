@@ -120,6 +120,17 @@ pub fn is_role(store: &Store, session: &str) -> WorkbenchResult<bool> {
     Ok(marks_role(&overrides))
 }
 
+/// Archives a deleted investigation's role conversations, which its project
+/// lists, unless the researcher went on to use one. Archiving is reversible.
+pub fn archive_roles(store: &Store, sessions: &[String]) -> WorkbenchResult<()> {
+    for session in sessions {
+        if store.has_session(session)? && is_role(store, session)? {
+            tasks::archive_occurrence(store, session)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn marks_role(overrides: &Value) -> bool {
     overrides.get(ROLE_OVERRIDE).and_then(Value::as_bool) == Some(true)
 }

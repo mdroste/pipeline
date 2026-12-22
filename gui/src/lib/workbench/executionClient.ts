@@ -6,7 +6,25 @@ import type {
 } from "./executionTypes";
 import type { ToolchainReport } from "./toolchains";
 
+/** A run without its output, for the Dashboard's Code runs section. */
+export interface RecentExecution {
+  id: string;
+  workspaceId: string;
+  adapter: string;
+  command: string[];
+  outcome: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  exitStatus: number | null;
+  createdAt: string;
+}
+
 export const executionClient = {
+  recentExecutions: (workspaceIds: string[], limit: number) =>
+    invoke<RecentExecution[]>("workbench_recent_executions", {
+      workspaceIds,
+      limit,
+    }),
   listStructuredResults: (workspaceId: string) =>
     invoke<ResearchResultV1[]>("workbench_list_structured_results", {
       workspaceId,

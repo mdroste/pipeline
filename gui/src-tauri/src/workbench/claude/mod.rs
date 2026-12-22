@@ -13,9 +13,12 @@ mod activity;
 mod answers;
 pub(crate) mod approval;
 mod budget;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod concurrency_tests;
 pub(crate) mod idea_team;
+mod input;
+#[cfg(all(test, unix))]
+mod input_tests;
 mod protocol;
 mod shell;
 #[cfg(test)]
@@ -41,6 +44,9 @@ struct Running {
     thread: String,
     turn: String,
     cancel: watch::Sender<bool>,
+    /// What a message added while the response runs is written to, and saved as.
+    input: input::Input,
+    owner: Turn,
 }
 /// The running Claude turns: at most one for each conversation.
 static RUNNING: OnceLock<Mutex<Vec<Running>>> = OnceLock::new();
@@ -209,7 +215,13 @@ pub(crate) async fn submit(
         })
         .await?;
     let initialization = control
-        .preflight(async { process.initialize(&tool_specs).await.map_err(error) })
+        .preflight(async {
+            // Only a turn started from the message box runs under Auto.
+            process
+                .initialize_with(&tool_specs, approval_mode == Mode::Auto)
+                .await
+                .map_err(error)
+        })
         .await?;
     protocol::validate_model(
         &initialization,
@@ -271,6 +283,8 @@ pub(crate) async fn submit(
             thread: thread.clone(),
             turn: id.clone(),
             cancel,
+            input: process.input.clone(),
+            owner: turn.clone(),
         });
     let task_turn = turn.clone();
     let original = prompt.user_text.clone();
@@ -349,6 +363,45 @@ pub(crate) async fn submit(
         thread_id: turn.thread,
         turn_id: turn.id,
         draft_cleared,
+    })
+}
+
+/// A message Claude Code took while its turn runs, still to be saved.
+pub(crate) struct AddedMessage {
+    turn: Turn,
+    id: String,
+    text: String,
+}
+
+impl AddedMessage {
+    /// Saves the message in the conversation, where a later turn's history
+    /// also finds it if this one stops before reading it.
+    pub(crate) async fn record(self, app: &impl TurnEvents) -> Result<(), String> {
+        let suffix = format!("user-{}", self.id);
+        self.turn
+            .item(app, &suffix, "userMessage", &self.text)
+            .await
+    }
+}
+
+/// Adds a message to a running turn. An error means Claude never read it.
+pub(crate) async fn add_message(
+    thread: &str,
+    turn: &str,
+    text: &str,
+) -> Result<AddedMessage, String> {
+    let (input, owner) = running()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|r| r.thread == thread && r.turn == turn)
+        .map(|r| (r.input.clone(), r.owner.clone()))
+        .ok_or("The response has already finished.")?;
+    let id = input.add(text).await?;
+    Ok(AddedMessage {
+        turn: owner,
+        id,
+        text: text.into(),
     })
 }
 

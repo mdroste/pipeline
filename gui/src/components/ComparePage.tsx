@@ -45,7 +45,7 @@ function documentName(path: string | undefined): string {
   return parts[parts.length - 1] ?? "";
 }
 
-/** One report's identity at a glance: its title, document, design and date. */
+/** One report's identity at a glance: its title, document, workflow and date. */
 function ReportCard({
   label,
   id,

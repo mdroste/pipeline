@@ -492,6 +492,36 @@ impl Store {
     /// transcript, snapshots, receipts, and recipe runs. Executions and Review
     /// handoffs keep their records with the conversation reference cleared.
     pub fn delete_session(&self, request: DeleteSessionRequest) -> WorkbenchResult<i64> {
+        self.remove_session(request, &[])
+    }
+
+    /// `delete_session` for a discovery role, whose grant holds its conversation
+    /// in place until the discovery itself is deleted.
+    pub(crate) fn delete_role_session(&self, session: &str) -> WorkbenchResult<i64> {
+        self.remove_session(
+            DeleteSessionRequest {
+                session_id: session.into(),
+                operation_id: format!("discovery-role-delete-{session}"),
+            },
+            &["DELETE FROM discovery_roles WHERE session_id = ?1"],
+        )
+    }
+
+    pub(crate) fn has_session(&self, session: &str) -> WorkbenchResult<bool> {
+        self.pooled_connection()?
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1)",
+                [session],
+                |row| row.get(0),
+            )
+            .map_err(|error| WorkbenchError::storage("Failed to find conversation", error))
+    }
+
+    fn remove_session(
+        &self,
+        request: DeleteSessionRequest,
+        grants: &[&str],
+    ) -> WorkbenchResult<i64> {
         validate_id("session id", &request.session_id)?;
         validate_id("operation id", &request.operation_id)?;
         let timestamp = now();
@@ -513,14 +543,14 @@ impl Store {
                 "Stop this conversation's local jobs before deleting it",
             ));
         }
-        for sql in [
+        for sql in grants.iter().copied().chain([
             "DELETE FROM transcript_items WHERE binding_id IN (SELECT id FROM session_bindings WHERE session_id = ?1)",
             "DELETE FROM turns WHERE binding_id IN (SELECT id FROM session_bindings WHERE session_id = ?1)",
             "DELETE FROM session_bindings WHERE session_id = ?1",
             "DELETE FROM config_snapshots WHERE session_id = ?1",
             "DELETE FROM context_snapshots WHERE session_id = ?1",
             "DELETE FROM sessions WHERE id = ?1",
-        ] {
+        ]) {
             transaction
                 .execute(sql, [&request.session_id])
                 .map_err(|error| map_constraint("Failed to delete session", error))?;

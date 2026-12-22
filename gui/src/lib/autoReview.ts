@@ -12,13 +12,32 @@ export const ADAPTIVE_AGENT_COUNT_KEY = "x-pipeline-adaptive-agent-count";
 export const MIN_ADAPTIVE_AGENTS = 2;
 export const MAX_ADAPTIVE_AGENTS = 6;
 
+/** Built-in steps' names on screen, by step ID and the label they ship with. */
+const STEP_LABELS = new Map<string, [shipped: string, shown: string]>(
+  Object.entries({
+    auto_synthesis: ["Check Related Comments", "Validate reviewer feedback"],
+    auto_validate: ["Rank Findings", "Produce final review"],
+    declaude_referee_1: ["Edit Document Prose", "Edit the whole document"],
+    declaude_referee_2: [
+      "Edit Second Subject (Optional)",
+      "Edit a second subject",
+    ],
+    declaude_referee_3: [
+      "Edit Third Subject (Optional)",
+      "Edit a third subject",
+    ],
+    declaude_editor: ["Reconcile Proposed Edits", "Combine the edits"],
+    declaude_report: [
+      "Verify Meaning and Edit Interactions",
+      "Check the meaning",
+    ],
+  }),
+);
+
 /** Preview and progress use the same names without renaming saved or custom steps. */
 export function reviewStepLabel(id: string, label: string): string {
-  if (id === "auto_synthesis" && label === "Check Related Comments")
-    return "Validate reviewer feedback";
-  if (id === "auto_validate" && label === "Rank Findings")
-    return "Produce final review";
-  return label;
+  const known = STEP_LABELS.get(id);
+  return known?.[0] === label ? known[1] : label;
 }
 
 export interface AdaptiveAgentRange {

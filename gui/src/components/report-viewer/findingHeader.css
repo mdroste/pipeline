@@ -9,6 +9,18 @@
   padding-top: 2em;
   scroll-margin-top: 0.25rem;
 }
+/* A category heading carries the divider for the finding under it, so the two
+   are not split by a line. */
+.report-content .reader-finding ~ :is(h2, h3):has(+ .reader-finding) {
+  border-top: 1px solid var(--ui-border);
+  margin-top: 2.6em;
+  padding-top: 1.6em;
+}
+.report-content .reader-finding ~ :is(h2, h3) + .reader-finding {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
 .reader-meta,
 .reader-actions {
   display: flex;

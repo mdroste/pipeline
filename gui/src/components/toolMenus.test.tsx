@@ -419,7 +419,7 @@ describe("automations and activity", () => {
   });
 });
 
-describe("review designs", () => {
+describe("workflows", () => {
   const step = (overrides: Partial<StepConfig> & { id: string }) =>
     ({
       label: overrides.id,
@@ -491,7 +491,7 @@ describe("review designs", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("adds a gallery design from its card's right-click menu", async () => {
+  it("adds a gallery workflow from its card's right-click menu", async () => {
     mocks.invoke.mockImplementation(async (command: string) =>
       command === "list_profiles" ? [] : new Promise(() => undefined),
     );
@@ -500,8 +500,8 @@ describe("review designs", () => {
       await screen.findByRole("heading", { name: "Revision Response Check" })
     ).closest("article")!;
     fireEvent.contextMenu(card);
-    expect(menuItems()).toEqual(["Add design"]);
-    choose("Add design");
+    expect(menuItems()).toEqual(["Add workflow"]);
+    choose("Add workflow");
     await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith(
         "create_profile",
@@ -550,7 +550,6 @@ describe("logs, steps and jobs", () => {
         kind: "dispatching",
         label: "Parallel agent wave",
         status: "active",
-        number: 2,
         subitems: [
           { key: "a", label: "Technical", status: "running", passKey: "p-a" },
           { key: "b", label: "Empirical", status: "running", passKey: "p-b" },

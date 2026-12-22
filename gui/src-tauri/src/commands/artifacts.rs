@@ -54,6 +54,23 @@ pub async fn read_page_artifact(
     run_artifact_read(move || crate::runs::read_page_artifact(&run_id, page)).await
 }
 
+/// The figures and tables of the reviewed document.
+#[tauri::command]
+pub async fn list_run_exhibits(run_id: String) -> Result<Vec<crate::runs::RunExhibit>, String> {
+    run_artifact_read(move || crate::runs::list_exhibits(&run_id)).await
+}
+
+/// Part of a page, for an exhibit the run has no whole image of.
+#[tauri::command]
+pub async fn read_run_page_region(
+    run_id: String,
+    page: u32,
+    region: [f64; 4],
+    page_size: [f64; 2],
+) -> Result<crate::runs::PageRegionImage, String> {
+    run_artifact_read(move || crate::runs::read_page_region(&run_id, page, region, page_size)).await
+}
+
 #[tauri::command]
 pub async fn read_pdf_artifact_bytes(run_id: String, rel_path: String) -> Result<String, String> {
     run_artifact_read(move || crate::runs::read_pdf_artifact_bytes(&run_id, &rel_path)).await
@@ -75,6 +92,38 @@ pub async fn read_pdf_artifact_raw(
 #[tauri::command]
 pub async fn get_run_report(run_id: String) -> Result<PipelineReport, String> {
     run_artifact_read(move || load_run_report(&run_id)).await
+}
+
+/// A finished run's edits, for a feature outside Reviews that uses them.
+pub(crate) struct ReviewedEdits {
+    pub edits: crate::models::EditSet,
+    /// The text the edits' positions refer to.
+    pub document: Option<String>,
+    pub input_path: String,
+    /// The run read LaTeX, so its text holds LaTeX commands.
+    pub latex: bool,
+}
+
+pub(crate) async fn reviewed_edits(run_id: String) -> Result<ReviewedEdits, String> {
+    run_artifact_read(move || {
+        let edits = load_run_report(&run_id)?
+            .products
+            .edits
+            .ok_or("This review has no edits")?;
+        let manifest = crate::runs::load_manifest(&run_id)?;
+        let latex = manifest.input_mode == "latex_project"
+            || manifest.input_interpretation == "latex_project"
+            || std::path::Path::new(&manifest.input_path)
+                .extension()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case("tex"));
+        Ok(ReviewedEdits {
+            edits,
+            document: read_run_file(&run_id, "context/document.md").ok(),
+            input_path: manifest.input_path,
+            latex,
+        })
+    })
+    .await
 }
 
 /// LLM reconciliation of two runs: which concerns were addressed, which remain,
@@ -363,7 +412,7 @@ pub async fn draft_calibration(
     };
     let rejected = run_artifact_read(move || Ok(collect_rejected_issues(&profile_id))).await?;
     if rejected.is_empty() {
-        return Err("This review design has no saved rejections from earlier reports.".into());
+        return Err("This workflow has no saved rejections from earlier reports.".into());
     }
     let target = config
         .steps

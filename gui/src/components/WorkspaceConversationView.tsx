@@ -416,7 +416,11 @@ export default function WorkspaceConversationView({
     sessionId: snapshot?.session.id,
     busy: active || submitting,
     turns: snapshot?.turns ?? [],
-    options: queue,
+    options: queue && {
+      ...queue,
+      // The queue holds messages for the conversation's own model.
+      joinable: queue.joinable && !second?.live,
+    },
   });
   const [queueing, setQueueing] = useState(false);
   const canQueue =
@@ -810,10 +814,12 @@ export default function WorkspaceConversationView({
         <div className="workspace-composer-column">
           <QueuedMessages
             rows={queued.rows}
+            added={queued.added}
             name={firstName}
             busy={active || submitting}
             held={queued.held}
             working={queued.working}
+            sendable={queued.sendable}
             automatic={queued.automatic}
             onEdit={(row) => {
               void queued.cancel(row).then((removed) => {

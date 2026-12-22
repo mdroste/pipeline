@@ -27,9 +27,8 @@ import type {
 } from "../../lib/reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "../../lib/pipelineHelpers";
 import type { QueuedRun } from "../../lib/reviewTypes";
-import { PARSING_PAUSED_LABEL } from "../../lib/reviewRuns";
 import { EMPTY_USAGE } from "../../lib/runViews";
-import PipelineProgress, { StatusDot } from "../PipelineProgress";
+import PipelineProgress from "../PipelineProgress";
 import SavedResponses from "../console/SavedResponses";
 import "../console/console.css";
 import ActivityLog from "./ActivityLog";
@@ -45,8 +44,8 @@ const eyebrow = "ui-section-label";
 /**
  * The page for a review that is running, or that stopped: the step list on
  * the left, and on the right either Now (what is running) or the step the
- * researcher opened. Opening a step never moves on by itself; the pinned Now
- * row, the "‹ Now" button and Esc all come back.
+ * researcher opened. Opening a step never moves on by itself; the running
+ * step's row, the "‹ Now" button and Esc all come back.
  */
 export default function ReviewRunWorkspace({
   run,
@@ -78,7 +77,6 @@ export default function ReviewRunWorkspace({
   const [activityView, setActivityView] = useState<"log" | "saved">("log");
   const [rootRef, width] = useContainerWidth<HTMLDivElement>();
   const wide = width === null || width >= TWO_COLUMNS_FROM;
-  const nowRowRef = useRef<HTMLButtonElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
 
   const failed = state.kind === "error";
@@ -131,7 +129,10 @@ export default function ReviewRunWorkspace({
     setSelection(NOW);
     if (fromDetail)
       requestAnimationFrame(() =>
-        (nowRowRef.current ?? detailRef.current)?.focus(),
+        (
+          rootRef.current?.querySelector<HTMLElement>("[data-live-step]") ??
+          detailRef.current
+        )?.focus(),
       );
   }, []);
 
@@ -155,15 +156,6 @@ export default function ReviewRunWorkspace({
     return () => document.removeEventListener("keydown", onKey);
   }, [shown.kind, goNow]);
 
-  const activeStage = stages.find((stage) => stage.status === "active");
-  const nowSummary = failed
-    ? cancelled
-      ? "Review stopped"
-      : "Review failed"
-    : run.paddlePaused
-      ? PARSING_PAUSED_LABEL
-      : (activeStage?.label ?? "Starting");
-
   const navigator = (
     <PipelineProgress
       state={state}
@@ -172,6 +164,7 @@ export default function ReviewRunWorkspace({
       passTimes={passTimes}
       reviewRouting={reviewRouting}
       active={active}
+      paused={run.paddlePaused}
       selection={shown}
       onSelect={select}
     />
@@ -302,43 +295,7 @@ export default function ReviewRunWorkspace({
             aria-label="Review steps"
             className="flex w-[18.5rem] flex-none flex-col border-r border-line bg-surface"
           >
-            <button
-              ref={nowRowRef}
-              type="button"
-              aria-current={shown.kind === "now" ? "true" : undefined}
-              onClick={goNow}
-              className={`mx-3 mb-2 mt-3 flex items-center gap-2.5 rounded-ui-lg border px-3 py-2 text-left transition-colors ${
-                shown.kind === "now"
-                  ? "border-[color-mix(in_srgb,var(--ui-selection-indicator)_45%,var(--ui-border))] bg-selection-soft"
-                  : "border-line bg-surface hover:bg-sunken"
-              }`}
-            >
-              <StatusDot
-                status={
-                  active && !run.paddlePaused
-                    ? "running"
-                    : failed && !cancelled
-                      ? "error"
-                      : cancelled
-                        ? "stopped"
-                        : "skipped"
-                }
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-ink">
-                  Now
-                </span>
-                <span className="block truncate text-xs text-ink-muted">
-                  {nowSummary}
-                </span>
-              </span>
-              {runElapsed && (
-                <span className="flex-none text-xs tabular-nums text-ink-muted">
-                  {runElapsed}
-                </span>
-              )}
-            </button>
-            <div className="min-h-0 flex-1 overflow-auto px-3 pb-4 pt-1">
+            <div className="min-h-0 flex-1 overflow-auto px-2 py-3">
               {navigator}
             </div>
             <div className="border-t border-line p-2">{activityRow}</div>

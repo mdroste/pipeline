@@ -18,6 +18,11 @@ export default function AuthorNoteField({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const length = authorNoteLength(value);
   const invalid = length > AUTHOR_NOTE_MAX_CHARS;
+  // The count appears only as the note nears the limit.
+  const counted = length > AUTHOR_NOTE_MAX_CHARS - 500;
+  const describedBy = [counted && `${id}-count`, invalid && `${id}-error`]
+    .filter(Boolean)
+    .join(" ");
   useEffect(() => {
     if (focusKey > 0) textarea.current?.focus();
   }, [focusKey]);
@@ -38,26 +43,32 @@ export default function AuthorNoteField({
         onChange={(event) => onChange(event.target.value)}
         rows={6}
         aria-invalid={invalid}
-        aria-describedby={`${id}-count${invalid ? ` ${id}-error` : ""}`}
+        aria-describedby={describedBy || undefined}
         placeholder="What should reviewers focus on?"
       />
-      <div className="review-instructions-footer">
-        <span id={`${id}-count`} className={invalid ? "text-danger" : ""}>
-          {length.toLocaleString()} / 4,000
-        </span>
-        {value && (
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              onChange("");
-              textarea.current?.focus();
-            }}
-          >
-            Clear
-          </button>
-        )}
-      </div>
+      {(counted || value) && (
+        <div className="review-instructions-footer">
+          {counted ? (
+            <span id={`${id}-count`} className={invalid ? "text-danger" : ""}>
+              {length.toLocaleString()} / 4,000
+            </span>
+          ) : (
+            <span />
+          )}
+          {value && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onChange("");
+                textarea.current?.focus();
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
       {invalid && (
         <p id={`${id}-error`} role="alert" className="text-danger">
           Keep your instructions within 4,000 characters.

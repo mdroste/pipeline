@@ -16,7 +16,7 @@ export const REPORT_WORKSPACE_TABS = [
     id: "sources",
     label: "Sources",
     description:
-      "The extracted text, page images, and each reviewer's full response.",
+      "The paper, its figures and tables, and each reviewer's full response.",
   },
   {
     id: "provenance",

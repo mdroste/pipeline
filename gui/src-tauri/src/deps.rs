@@ -32,6 +32,11 @@ pub struct DepStatus {
     /// provider ready without saying anything about the CLI's own session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cli_auth_status: Option<CliAuthStatus>,
+    /// When the CLI's saved sign-in ends for good, as an ISO 8601 time.
+    /// Renewing its access token does not move this date. None when signed
+    /// out, or when the CLI does not report one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in_ends: Option<String>,
 }
 
 fn cli_setup_recommendation(

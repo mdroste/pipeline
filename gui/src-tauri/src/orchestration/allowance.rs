@@ -56,7 +56,7 @@ pub(super) fn meter(
     }))
 }
 fn price(model: &str, t: [u64; 4]) -> Option<i64> {
-    crate::output::estimate_cost(model, t[0], t[1], t[2], t[3])
+    crate::output::estimate_request_cost(model, t[0], t[1], t[2], t[3])
         .map(|usd| (usd * 1_000_000.0).ceil() as i64)
 }
 impl Meter for Ledger {

@@ -27,9 +27,11 @@ describe("PipelinePage persistence", () => {
     render(<PipelinePage onClose={() => {}} onOpenGallery={onOpenGallery} />);
 
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: "Design gallery" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Workflow gallery" }),
+    );
 
     expect(onOpenGallery).toHaveBeenCalledOnce();
     expect(
@@ -41,11 +43,11 @@ describe("PipelinePage persistence", () => {
     const user = userEvent.setup();
     mockLoad(makeConfig());
     render(<PipelinePage onClose={() => {}} />);
-    await screen.findByRole("combobox", { name: "Review design" });
+    await screen.findByRole("combobox", { name: "Workflow" });
 
     dialogMocks.open.mockRejectedValueOnce(new Error("picker unavailable"));
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Import" }));
     await waitFor(() => {
@@ -67,9 +69,9 @@ describe("PipelinePage persistence", () => {
       return Promise.reject(new Error(`unexpected command: ${cmd}`));
     });
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
-    await user.click(screen.getByRole("menuitem", { name: /Export design/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Export workflow/ }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(
         "Couldn't export. save picker unavailable",
@@ -99,7 +101,7 @@ describe("PipelinePage persistence", () => {
     render(<PipelinePage onClose={() => {}} />);
 
     const selector = await screen.findByRole("combobox", {
-      name: "Review design",
+      name: "Workflow",
     });
     await user.click(selector);
     await user.click(screen.getByRole("option", { name: "Quick Review" }));
@@ -107,13 +109,13 @@ describe("PipelinePage persistence", () => {
     expect(selector).toBeDisabled();
     expect(selector.parentElement).toHaveAttribute("aria-busy", "true");
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
     expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
     expect(
       invoke.mock.calls.filter((call) => call[0] === "get_profile_config"),
     ).toHaveLength(1);
-    // Opening a design in the designer leaves New review's design alone.
+    // Opening a workflow in the designer leaves New review's workflow alone.
     expect(invoke.mock.calls.some((call) => call[0] === "switch_profile")).toBe(
       false,
     );
@@ -151,7 +153,7 @@ describe("PipelinePage persistence", () => {
     await screen.findAllByText("Technical");
 
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Duplicate…" }));
     await user.click(screen.getByRole("button", { name: "Duplicate" }));
@@ -215,20 +217,20 @@ describe("PipelinePage persistence", () => {
     );
 
     const selector = await screen.findByRole("combobox", {
-      name: "Review design",
+      name: "Workflow",
     });
     expect(selector).toHaveAttribute("data-value", "custom");
     await user.click(
-      await screen.findByRole("button", { name: "More design actions" }),
+      await screen.findByRole("button", { name: "More workflow actions" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Delete" }));
 
     expect(selector).toBeDisabled();
     await user.click(
-      screen.getByRole("button", { name: "More design actions" }),
+      screen.getByRole("button", { name: "More workflow actions" }),
     );
     expect(
-      screen.getByRole("menuitem", { name: "New review design…" }),
+      screen.getByRole("menuitem", { name: "New workflow…" }),
     ).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Duplicate…" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Rename…" })).toBeDisabled();

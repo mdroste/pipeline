@@ -314,6 +314,128 @@ pub fn render_retained_pdf_page(
         .ok_or_else(|| format!("PDF page {page} is not available"))
 }
 
+/// Fine print in a chart stays readable at this resolution.
+const EXHIBIT_DPI: u32 = 200;
+/// Charts are small as PNG. A photograph or scan past this size is kept as a
+/// JPEG instead.
+const MAX_EXHIBIT_PNG_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Render one region of a page of a run-owned PDF to `out_dir`, as `stem.png`
+/// or, for a photograph, `stem.jpg`. `region` is in the parser's page pixels.
+/// `Ok(None)` when nothing is printed there.
+pub(crate) fn render_pdf_region(
+    pdf: &Path,
+    out_dir: &Path,
+    stem: &str,
+    page: u32,
+    region: exhibits::Region,
+) -> Result<Option<PathBuf>, String> {
+    let [left, top, right, bottom] = region;
+    if page == 0
+        || page > MAX_RENDERED_PDF_PAGES
+        || !region.iter().all(|edge| (0.0..=20_000.0).contains(edge))
+        || right - left < 8.0
+        || bottom - top < 8.0
+    {
+        return Err(format!("The region on page {page} is not valid"));
+    }
+    let bin = find_command("pdftoppm").ok_or("pdftoppm not found on PATH")?;
+    let path = |path: &Path| {
+        path.to_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("Path contains invalid UTF-8: {}", path.display()))
+    };
+    let (pdf, prefix) = (path(pdf)?, path(&out_dir.join(stem))?);
+    let pixels = |edge: f64| (edge * f64::from(EXHIBIT_DPI) / exhibits::PARSER_DPI).round() as u32;
+    let render = |format: &[&str], extension: &str| -> Result<PathBuf, String> {
+        let mut args: Vec<String> = format.iter().map(|arg| arg.to_string()).collect();
+        // The parser measures from the crop box, so this does too.
+        args.extend(["-cropbox", "-singlefile"].map(String::from));
+        for (flag, value) in [
+            ("-r", EXHIBIT_DPI),
+            ("-f", page),
+            ("-l", page),
+            ("-x", pixels(left)),
+            ("-y", pixels(top)),
+            ("-W", pixels(right) - pixels(left)),
+            ("-H", pixels(bottom) - pixels(top)),
+        ] {
+            args.extend([flag.to_string(), value.to_string()]);
+        }
+        args.extend([pdf.clone(), prefix.clone()]);
+        let mut command = bin.command(args);
+        command.env("PATH", env::full_path());
+        let output = run_bounded_output(
+            command,
+            "pdftoppm",
+            std::time::Duration::from_secs(60),
+            1_000_000,
+            None,
+        )?;
+        let image = out_dir.join(format!("{stem}.{extension}"));
+        if !output.status.success() || !image.is_file() {
+            return Err(format!(
+                "pdftoppm failed to render part of page {page}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        Ok(image)
+    };
+    let png = render(&["-png"], "png")?;
+    let bytes = fs::metadata(&png).map_or(0, |file| file.len());
+    // Empty paper packs about 200 pixels into a byte, and the sparsest
+    // figures about 25.
+    let area = u64::from(pixels(right) - pixels(left)) * u64::from(pixels(bottom) - pixels(top));
+    if bytes > area / 130 + 200 && bytes <= MAX_EXHIBIT_PNG_BYTES {
+        return Ok(Some(png));
+    }
+    let _ = fs::remove_file(&png);
+    if bytes <= MAX_EXHIBIT_PNG_BYTES {
+        return Ok(None);
+    }
+    render(&["-jpeg", "-jpegopt", "quality=88"], "jpg").map(Some)
+}
+
+/// Render several page regions, a few at a time. Results keep the order of
+/// `regions`; one that fails does not stop the rest.
+pub(crate) fn render_pdf_regions(
+    pdf: &Path,
+    out_dir: &Path,
+    regions: &[(String, u32, exhibits::Region)],
+) -> Vec<Result<Option<PathBuf>, String>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let scope = crate::run_scope::current();
+    let work = || {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some((stem, page, region)) = regions.get(index) else {
+                return done;
+            };
+            done.push((index, render_pdf_region(pdf, out_dir, stem, *page, *region)));
+        }
+    };
+    let mut results: Vec<(usize, Result<Option<PathBuf>, String>)> =
+        std::thread::scope(|threads| {
+            let handles: Vec<_> = (0..MAX_RENDER_PROCESSES.min(regions.len()))
+                .map(|_| {
+                    let (scope, work) = (scope.clone(), &work);
+                    threads.spawn(move || crate::run_scope::enter_blocking(scope, work))
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                })
+                .collect()
+        });
+    results.sort_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
 /// Documents longer than this render in several pdftoppm processes at once.
 const PARALLEL_RENDER_MIN_PAGES: u32 = 8;
 /// The most pdftoppm processes one document renders with.

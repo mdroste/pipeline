@@ -1,14 +1,13 @@
 //! One independently supervised CLI process per Workspace turn. No Review state.
 use super::super::turn_loop::{ModelClock, TurnEvents, HOST_TIME_LIMIT};
 use super::budget::OutputBudget;
+use super::input::{Input, INPUT_FRAME_LIMIT};
 use super::*;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::io::{AsyncReadExt, BufReader};
+use tokio::process::{Child, ChildStdout};
 
-/// The most Pipeline writes to Claude Code in one frame.
-const INPUT_FRAME_LIMIT: usize = 8 * 1024 * 1024;
 /// The largest tool reply that fits in an input frame with its envelope.
 pub(super) const TOOL_REPLY_LIMIT: usize = INPUT_FRAME_LIMIT - 4096;
 /// The most Claude Code may write in one frame. It echoes each tool result, and
@@ -17,7 +16,7 @@ const OUTPUT_FRAME_LIMIT: usize = 2 * INPUT_FRAME_LIMIT;
 
 pub(super) struct Process {
     child: Child,
-    stdin: ChildStdin,
+    pub(super) input: Input,
     stdout: BufReader<ChildStdout>,
     pid: u32,
     _directory: tempfile::TempDir,
@@ -127,7 +126,7 @@ impl Process {
         }
         Ok(Self {
             child,
-            stdin,
+            input: Input::new(stdin),
             stdout,
             pid,
             _directory: directory,
@@ -142,17 +141,7 @@ impl Process {
 
     /// One frame, returning its size on the wire.
     async fn write_sized(&mut self, value: &Value) -> Result<usize, String> {
-        let mut text = serde_json::to_vec(value).map_err(|e| e.to_string())?;
-        if text.len() > INPUT_FRAME_LIMIT {
-            return Err("Claude input exceeded its 8 MiB limit".into());
-        }
-        text.push(b'\n');
-        self.stdin
-            .write_all(&text)
-            .await
-            .map_err(|e| e.to_string())?;
-        self.stdin.flush().await.map_err(|e| e.to_string())?;
-        Ok(text.len())
+        self.input.write(value).await
     }
 
     pub async fn read(&mut self) -> Result<Value, String> {
@@ -172,20 +161,46 @@ impl Process {
     }
 
     pub async fn initialize(&mut self, specs: &[Value]) -> Result<Value, String> {
+        self.initialize_with(specs, false).await
+    }
+
+    /// `ask_unchecked` has Claude Code ask about a command that Automatic review
+    /// can't check in this session, instead of refusing it. Set it only for a
+    /// turn whose requests a person answers.
+    pub async fn initialize_with(
+        &mut self,
+        specs: &[Value],
+        ask_unchecked: bool,
+    ) -> Result<Value, String> {
+        let mut request = json!({"subtype":"initialize","hooks":{}});
+        if ask_unchecked {
+            request["askWhenAutoModeCannotCheck"] = json!(true);
+        }
         tokio::time::timeout(Duration::from_secs(30), async {
-            self.write(&json!({"type":"control_request","request_id":"pipeline-init","request":{"subtype":"initialize","hooks":{}}})).await?;
+            self.write(
+                &json!({"type":"control_request","request_id":"pipeline-init","request":request}),
+            )
+            .await?;
             for _ in 0..128 {
                 let value = self.read().await?;
-                if value["type"] == "control_response" && value["response"]["request_id"] == "pipeline-init" {
-                    if value["response"]["subtype"] != "success" { return Err("Claude Code initialization was rejected".into()); }
-                    return Ok(value["response"]["response"].clone());
+                if value["type"] == "control_response"
+                    && value["response"]["request_id"] == "pipeline-init"
+                {
+                    if value["response"]["subtype"] != "success" {
+                        return Err("Claude Code initialization was rejected".into());
+                    }
+                    let initialization = value["response"]["response"].clone();
+                    self.input.initialized(&initialization).await;
+                    return Ok(initialization);
                 }
                 if value["type"] == "control_request" {
                     self.control(&value, specs, None).await?;
                 }
             }
             Err("Claude Code initialization exceeded its message limit".into())
-        }).await.map_err(|_| "Claude Code initialization timed out".to_string())?
+        })
+        .await
+        .map_err(|_| "Claude Code initialization timed out".to_string())?
     }
 
     pub(super) async fn control(
@@ -202,7 +217,7 @@ impl Process {
         if let Some(group) = self.wsl.take() {
             let _ = tokio::task::spawn_blocking(move || group.stop()).await;
         }
-        let _ = self.stdin.shutdown().await;
+        self.input.shut_down().await;
         if self.pid > 0 {
             crate::process_tree::kill_independent_process(self.pid);
             let _ = self.child.kill().await;
@@ -298,6 +313,8 @@ pub(super) async fn drive_within(
             .ok_or(MODEL_TIMEOUT)??;
         let mut answers = super::answers::Answers::default();
         let mut calls = 0;
+        // A result arrived while an added message was waiting to be read.
+        let mut held = false;
         let mut activity = super::activity::Activity::default();
         loop {
             // Claude's own tools run inside the CLI, so a command in progress
@@ -313,7 +330,11 @@ pub(super) async fn drive_within(
             let (value, size) = frame?;
             budget.frame(&value, size)?;
             activity.observe(&value, turn, app).await?;
-            for event in answers.observe(&value, turn) {
+            // An added message that Claude hasn't read yet gets its own answer
+            // after this result, so the turn goes on.
+            let succeeded = super::answers::succeeded(&value);
+            let last = value["type"] == "result" && (!succeeded || process.input.finish().await);
+            for event in answers.observe(&value, turn, last) {
                 turn.emit(app, event.clone()).await?;
                 match &event {
                     NormalizedEvent::ItemStarted { item_id, item, .. } => turn
@@ -357,8 +378,20 @@ pub(super) async fn drive_within(
                 Some("rate_limit_event") => {
                     super::usage::record(&value, process.usage_account.as_deref())
                 }
+                Some("command_lifecycle") => {
+                    process.input.observe(&value).await;
+                    // Claude Code dropped the message this turn was held open for.
+                    if held
+                        && !matches!(value["state"].as_str(), Some("queued" | "started"))
+                        && process.input.finish().await
+                    {
+                        return Ok(());
+                    }
+                    held &= value["state"] != "started";
+                }
+                Some("result") if succeeded && !last => held = true,
                 Some("result") => {
-                    if value["is_error"] != false || value["subtype"] != "success" {
+                    if !succeeded {
                         return Err(value["result"].as_str().map(str::to_owned).unwrap_or_else(
                             || format!("Claude run failed: {}", value["subtype"]),
                         ));

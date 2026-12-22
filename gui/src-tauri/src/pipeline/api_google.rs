@@ -10,7 +10,7 @@ use std::time::Instant;
 fn resolve_model(override_model: Option<&str>) -> String {
     match override_model.filter(|s| !s.trim().is_empty()) {
         Some(other) => other.to_string(),
-        None => "gemini-3.6-flash".to_string(),
+        None => crate::model_catalog::bundled_model("antigravity", "balanced"),
     }
 }
 

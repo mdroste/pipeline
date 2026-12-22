@@ -244,7 +244,7 @@ pub(super) fn candidates(folder: &Folder<'_>, coverage: &mut Coverage) -> Vec<Ca
 
 /// The main file: the one a build names, else the likeliest standalone
 /// document. Returns it with the other papers and the slide decks.
-fn choose(
+pub(super) fn choose(
     candidates: Vec<Candidate>,
     index: &Index<'_>,
     context: &Context,

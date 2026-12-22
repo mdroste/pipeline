@@ -60,7 +60,7 @@ fn openai_refusals_fail_even_with_a_stop_finish_reason() {
     let refusal = openai_refusal(bytes);
     assert_eq!(refusal.as_deref(), Some("I can't help with that."));
     let error =
-        openai_stop_error(Some("stop"), refusal.as_deref(), false, "OpenAI", "review").unwrap();
+        openai_stop_error(Some("stop"), refusal.as_deref(), "Local server", "review").unwrap();
     assert!(error.contains("declined"), "{error}");
     assert!(crate::pipeline::provider_error::is_non_retryable_error(
         &error
@@ -68,10 +68,10 @@ fn openai_refusals_fail_even_with_a_stop_finish_reason() {
     let plain =
         br#"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#;
     assert_eq!(openai_refusal(plain), None);
-    assert!(openai_stop_error(Some("stop"), None, false, "OpenAI", "review").is_none());
-    assert!(openai_stop_error(Some("length"), None, true, "OpenAI", "warm-up").is_none());
-    assert!(openai_stop_error(Some("length"), None, false, "OpenAI", "review").is_some());
-    assert!(openai_stop_error(Some("content_filter"), None, true, "OpenAI", "warm-up").is_some());
+    assert!(openai_stop_error(Some("stop"), None, "Local server", "review").is_none());
+    for reason in ["length", "content_filter"] {
+        assert!(openai_stop_error(Some(reason), None, "Local server", "review").is_some());
+    }
 }
 
 #[test]
@@ -529,6 +529,17 @@ fn image_batch_deduplicates_and_serializes_for_each_provider() {
         3
     );
 
+    // OpenAI's own format keeps the images inside the result.
+    let result = responses_tool_output("call-1", batch());
+    assert_eq!(result["type"], "function_call_output");
+    assert_eq!(result["call_id"], "call-1");
+    let parts = result["output"].as_array().unwrap();
+    assert_eq!(parts[0]["text"], "{\"items\":[]}");
+    assert_eq!(parts[1]["type"], "input_image");
+    assert_eq!(parts[2]["image_url"], "data:image/jpeg;base64,anBlZw==");
+    let result = responses_tool_output("call-2", ToolResult::Error("No such file".into()));
+    assert_eq!(result["output"], "No such file");
+
     let google_call = GoogleFunctionCall {
         name: "assets".to_string(),
         args: serde_json::json!({}),
@@ -819,12 +830,25 @@ fn provider_request_json_preserves_omissions_casing_and_wire_fields() {
         tools: vec![],
         reasoning_effort: Some("high".into()),
         max_completion_tokens: Some(17),
-        prompt_cache_key: Some("paper-1".into()),
         response_format: None,
     };
     assert_eq!(
         serde_json::to_string(&openai).unwrap(),
-        r#"{"model":"fixture","messages":[{"role":"assistant","tool_calls":[{"id":"call-1","type":"function","function":{"name":"Read","arguments":"{}"}}]}],"reasoning_effort":"high","max_completion_tokens":17,"prompt_cache_key":"paper-1"}"#
+        r#"{"model":"fixture","messages":[{"role":"assistant","tool_calls":[{"id":"call-1","type":"function","function":{"name":"Read","arguments":"{}"}}]}],"reasoning_effort":"high","max_completion_tokens":17}"#
+    );
+    let responses = ResponsesRequest {
+        model: "fixture".into(),
+        input: vec![serde_json::json!({"role":"user","content":"paper"})],
+        store: false,
+        tools: vec![],
+        reasoning: None,
+        max_output_tokens: Some(17),
+        prompt_cache_key: Some("paper-1".into()),
+        text: None,
+    };
+    assert_eq!(
+        serde_json::to_string(&responses).unwrap(),
+        r#"{"model":"fixture","input":[{"content":"paper","role":"user"}],"store":false,"max_output_tokens":17,"prompt_cache_key":"paper-1"}"#
     );
     let google = GoogleRequest {
         contents: vec![GoogleContent {

@@ -34,7 +34,7 @@ fn api_output(input_tokens: u64, output_tokens: u64) -> StepOutput {
         step_id: "s".into(),
         calls: vec![StepCallRecord {
             provider: "claude".into(),
-            model: "claude-sonnet-test".into(),
+            model: "claude-sonnet-4-6".into(),
             model_transport: "api".into(),
             input_tokens,
             output_tokens,
@@ -148,7 +148,7 @@ fn cost_limit_counts_calls_of_failed_units() {
     assert_eq!(ledger.exhausted(), None);
     // Three failed Sonnet-class attempts of 35k in / 17k out: about $1.08.
     let failed = StepCallRecord {
-        model: "claude-sonnet-test".into(),
+        model: "claude-sonnet-4-6".into(),
         model_transport: "api".into(),
         input_tokens: 105_000,
         output_tokens: 51_000,
@@ -235,7 +235,7 @@ fn orientation_spend_is_priced_only_for_direct_api_orientation() {
         ..Default::default()
     };
     assert_eq!(
-        priced_usage("claude", "claude-sonnet-test", &usage, &settings),
+        priced_usage("claude", "claude-sonnet-4-6", &usage, &settings),
         0.0,
         "subscription orientation is not metered"
     );
@@ -245,7 +245,7 @@ fn orientation_spend_is_priced_only_for_direct_api_orientation() {
         .unwrap();
     assert_eq!(runtime.block_on(orientation_cost(&usage, &settings)), 0.0);
     settings.claude_access_mode = "api".into();
-    let cost = priced_usage("claude", "claude-sonnet-test", &usage, &settings);
+    let cost = priced_usage("claude", "claude-sonnet-4-6", &usage, &settings);
     // $3/M in, $15/M out -> 0.3 + 0.75.
     assert!((cost - 1.05).abs() < 1e-9, "{cost}");
     assert_eq!(

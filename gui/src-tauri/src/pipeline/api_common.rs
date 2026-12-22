@@ -219,6 +219,7 @@ mod execution;
 mod finalize;
 mod input_estimate;
 mod loops;
+mod responses_loop;
 mod retry;
 mod tool_access;
 mod tool_files;
@@ -229,7 +230,7 @@ use crate::agent_runtime::api::records as wire;
 
 use crate::agent_runtime::api::tool_output::{
     anthropic_tool_result_content, append_openai_image_message, append_openai_tool_result,
-    google_tool_result_parts,
+    google_tool_result_parts, responses_tool_output,
 };
 use execution::execute_tool;
 use retry::{format_api_error, send_with_status_retry};
@@ -251,6 +252,7 @@ pub use clock::StepClock;
 pub(crate) use clock::{log_slot_wait_skipped, WARM_UP_MAX};
 pub(crate) use execution::{execute_native_tool, ToolBudget};
 pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, GoogleToolLoopContext};
+pub use responses_loop::responses_tool_loop;
 pub use tool_access::ToolAccess;
 pub use tool_files::{
     pdf_attachment_base64, reset_write_budget, write_file_for_tool, MAX_ATTACH_PDF,
@@ -266,7 +268,7 @@ pub use wire::{
     AnthropicResponse, AnthropicServerToolUsage, AnthropicUsage, GoogleCandidate, GoogleContent,
     GoogleError, GoogleFunctionCall, GoogleFunctionResponse, GoogleRequest, GoogleResponse,
     OpenAIChoice, OpenAIFunctionCall, OpenAIMessage, OpenAIPromptTokenDetails, OpenAIRequest,
-    OpenAIResponse, OpenAIToolCall, OpenAIUsage,
+    OpenAIResponse, OpenAIToolCall, OpenAIUsage, ResponsesRequest,
 };
 
 #[cfg(test)]

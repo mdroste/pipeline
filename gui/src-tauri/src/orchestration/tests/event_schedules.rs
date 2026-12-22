@@ -356,6 +356,25 @@ fn what_a_schedule_s_own_runs_do_does_not_start_it_again() {
             .unwrap(),
         1
     );
+    // Deleting the run leaves what it wrote its own.
+    let deleted = s
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE occurrences SET run_id=NULL,disposition=?2 WHERE run_id=?1",
+            rusqlite::params![files_run.id, json!({"ran":[1_000, 1_030]}).to_string()],
+        )
+        .unwrap();
+    assert_eq!(deleted, 1);
+    s.connection()
+        .unwrap()
+        .execute("DELETE FROM runs WHERE id=?1", [&files_run.id])
+        .unwrap();
+    assert_eq!(
+        s.take_project_event(&written("output/c.tex", 1_030_400), 1_041)
+            .unwrap(),
+        0
+    );
     let gone = ProjectNotice {
         paths: vec!["output/b.tex".into()],
         ..notice(EventKind::Files, "", 1_042)

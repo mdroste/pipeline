@@ -185,6 +185,7 @@ pub fn parse_value(
         taxonomy,
         findings,
         paper_review: None,
+        by_importance: false,
     })
 }
 
@@ -332,7 +333,7 @@ fn safe_relative_value(value: Option<&Value>, maximum: usize) -> String {
     }
 }
 
-fn normalize_priority(value: &str) -> String {
+pub(super) fn normalize_priority(value: &str) -> String {
     match value.trim().to_ascii_lowercase().as_str() {
         "critical" | "major" | "severe" | "high" => "high".to_string(),
         "moderate" | "medium" | "warning" => "medium".to_string(),

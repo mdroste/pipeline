@@ -17,7 +17,7 @@ function CalibrateSection({
   profileId,
 }: {
   onAppend: (stepId: string, text: string) => void;
-  /** The design open in the designer, whose saved rejections are used. */
+  /** The workflow open in the designer, whose saved rejections are used. */
   profileId?: string;
 }) {
   const [draft, setDraft] = useState<CalibrationDraft | null>(null);
@@ -74,7 +74,7 @@ function CalibrateSection({
         footer={
           <>
             <p className="mr-auto text-ui-meta text-ink-muted">
-              Save the review design to keep this change.
+              Save the workflow to keep this change.
             </p>
             <Button onClick={closeDraft}>Cancel</Button>
             <Button

@@ -1,42 +1,99 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-08-12T00:00:00Z",
+  "updated_at": "2026-12-21T00:00:00Z",
   "transports": {
     "claude:cli": {
-      "roles": { "balanced": "sonnet", "quality": "opus", "fast": "haiku" },
-      "models": []
+      "roles": { "balanced": "sonnet", "quality": "opus", "fast": "haiku" }
     },
     "claude:api": {
-      "roles": { "quality": "claude-opus-4-6", "balanced": "claude-sonnet-4-6", "fast": "claude-haiku-4-5" },
+      "newest": { "quality": "claude-opus-{version}", "balanced": "claude-sonnet-{version}", "fast": "claude-haiku-{version}" },
       "models": [
-        { "id": "claude-sonnet-4-6", "input_price_per_million": 3.0, "output_price_per_million": 15.0 },
-        { "id": "claude-opus-4-6", "input_price_per_million": 15.0, "output_price_per_million": 75.0 },
-        { "id": "claude-haiku-4-5", "input_price_per_million": 0.8, "output_price_per_million": 4.0 }
+        { "id": "claude-sonnet-5-6" },
+        { "id": "claude-opus-5-6" },
+        { "id": "claude-haiku-5-5" }
       ]
     },
-    "codex:cli": { "roles": {}, "models": [] },
+    "codex:cli": {},
     "codex:api": {
-      "roles": { "quality": "gpt-5.6-sol", "balanced": "gpt-5.6-terra", "fast": "gpt-5.6-luna" },
+      "newest": { "quality": "gpt-{version}-astra", "balanced": "gpt-{version}-sol", "fast": "gpt-{version}-luna" },
       "models": [
-        { "id": "gpt-5.6-sol", "input_price_per_million": 5.0, "output_price_per_million": 30.0 },
-        { "id": "gpt-5.6-terra", "input_price_per_million": 2.5, "output_price_per_million": 15.0 },
-        { "id": "gpt-5.6-luna", "input_price_per_million": 1.0, "output_price_per_million": 6.0 },
-        { "id": "gpt-4.1", "input_price_per_million": 2.0, "output_price_per_million": 8.0 },
-        { "id": "gpt-4.1-mini", "input_price_per_million": 0.4, "output_price_per_million": 1.6 },
-        { "id": "gpt-4o", "input_price_per_million": 2.5, "output_price_per_million": 10.0 },
-        { "id": "gpt-4o-mini", "input_price_per_million": 0.15, "output_price_per_million": 0.6 }
+        { "id": "gpt-6.3-astra" },
+        { "id": "gpt-6.2-sol" },
+        { "id": "gpt-6.1-terra" },
+        { "id": "gpt-6-luna" },
+        { "id": "gpt-5.6-sol" },
+        { "id": "gpt-5.6-terra" },
+        { "id": "gpt-5.6-luna" },
+        { "id": "gpt-4.1" },
+        { "id": "gpt-4.1-mini" },
+        { "id": "gpt-4o" },
+        { "id": "gpt-4o-mini" }
       ]
     },
     "antigravity:api": {
-      "roles": { "quality": "gemini-3.1-pro-preview", "balanced": "gemini-3.6-flash", "fast": "gemini-3.5-flash-lite" },
+      "newest": { "quality": "gemini-{version}-pro", "balanced": "gemini-{version}-flash", "fast": "gemini-{version}-flash-lite" },
       "models": [
-        { "id": "gemini-3.1-pro-preview", "input_price_per_million": 2.0, "output_price_per_million": 12.0 },
-        { "id": "gemini-3.6-flash", "input_price_per_million": 1.5, "output_price_per_million": 7.5 },
-        { "id": "gemini-3.5-flash-lite", "input_price_per_million": 0.3, "output_price_per_million": 2.5 },
-        { "id": "gemini-2.5-pro", "deprecated": true, "replacement": "gemini-3.1-pro-preview", "input_price_per_million": 1.25, "output_price_per_million": 10.0 },
-        { "id": "gemini-2.5-flash", "deprecated": true, "replacement": "gemini-3.6-flash", "input_price_per_million": 0.3, "output_price_per_million": 2.5 }
+        { "id": "gemini-3.1-pro-preview" },
+        { "id": "gemini-3.8-flash" },
+        { "id": "gemini-3.5-flash-lite" },
+        { "id": "gemini-2.5-pro", "deprecated": true, "replacement": "gemini-3.1-pro-preview" },
+        { "id": "gemini-2.5-flash", "deprecated": true, "replacement": "gemini-3.8-flash" }
       ]
     },
-    "local:api": { "roles": {}, "models": [] }
-  }
+    "local:api": {}
+  },
+  "prices": [
+    { "model": "claude-fable-{version}", "input": 8.0, "output": 40.0, "cached_input": 0.2, "cache_write": 10.0 },
+    { "model": "claude-fable-5-1", "input": 10.0, "output": 50.0, "cached_input": 0.25, "cache_write": 12.5 },
+    { "model": "claude-fable-5", "input": 10.0, "output": 50.0, "cached_input": 1.0, "cache_write": 12.5 },
+    { "model": "fable", "input": 8.0, "output": 40.0, "cached_input": 0.2, "cache_write": 10.0 },
+    { "model": "claude-opus-{version}", "input": 4.0, "output": 20.0, "cached_input": 0.2, "cache_write": 5.0 },
+    { "model": "claude-opus-5", "input": 5.0, "output": 25.0, "cached_input": 0.5, "cache_write": 6.25 },
+    { "model": "claude-opus-4-8", "input": 5.0, "output": 25.0, "cached_input": 0.5, "cache_write": 6.25 },
+    { "model": "claude-opus-4-7", "input": 5.0, "output": 25.0, "cached_input": 0.5, "cache_write": 6.25 },
+    { "model": "claude-opus-4-6", "input": 5.0, "output": 25.0, "cached_input": 0.5, "cache_write": 6.25 },
+    { "model": "claude-opus-4-5", "input": 5.0, "output": 25.0, "cached_input": 0.5, "cache_write": 6.25 },
+    { "model": "claude-opus-4-1", "input": 15.0, "output": 75.0, "cached_input": 1.5, "cache_write": 18.75 },
+    { "model": "claude-opus-4", "input": 15.0, "output": 75.0, "cached_input": 1.5, "cache_write": 18.75 },
+    { "model": "opus", "input": 4.0, "output": 20.0, "cached_input": 0.2, "cache_write": 5.0 },
+    { "model": "claude-sonnet-{version}", "input": 2.0, "output": 10.0, "cached_input": 0.1, "cache_write": 2.5 },
+    { "model": "claude-sonnet-5", "input": 2.0, "output": 10.0, "cached_input": 0.2, "cache_write": 2.5 },
+    { "model": "claude-sonnet-4-6", "input": 3.0, "output": 15.0, "cached_input": 0.3, "cache_write": 3.75 },
+    { "model": "claude-sonnet-4-5", "input": 3.0, "output": 15.0, "cached_input": 0.3, "cache_write": 3.75 },
+    { "model": "claude-sonnet-4", "input": 3.0, "output": 15.0, "cached_input": 0.3, "cache_write": 3.75 },
+    { "model": "sonnet", "input": 2.0, "output": 10.0, "cached_input": 0.1, "cache_write": 2.5 },
+    { "model": "claude-haiku-{version}", "input": 0.1, "output": 0.5, "cached_input": 0.01, "cache_write": 0.125, "long": { "over": 100000, "input": 0.5, "output": 2.5, "cached_input": 0.05, "cache_write": 0.625 } },
+    { "model": "claude-haiku-4-5", "input": 1.0, "output": 5.0, "cached_input": 0.1, "cache_write": 1.25 },
+    { "model": "haiku", "input": 0.1, "output": 0.5, "cached_input": 0.01, "cache_write": 0.125, "long": { "over": 100000, "input": 0.5, "output": 2.5, "cached_input": 0.05, "cache_write": 0.625 } },
+    { "model": "gpt-{version}-astra", "input": 8.0, "output": 40.0, "cached_input": 0.4, "cache_write": 10.0, "long": { "over": 272000, "input": 16.0, "output": 60.0, "cached_input": 0.8, "cache_write": 20.0 } },
+    { "model": "gpt-6-astra", "input": 10.0, "output": 50.0, "cached_input": 1.0, "cache_write": 12.5, "long": { "over": 272000, "input": 20.0, "output": 75.0, "cached_input": 2.0, "cache_write": 25.0 } },
+    { "model": "gpt-{version}-sol", "input": 2.0, "output": 10.0, "cached_input": 0.1, "cache_write": 2.5, "long": { "over": 272000, "input": 4.0, "output": 15.0, "cached_input": 0.2, "cache_write": 5.0 } },
+    { "model": "gpt-6-sol", "input": 2.0, "output": 10.0, "cached_input": 0.2, "cache_write": 2.5, "long": { "over": 272000, "input": 4.0, "output": 15.0, "cached_input": 0.4, "cache_write": 5.0 } },
+    { "model": "gpt-5.6-sol", "input": 5.0, "output": 30.0, "cached_input": 0.5, "cache_write": 6.25, "long": { "over": 272000, "input": 10.0, "output": 45.0, "cached_input": 1.0, "cache_write": 12.5 } },
+    { "model": "gpt-{version}-terra", "input": 1.0, "output": 5.0, "cached_input": 0.05, "cache_write": 1.25, "long": { "over": 272000, "input": 2.0, "output": 7.5, "cached_input": 0.1, "cache_write": 2.5 } },
+    { "model": "gpt-5.6-terra", "input": 2.0, "output": 12.0, "cached_input": 0.2, "cache_write": 2.5, "long": { "over": 272000, "input": 4.0, "output": 18.0, "cached_input": 0.4, "cache_write": 5.0 } },
+    { "model": "gpt-{version}-luna", "input": 0.1, "output": 0.5, "cached_input": 0.01, "cache_write": 0.125, "long": { "over": 272000, "input": 0.2, "output": 0.75, "cached_input": 0.02, "cache_write": 0.25 } },
+    { "model": "gpt-5.6-luna", "input": 0.2, "output": 1.2, "cached_input": 0.02, "cache_write": 0.25, "long": { "over": 272000, "input": 0.4, "output": 1.8, "cached_input": 0.04, "cache_write": 0.5 } },
+    { "model": "gpt-5.5", "input": 5.0, "output": 30.0, "cached_input": 0.5, "long": { "over": 272000, "input": 10.0, "output": 45.0, "cached_input": 1.0 } },
+    { "model": "gpt-5.5-pro", "input": 30.0, "output": 180.0, "long": { "over": 272000, "input": 60.0, "output": 270.0 } },
+    { "model": "gpt-5.4", "input": 2.5, "output": 15.0, "cached_input": 0.25, "long": { "over": 272000, "input": 5.0, "output": 22.5, "cached_input": 0.5 } },
+    { "model": "gpt-5.4-pro", "input": 30.0, "output": 180.0, "long": { "over": 272000, "input": 60.0, "output": 270.0 } },
+    { "model": "gpt-5.4-mini", "input": 0.75, "output": 4.5, "cached_input": 0.075 },
+    { "model": "gpt-5.4-nano", "input": 0.2, "output": 1.25, "cached_input": 0.02 },
+    { "model": "gpt-5.2", "input": 1.75, "output": 14.0, "cached_input": 0.175 },
+    { "model": "gpt-5.2-pro", "input": 21.0, "output": 168.0 },
+    { "model": "gpt-5.1", "input": 1.25, "output": 10.0, "cached_input": 0.125 },
+    { "model": "gpt-4.1", "input": 2.0, "output": 8.0, "cached_input": 0.5 },
+    { "model": "gpt-4.1-mini", "input": 0.4, "output": 1.6, "cached_input": 0.1 },
+    { "model": "gpt-4o", "input": 2.5, "output": 10.0, "cached_input": 1.25 },
+    { "model": "gpt-4o-mini", "input": 0.15, "output": 0.6, "cached_input": 0.075 },
+    { "model": "o4-mini", "input": 1.1, "output": 4.4 },
+    { "model": "o3-mini", "input": 1.1, "output": 4.4 },
+    { "model": "o3", "input": 2.0, "output": 8.0 },
+    { "model": "gemini-{version}-pro", "input": 2.0, "output": 12.0, "cached_input": 0.2, "long": { "over": 200000, "input": 4.0, "output": 18.0, "cached_input": 0.4 } },
+    { "model": "gemini-2.5-pro", "input": 1.25, "output": 10.0, "cached_input": 0.125 },
+    { "model": "gemini-{version}-flash", "input": 1.5, "output": 7.5, "cached_input": 0.15 },
+    { "model": "gemini-2.5-flash", "input": 0.3, "output": 2.5, "cached_input": 0.03 },
+    { "model": "gemini-{version}-flash-lite", "input": 0.3, "output": 2.5, "cached_input": 0.03 }
+  ]
 }

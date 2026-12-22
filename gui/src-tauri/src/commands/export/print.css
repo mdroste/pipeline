@@ -66,9 +66,10 @@ blockquote { margin: 10pt 0; padding-left: 11pt; border-left: 2pt solid var(--ru
 .contents-entry:hover { color: var(--blue); }
 .finding { padding: 8pt 0; break-inside: avoid; }
 .finding > :last-child, .quality > :last-child { margin-bottom: 0; }
-.comment-header { display: flex; align-items: baseline; gap: 9pt; margin-bottom: 8pt; font: 650 12.5pt/1.22 var(--sans); letter-spacing: -0.012em; }
+.comment-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2.5pt 9pt; margin-bottom: 8pt; font: 650 12.5pt/1.22 var(--sans); letter-spacing: -0.012em; }
 .comment-num { white-space: nowrap; flex: none; color: var(--blue); font-weight: 650; text-decoration: none; min-width: 18pt; }
-.comment-title { min-width: 0; }
+.comment-title { flex: 1 1 0; min-width: 0; }
+.comment-labels { flex-basis: 100%; padding-left: 27pt; color: var(--muted); font: 500 8.8pt/1.3 var(--sans); letter-spacing: normal; }
 .finding .label { font: 640 9.25pt/1.25 var(--sans); margin-right: 3pt; }
 .finding .action { padding: 7pt 10pt; border-left: 2pt solid var(--blue); background: #eff5ff; break-inside: avoid; }
 .action > .label { display: block; margin-bottom: 3pt; color: var(--blue); }

@@ -3,6 +3,7 @@
 //! redirect or include one in an error or a list response.
 pub(crate) mod auth;
 pub(crate) mod connections;
+pub(crate) mod papers;
 mod providers;
 #[cfg(test)]
 mod sign_in_tests;
@@ -66,30 +67,56 @@ pub async fn dashboard_feed(id: String) -> Result<String, String> {
     request(url, None, None).await
 }
 
+/// How a request proves the account: a bearer token, or Trello's key and
+/// token in its OAuth header. Each goes only to its provider's own host.
+#[derive(Clone, Copy)]
+pub(super) enum Credential<'a> {
+    Bearer(&'a str),
+    Trello { key: &'a str, token: &'a str },
+}
+impl Credential<'_> {
+    fn host_allowed(&self, host: &str) -> bool {
+        match self {
+            Credential::Bearer(_) => {
+                matches!(
+                    host,
+                    "api.github.com" | "www.googleapis.com" | "api.todoist.com"
+                )
+            }
+            Credential::Trello { .. } => host == "api.trello.com",
+        }
+    }
+}
+
 // Use a fixed provider origin for every credential-bearing request. All
 // callers, including OAuth exchanges, use pinned DNS and bounded responses.
 async fn request(
     url: Url,
-    bearer: Option<&str>,
+    credential: Option<Credential<'_>>,
     form: Option<&[(&str, &str)]>,
 ) -> Result<String, String> {
     #[cfg(test)]
-    if let Ok(body) = sign_in_tests::SERVICE.try_with(|service| service(&url, bearer, form)) {
-        return Ok(body.to_string());
+    {
+        let bearer = credential.map(|c| match c {
+            Credential::Bearer(token) | Credential::Trello { token, .. } => token,
+        });
+        if let Ok(body) = sign_in_tests::SERVICE.try_with(|service| service(&url, bearer, form)) {
+            return Ok(body.to_string());
+        }
     }
-    tokio::time::timeout(Duration::from_secs(25), download(url, bearer, form))
+    tokio::time::timeout(Duration::from_secs(25), download(url, credential, form))
         .await
         .map_err(|_| "The service did not respond in time.")?
 }
 
 async fn download(
     url: Url,
-    bearer: Option<&str>,
+    credential: Option<Credential<'_>>,
     form: Option<&[(&str, &str)]>,
 ) -> Result<String, String> {
     let host = url.host_str().ok_or("Missing source host.")?;
     if url.scheme() != "https"
-        || (bearer.is_some() && !matches!(host, "api.github.com" | "www.googleapis.com"))
+        || credential.is_some_and(|c| !c.host_allowed(host))
         || (form.is_some() && !matches!(host, "github.com" | "oauth2.googleapis.com"))
     {
         return Err("Unsupported provider.".into());
@@ -123,14 +150,21 @@ async fn download(
     } else {
         client.get(url)
     };
-    if let Some(key) = bearer {
-        req = req.bearer_auth(key);
+    match credential {
+        Some(Credential::Bearer(key)) => req = req.bearer_auth(key),
+        Some(Credential::Trello { key, token }) => {
+            req = req.header(
+                "Authorization",
+                format!("OAuth oauth_consumer_key=\"{key}\", oauth_token=\"{token}\""),
+            );
+        }
+        None => (),
     }
     let mut response = req
         .send()
         .await
         .map_err(|_| "Could not reach this source.")?;
-    if bearer.is_some() && matches!(response.status().as_u16(), 401 | 403 | 404) {
+    if credential.is_some() && matches!(response.status().as_u16(), 401 | 403 | 404) {
         return Err(
             "Access denied or unavailable. Check permissions or reconnect in Manage.".into(),
         );

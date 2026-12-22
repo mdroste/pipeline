@@ -78,7 +78,7 @@ export default function HistoryToolbar({
       clear: () => setFilter("provider", "all"),
     },
     filters.design !== "all" && {
-      label: `Review design: ${filters.design}`,
+      label: `Workflow: ${filters.design}`,
       clear: () => setFilter("design", "all"),
     },
     filters.collection !== "all" && {
@@ -122,7 +122,7 @@ export default function HistoryToolbar({
             hideLabel
             value={filters.query}
             onChange={(event) => setFilter("query", event.target.value)}
-            placeholder="Search by name, design, or tag…"
+            placeholder="Search by name, workflow, or tag…"
           />
           <Button
             aria-expanded={filtersOpen}
@@ -171,11 +171,11 @@ export default function HistoryToolbar({
           className="w-48 max-w-full"
         />
         <Select
-          label="Filter by review design"
+          label="Filter by workflow"
           value={filters.design}
           onChange={(value) => setFilter("design", value)}
           options={[
-            { value: "all", label: "All review designs" },
+            { value: "all", label: "All workflows" },
             ...designs.map((design) => ({ value: design, label: design })),
           ]}
           className="w-56 max-w-full"

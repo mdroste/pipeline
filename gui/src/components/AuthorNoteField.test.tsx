@@ -39,6 +39,17 @@ it("counts Unicode characters and retains over-limit text with an accessible err
   expect(input).toHaveValue("🦀".repeat(4001));
 });
 
+it("shows the character count only near the limit", () => {
+  render(<Editor />);
+  const input = screen.getByRole("textbox");
+  expect(screen.queryByText(/\/ 4,000/)).not.toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "a".repeat(3500) } });
+  expect(screen.queryByText(/\/ 4,000/)).not.toBeInTheDocument();
+  fireEvent.change(input, { target: { value: "a".repeat(3501) } });
+  expect(screen.getByText("3,501 / 4,000")).toBeVisible();
+  expect(input).toHaveAccessibleDescription("3,501 / 4,000");
+});
+
 it("focuses instructions when requested by the launch flow without clearing the draft", () => {
   const { rerender } = render(
     <AuthorNoteField value="Keep this note" onChange={() => {}} />,

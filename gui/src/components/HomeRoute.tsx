@@ -1,8 +1,7 @@
 // Home with its live sources: the review queue, the newest conversations, and
 // each recent project's last opened item. Walkthroughs render HomePage
-// directly with sample handlers, and show these same lists. Saved reviews are
-// counted only when nothing else shows that this is a return visit.
-import { useEffect, useMemo, useState } from "react";
+// directly with sample handlers, and show these same lists.
+import { useEffect, useMemo } from "react";
 import { preloadSetupWhenIdle } from "./reviewPreload";
 import HomePage from "./HomePage";
 import type { AppPage, RecentProject } from "./NavRail";
@@ -15,7 +14,6 @@ import {
   type PickUpEntry,
 } from "../lib/homePickUp";
 import { recentWork } from "../lib/project-overview/continuation";
-import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import type { QueuedRun } from "../lib/reviewTypes";
 import { router } from "../lib/router";
 
@@ -69,29 +67,6 @@ export default function HomeRoute({
           }),
     [loading, runs, seenRuns, batchActive, conversations, projects],
   );
-  // Only a researcher with no projects, conversations, or live reviews may be
-  // new; the saved review list then decides whether onboarding still shows.
-  const maybeNew =
-    !loading &&
-    !projectsLoading &&
-    !actions.projectsError &&
-    projects.length === 0 &&
-    pickUp.length === 0;
-  // Unknown until counted, so onboarding never flashes for a returning
-  // researcher whose only work is saved reviews.
-  const [savedReviews, setSavedReviews] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!maybeNew) return;
-    let current = true;
-    reviewHistoryClient
-      .list()
-      .then((saved) => current && setSavedReviews(saved.length > 0))
-      // Onboarding is optional; a failed count keeps it showing.
-      .catch(() => current && setSavedReviews(false));
-    return () => {
-      current = false;
-    };
-  }, [maybeNew]);
   const setHome = useExampleReviewSurface()?.setHome;
   useEffect(() => {
     setHome?.({ projects, projectsLoading, pickUp, open: true });
@@ -116,18 +91,9 @@ export default function HomeRoute({
   return (
     <HomePage
       {...actions}
-      onOpenFolder={async (projectId) =>
-        router.navigate({
-          page: "workspace",
-          surface: "project",
-          projectId,
-          destination: "files",
-        })
-      }
       projects={projects}
       projectsLoading={projectsLoading}
       pickUp={pickUp}
-      hasSavedReviews={loading || savedReviews !== false}
       onPickUp={open}
       onNavigate={onNavigate}
     />

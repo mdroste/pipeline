@@ -9,6 +9,7 @@ import {
   readNotes,
   type Annotations,
   type DecisionBase,
+  type Verdict,
 } from "./findingNotes";
 
 export interface NotesError {
@@ -137,6 +138,21 @@ export default function useFindingNotes(runId: string | null) {
     [runId],
   );
 
+  /** Record decisions on several findings or edits as one change. */
+  const setVerdicts = useCallback(
+    (verdicts: ReadonlyMap<string, Verdict>) => {
+      if (runId && loadedRunRef.current !== runId) return;
+      if (runId) dirtyRunRef.current = runId;
+      setAnnotations((prev) => {
+        const next = { ...prev };
+        for (const [id, status] of verdicts)
+          next[id] = { status, note: prev[id]?.note ?? "" };
+        return next;
+      });
+    },
+    [runId],
+  );
+
   const retry = () => {
     if (!runId || !error) return;
     if (error.operation === "load") setLoadAttempt((attempt) => attempt + 1);
@@ -160,6 +176,7 @@ export default function useFindingNotes(runId: string | null) {
     error,
     setError,
     setNote,
+    setVerdicts,
     retry,
     discardAndReload,
     /** Whether the notes shown belong to this run, for a confirm dialog. */

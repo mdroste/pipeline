@@ -53,6 +53,7 @@ export const repositoryClient = {
 const HOST_NAMES: Record<string, string> = {
   "github.com": "GitHub",
   "bitbucket.org": "Bitbucket",
+  "ssh.bitbucket.org": "Bitbucket",
   "git.overleaf.com": "Overleaf",
 };
 export const remoteLabel = (remote: RepositoryRemote | null) =>

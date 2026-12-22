@@ -1,5 +1,10 @@
 import { isPaperOrientation } from "./reviewOrientation";
-import type { PipelineReport, ReportQuality, RunSummary } from "./reviewTypes";
+import type {
+  FindingSet,
+  PipelineReport,
+  ReportQuality,
+  RunSummary,
+} from "./reviewTypes";
 import { workStatus } from "./workStatus";
 
 type CanonicalReportProblem =
@@ -30,6 +35,11 @@ export function reportTitle(
     const title = report.orientation.metadata?.title;
     if (title) return title;
   }
+  // Deslopify's plan records the title it read.
+  const read = (
+    report?.orientation as { document?: { title?: unknown } } | null
+  )?.document?.title;
+  if (typeof read === "string" && read.trim()) return read.trim();
   if (summary?.input_name) return summary.input_name;
   return "Pipeline report";
 }
@@ -348,6 +358,20 @@ export function stripLeadingReportHeading(markdown: string): string {
     .replace(/^---[ \t]*(?:\n[ \t]*)*(?:\n|$)/, "");
 }
 
+/**
+ * The limitations that bear on an edit list. An editor the document didn't
+ * need and a response that was asked for twice change nothing about the edits;
+ * Details counts skipped steps on their own row.
+ */
+export function editLimitations(notes: readonly string[]): string[] {
+  return notes.filter(
+    (note) =>
+      !/^(?:Conditionally skipped steps:|Provider responses required )/.test(
+        note,
+      ),
+  );
+}
+
 /** Remove Pipeline's private markdown boundary tokens before presentation. */
 export function stripInternalReportMarkers(markdown: string): string {
   return markdown.replace(
@@ -357,15 +381,26 @@ export function stripInternalReportMarkers(markdown: string): string {
 }
 
 /**
+ * Whether the report numbers this set's findings in the order they are listed.
+ * A paper review is ranked by its editor, and newer reviews list the most
+ * severe first. Earlier reports numbered by category.
+ */
+export function keepsListOrder(
+  set: Pick<FindingSet, "paper_review" | "by_importance"> | null | undefined,
+): boolean {
+  return !!set?.paper_review || !!set?.by_importance;
+}
+
+/**
  * Findings in the order the report numbers them, so "Finding 7" in the report
- * is #7 in Findings. A paper review numbers the published (ranked) list; the
- * original renderer numbered by category, in order of first appearance.
+ * is #7 in Findings: the list's own order, or by category in order of first
+ * appearance (see keepsListOrder).
  */
 export function reportFindingOrder<T extends { section: string }>(
   issues: readonly T[],
-  paperReview: boolean,
+  listOrder: boolean,
 ): T[] {
-  if (paperReview) return [...issues];
+  if (listOrder) return [...issues];
   const groups = new Map<string, T[]>();
   for (const issue of issues) {
     const key = issue.section.trim() || "Findings";

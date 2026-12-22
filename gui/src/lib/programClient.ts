@@ -163,6 +163,7 @@ type FollowupAction =
     }
   | { action: "reviewContext"; id: string; revision: number }
   | { action: "run"; id: string; fingerprint: string }
+  | { action: "steer"; id: string; fingerprint: string }
   | {
       action: "control";
       id: string;
@@ -194,6 +195,7 @@ interface FollowupResults {
   enqueue: unknown;
   reviewContext: FollowupContextReview;
   run: unknown;
+  steer: unknown;
   control: unknown;
   reconcile: unknown;
   refreshContext: unknown;

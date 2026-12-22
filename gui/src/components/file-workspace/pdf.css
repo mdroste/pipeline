@@ -37,6 +37,14 @@
 .pdf-toolbar-actions {
   margin-left: auto;
 }
+/* A second line keeps a page's own choice in view in a narrow window. */
+.pdf-toolbar:has(.pdf-toolbar-extra) {
+  flex-wrap: wrap;
+}
+.pdf-toolbar-extra {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .pdf-page-count {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;

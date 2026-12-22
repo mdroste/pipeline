@@ -1,5 +1,3 @@
-import { useState } from "react";
-import ProjectFolderAction from "./ProjectFolderAction";
 import { preloadReviewSetup } from "./reviewPreload";
 import type { AppPage, RecentProject } from "./NavRail";
 import { Badge, Button } from "../ui";
@@ -54,14 +52,12 @@ export default function HomePage({
   pickUp = [],
   onPickUp,
   onNewProject,
-  onOpenFolder,
   onOpenProject,
   onNewReview,
   onNewConversation,
   onNewAutomation,
   onNavigate,
   setupNeeded = false,
-  hasSavedReviews = false,
   onSetUp,
   onExampleReview,
   onExampleProject,
@@ -75,7 +71,6 @@ export default function HomePage({
   pickUp?: PickUpEntry[];
   onPickUp?: (entry: PickUpEntry) => void;
   onNewProject: () => void;
-  onOpenFolder?: (id: string) => Promise<unknown>;
   onOpenProject: (projectId: string) => void;
   onNewReview: () => void;
   onNewConversation?: () => void;
@@ -84,8 +79,6 @@ export default function HomePage({
   onNavigate: (page: AppPage) => void;
   /** Tools reviews need are missing, as the sidebar's Setup needed says. */
   setupNeeded?: boolean;
-  /** Saved reviews exist, so this is not a first visit. */
-  hasSavedReviews?: boolean;
   /** Reopen the Get started guide. */
   onSetUp?: () => void;
   /** Open the bundled Example Review (no model call). */
@@ -93,7 +86,6 @@ export default function HomePage({
   /** Open the disposable Projects walkthrough. */
   onExampleProject?: () => void;
 }) {
-  const [folderError, setFolderError] = useState<string | null>(null);
   // Four parallel starting points, one per product noun. The colour splash
   // is Home's own; the third and fourth tones are decorative, not status.
   const actions = [
@@ -132,24 +124,14 @@ export default function HomePage({
   const resumeTarget = pickUp.find(
     (entry) => entry.live && entry.target.kind === "run",
   );
-  // Returning researchers see what they left off first, with the starting
-  // points folded to one compact row beneath it.
+  // The starting points lead; with work to pick up they fold to one compact
+  // row so that list stays near the top.
   const returning = pickUp.length > 0;
-  // Onboarding stays until a project, a conversation, or a review exists.
-  const firstVisit =
-    !returning &&
-    !hasSavedReviews &&
-    !projectsLoading &&
-    !projectsError &&
-    projects.length === 0;
+  // While tools are missing, the notice at the top carries Set up Pipeline.
   const showSetUp = onSetUp && !setupNeeded;
 
   const start = (
-    <section
-      key="start"
-      aria-labelledby="start-heading"
-      className={returning ? "home-section" : undefined}
-    >
+    <section aria-labelledby="start-heading">
       <div className="home-label-row">
         <h2 id="start-heading" className="home-label">
           What would you like to do?
@@ -203,10 +185,10 @@ export default function HomePage({
               <p>Some tools that reviews need are missing.</p>
             </Notice>
           )}
-          {!returning && start}
+          {start}
 
-          {pickUp.length > 0 && (
-            <section aria-labelledby="pick-up-heading">
+          {returning && (
+            <section aria-labelledby="pick-up-heading" className="home-section">
               <div className="home-label-row">
                 <h2 id="pick-up-heading" className="home-label">
                   Pick up where you left off
@@ -262,38 +244,21 @@ export default function HomePage({
             </section>
           )}
 
-          {returning && start}
-
           <section aria-labelledby="projects-heading" className="home-section">
             <div className="home-label-row">
               <h2 id="projects-heading" className="home-label">
                 Recent projects
               </h2>
-              <div className="home-label-actions">
-                {onOpenFolder && (
-                  <ProjectFolderAction
-                    onOpenProject={onOpenFolder}
-                    size="sm"
-                    className="home-button"
-                    onErrorChange={setFolderError}
-                  />
-                )}
-                <Button
-                  size="sm"
-                  onClick={onNewProject}
-                  data-project-tour="new-project"
-                  className="home-button"
-                >
-                  <Icon name="plus" className="home-button-icon" />
-                  New project
-                </Button>
-              </div>
+              <Button
+                size="sm"
+                onClick={onNewProject}
+                data-project-tour="new-project"
+                className="home-button"
+              >
+                <Icon name="plus" className="home-button-icon" />
+                New project
+              </Button>
             </div>
-            {folderError && (
-              <p className="home-label-error" role="alert">
-                {folderError}
-              </p>
-            )}
             {projectsError && (
               <Notice
                 tone="error"
@@ -366,7 +331,7 @@ export default function HomePage({
             )}
           </section>
 
-          {firstVisit && (showSetUp || onExampleReview || onExampleProject) && (
+          {(showSetUp || onExampleReview || onExampleProject) && (
             <div className="home-onboarding">
               <p className="home-onboarding-label">New to Pipeline?</p>
               <div className="home-onboarding-actions">

@@ -228,6 +228,31 @@ fn zero_match_fan_out_is_terminal_and_unblocks_dependent_step() {
 }
 
 #[test]
+fn a_step_that_needs_an_empty_fan_out_says_there_was_nothing_to_work_on() {
+    use super::super::schedule::{empty_fan_out_failure, EMPTY_FAN_OUT};
+    let mut report = make_step("report", Phase::Sequential);
+    report.dependency_policy.required = vec!["chapters".into(), "list".into()];
+    let successful = std::collections::HashSet::from(["list".to_string()]);
+    let output = |text: &str| crate::models::StepOutput {
+        step_id: "chapters".into(),
+        step_label: "Review Each Chapter".into(),
+        raw_text: text.into(),
+        skipped: true,
+        ..Default::default()
+    };
+    let error = empty_fan_out_failure(&report, &successful, &[output(EMPTY_FAN_OUT)]).unwrap();
+    assert_eq!(
+        error,
+        "“Review Each Chapter” found nothing to work on, so this step did not run."
+    );
+    // A step skipped by its condition, or one that failed, keeps the policy's
+    // own message.
+    let conditional = output("_(skipped: run_if condition not met)_");
+    assert!(empty_fan_out_failure(&report, &successful, &[conditional]).is_none());
+    assert!(empty_fan_out_failure(&report, &successful, &[]).is_none());
+}
+
+#[test]
 fn zero_match_fan_out_returns_visible_skipped_output() {
     let temp = tempfile::tempdir().unwrap();
     let mut fan = make_step("fan", Phase::Parallel);

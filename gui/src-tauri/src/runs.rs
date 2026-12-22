@@ -41,6 +41,7 @@ const LEGACY_EXTRACTED_TEXT_PATH: &str = "context/extracted_text.md";
 
 mod artifacts;
 mod compaction;
+mod exhibits;
 mod history;
 pub(crate) mod history_reads;
 mod identity;
@@ -62,6 +63,7 @@ pub use artifacts::{
     stored_artifact_path,
 };
 pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
+pub use exhibits::{list_exhibits, read_page_region, PageRegionImage, RunExhibit};
 pub(crate) use history::load_latest_report_for_lineage;
 pub use history::{created_before, list_runs, load_latest_report_for_input, update_run_meta};
 pub use identity::{

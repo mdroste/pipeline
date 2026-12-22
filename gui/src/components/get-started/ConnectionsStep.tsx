@@ -64,6 +64,9 @@ export default function ConnectionsStep({
     apiCheck,
     settings,
   });
+  const settled = rows.some(
+    (row) => row.state === "connected" || row.state === "checking",
+  );
   const saved = settings ? savedApiProviders(settings) : [];
   const [addingKey, setAddingKey] = useState(false);
   const [field, setField] = useState<ApiKeyField>("anthropic_api_key");
@@ -143,23 +146,22 @@ export default function ConnectionsStep({
   };
 
   return (
-    <section aria-labelledby={headingId} className="space-y-4">
-      <div>
-        <h3
-          id={headingId}
-          tabIndex={-1}
-          className="text-ui-body font-semibold outline-none"
-        >
-          Connect a model
-        </h3>
-        <p className="mt-1 text-ui-label text-ink-muted">
-          Reviews and conversations run on your own model accounts. Connect one
-          of these; you can add others later.
-        </p>
-      </div>
+    <section
+      aria-labelledby={headingId}
+      className="relative flex flex-col gap-4"
+    >
+      {/* The step's pill names it on screen; this takes focus on arrival. */}
+      <h3 id={headingId} tabIndex={-1} className="sr-only">
+        Connect a model
+      </h3>
+      {/* On screen only while something is left to do; the rows show the rest. */}
       <p
         role="status"
-        className="rounded-ui-md bg-sunken px-3 py-2 text-ui-label"
+        className={
+          settled
+            ? "sr-only"
+            : "rounded-ui-md bg-sunken px-3 py-2 text-ui-label"
+        }
       >
         {connectionSummary(rows)}
       </p>
@@ -246,7 +248,11 @@ export default function ConnectionsStep({
         </Button>
         <span className="ml-auto text-ui-label text-ink-muted">
           Not ready yet?{" "}
-          <Button variant="link" onClick={onOpenExampleReview}>
+          <Button
+            variant="link"
+            className="align-baseline"
+            onClick={onOpenExampleReview}
+          >
             Try an example first
           </Button>
         </span>

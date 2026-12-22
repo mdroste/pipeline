@@ -2,16 +2,21 @@
  * Only presentation, local time blocks and due dates belong to Dashboard.
  * The page follows the Automations reference: ui/PageHeader with the date,
  * Customize and a "⋯" menu for sources, refresh and new views; the view tabs
- * with the project scope beside them; then quiet cards. */
+ * with the project scope beside them; then quiet cards on a grid.
+ *
+ * Customize arranges a copy of every view, so moving between view tabs keeps
+ * all edits until Save layout writes them or Cancel drops them. The layout
+ * sits beside the Customize panel; Board owns the grid and Customize the
+ * panel. */
 import { useEffect, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-shell";
 import Select from "../../ui/Select";
 import PageHeader from "../../ui/PageHeader";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
-import { confirmDialog, notify } from "../DialogService";
+import { Icon } from "../../ui/icons";
+import { confirmDialog } from "../DialogService";
 import WorkspaceMenu from "../WorkspaceMenu";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import useProjectIndex from "../../hooks/useProjectIndex";
@@ -20,26 +25,25 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 import {
   dashboardKey,
   defaults,
-  fullWidths,
-  modules,
   move,
   readLayout,
-  type Board,
+  tile,
+  type Board as View,
+  type Kind,
   type Layout,
   type Tile,
 } from "./layout";
 import { useUpdates, useSource } from "./data";
-import { Row, small, quiet } from "./Rows";
-import { Automations, Commits, Conversations, Projects } from "./Research";
-import { BoardEditor, Scope, TileEditor } from "./Editor";
-import Actions from "./Actions";
-import Usage from "./Usage";
-import Schedule from "./Schedule";
+import { small, quiet } from "./Rows";
+import Board from "./Board";
+import Customize, { type PanelFocus, type PanelTab } from "./Customize";
+import type { SectionEnv } from "./Section";
 import { usePlan } from "./plan";
 import { useFeeds } from "./feeds";
 import Sources from "./Sources";
 import ViewTabs from "./ViewTabs";
 import "./dashboard.css";
+import "./customize.css";
 
 type Navigation = { onConversation: (id: string) => void };
 
@@ -86,6 +90,19 @@ export default function DashboardPage(props: Navigation) {
   return <Dashboard key={source.data} storageKey={source.data} {...props} />;
 }
 
+const copyOf = (view: View): View => ({
+  ...view,
+  id: crypto.randomUUID(),
+  name: view.name.slice(0, 43) + " copy",
+  tiles: view.tiles.map((t) => ({ ...t, id: crypto.randomUUID() })),
+});
+function blankView(views: View[]): View {
+  const taken = new Set(views.map((v) => v.name.trim().toLowerCase()));
+  let name = "New view";
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = "New view " + n;
+  return { id: crypto.randomUUID(), name, projects: [], tiles: [] };
+}
+
 function Dashboard({
   storageKey,
   onConversation,
@@ -105,8 +122,11 @@ function Dashboard({
     }
   });
   const [error, setError] = useState("");
-  const [draft, edit] = useState<Board | null>(null);
-  // The editor replaces the controls that open it. When it closes, focus
+  const [draft, setDraft] = useState<Layout | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<PanelTab>("section");
+  const [focus, setFocus] = useState<PanelFocus>({ target: "tabs", n: 0 });
+  // The panel replaces the controls that open it. When it closes, focus
   // goes back to Customize instead of falling to the page body.
   const customize = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
@@ -115,14 +135,13 @@ function Dashboard({
     if (wasEditing.current && !editing) customize.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
-  const [target, highlight] = useState(-1);
   const date = useToday();
   function write(next: Layout) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       setLayout(next);
       setError("");
-      edit(null);
+      setDraft(null);
     } catch (e) {
       setError("Couldn't save your layout. " + workbenchErrorMessage(e));
     }
@@ -143,35 +162,95 @@ function Dashboard({
         </Notice>
       </main>
     );
-  const { views, active } = layout;
-  const current = views.find((v) => v.id === active)!;
-  const board = draft ?? current;
-  function save(b: Board) {
-    const next = { ...b, name: b.name.trim() };
-    write({
-      active: b.id,
-      views: views.some((v) => v.id === b.id)
-        ? views.map((v) => (v.id === b.id ? next : v))
-        : [...views, next],
-    });
+  const shown = draft ?? layout;
+  const { views, active } = shown;
+  const board = views.find((v) => v.id === active)!;
+  const current = board.tiles.some((t) => t.id === selected)
+    ? selected
+    : (board.tiles[0]?.id ?? null);
+  /** Open the panel on a copy of the layout and move focus into it. */
+  function begin(
+    next: Layout,
+    tab: PanelTab = "section",
+    target: PanelFocus["target"] = "tabs",
+  ) {
+    setDraft(next);
+    setSelected(
+      next.views.find((v) => v.id === next.active)?.tiles[0]?.id ?? null,
+    );
+    setPanelTab(tab);
+    setFocus((f) => ({ target, n: f.n + 1 }));
   }
+  const addView = (view: View) =>
+    begin(
+      { ...shown, active: view.id, views: [...views, view] },
+      "view",
+      "name",
+    );
+  /** Change the view being arranged. Pointer moves arrive faster than
+   * renders, so each change applies to the latest draft. */
+  const arrange = (fn: (view: View) => View) =>
+    setDraft(
+      (d) =>
+        d && {
+          ...d,
+          views: d.views.map((v) => (v.id === d.active ? fn(v) : v)),
+        },
+    );
   function change(id: string, patch: Partial<Tile>) {
-    const next = {
-      ...board,
-      tiles: board.tiles.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-    };
-    if (draft) edit(next);
-    else save(next);
+    const apply = (view: View) => ({
+      ...view,
+      tiles: view.tiles.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    });
+    if (draft) arrange(apply);
+    else
+      write({
+        ...shown,
+        views: views.map((v) => (v.id === board.id ? apply(v) : v)),
+      });
   }
-  const invalid =
-    !board.name.trim() ||
+  const reorder = (id: string, to: number) => {
+    arrange((view) => ({
+      ...view,
+      tiles: move(
+        view.tiles,
+        view.tiles.findIndex((t) => t.id === id),
+        to,
+      ),
+    }));
+    setSelected(id);
+  };
+  function remove(id: string) {
+    const at = board.tiles.findIndex((t) => t.id === id);
+    setSelected((board.tiles[at + 1] ?? board.tiles[at - 1])?.id ?? null);
+    arrange((view) => ({
+      ...view,
+      tiles: view.tiles.filter((t) => t.id !== id),
+    }));
+  }
+  function add(kind: Kind) {
+    const item = tile(kind);
+    arrange((view) => {
+      const after = view.tiles.findIndex((t) => t.id === current);
+      const tiles = view.tiles.slice();
+      tiles.splice(after < 0 ? tiles.length : after + 1, 0, item);
+      return { ...view, tiles };
+    });
+    setSelected(item.id);
+  }
+  const taken = (view: View) =>
+    !view.name.trim() ||
     views.some(
       (v) =>
-        v.id !== board.id &&
-        v.name.toLowerCase() === board.name.trim().toLowerCase(),
+        v.id !== view.id &&
+        v.name.trim().toLowerCase() === view.name.trim().toLowerCase(),
     );
-  const choose = (id: string) => write({ ...layout, active: id });
-  const widths = fullWidths(board.tiles);
+  const invalid = views.some(taken);
+  const dirty = editing && JSON.stringify(draft) !== JSON.stringify(layout);
+  const choose = (id: string) =>
+    draft
+      ? setDraft({ ...draft, active: id })
+      : write({ ...layout, active: id });
   const missing = board.projects.filter(
     (id) => !projects.some((p) => p.id === id),
   );
@@ -199,6 +278,33 @@ function Dashboard({
     void index.refresh();
     connections.sync();
   };
+  const env: SectionEnv = {
+    board,
+    projects,
+    loading: index.loading,
+    revision,
+    autoRevision,
+    accountRevision,
+    refresh,
+    planning,
+    connections,
+    onConversation,
+    change,
+  };
+  const grid = (
+    <Board
+      env={env}
+      arranging={editing}
+      selected={current}
+      select={setSelected}
+      reorder={reorder}
+      remove={remove}
+      addSection={() => {
+        setPanelTab("add");
+        setFocus((f) => ({ target: "tabs", n: f.n + 1 }));
+      }}
+    />
+  );
   return (
     <main className="ui-page ui-page--index dash" aria-label="Dashboard">
       <PageHeader
@@ -206,9 +312,33 @@ function Dashboard({
         title="Dashboard"
         description={date}
         action={
-          !draft && (
+          editing ? (
             <>
-              <Button ref={customize} onClick={() => edit(current)}>
+              <span className="dash-meta" role="status">
+                {dirty ? "Unsaved changes" : ""}
+              </span>
+              <Button onClick={() => setDraft(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                disabled={invalid || !board.tiles.length}
+                onClick={() =>
+                  draft &&
+                  write({
+                    ...draft,
+                    sized: true,
+                    views: draft.views.map((v) => ({
+                      ...v,
+                      name: v.name.trim(),
+                    })),
+                  })
+                }
+              >
+                Save layout
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button ref={customize} onClick={() => begin(layout)}>
                 Customize
               </Button>
               <WorkspaceMenu label="Dashboard options">
@@ -219,31 +349,10 @@ function Dashboard({
                   Refresh
                 </MenuItem>
                 <MenuSeparator />
-                <MenuItem
-                  onSelect={() =>
-                    edit({
-                      ...board,
-                      id: crypto.randomUUID(),
-                      name: board.name.slice(0, 43) + " copy",
-                      tiles: board.tiles.map((t) => ({
-                        ...t,
-                        id: crypto.randomUUID(),
-                      })),
-                    })
-                  }
-                >
+                <MenuItem onSelect={() => addView(copyOf(board))}>
                   Duplicate view
                 </MenuItem>
-                <MenuItem
-                  onSelect={() =>
-                    edit({
-                      name: "New view",
-                      id: crypto.randomUUID(),
-                      tiles: [],
-                      projects: [],
-                    })
-                  }
-                >
+                <MenuItem onSelect={() => addView(blankView(views))}>
                   New view
                 </MenuItem>
               </WorkspaceMenu>
@@ -255,27 +364,44 @@ function Dashboard({
         views={views}
         active={active}
         choose={choose}
-        hidden={!!draft}
         tools={
-          <>
-            {failing > 0 && !sources && (
-              <button className={quiet} onClick={() => showSources(true)}>
-                Sources · {failing}{" "}
-                {failing === 1 ? "needs attention" : "need attention"}
-              </button>
-            )}
-            <Select
-              label="Dashboard projects"
-              value={scope}
-              options={scopeOptions}
-              onChange={(id) =>
-                save({ ...board, projects: id === "all" ? [] : [id] })
-              }
-            />
-          </>
+          editing ? (
+            <Button
+              size="sm"
+              variant="quiet"
+              onClick={() => addView(blankView(views))}
+            >
+              <Icon name="plus" size="md" />
+              New view
+            </Button>
+          ) : (
+            <>
+              {failing > 0 && !sources && (
+                <button className={quiet} onClick={() => showSources(true)}>
+                  Sources · {failing}{" "}
+                  {failing === 1 ? "needs attention" : "need attention"}
+                </button>
+              )}
+              <Select
+                label="Dashboard projects"
+                value={scope}
+                options={scopeOptions}
+                onChange={(id) =>
+                  write({
+                    ...layout,
+                    views: views.map((v) =>
+                      v.id === board.id
+                        ? { ...v, projects: id === "all" ? [] : [id] }
+                        : v,
+                    ),
+                  })
+                }
+              />
+            </>
+          )
         }
       >
-        {sources && (
+        {sources && !editing && (
           <Sources
             connections={connections}
             projects={projects}
@@ -317,42 +443,13 @@ function Dashboard({
             </button>
           </div>
         )}
-        {draft && (
-          <BoardEditor
-            board={draft}
-            set={edit}
-            projects={projects}
-            invalid={invalid}
-            save={() => save(board)}
-            cancel={() => edit(null)}
-            remove={async () => {
-              if (!views.some((v) => v.id === board.id)) {
-                edit(null);
-                return;
-              }
-              if (
-                await confirmDialog(
-                  "Remove this saved view? Your projects, action items and schedule will stay intact.",
-                  {
-                    title: `Delete ${board.name || "this view"}?`,
-                    confirmLabel: "Delete view",
-                    destructive: true,
-                  },
-                )
-              ) {
-                const rest = views.filter((v) => v.id !== board.id);
-                write({ active: rest[0].id, views: rest });
-              }
-            }}
-          />
-        )}
         {missing.length > 0 && !index.loading && (
           <Notice tone="warning">
             Some selected projects are unavailable. Change the project selection
             in Customize.
           </Notice>
         )}
-        {!index.loading && !index.error && !projects.length && !draft && (
+        {!index.loading && !index.error && !projects.length && !editing && (
           <EmptyState
             title="No projects yet."
             description="Open a project to see its work here."
@@ -366,164 +463,35 @@ function Dashboard({
             }
           />
         )}
-        {draft && !board.tiles.length && (
-          <EmptyState compact title="Choose Add section to start this view." />
+        {editing ? (
+          <div className="dash-arrange">
+            {grid}
+            <Customize
+              board={board}
+              views={views}
+              projects={projects}
+              loading={index.loading}
+              selected={current}
+              tab={panelTab}
+              setTab={setPanelTab}
+              focus={focus}
+              invalid={taken(board)}
+              setBoard={(next) => arrange(() => next)}
+              change={change}
+              reorder={reorder}
+              remove={remove}
+              add={add}
+              duplicate={() => addView(copyOf(board))}
+              deleteView={() => {
+                const rest = views.filter((v) => v.id !== board.id);
+                setDraft({ ...shown, active: rest[0].id, views: rest });
+                setPanelTab("section");
+              }}
+            />
+          </div>
+        ) : (
+          grid
         )}
-        <div className="dash-grid">
-          {board.tiles.map((item, i) => {
-            const [label] = modules[item.kind];
-            const ids =
-              item.scope === "follow"
-                ? board.projects.length
-                  ? board.projects
-                  : ["all"]
-                : [item.scope];
-            const scoped = ids.includes("all")
-              ? projects
-              : projects.filter((p) => ids.includes(p.id));
-            const props = {
-              tile: item,
-              projects: scoped,
-              ids:
-                ids.includes("all") || item.scope === "unfiled"
-                  ? ids
-                  : scoped.map((p) => p.id),
-              revision,
-              autoRevision,
-              refresh,
-            };
-            const feeds = connections.feeds.filter(
-              (f) => ids.includes("all") || ids.includes(f.projectId),
-            );
-            const pinned =
-              item.scope === "follow"
-                ? ""
-                : item.scope === "all"
-                  ? "All projects"
-                  : item.scope === "unfiled"
-                    ? "No project"
-                    : (scoped[0]?.name ?? "Unavailable project");
-            const wide = widths[i];
-            return (
-              <section
-                className={
-                  "ui-page-card dash-card" +
-                  (wide ? " full" : "") +
-                  (target === i ? " drop" : "")
-                }
-                aria-label={label}
-                data-tile={i}
-                key={item.id}
-              >
-                {draft && (
-                  <TileEditor
-                    item={item}
-                    projects={projects}
-                    change={(patch) => change(item.id, patch)}
-                    index={i}
-                    count={board.tiles.length}
-                    reorder={(to) =>
-                      edit({ ...board, tiles: move(board.tiles, i, to) })
-                    }
-                    remove={() =>
-                      edit({
-                        ...board,
-                        tiles: board.tiles.filter((t) => t.id !== item.id),
-                      })
-                    }
-                    highlight={highlight}
-                  />
-                )}
-                <div className="dash-cardhead">
-                  <h2>{label}</h2>
-                  {item.kind === "usage" ? (
-                    <span className="dash-pill">Account &amp; reviews</span>
-                  ) : item.kind === "chats" && !draft ? (
-                    <Scope
-                      item={item}
-                      projects={projects}
-                      loading={projectsPending}
-                      change={(patch) => change(item.id, patch)}
-                    />
-                  ) : pinned ? (
-                    <span className="dash-pill">{pinned}</span>
-                  ) : item.kind === "schedule" ? (
-                    <span className="dash-meta">Local time</span>
-                  ) : null}
-                </div>
-                <div
-                  inert={!!draft}
-                  className="dash-content"
-                  key={JSON.stringify(ids)}
-                >
-                  {!ids.includes("all") &&
-                  item.scope !== "unfiled" &&
-                  !scoped.length &&
-                  item.kind !== "usage" ? (
-                    <EmptyState
-                      compact
-                      title={
-                        index.loading
-                          ? "Loading projects…"
-                          : "Project unavailable."
-                      }
-                    />
-                  ) : item.kind === "chats" ? (
-                    <Conversations
-                      {...props}
-                      all={projects}
-                      onConversation={onConversation}
-                    />
-                  ) : item.kind === "commits" ? (
-                    <Commits {...props} />
-                  ) : item.kind === "projects" ? (
-                    <Projects {...props} />
-                  ) : item.kind === "actions" ? (
-                    <>
-                      <Actions {...props} planning={planning} />
-                      {feeds.flatMap((f) =>
-                        f.issues
-                          .slice(0, item.rows)
-                          .map((issue) => (
-                            <Row
-                              key={issue.url}
-                              title={issue.title}
-                              meta={[
-                                "GitHub",
-                                f.label + " #" + issue.number,
-                                scoped.find((p) => p.id === f.projectId)?.name,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                              onClick={() =>
-                                void open(issue.url).catch(() =>
-                                  notify("Couldn't open this issue."),
-                                )
-                              }
-                            />
-                          )),
-                      )}
-                    </>
-                  ) : item.kind === "schedule" ? (
-                    <Schedule
-                      {...props}
-                      planning={planning}
-                      connections={connections}
-                      onConversation={onConversation}
-                    />
-                  ) : item.kind === "usage" ? (
-                    <Usage
-                      revision={revision}
-                      accountRevision={accountRevision}
-                    />
-                  ) : (
-                    <Automations {...props} />
-                  )}
-                </div>
-              </section>
-            );
-          })}
-        </div>
       </ViewTabs>
     </main>
   );

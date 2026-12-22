@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { configForRunPreview } from "./appRunPreparation";
+import type { RosterEntry } from "./reviewModelTypes";
 import type { PipelineConfig, StepConfig } from "./workflowTypes";
 
 const step = (id: string, patch: Partial<StepConfig>): StepConfig => ({
@@ -62,6 +63,50 @@ describe("configForRunPreview", () => {
       ["antigravity"],
       ["local"],
     ]);
+    expect(preview.merge.agents).toEqual(["claude"]);
+  });
+  it("shows each step on the added models the plan gives it", () => {
+    const config = {
+      merge: { enabled: true, prompt: "", agents: [] },
+      steps: [step("review", { phase: "parallel" }), step("rank", {})],
+    } as unknown as PipelineConfig;
+    const call = (stage: string, step_ids: string[], provider: string) => ({
+      stage,
+      label: "",
+      step_ids,
+      step_labels: step_ids,
+      provider,
+      transport: "cli",
+      model: { mode: "pinned", model: `${provider}-model` },
+      effort: provider === "claude" ? "max" : "",
+      source: "review",
+      note: null,
+    });
+    const preview = configForRunPreview(
+      config,
+      ["codex"],
+      {
+        review: { provider: "codex", model: "", effort: "" },
+        agents: [],
+        model_overrides: {},
+        effort_overrides: {},
+        added_models: [{ provider: "claude", model: "", effort: "max" }],
+        stage_models: { review: [0, 1], check: [1] },
+      },
+      "codex",
+      "codex",
+      [
+        call("parallel", ["review"], "codex"),
+        call("parallel", ["review"], "claude"),
+        call("merge", [], "claude"),
+        call("sequential", ["rank"], "claude"),
+      ] as RosterEntry[],
+    );
+    expect(preview.steps.map((item) => item.agents)).toEqual([
+      ["codex", "claude"],
+      ["claude"],
+    ]);
+    expect(preview.steps[1].effort_overrides).toEqual({ claude: "max" });
     expect(preview.merge.agents).toEqual(["claude"]);
   });
 });

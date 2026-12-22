@@ -252,7 +252,7 @@ export default function HistoryPage({
       ? {
           run: () => onRerun(r.run_id, true),
           blocked: runInProgress ? BLOCKED : undefined,
-          description: `Continue from the last completed step with ${r.profile_name || "this review’s design"}.`,
+          description: `Continue from the last completed step with ${r.profile_name || "this review’s workflow"}.`,
         }
       : undefined;
   /** A report's actions, the same in its ⋯ menu and on right-click. A
@@ -261,7 +261,7 @@ export default function HistoryPage({
   const runActions = (r: RunSummary): RunMenuActions => {
     if (isRunning(r))
       return { inputPath: r.input_path || undefined, runId: r.run_id };
-    const design = r.profile_name || "this review’s design";
+    const design = r.profile_name || "this review’s workflow";
     return {
       open: () => openRun(r.run_id),
       compare: () => {

@@ -14,7 +14,9 @@ export async function stageOutputEdits(
         (await studioClient.editor(ws, source.path, checkpoint)).hash !==
         source.hash
       )
-        throw new Error(source.path + " changed. Preview the outputs again.");
+        throw new Error(
+          source.path + " changed after this was prepared. Try again.",
+        );
     }
   };
   await verify(null);

@@ -4,6 +4,7 @@ mod bindings;
 mod models;
 mod preflight;
 mod snapshot;
+mod step_models;
 
 pub(super) use bindings::{
     bind_runtime_snapshot, durable_variables, rerun_extra_input_sources, rerun_variables,

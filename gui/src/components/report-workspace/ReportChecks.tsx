@@ -5,6 +5,7 @@ import type {
   ReportQuality,
   ValidationDisposition,
 } from "../../lib/reviewTypes";
+import { editLimitations } from "../../lib/reportPresentation";
 import { DetailHeading, FactRow } from "./DetailParts";
 
 const counted = (count: number | undefined, one: string, many = `${one}s`) =>
@@ -25,10 +26,13 @@ function Notes({ items }: { items: string[] }) {
 export default function ReportChecks({
   quality,
   manualChecks = [],
+  edits = false,
 }: {
   /** The quality ledger, when the report has one. */
   quality?: ReportQuality;
   manualChecks?: ValidationDisposition[];
+  /** The report is an edit list, whose passages are the document's own. */
+  edits?: boolean;
 }) {
   // Older ledgers may lack counts that newer ones always carry.
   const included = quality?.orientation_included_bytes ?? 0;
@@ -38,7 +42,8 @@ export default function ReportChecks({
   const share = offered
     ? Math.min(99, Math.round((included / offered) * 100))
     : 0;
-  const limitations = quality?.limitations ?? [];
+  const notes = quality?.limitations ?? [];
+  const limitations = edits ? editLimitations(notes) : notes;
   return (
     <section aria-labelledby="report-checks-heading" className="min-w-0">
       <DetailHeading id="report-checks-heading">Checks</DetailHeading>
@@ -75,15 +80,17 @@ export default function ReportChecks({
                 {quality.skipped_steps?.length ?? 0} skipped
               </span>
             </FactRow>
-            <FactRow label="Quotations">
-              {quality.verified_evidence ?? 0} verified
-              <span className="text-ink-muted">
-                {" "}
-                · {quality.partially_verified_evidence ?? 0} partial ·{" "}
-                {quality.unverified_evidence ?? 0} unverified ·{" "}
-                {quality.not_checkable_evidence ?? 0} not checkable
-              </span>
-            </FactRow>
+            {!edits && (
+              <FactRow label="Quotations">
+                {quality.verified_evidence ?? 0} verified
+                <span className="text-ink-muted">
+                  {" "}
+                  · {quality.partially_verified_evidence ?? 0} partial ·{" "}
+                  {quality.unverified_evidence ?? 0} unverified ·{" "}
+                  {quality.not_checkable_evidence ?? 0} not checkable
+                </span>
+              </FactRow>
+            )}
           </>
         )}
         {manualChecks.length > 0 && (

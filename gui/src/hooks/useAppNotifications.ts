@@ -2,9 +2,13 @@ import { listenConversationEvents } from "../lib/workbench/events";
 import { useEffect, useRef } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
+import type { DepsReport } from "../lib/settingsTypes";
+import { claudeSignInEnding, claudeSignInNotice } from "../lib/claudeSignIn";
+import { readAppPreferences } from "../lib/appPreferences";
 import {
   automationNotice,
   deliverNotice,
+  notificationsAllowed,
   workspaceNotice,
   type AppNotice,
   type AutomationNoticePayload,
@@ -14,8 +18,15 @@ import { taskClient } from "../lib/taskClient";
 // Research-check notices raised as the app started wait for this signal.
 const researchNoticesReady = async () => emit("workbench-research-listening");
 
+const SIGN_IN_NOTICE_KEY = "pipeline-claude-sign-in-notice";
+/** Pipeline can stay open for days after its last connection check. */
+const SIGN_IN_CHECK_MS = 60 * 60 * 1000;
+
 /** Subscribe at the shell, so navigating away from a feature doesn't mute it. */
-export function useAppNotifications(runs: QueuedRun[]) {
+export function useAppNotifications(
+  runs: QueuedRun[],
+  dependencies?: DepsReport | null,
+) {
   const seen = useRef(new Map<string, number>());
   const previousStatus = useRef(new Map<string, QueuedRun["status"]>());
   const deliver = (notice: AppNotice | null) => {
@@ -66,6 +77,26 @@ export function useAppNotifications(runs: QueuedRun[]) {
         });
     }
   }, [runs]);
+  // Each stage of a sign-in's end is announced once, across restarts.
+  useEffect(() => {
+    const announce = () => {
+      const ending = claudeSignInEnding(dependencies);
+      if (!ending) return;
+      const notice = claudeSignInNotice(ending);
+      const focused =
+        document.hasFocus() && document.visibilityState === "visible";
+      if (
+        localStorage.getItem(SIGN_IN_NOTICE_KEY) === notice.id ||
+        !notificationsAllowed(notice.kind, readAppPreferences(), focused)
+      )
+        return;
+      localStorage.setItem(SIGN_IN_NOTICE_KEY, notice.id);
+      deliver(notice);
+    };
+    announce();
+    const timer = setInterval(announce, SIGN_IN_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [dependencies]);
   useEffect(() => {
     let live = true;
     let jobs: BatchJob[] = [];

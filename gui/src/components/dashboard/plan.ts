@@ -1,5 +1,8 @@
 /** Device-only planning metadata. Native action items retain ownership of
- * their text, revision, and completion status. No imported event is persisted. */
+ * their text, revision, and completion status. No imported event is persisted.
+ * Deadlines are the researcher's own dates, such as a grant or a referee
+ * report; a plan saved before deadlines existed simply has none. Every
+ * update spreads the plan it read, so no field is dropped. */
 import { useState } from "react";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
@@ -11,9 +14,26 @@ export interface Block {
   end: number;
   taskId?: string;
 }
+export const deadlineKinds = {
+  grant: "Grant",
+  submission: "Submission",
+  referee: "Referee report",
+  teaching: "Teaching",
+  other: "Other",
+} as const;
+export type DeadlineKind = keyof typeof deadlineKinds;
+export interface Deadline {
+  id: string;
+  /** A project ID, or "all" for a date that belongs to no project. */
+  projectId: string;
+  title: string;
+  at: number;
+  kind: DeadlineKind;
+}
 export interface Plan {
   blocks: Block[];
   due: Record<string, number>;
+  deadlines?: Deadline[];
 }
 export const taskKey = (projectId: string, id: string) =>
   JSON.stringify([projectId, id]);
@@ -40,7 +60,17 @@ export function usePlan(storageKey: string) {
             typeof b.id !== "string" ||
             typeof b.title !== "string" ||
             typeof b.projectId !== "string",
-        )
+        ) ||
+        (p.deadlines !== undefined &&
+          (!Array.isArray(p.deadlines) ||
+            p.deadlines.some(
+              (d) =>
+                !validTime(d.at) ||
+                typeof d.id !== "string" ||
+                typeof d.title !== "string" ||
+                typeof d.projectId !== "string" ||
+                !Object.prototype.hasOwnProperty.call(deadlineKinds, d.kind),
+            )))
       )
         return null;
       return p;
@@ -71,7 +101,9 @@ export function usePlan(storageKey: string) {
     plan,
     update,
     error,
-    reset: stored ? undefined : () => update({ blocks: [], due: {} }, true),
+    reset: stored
+      ? undefined
+      : () => update({ blocks: [], due: {}, deadlines: [] }, true),
   };
 }
 export type Planning = ReturnType<typeof usePlan>;

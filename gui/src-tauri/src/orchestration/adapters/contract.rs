@@ -22,6 +22,8 @@ pub enum Kind {
     Check,
     CapturedCheck,
     LiteratureLookup,
+    PaperSearch,
+    Digest,
     Deliver,
     Control,
 }
@@ -35,6 +37,8 @@ impl Kind {
             Action::Check { .. } => Self::Check,
             Action::CapturedCheck { .. } => Self::CapturedCheck,
             Action::LiteratureLookup { .. } => Self::LiteratureLookup,
+            Action::PaperSearch { .. } => Self::PaperSearch,
+            Action::Digest { .. } => Self::Digest,
             Action::Deliver { .. } => Self::Deliver,
             Action::Delay { .. }
             | Action::Input { .. }
@@ -185,6 +189,10 @@ pub async fn lookup(
             .await
             .map_err(err)?;
         }
+        // Pure reads change nothing anywhere, so one that left no result
+        // can run again; this is the only case where a dispatch marker
+        // without a result permits a retry.
+        Action::PaperSearch { .. } | Action::Digest { .. } => return Ok(Outcome::NotSubmitted),
         Action::LiteratureLookup { query } => {
             let Some(project) = scope.workspace_id else {
                 return Ok(Outcome::Unknown);

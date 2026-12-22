@@ -27,7 +27,7 @@ pub use recovery::{
     discard_undecryptable_secret, load_with_diagnostics, load_with_warnings, LoadDiagnostics,
 };
 pub use run_snapshot::{freeze_for_run, load, verbose_logging, RunSettingsGuard};
-pub use types::{ModelSelection, Settings};
+pub use types::{ModelSelection, Settings, StepModels};
 pub use validation::sanitize_cli_arg;
 pub(crate) use validation::validate_local_base_url;
 

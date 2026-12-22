@@ -5,8 +5,8 @@ import ReportIssueLink from "../ReportIssueLink";
 import Dialog from "../../ui/Dialog";
 import Button from "../../ui/Button";
 
-/** Side-by-side view of every review design. Choosing a row only marks it;
- * the switch happens on "Use design", and errors stay inside the dialog. The
+/** Side-by-side view of every workflow. Choosing a row only marks it;
+ * the switch happens on "Use workflow", and errors stay inside the dialog. The
  * radios carry the choice for assistive technology; the row only styles it. */
 export default function ReviewWorkflowComparison({
   profiles,
@@ -33,7 +33,7 @@ export default function ReviewWorkflowComparison({
     own.length > 0
       ? [
           ["Built-in", builtins],
-          ["Your designs", own],
+          ["Your workflows", own],
         ]
       : [["", profiles]];
   const chosenProfile = profiles.find((p) => p.id === chosen);
@@ -93,7 +93,7 @@ export default function ReviewWorkflowComparison({
   return (
     <Dialog
       open
-      title="Compare review designs"
+      title="Compare workflows"
       onClose={onClose}
       size="lg"
       inertBackground
@@ -101,7 +101,7 @@ export default function ReviewWorkflowComparison({
         <>
           {error && (
             <p role="alert" className="review-dialog-error mr-auto">
-              Couldn’t switch the review design. {error}
+              Couldn’t switch the workflow. {error}
               <ReportIssueLink />
             </p>
           )}
@@ -111,7 +111,7 @@ export default function ReviewWorkflowComparison({
             disabled={!canUse}
             onClick={() => onSelect(chosen)}
           >
-            {switching ? "Switching…" : "Use design"}
+            {switching ? "Switching…" : "Use workflow"}
           </Button>
         </>
       }
@@ -120,7 +120,7 @@ export default function ReviewWorkflowComparison({
         <table className="review-design-table">
           <thead>
             <tr>
-              <th scope="col">Design</th>
+              <th scope="col">Workflow</th>
               <th scope="col">Type</th>
               <th scope="col">Accepts</th>
               <th scope="col" className="review-design-steps">

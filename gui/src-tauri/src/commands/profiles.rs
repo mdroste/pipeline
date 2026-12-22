@@ -9,7 +9,7 @@ pub async fn get_pipeline_config() -> Result<PipelineConfig, String> {
     Ok(pipeline_config::load())
 }
 
-/// Open a saved review design without making it the one New review uses.
+/// Open a saved workflow without making it the one New review uses.
 #[tauri::command]
 pub async fn get_profile_config(id: String) -> Result<PipelineConfig, String> {
     pipeline_config::profile_config(&id)

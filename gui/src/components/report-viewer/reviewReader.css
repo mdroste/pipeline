@@ -89,7 +89,10 @@
     padding: 2em clamp(1.25rem, 4%, 3rem) 5em;
     hyphens: none;
   }
-  .review-reader .report-content h2 {
+  /* Headings that group findings are labels. In a report with sections of its
+     own the second level is a section and the third groups its findings. */
+  .review-reader:where(:not(.reader-embedded)) .report-content h2,
+  .reader-embedded .report-content h3:has(+ :where(.reader-finding)) {
     margin: 2em 0 0.5em;
     border: 0;
     padding: 0;
@@ -97,7 +100,7 @@
     letter-spacing: 0;
     color: var(--ui-muted);
   }
-  .review-reader .report-content h2:first-child {
+  .review-reader:where(:not(.reader-embedded)) .report-content h2:first-child {
     margin-top: 0;
   }
   .review-reader .report-content p {

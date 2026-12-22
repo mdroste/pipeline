@@ -182,7 +182,7 @@ pub(crate) const PAPER_REVIEW_FAST_ID: &str = "auto-paper-review-fast";
 pub(crate) const SLIDE_REVIEW_ID: &str = "slide-review";
 pub(crate) const GRANT_REVIEW_ID: &str = "grant-review";
 
-/// The built-in review designs. They are read-only: they can't be saved,
+/// The built-in workflows. They are read-only: they can't be saved,
 /// renamed, or deleted, and every launch rewrites their files to the shipped
 /// definition. A researcher changes one by duplicating it.
 pub(super) const BUILTIN_PROFILES: &[&str] = &[
@@ -254,6 +254,8 @@ pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData
             // A pre-refresh Paper Review in a backup or an installation
             // upgrading to read-only designs is still a shipped definition.
             saved == stock
+                || (id == DECLAUDE_ID
+                    && serde_json::to_value(first_declaude_profile()).ok().as_ref() == Some(&saved))
                 || (id == PAPER_REVIEW_ID && {
                     let mut previous = adaptive_review_profile(
                         "Paper Review",
@@ -304,7 +306,7 @@ pub(super) fn customized_copy(
 
 /// The error for a change to a built-in, which only a copy can take.
 pub(super) fn builtin_read_only_error(name: &str) -> String {
-    format!("“{name}” is a built-in review design and can't be changed. Duplicate it to make a copy you can edit.")
+    format!("“{name}” is a built-in workflow and can't be changed. Duplicate it to make a copy you can edit.")
 }
 
 /// Rewrite every built-in file that differs from its shipped definition.

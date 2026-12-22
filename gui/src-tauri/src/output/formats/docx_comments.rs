@@ -219,12 +219,25 @@ fn plan_comments(
 }
 
 fn summary_paragraphs(missing: &[&ExportFinding]) -> Vec<String> {
+    let edits = missing.iter().any(|item| item.suggestion().is_some());
     let mut paragraphs = vec![format!(
-        "Pipeline Review: {} finding{} could not be attached to a quoted passage in this document.",
+        "Pipeline Review: {} {}{} could not be attached to a quoted passage in this document.",
         missing.len(),
+        if edits { "suggestion" } else { "finding" },
         if missing.len() == 1 { "" } else { "s" }
     )];
     for finding in missing {
+        if finding.suggestion().is_some() {
+            let mut lines = finding.note_paragraphs(None);
+            lines.extend(
+                finding
+                    .evidence
+                    .first()
+                    .map(|evidence| format!("Passage: “{}”", truncate_chars(&evidence.quote, 600))),
+            );
+            paragraphs.push(lines.join("\n"));
+            continue;
+        }
         let mut lines = vec![finding.heading_line()];
         let summary = markdown_to_plain(if finding.problem.is_empty() {
             &finding.body

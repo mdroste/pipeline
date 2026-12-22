@@ -101,6 +101,12 @@ export const taskClient = {
   input: (id: string, address: string, value: Json, operationId: string) =>
     invoke<TaskRun>("task_input", { id, address, value, operationId }),
   schedules: () => invoke<Schedule[]>("task_schedules"),
+  /** What one step left in a schedule's newest finished run. */
+  result: (scheduleId: string, stepId: string) =>
+    invoke<{ output: Json; updatedAt: number } | null>("automation_result", {
+      scheduleId,
+      stepId,
+    }),
   updateSchedule: (
     schedule: Schedule,
     enabled: boolean,

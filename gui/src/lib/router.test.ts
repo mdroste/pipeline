@@ -43,6 +43,12 @@ it("serializes and parses every destination round-trip", () => {
       destination: "memory",
       noteId: "note/β#",
     },
+    {
+      page: "workspace",
+      projectId: "trade",
+      destination: "edits",
+      editId: "checkpoint/1",
+    },
     { page: "tasks" },
     { page: "tasks", taskId: "t1", taskSessionId: "s1" },
     { page: "tasks", discoveryId: "d1" },
@@ -67,6 +73,7 @@ it("serializes and parses every destination round-trip", () => {
     { page: "settings", section: "偏好/α%?#" },
     { page: "help" },
     { page: "help", section: "privacy" },
+    { page: "help", section: "reviews" },
   ];
   for (const route of routes) {
     expect(parseRoute(serializeRoute(route)), serializeRoute(route)).toEqual(

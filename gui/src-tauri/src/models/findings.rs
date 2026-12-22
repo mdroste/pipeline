@@ -103,6 +103,10 @@ pub struct FindingSet {
     /// Present only for ranked Paper Reviews. Other workflows own their taxonomy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_review: Option<PaperReviewIndex>,
+    /// The findings are listed most severe first, and the report numbers them
+    /// in this order. Absent from sets whose report grouped them by category.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_importance: bool,
     #[serde(default)]
     pub findings: Vec<Finding>,
 }
@@ -164,6 +168,9 @@ pub struct RunProducts {
     pub validation_dispositions: Vec<ValidationDisposition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub named: Vec<NamedRunProduct>,
+    /// The accepted edits of a prose-editing review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<super::EditSet>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

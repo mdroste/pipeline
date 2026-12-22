@@ -7,9 +7,9 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-/// Upper bound on what one image costs. Anthropic stays under about 1,600
-/// tokens per image and OpenAI and Google under about 1,100 at full detail.
-pub(super) const IMAGE_TOKEN_ALLOWANCE: u64 = 3_000;
+/// Upper bound on what one image costs. The largest is a full-page exhibit at
+/// 200 DPI, about 4,500 tokens on OpenAI models that read it at full size.
+pub(super) const IMAGE_TOKEN_ALLOWANCE: u64 = 5_000;
 /// Upper bound on one PDF page: its extracted text plus its page image.
 pub(super) const PDF_PAGE_TOKEN_ALLOWANCE: u64 = 3_000;
 /// Smaller bodies cannot carry enough media to matter; skip parsing them.

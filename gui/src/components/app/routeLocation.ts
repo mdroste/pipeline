@@ -80,13 +80,16 @@ export function routeLocation(
     case "batch":
       return place("Batch reviews", "Reviews");
     case "projects":
-      return { trail: ["Reviews", "Collections"], title: "Review collections" };
+      return {
+        trail: ["Reviews", "Review history", "Collections"],
+        title: "Review collections",
+      };
     case "pipeline":
-      return { trail: ["Reviews", "Designer"], title: "Review designer" };
+      return { trail: ["Reviews", "Designer"], title: "Workflow designer" };
     case "gallery":
       return {
         trail: ["Reviews", "Designer", "Gallery"],
-        title: "Review design gallery",
+        title: "Workflow gallery",
       };
     case "settings":
       return place("Settings");

@@ -414,6 +414,11 @@ pub enum QueueAction {
         id: String,
         fingerprint: String,
     },
+    /// Adds a queued message to the response already running.
+    Steer {
+        id: String,
+        fingerprint: String,
+    },
     Reconcile {
         id: String,
     },
@@ -422,6 +427,33 @@ pub enum QueueAction {
         items: Vec<desk::ContextItem>,
         operation_id: String,
     },
+}
+/// Puts a message that certainly never left back in the queue and returns the
+/// refusal as the error. Any other failure is uncertain: its record is returned
+/// for the row, which is never sent again.
+async fn unsent(
+    session_id: &str,
+    id: &str,
+    error: host::RuntimeCommandError,
+) -> WorkbenchResult<Value> {
+    if host::definitely_not_sent(&error) {
+        let refusal = json!(error);
+        let (session, key) = (session_id.to_owned(), id.to_owned());
+        if host::run_store(move |s| followups::requeue_unsent(&s, &session, &key, &refusal)).await?
+        {
+            return Err(WorkbenchError {
+                code: error.code,
+                message: format!(
+                    "The follow-up was not sent and is back in the queue. {}",
+                    error.message.trim_start_matches("task_busy: ")
+                ),
+                retryable: true,
+                recovery: error.recovery,
+                transient: false,
+            });
+        }
+    }
+    Ok(json!({"error":error}))
 }
 #[tauri::command]
 pub async fn workbench_followups(
@@ -440,31 +472,30 @@ pub async fn workbench_followups(
             Ok(receipt) => json!({"accepted":receipt}),
             // A message that never left goes back in the queue, and the
             // researcher sees why instead of an uncertain-delivery row.
-            Err(error) if host::definitely_not_sent(&error) => {
-                let refusal = json!(error);
-                let (session, key) = (session_id.clone(), id.clone());
-                if host::run_store(move |s| followups::requeue_unsent(&s, &session, &key, &refusal))
-                    .await?
-                {
-                    return Err(WorkbenchError {
-                        code: error.code,
-                        message: format!(
-                            "The follow-up was not sent and is back in the queue. {}",
-                            error.message.trim_start_matches("task_busy: ")
-                        ),
-                        retryable: true,
-                        recovery: error.recovery,
-                        transient: false,
-                    });
-                }
-                json!({"error":error})
-            }
-            Err(error) => json!({"error":error}),
+            Err(error) => unsent(&session_id, &id, error).await?,
         };
         return host::run_store(move |s| {
             followups::reconcile(&s, &session_id, &id, Some(transport))
         })
         .await;
+    }
+    if let QueueAction::Steer { id, fingerprint } = action {
+        let (session, key) = (session_id.clone(), id.clone());
+        let (text, message) =
+            host::run_store(move |s| followups::prepare_steer(&s, &session, &key, &fingerprint))
+                .await?;
+        return match host::steer_turn(&app, &session_id, &text, &message).await {
+            Ok(turn) => {
+                host::run_store(move |s| followups::finish_steer(&s, &session_id, &id, &turn)).await
+            }
+            Err(error) => {
+                let transport = unsent(&session_id, &id, error).await?;
+                host::run_store(move |s| {
+                    followups::reconcile(&s, &session_id, &id, Some(transport))
+                })
+                .await
+            }
+        };
     }
     host::run_store(move |s| match action {
         QueueAction::List { history_offset } => {
@@ -496,7 +527,7 @@ pub async fn workbench_followups(
             items,
             operation_id,
         } => followups::branch(&s, &session_id, &title, items, &operation_id),
-        QueueAction::Run { .. } => unreachable!(),
+        QueueAction::Run { .. } | QueueAction::Steer { .. } => unreachable!(),
     })
     .await
 }

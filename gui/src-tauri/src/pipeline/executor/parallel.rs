@@ -180,7 +180,7 @@ pub(super) async fn run_parallel_wave(
                     step_id: step.id.clone(),
                     step_label: step.label.clone(),
                     phase: "parallel".to_string(),
-                    raw_text: "_(skipped: fan-out matched no files)_".to_string(),
+                    raw_text: super::schedule::EMPTY_FAN_OUT.to_string(),
                     skipped: true,
                     ..Default::default()
                 },

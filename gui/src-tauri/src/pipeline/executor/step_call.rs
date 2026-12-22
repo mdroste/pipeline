@@ -240,7 +240,7 @@ async fn run_step_call_attempts(
             .editorial_inputs
             .take()
             .ok_or("Editorial contract requires captured source inputs")?;
-        Some(crate::pipeline::editorial::Context::load(stage, request.pass_key, inputs).await?)
+        Some(crate::pipeline::editorial::Contract::load(stage, request.pass_key, inputs).await?)
     } else {
         None
     };

@@ -1,5 +1,6 @@
 /* The project map's own pages and the map parts they share with the
-   Overview: tables and figures, checks read from the folder, and the journal.
+   Overview: tables and figures, the mark before a check, and the journal.
+   The Checks page's own rules are in ChecksPage.css.
    Cards and rows reuse the primitives in ProjectPage.css (.overview-card);
    the Overview page's own rules are in overview/overview.css. */
 .map-mono {
@@ -30,7 +31,7 @@
   color: var(--ui-text);
   text-decoration: underline;
 }
-/* Checks. */
+/* The mark before a check or a number. */
 .map-check-mark {
   display: inline-flex;
   align-items: center;
@@ -44,74 +45,6 @@
   background: transparent;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
-.map-check-title {
-  font-weight: 600;
-}
-.map-check-detail {
-  overflow: hidden;
-  color: var(--ui-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Folder rows. */
-.map-folder-rows > li {
-  display: grid;
-  grid-template-columns: 1.75rem 4.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--ui-space-2);
-  padding: var(--ui-space-2) 0;
-}
-.map-folder-rows > li + li {
-  border-top: 1px solid var(--ui-border);
-}
-.map-folder-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-sunken);
-  color: var(--ui-muted);
-}
-.map-folder-icon svg {
-  width: 1rem;
-  height: 1rem;
-}
-.map-folder-rows {
-  font-size: var(--ui-text-label);
-}
-.map-folder-rows strong {
-  font-weight: 500;
-}
-/* On a project page the rows are a flat section, not a card. */
-.project-section.map-folder > .overview-card-heading {
-  margin-bottom: 0;
-}
-.project-section.map-folder .project-home-link {
-  color: var(--ui-running);
-  font-size: var(--ui-text-label);
-  text-decoration: none;
-}
-.project-section.map-folder .project-home-link:hover {
-  text-decoration: underline;
-}
-.map-folder-where {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.map-folder-where > * {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.map-folder-where small {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-
 /* Tables & figures tab: the list, and the chosen exhibit beside it. */
 .exhibits-host,
 .exhibits-page {
@@ -314,96 +247,6 @@
     overflow: visible;
     border-top: 1px solid var(--ui-border);
     border-left: 0;
-  }
-}
-
-/* Checks tab. */
-.checks-group > h2 {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ui-space-2);
-}
-.checks-rows > li {
-  border-top: 1px solid var(--ui-border);
-}
-.checks-rows > li:first-child {
-  border-top: 0;
-}
-.checks-row {
-  display: grid;
-  grid-template-columns: 1rem minmax(0, 21rem) minmax(0, 1fr) 1rem;
-  align-items: baseline;
-  gap: var(--ui-space-2);
-  width: 100%;
-  padding: var(--ui-space-2) 0;
-  font-size: var(--ui-text-label);
-  text-align: left;
-}
-.checks-row:hover .map-check-title {
-  text-decoration: underline;
-}
-.checks-row .map-check-detail {
-  white-space: normal;
-}
-.checks-row > svg:last-child {
-  align-self: center;
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--ui-muted);
-  transition: transform 0.15s;
-}
-.checks-row[aria-expanded="true"] > svg:last-child {
-  transform: rotate(90deg);
-}
-.checks-evidence {
-  margin: 0 0 var(--ui-space-3) 1.5rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  font-size: var(--ui-text-label);
-}
-.checks-evidence > li {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-  padding: var(--ui-space-2) var(--ui-space-3);
-}
-.checks-evidence > li + li {
-  border-top: 1px solid var(--ui-border);
-}
-.checks-evidence p {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.checks-evidence small {
-  display: block;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
-.checks-readme {
-  overflow: auto;
-  max-height: 16rem;
-  padding: var(--ui-space-3);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  font-family: var(--ui-font-mono);
-  font-size: var(--ui-text-meta);
-  line-height: var(--ui-leading-relaxed);
-  white-space: pre;
-}
-@container project-page (max-width: 40rem) {
-  .checks-row {
-    grid-template-columns: 1rem minmax(0, 1fr) 1rem;
-  }
-  .checks-row .map-check-detail {
-    grid-column: 2;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .checks-row > svg:last-child {
-    transition: none;
   }
 }
 

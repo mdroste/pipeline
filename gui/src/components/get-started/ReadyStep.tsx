@@ -17,7 +17,9 @@ import ToolsDetails from "./ToolsDetails";
 import type { GuideStatus } from "./useGuideStatus";
 
 /** One quiet status row: what it is, where it stands, and one action. The
- * status is written out, so the dot beside it is decoration. */
+ * status is written out, so the dot beside it is decoration. The dot and the
+ * action sit on the row's first line, and the action's button (taller than
+ * that line) never adds height to the row. */
 function StatusRow({
   label,
   tone,
@@ -35,8 +37,11 @@ function StatusRow({
 }) {
   return (
     <li className="px-3 py-2.5">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-        <span aria-hidden="true" className="mt-1.5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span
+          aria-hidden="true"
+          className="flex h-[1lh] items-center self-start text-ui-label"
+        >
           <Badge kind={tone} label="" />
         </span>
         <div className="min-w-[12rem] flex-1 text-ui-label">
@@ -46,9 +51,9 @@ function StatusRow({
           </p>
           {detail && <p className="text-ui-meta text-ink-muted">{detail}</p>}
         </div>
-        {action}
+        {action && <div className="-my-2">{action}</div>}
       </div>
-      {children && <div className="mt-3">{children}</div>}
+      <div className="mt-3 empty:hidden">{children}</div>
     </li>
   );
 }
@@ -101,6 +106,8 @@ export default function ReadyStep({
     settings: status.settings,
   });
   const ready = readyConnections(connections);
+  const unconnected =
+    !ready.length && !connections.some((row) => row.state === "checking");
   const parserInstalled =
     status.parserInstalled ?? fullParserInstalled(dependencies);
   const pdf = pdfMethodStatus({ settings: status.settings, parserInstalled });
@@ -128,36 +135,27 @@ export default function ReadyStep({
   }[] = [
     {
       title: "See an example review",
-      description:
-        "No model needed. Follow a sample review from setup to the report and check a finding against the paper.",
+      description: "Follow a sample review from setup to its report.",
       icon: "review",
       onClick: onOpenExampleReview,
     },
     {
       title: "Explore an example project",
-      description:
-        "A guided walk through a sample project's files, notes, and action items. Your changes are discarded when you close it.",
+      description: "Tour a sample project's files, notes, and action items.",
       icon: "project",
       onClick: onOpenExampleProject,
     },
   ];
 
   return (
-    <section aria-labelledby={headingId} className="space-y-5">
-      <div>
-        <h3
-          id={headingId}
-          tabIndex={-1}
-          className="text-ui-body font-semibold outline-none"
-        >
-          You’re ready
-        </h3>
-        <p className="mt-1 text-ui-label text-ink-muted">
-          {ready.length
-            ? "Pipeline is set up. Start with an example to see what it does."
-            : "Both examples run without a model connection, so you can try them now."}
-        </p>
-      </div>
+    <section
+      aria-labelledby={headingId}
+      className="relative flex flex-col gap-5"
+    >
+      {/* The step's pill names it on screen; this takes focus on arrival. */}
+      <h3 id={headingId} tabIndex={-1} className="sr-only">
+        You’re ready
+      </h3>
 
       <ul
         aria-label="Setup summary"
@@ -249,6 +247,11 @@ export default function ReadyStep({
         </StatusRow>
       </ul>
 
+      {unconnected && (
+        <p className="text-ui-label text-ink-muted">
+          Both examples run without a model.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {examples.map((example) => (
           <Button
@@ -270,11 +273,15 @@ export default function ReadyStep({
 
       <p className="text-ui-label text-ink-muted">
         Or start on your own work:{" "}
-        <Button variant="link" onClick={onNewReview}>
+        <Button variant="link" className="align-baseline" onClick={onNewReview}>
           New review
         </Button>{" "}
         ·{" "}
-        <Button variant="link" onClick={onNewProject}>
+        <Button
+          variant="link"
+          className="align-baseline"
+          onClick={onNewProject}
+        >
           New project
         </Button>
       </p>

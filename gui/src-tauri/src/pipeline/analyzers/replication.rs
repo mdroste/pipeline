@@ -53,6 +53,10 @@ pub struct Location {
 pub struct Check {
     pub id: &'static str,
     pub label: &'static str,
+    /// What is wrong when the check does not pass. The label states what a
+    /// package should do, so a finding under it would read as a pass.
+    #[serde(skip)]
+    pub problem: &'static str,
     /// `pass`, `warn`, `fail`, or `info`.
     pub status: &'static str,
     pub detail: String,
@@ -209,6 +213,7 @@ fn code_coverage_check(unread: &[Location], truncated: bool, checks: &mut Vec<Ch
     checks.push(Check {
         id: CODE_COVERAGE,
         label: "Every code file was read",
+        problem: "Some code files were not read",
         status: "info",
         detail: format!(
             "Not all code was read: {gap}, so the line checks say nothing about the rest. A notebook with stored output can pass the 2 MB limit for one file. Check that code by hand, or clear the stored output and run the Review again."
@@ -459,6 +464,7 @@ fn readme_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
         checks.push(Check {
             id: "readme_present",
             label: "README at the top level",
+            problem: "No README at the top level",
             status: "fail",
             detail: "No README was found at the top of the package. Data editors require one, following the Social Science Data Editors template.".into(),
             locations: Vec::new(),
@@ -469,6 +475,7 @@ fn readme_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "readme_present",
         label: "README at the top level",
+        problem: "No README at the top level",
         status: "pass",
         detail: format!("Found {readme}. The AEA asks for a PDF README in the deposit; keep an editable copy as well."),
         locations: Vec::new(),
@@ -477,6 +484,7 @@ fn readme_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
         checks.push(Check {
             id: "readme_sections",
             label: "README sections",
+            problem: "The README may be missing required sections",
             status: "info",
             detail: format!("The README is a .{ext} file, which this check does not read. Compare it with the template sections manually."),
             locations: Vec::new(),
@@ -499,6 +507,7 @@ fn readme_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "readme_sections",
         label: "README sections",
+        problem: "The README may be missing required sections",
         status: if missing.is_empty() { "pass" } else if missing.len() <= 2 { "warn" } else { "fail" },
         detail: if missing.is_empty() {
             "The README mentions every section of the template.".into()
@@ -550,6 +559,7 @@ fn main_script_check(inventory: &Inventory, code_count: usize, checks: &mut Vec<
     checks.push(Check {
         id: "main_script",
         label: "One main script runs everything",
+        problem: "No main script was found",
         status: if !found.is_empty() { "pass" } else if code_count == 0 { "info" } else { "fail" },
         detail: if !found.is_empty() {
             "A main script was found. Confirm that it runs every program in order.".into()
@@ -601,6 +611,7 @@ fn path_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "absolute_paths",
         label: "No hard-coded absolute paths",
+        problem: "Code uses absolute paths",
         status: if found.is_empty() { "pass" } else { "fail" },
         detail: if found.is_empty() {
             "No absolute paths were found in code.".into()
@@ -621,6 +632,7 @@ fn path_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "backslash_paths",
         label: "Forward slashes in Stata paths",
+        problem: "Stata paths use backslashes",
         status: if found.is_empty() { "pass" } else { "warn" },
         detail: if found.is_empty() {
             "No backslash paths were found in Stata code.".into()
@@ -660,6 +672,7 @@ fn package_checks(inventory: &Inventory, files: &[(String, String)], checks: &mu
         checks.push(Check {
             id: "stata_packages",
             label: "Stata packages installed by code into the project",
+            problem: "Stata packages are not installed by code",
             status: if project_ado || installs_by_code { "pass" } else { "warn" },
             detail: if project_ado {
                 "A project ado folder was found.".into()
@@ -681,6 +694,7 @@ fn package_checks(inventory: &Inventory, files: &[(String, String)], checks: &mu
         checks.push(Check {
             id: "r_packages",
             label: "R package versions recorded",
+            problem: "R package versions are not recorded",
             status: if renv { "pass" } else { "warn" },
             detail: if renv {
                 "renv.lock records package versions.".into()
@@ -703,6 +717,7 @@ fn package_checks(inventory: &Inventory, files: &[(String, String)], checks: &mu
         checks.push(Check {
             id: "python_packages",
             label: "Python environment declared",
+            problem: "No Python environment file was found",
             status: if declared { "pass" } else { "warn" },
             detail: if declared {
                 "A Python environment or requirements file was found.".into()
@@ -756,6 +771,7 @@ fn seed_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "random_seeds",
         label: "Random numbers use a set seed",
+        problem: "Random numbers are drawn without a set seed",
         status: if locations.is_empty() { "pass" } else { "warn" },
         detail: if locations.is_empty() {
             "No random-number use without a seed was found.".into()
@@ -811,6 +827,7 @@ fn output_checks(files: &[(String, String)], checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "exported_outputs",
         label: "Tables and figures are written to files",
+        problem: "No code that writes tables or figures was found",
         status: if found.is_empty() { if files.is_empty() { "info" } else { "warn" } } else { "pass" },
         detail: if found.is_empty() {
             "No commands that write tables or figures to files were found. Every table and figure in the paper should be produced as a named file.".into()
@@ -838,6 +855,7 @@ fn size_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "large_files",
         label: "Very large files",
+        problem: "Some files are 2 GB or larger",
         status: if large.is_empty() { "pass" } else { "info" },
         detail: if large.is_empty() {
             "No file is 2 GB or larger.".into()
@@ -853,6 +871,7 @@ fn size_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
     checks.push(Check {
         id: "license",
         label: "License file",
+        problem: "No license file was found",
         status: if license { "pass" } else { "warn" },
         detail: if license {
             "A license file was found at the top level.".into()
@@ -889,7 +908,7 @@ fn findings(checks: &[Check]) -> Vec<Value> {
                 .collect();
             json!({
                 "id": format!("replication-{}", check.id.replace('_', "-")),
-                "title": check.label,
+                "title": check.problem,
                 "category": "Replication package",
                 "severity": match check.status {
                     "fail" => "high",

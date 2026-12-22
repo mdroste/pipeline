@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import ReviewRunWorkspace from "./ReviewRunWorkspace";
@@ -168,18 +168,20 @@ describe("ReviewRunWorkspace", () => {
         specialistLabels: [],
       },
     });
-    expect(screen.getByText("Step 2 of 2")).toBeVisible();
     expect(
       screen.getByRole("heading", {
         level: 2,
         name: "Independent reviewers",
       }),
     ).toBeVisible();
-    // The run clock, in the Now view and on the pinned Now row.
-    expect(screen.getAllByText("1m 5s")).toHaveLength(2);
-    expect(screen.getByText("elapsed")).toBeVisible();
+    // The run clock shows once.
+    expect(screen.getAllByText("1m 5s")).toHaveLength(1);
     const running = screen.getByRole("region", { name: "Running now" });
-    expect(running).toHaveTextContent("Still running · 2 of 3");
+    // The list counts who has finished; this names who has not.
+    expect(within(running).getAllByRole("button")).toHaveLength(2);
+    expect(
+      within(steps()).getByRole("button", { name: /^Independent reviewers/ }),
+    ).toHaveTextContent("1 of 3");
     // A reviewer that has started writing says so, not what it read last.
     expect(
       within(running).getByRole("button", { name: /Technical \(Claude\)/ }),
@@ -190,8 +192,9 @@ describe("ReviewRunWorkspace", () => {
     expect(
       screen.getByRole("region", { name: "About this paper" }),
     ).toHaveTextContent("Monetary transmission");
+    // The running step's own row stands for the live view.
     expect(
-      within(steps()).getByRole("button", { name: /^Now/ }),
+      within(steps()).getByRole("button", { name: /^Independent reviewers/ }),
     ).toHaveAttribute("aria-current", "true");
   });
 
@@ -216,10 +219,14 @@ describe("ReviewRunWorkspace", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Technical (Claude)" }),
     ).toBeVisible();
-    // The Now row says what is running instead.
+    // The list says what is running instead, and leads back to it.
+    await user.click(
+      within(steps()).getByRole("button", { name: /^Validate feedback/ }),
+    );
     expect(
-      within(steps()).getByRole("button", { name: /^Now/ }),
-    ).toHaveTextContent("Validate feedback");
+      screen.getByRole("heading", { level: 2, name: "Validate feedback" }),
+    ).toBeVisible();
+    expect(screen.getByRole("region", { name: "Running now" })).toBeVisible();
   });
 
   it("shows only the step's own lines and the request it sent", async () => {
@@ -240,7 +247,7 @@ describe("ReviewRunWorkspace", () => {
     ).toHaveTextContent("claude-model");
   });
 
-  it("comes back to Now with Esc, the Now button, and the Now row", async () => {
+  it("comes back to Now with Esc, the Now button, and the running step's row", async () => {
     const user = userEvent.setup();
     renderWorkspace();
     const open = () =>
@@ -248,18 +255,25 @@ describe("ReviewRunWorkspace", () => {
         within(steps()).getByRole("button", { name: /Technical \(Codex\)/ }),
       );
     const onNow = () =>
-      expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "Running now" }),
+      ).toBeInTheDocument();
 
     await open();
+    // Focus inside the step returns to the row that opens the live view.
+    screen.getByRole("tab", { name: /Activity/ }).focus();
     await user.keyboard("{Escape}");
     onNow();
+    const row = () =>
+      within(steps()).getByRole("button", { name: /^Independent reviewers/ });
+    await waitFor(() => expect(row()).toHaveFocus());
 
     await open();
     await user.click(screen.getByRole("button", { name: "Now" }));
     onNow();
 
     await open();
-    await user.click(within(steps()).getByRole("button", { name: /^Now/ }));
+    await user.click(row());
     onNow();
   });
 
@@ -291,8 +305,12 @@ describe("ReviewRunWorkspace", () => {
       passTimes: { validate: { start: Date.now() - 12_000 } },
     });
     const running = screen.getByRole("region", { name: "Running now" });
-    expect(running).toHaveTextContent("Validate feedback");
-    expect(running).toHaveTextContent("12s");
+    // Its name and time are already on the page, so its card repeats neither.
+    expect(running).not.toHaveTextContent("Validate feedback");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Validate feedback" }),
+    ).toBeVisible();
+    expect(within(steps()).getByText("12s")).toBeVisible();
     await user.click(
       within(running).getByRole("button", { name: "Stop this step" }),
     );
@@ -312,7 +330,7 @@ describe("ReviewRunWorkspace", () => {
       state: { kind: "error", message: "Claude usage limit reached" },
       stageHistory: [...prep, wave("done"), validation("failed")],
     });
-    expect(screen.getByText("Stopped at step 3 of 3")).toBeVisible();
+    expect(screen.getByText(/^Ran for/)).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Claude usage limit reached",
     );

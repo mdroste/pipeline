@@ -7,8 +7,18 @@ import type {
   ProjectMap,
 } from "./types";
 
+/** A project's paper word count on each day a reading saw it. */
+export interface WritingProgress {
+  workspaceId: string;
+  /** "YYYY-MM-DD" local days, oldest first. */
+  days: Record<string, number>;
+}
+
 /** Reads of the project folder as it is now. Nothing here runs code. */
 export const projectMapClient = {
+  /** Each project's daily word counts; a project not read today is read. */
+  writing: (workspaceIds: string[]) =>
+    invoke<WritingProgress[]>("workbench_writing_progress", { workspaceIds }),
   read: (workspaceId: string, output?: string) =>
     invoke<ProjectMap>("workbench_project_map", {
       workspaceId,

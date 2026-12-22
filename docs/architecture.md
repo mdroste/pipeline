@@ -49,7 +49,8 @@ commands, stored fields, or tables to match the app.
 | --- | --- |
 | Project | A workspace (`Workspace`, `workspace_id`) in the `workbench` store; files and records in `workbench/project/` |
 | Conversation | A session (`sessions` table), linked to a native or app-owned thread through `session_bindings` |
-| Review | A run of a workflow, also called a profile or pipeline (`pipeline_config/`) |
+| Review | A run of a workflow (`runs/`) |
+| Workflow | Also called a profile or pipeline (`pipeline_config/`) |
 | Automation | A task chain (`orchestration/`); a research automation is a mission, and research discovery is self-discovery |
 | Assistant instructions | The harness: presets, modules, and tools resolved for each turn (`presets` table); **Assistant settings** calls a preset an assistant profile |
 | About you | The researcher (`researcher.rs`): plain files in `researcher/` inside the research data folder |
@@ -98,7 +99,10 @@ settings at the start of a turn. The shared code does not read run state.
 `model_catalog/` discovers models through shared API clients, independent CLI
 probes, or the app's ChatGPT account. Catalogs remain tied to their connection.
 Model information distinguishes supported, unsupported, and unknown options;
-it does not grant access to files or the internet.
+it does not grant access to files or the internet. `model-policy.json` names
+each API tier by a family pattern, and `model_catalog/tiers.rs` fills it with
+the newest listed model that fits. It also holds list prices, which
+`model_catalog/pricing.rs` reads.
 
 `agent_runtime/api/` owns HTTP and provider message formats. Each caller keeps
 its own request limits, tools, retry decisions, logs, and cancellation. Reviews
@@ -136,8 +140,11 @@ Each module's header comment has the details.
 | `gui/connections.json` | Connection names and saved IDs shared by Rust and TypeScript |
 | `pipeline/api_common/web.rs` | Review host search tools, per-call budgets, and web execution deadlines |
 | `public_web.rs`, `public_web/` | Stateless public HTTP retrieval and search parsing shared by both runtimes |
+| `scholarly.rs`, `scholarly/` | OpenAlex and arXiv request addresses and parsers for Dashboard and Automations, plus the shared arXiv request pacing; callers fetch through their own clients |
 | `pipeline/codex_server/` | Review connection to the Codex app server |
 | `pipeline/extract/`, `document_bundle.rs` | Extraction and the `DocumentBundle` format |
+| `pipeline/extract/exhibits.rs` | Figures and tables: captions, panels, and the page region that shows each whole |
+| `runs/exhibits.rs` | The list of figures and tables in **Sources**, worked out from the saved document on each read |
 | `auto_review/`, `auto_review/registry/` | Reviewer modules, local candidate retrieval, and role selection |
 | `pipeline/orient/` | Document inventory, review planning, and batched discovery |
 | `pipeline_config/` | Built-in workflows, validation, migrations |
@@ -167,6 +174,7 @@ Each module's header comment has the details.
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
 | `workbench/project/overview.rs` | Local layout preference per project. The project home snapshot includes the choice. Saving it leaves research records and document settings unchanged. |
 | `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
+| `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word, writes only the words that differ, reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
@@ -182,7 +190,7 @@ Each module's header comment has the details.
 | [Dashboard](../gui/src/components/dashboard/DashboardPage.tsx), [external sources](../gui/src-tauri/src/dashboard.rs) | The shell combines project, conversation, Review usage, and automation summaries on demand. Writes go through the original feature. View layouts and planning dates are local to the active research folder. Settings and Dashboard share [connections](../gui/src-tauri/src/dashboard/connections.rs) scoped to the active research folder. The [account flow](../gui/src-tauri/src/dashboard/auth.rs) keeps OAuth tokens in Rust. Remembered credentials, links and project assignments are encrypted on the device. Session links and feed results stay in memory. |
 | `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections, and every row is a place; starting work belongs to the New menu. WorkspacePage supplies project navigation through a slot and owns the save and busy checks |
 | `gui/src/components/app/` | Shell services: lazy routes, the one banner place, the window's location and title, focus after navigation, and window-wide shortcuts, including Back and Forward |
-| `gui/src/components/pipeline-editor/` | **Review designer** |
+| `gui/src/components/pipeline-editor/` | **Workflow designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
 
 Keep modules between about 300 and 800 lines.
@@ -304,15 +312,20 @@ for a later step. Each step reads only its selected roots and writes only to
 its own folder.
 
 Deslopify's editorial contract (profile ID `declaude`) is owned by
-`pipeline/editorial/`. Marked step schemas require exact readable-text
-anchors, source fingerprints, candidate
-lineage, and explicit verification dispositions. The supervisor retries
-rejected records before accepting them as downstream context. Verification
-accepts or rejects consolidated replacements without rewriting them. The host
-checks overlaps, required companions, and unchanged deletion witnesses, then
-renders accepted text literally. Raw records remain in `StepOutput.raw_text`;
-its optional `rendered_markdown` field carries the host-authored display and is
-included in checkpoint receipts. Semantic fidelity remains a model judgment.
+`pipeline/editorial/`. While the document is planned, `pipeline/analyzers/prose/`
+divides it into the opening and conclusion, the body, and the back matter, and
+lists leads without a model. Its signs of model-written prose, with their rates
+in published papers, are in `prose/signs.rs`. The scan joins the planner's
+notes, which decide the editors that run. In `editorial/v2/` the host names edits, finds their
+passages, joins the editors' lists, and settles overlaps, so a slip in
+bookkeeping never repeats a model call. The checker gets each change beside its
+passage, not the whole document. Accepted records become `products.edits`, with
+exact text and spans in the saved `document.md`. Raw records stay in
+`StepOutput.raw_text`, so opening an older run derives the same list. The
+optional `rendered_markdown` field carries the list as Markdown for exports, the
+CLI, and Tasks, and is included in checkpoint receipts. Semantic fidelity
+remains a model judgment. Workflows copied from the first contract, with
+subject editors and a combining step, still run through `editorial/context.rs`.
 
 **Pipeline checks.** Analyzer steps (`pipeline/analyzers/`) make no model
 call. `executor/analyzer_step.rs` gives a check the primary source, the named
@@ -324,7 +337,7 @@ list holds no more than its consumer runs. The check's JSON is the step's
 `rendered_markdown`. Paper and Code Check is built this way: `paper_code_map`
 reads the paper and code through `workbench/project/map`, `paper_code_plan`
 adds model-proposed links only where the map has none, and
-`paper_code_report` renders the coverage table and findings. Its design and
+`paper_code_report` renders the coverage table and findings. Its workflow and
 prompts live in `gui/src-tauri/prompts/paper_code/`, shared by the gallery and
 the backend tests. Source-evidence capture in `runs/writer.rs` resolves a
 cited `source_path` against the primary source, then each named folder input
@@ -356,6 +369,13 @@ first-party subscription sign-in. It strips inherited `ANTHROPIC_*` and
 `CLAUDE_*` variables and never falls back to an API key. Pipeline supplies up
 to 128 KiB of recent history from its own transcript store.
 
+**Messages added to a running turn.** `workbench/runtime/steering.rs` adds a
+queued message to the turn a conversation is running. It starts no turn and
+changes no settings. A refusal means the message was not sent, so it returns to
+the queue; an uncertain result is never sent again. Codex records the message
+before it answers. A Claude turn ends at a `result` only when no added message
+is waiting to be read (`workbench/claude/input.rs`).
+
 When ChatGPT needs a new native thread after changed settings, including the
 approval mode, a project move, recovery, or a connection switch, it receives
 the same bounded app-owned history. A normal native resume uses the provider's
@@ -367,7 +387,11 @@ Review access modes and run snapshots. The conversation owns its cancellation,
 turn records, bounded history, and host tools. Requests and responses are
 bounded; SSE text is streamed to the UI while complete native messages retain
 tool arguments and thinking signatures. Only terminal replies enter the tool
-loop. Redirects and automatic retries are disabled. Accepted submissions
+loop. OpenAI uses its Responses format, because its models take function tools
+and thinking together only there. The model's own items, including encrypted
+thinking, go back unchanged with each tool result, and every request asks
+OpenAI not to store it. Local and custom servers use Chat Completions.
+Redirects and automatic retries are disabled. Accepted submissions
 interrupted by a restart are marked interrupted and never resent. API turns
 use the same turn registry and store gate as subscription turns.
 
@@ -619,6 +643,11 @@ own commands.
 - Finished runs leave the store 30 days on, once opened or if they saved no
   result (`orchestration/coordinator/retention.rs`). Actions of a research
   automation stay. A blob goes only when no surviving record or journal names it.
+- An ended automation of any kind can be deleted from History
+  (`orchestration/coordinator/deletion.rs`). Workspace drops a discovery's
+  hidden role conversations and folders first, and the coordinator's records go
+  last, so an interrupted deletion can be repeated. Delivered files, Reviews,
+  and the project stay.
 - Before an automated turn, the conversation adapter checks the project,
   connection, harness, root, and unsent draft. Any change needs attention.
   Older tasks without a saved connection require refreshed context; older

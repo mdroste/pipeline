@@ -123,9 +123,18 @@ export const SEARCH_PAGES: readonly (readonly [string, AppRoute, string?])[] = [
   ["Review history", { page: "history" }, "past reviews"],
   ["Batch reviews", { page: "batch" }, "batch several documents progress"],
   ["Review collections", { page: "projects" }, "collections"],
-  ["Review designer", { page: "pipeline" }, "workflow profile review design"],
-  ["Review design gallery", { page: "gallery" }, "gallery templates designs"],
-  ["Automations", { page: "tasks" }, "all automations scheduled"],
+  [
+    "Workflow designer",
+    { page: "pipeline" },
+    "review designs designer profile",
+  ],
+  ["Workflow gallery", { page: "gallery" }, "templates review design gallery"],
+  ["All automations", { page: "tasks" }, "automations active history"],
+  [
+    "Schedules",
+    { page: "tasks", view: "scheduled" },
+    "scheduled recurring repeating automations",
+  ],
   ["Settings", { page: "settings" }, "preferences"],
   ["Help", { page: "help" }, "shortcuts keyboard guide"],
 ];

@@ -156,7 +156,6 @@ describe("an evidence link to a source file", () => {
     const { result } = renderHook(() =>
       useArtifactSelection({
         runId: "run",
-        deferInitialArtifact: true,
         preload: undefined,
         selectionRequest: request,
       }),

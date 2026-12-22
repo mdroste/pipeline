@@ -134,12 +134,56 @@ pub async fn workbench_project_map(
     output: Option<String>,
 ) -> WorkbenchResult<project::map::ProjectMapView> {
     let asked = std::time::Instant::now();
+    let workspace = workspace_id.clone();
     let prepared = run_store(move |store| project::map::prepare(&store, &workspace_id)).await?;
     if let Some(path) = output {
         return run_folder(move || prepared.read_output(path)).await;
     }
     let found = run_folder(move || prepared.read_map(asked)).await?;
-    run_store(move |store| Ok(found.remember(&store))).await
+    run_store(move |store| {
+        let view = found.remember(&store);
+        project::map::record_words(&store, &workspace, &view);
+        Ok(view)
+    })
+    .await
+}
+/// Each project's paper word count by day, for the Dashboard. A project no
+/// reading has looked at today is read once, a few at a time, outside the
+/// store, the same way as its map.
+#[tauri::command]
+pub async fn workbench_writing_progress(
+    workspace_ids: Vec<String>,
+) -> WorkbenchResult<Vec<project::map::WritingProgress>> {
+    const READ_AT_ONCE: usize = 6;
+    let ids = workspace_ids.clone();
+    let (mut progress, unread) =
+        run_store(move |store| project::map::writing_progress(&store, &ids)).await?;
+    for id in unread.into_iter().take(READ_AT_ONCE) {
+        let ws = id.clone();
+        // A project without a folder, or one that cannot be read, has no
+        // count today; the others still arrive.
+        let Ok(prepared) = run_store(move |store| project::map::prepare(&store, &ws)).await else {
+            continue;
+        };
+        let Ok(found) = run_folder(move || prepared.read_map(std::time::Instant::now())).await
+        else {
+            continue;
+        };
+        let ws = id.clone();
+        let fresh = run_store(move |store| {
+            let view = found.remember(&store);
+            project::map::record_words(&store, &ws, &view);
+            project::map::writing_progress(&store, std::slice::from_ref(&ws))
+        })
+        .await?;
+        if let (Some(entry), Some(slot)) = (
+            fresh.0.into_iter().next(),
+            progress.iter_mut().find(|p| p.workspace_id == id),
+        ) {
+            *slot = entry;
+        }
+    }
+    Ok(progress)
 }
 /// What changed in the project's folder since `since`, an RFC 3339 time, read
 /// from Git. Nothing reaches the remote.
@@ -202,6 +246,48 @@ pub async fn workbench_zotero_preview(
     expected_server: Option<String>,
 ) -> WorkbenchResult<project::ZoteroPreview> {
     project::zotero_preview(collection, start, expected_server).await
+}
+/// The items added most recently to the Zotero library or one collection.
+#[tauri::command]
+pub async fn workbench_zotero_recent(
+    collection: Option<String>,
+    limit: usize,
+) -> WorkbenchResult<Vec<project::ZoteroItem>> {
+    project::zotero_recent(collection, limit).await
+}
+/// Papers waiting in each project's reading inbox, for the Dashboard.
+#[tauri::command]
+pub async fn workbench_reading_queue(
+    workspace_ids: Vec<String>,
+    limit: usize,
+) -> WorkbenchResult<Vec<crate::workbench::acquisition::QueuedReading>> {
+    run_store(move |store| {
+        crate::workbench::acquisition::reading_queue(&store, &workspace_ids, limit)
+    })
+    .await
+}
+/// Mark a paper in the reading inbox read or excluded, through the inbox's
+/// own record of states.
+#[tauri::command]
+pub async fn workbench_reading_state(
+    workspace_id: String,
+    id: String,
+    state: String,
+    operation_id: String,
+) -> WorkbenchResult<desk::DeskRecord> {
+    if !["read", "excluded"].contains(&state.as_str()) {
+        return Err(WorkbenchError::invalid("Choose read or excluded"));
+    }
+    run_store(move |store| {
+        crate::workbench::acquisition::inbox_state(
+            &store,
+            &workspace_id,
+            &id,
+            &state,
+            &operation_id,
+        )
+    })
+    .await
 }
 #[tauri::command]
 pub async fn workbench_zotero_import(

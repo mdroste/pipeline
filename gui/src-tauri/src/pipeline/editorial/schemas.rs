@@ -1,13 +1,14 @@
-//! Portable records shared by the built-in and host acceptance boundary.
+//! Portable records of the first contract, shared by copied workflows and the
+//! host's acceptance boundary. `v2::schemas` has the current ones.
 use serde_json::{json, Value};
 
-fn text() -> Value {
+pub(super) fn text() -> Value {
     json!({"type":"string", "minLength":1})
 }
 fn strings(max: usize) -> Value {
     json!({"type":"array", "maxItems":max, "uniqueItems":true, "items":text()})
 }
-fn object(properties: Value) -> Value {
+pub(super) fn object(properties: Value) -> Value {
     let required: Vec<_> = properties.as_object().unwrap().keys().cloned().collect();
     json!({"type":"object", "required":required, "properties":properties})
 }

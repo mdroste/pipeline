@@ -1,5 +1,5 @@
 // Review history's quiet, dense table: one hairline row per review with its
-// name and document, design, status, start, duration and, when asked for,
+// name and document, workflow, status, start, duration and, when asked for,
 // usage. A row's actions live in its ⋯ menu and on right-click; only Resume
 // stays on the row, as an ordinary small button.
 import { Fragment, useState, type FormEvent, type MouseEvent } from "react";
@@ -133,7 +133,7 @@ export default function HistoryTable({
           )}
           <th scope="col">Review</th>
           <th scope="col" className="review-history-design">
-            Design
+            Workflow
           </th>
           <th scope="col">Status</th>
           <th scope="col">Started</th>
@@ -216,7 +216,7 @@ export default function HistoryTable({
                   )}
                 </td>
                 <td className="review-history-design review-history-muted">
-                  {r.profile_name || "Unknown design"}
+                  {r.profile_name || "Unknown workflow"}
                 </td>
                 <td>
                   <div className="review-history-status">

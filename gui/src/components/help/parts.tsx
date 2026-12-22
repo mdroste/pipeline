@@ -1,28 +1,22 @@
-// Building blocks for the Help page. Each one names a control exactly as the
-// app shows it, so the text and the interface can be read side by side.
-import {
-  createContext,
-  Fragment,
-  useContext,
-  useState,
-  type ReactNode,
-} from "react";
+// Building blocks for Help topics. A control is named exactly as the app shows
+// it, and a place in the app is a link that goes there.
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
-import { Icon, type IconName } from "../../ui/icons";
+import type { HelpSection } from "../../lib/router";
 import type { AppPage } from "../NavRail";
 import type { GetStartedView } from "../../lib/getStarted";
 
 export interface HelpActions {
-  /** Opens an app page; links are hidden without it. */
+  /** Opens an app page; places are plain text without it. */
   go?: (page: AppPage) => void;
   /** Opens a Settings section, scrolled to one control. */
   goSettings?: (section: string, targetId?: string) => void;
-  /** Opens the PaddleOCR-VL install card in Settings. */
+  /** Opens the Full Parser's install card in Settings. */
   openPdfSettings?: () => void;
-  /** Opens the Get started guide or one of the sample walkthroughs. */
+  /** Opens the setup guide or one of the example walkthroughs. */
   startTour: (view: GetStartedView) => void;
   /** Moves to another Help topic. */
-  showTopic: (id: string) => void;
+  showTopic: (id: HelpSection) => void;
   builtinReviews: { name: string; description: string }[];
 }
 
@@ -36,24 +30,17 @@ export function useHelp(): HelpActions {
 
 /** The name of a control, written exactly as the app shows it. */
 export function Label({ children }: { children: ReactNode }) {
-  return <strong className="help-ui">{children}</strong>;
+  return <strong className="help-label">{children}</strong>;
 }
 
-/** A route through the interface, such as Settings › Models. */
-export function Path({ items }: { items: string[] }) {
+/** A place in the app, such as Settings › Models, that opens when selected.
+ *  Without a handler it is only the name. */
+export function Place({ name, onOpen }: { name: string; onOpen?: () => void }) {
+  if (!onOpen) return <Label>{name}</Label>;
   return (
-    <span className="help-path">
-      {items.map((item, index) => (
-        <Fragment key={item}>
-          {index > 0 && (
-            <span aria-hidden="true" className="help-path-sep">
-              ›
-            </span>
-          )}
-          <strong className="help-ui">{item}</strong>
-        </Fragment>
-      ))}
-    </span>
+    <button type="button" className="help-link" onClick={onOpen}>
+      {name}
+    </button>
   );
 }
 
@@ -61,154 +48,33 @@ export function Code({ children }: { children: ReactNode }) {
   return <code className="help-code">{children}</code>;
 }
 
-export { MOD } from "../app/shortcuts";
-
 /** Keys pressed together, drawn as key caps. */
-export function Keys({ keys }: { keys: string[] }) {
+export function Keys({ keys }: { keys: readonly string[] }) {
   return (
     <span className="help-keys">
       {keys.map((key) => (
-        <kbd key={key} className="help-kbd">
-          {key}
-        </kbd>
+        <kbd key={key}>{key}</kbd>
       ))}
     </span>
   );
 }
 
-/** Numbered steps joined by a thin line. */
-export function Steps({
-  items,
-}: {
-  items: { title: string; body: ReactNode }[];
-}) {
-  return (
-    <ol className="help-steps">
-      {items.map((item) => (
-        <li key={item.title}>
-          <p className="help-step-title">{item.title}</p>
-          <div className="help-step-body">{item.body}</div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Short points, each led by a few bold words. */
-export function Points({
-  items,
-}: {
-  items: { lead: string; body: ReactNode }[];
-}) {
-  return (
-    <ul className="help-points">
-      {items.map((item) => (
-        <li key={item.lead}>
-          <Icon name="check" className="help-point-mark" />
-          <p>
-            <strong className="help-point-lead">{item.lead}</strong> {item.body}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Side-by-side choices, such as the ways to connect a model. */
-export function Options({
-  columns = 2,
-  children,
-}: {
-  columns?: 2 | 3;
-  children: ReactNode;
-}) {
-  return (
-    <div className={`help-options help-options--${columns}`}>{children}</div>
-  );
-}
-
-export function Option({
-  title,
-  tag,
-  children,
-  action,
-}: {
-  title: string;
-  tag?: string;
-  children: ReactNode;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="help-option">
-      <div className="help-option-head">
-        <p className="help-option-title">{title}</p>
-        {tag && <span className="help-tag">{tag}</span>}
-      </div>
-      <div className="help-option-body">{children}</div>
-      {action && <div className="help-option-action">{action}</div>}
-    </div>
-  );
-}
-
+/** Names on the left, what each one means on the right. */
 export function Terms({
   items,
 }: {
-  items: { name: string; description: ReactNode }[];
+  items: { name: string; label?: ReactNode; description: ReactNode }[];
 }) {
   return (
     <dl className="help-terms">
-      {items.map(({ name, description }) => (
-        <div key={name} className="help-term">
-          <dt>{name}</dt>
+      {items.map(({ name, label, description }) => (
+        <div key={name}>
+          <dt>{label ?? name}</dt>
           <dd>{description}</dd>
         </div>
       ))}
     </dl>
   );
-}
-
-export function Subhead({ children }: { children: ReactNode }) {
-  return <h4 className="help-subhead">{children}</h4>;
-}
-
-/** A quiet panel for the one thing worth doing next. */
-export function Note({
-  icon = "info",
-  children,
-  action,
-}: {
-  icon?: IconName;
-  children: ReactNode;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="help-note">
-      <Icon name={icon} className="help-note-icon" />
-      <div className="help-note-body">{children}</div>
-      {action && <div className="help-note-action">{action}</div>}
-    </div>
-  );
-}
-
-/** Opens the page the text describes. Renders nothing without a handler. */
-export function Go({
-  label,
-  onClick,
-}: {
-  label: string;
-  onClick?: () => void;
-}) {
-  if (!onClick) return null;
-  return (
-    <button type="button" className="help-go" onClick={onClick}>
-      {label}
-      <Icon name="arrow" className="help-go-arrow" />
-    </button>
-  );
-}
-
-export function GoRow({ children }: { children: ReactNode }) {
-  return <div className="help-go-row">{children}</div>;
 }
 
 /** Opens a web page in the browser and says so if that fails. */
@@ -221,7 +87,7 @@ export function ExternalLink({
 }) {
   const [error, setError] = useState("");
   return (
-    <span className="help-external">
+    <span>
       <a
         href={url}
         className="help-link"

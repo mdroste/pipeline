@@ -185,19 +185,39 @@ fn embed_report_fonts(html: &mut String) {
 /// Match the numbered issue treatment used by ReportViewer. Pulldown-cmark
 /// renders `**#N. Title**` as a plain strong paragraph, so the standalone
 /// export needs this small structural pass before it can share the viewer's
-/// visual hierarchy.
+/// visual hierarchy. Labels after the title, as `findings::printed_labels`
+/// writes them, become a line of their own.
 pub(in crate::commands) fn style_print_issue_headers(html: String) -> String {
     // One paragraph, wholly bold: pulldown-cmark ends every paragraph with a
     // newline, so the title may not cross one or contain another bold span.
-    let issue_header = regex::Regex::new(r#"<p><strong>#([0-9]+)\.\s*([^\n]*?)</strong></p>"#)
-        .expect("print issue-header regex is valid");
+    let issue_header = regex::Regex::new(
+        r#"<p><strong>#([0-9]+)\.\s*([^\n]*?)</strong>(?: \((high|medium|low|unrated)(?: · ([^\n]*?))?\))?</p>"#,
+    )
+    .expect("print issue-header regex is valid");
     issue_header
         .replace_all(&html, |captures: &regex::Captures<'_>| {
             if captures[2].contains("<strong") || captures[2].contains("</strong>") {
                 return captures[0].to_string();
             }
+            let severity = match captures.get(3).map(|severity| severity.as_str()) {
+                Some("high") => "High",
+                Some("medium") => "Medium",
+                Some("low") => "Low",
+                _ => "",
+            };
+            let category = captures.get(4).map_or("", |category| category.as_str());
+            let labels = [severity, category]
+                .into_iter()
+                .filter(|label| !label.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let labels = if labels.is_empty() {
+                labels
+            } else {
+                format!("<span class=\"comment-labels\">{labels}</span>")
+            };
             format!(
-                "<div class=\"comment-header\"><span class=\"comment-num\">{}</span><span class=\"comment-title\">{}</span></div>",
+                "<div class=\"comment-header\"><span class=\"comment-num\">{}</span><span class=\"comment-title\">{}</span>{labels}</div>",
                 &captures[1], &captures[2]
             )
         })

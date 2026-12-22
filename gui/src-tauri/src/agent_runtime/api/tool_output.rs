@@ -1,6 +1,7 @@
 //! Tool output records and provider media encoding. File access and permission
 //! checks stay with the calling runtime; these functions only transform data.
 use super::records::{GoogleFunctionCall, GoogleFunctionResponse, OpenAIMessage};
+use super::responses;
 /// Result of executing a tool call.
 pub enum ToolResult {
     /// Plain text content.
@@ -67,25 +68,51 @@ pub(crate) fn anthropic_tool_result_content(result: ToolResult) -> (serde_json::
     }
 }
 
+/// Text and images of a result for an OpenAI format, which has no PDF results.
+fn text_and_images(result: ToolResult, image_note: &str) -> (String, Vec<ToolImage>) {
+    match result {
+        ToolResult::Text(text) | ToolResult::Error(text) => (text, Vec::new()),
+        ToolResult::PdfBase64(_) => (
+            "Cannot read PDF visually via this API. Use the extracted paper text or rendered page assets instead.".to_string(),
+            Vec::new(),
+        ),
+        ToolResult::ImageBase64 { data, media_type } => {
+            (image_note.to_string(), vec![ToolImage { data, media_type }])
+        }
+        ToolResult::ImageBatch { metadata, images } => (metadata, images),
+    }
+}
+
+fn data_url(image: &ToolImage) -> String {
+    format!("data:{};base64,{}", image.media_type, image.data)
+}
+
+/// One OpenAI tool result. Its images stay inside it.
+pub(crate) fn responses_tool_output(call_id: &str, result: ToolResult) -> serde_json::Value {
+    let (text, images) = text_and_images(result, "The requested document image follows.");
+    if images.is_empty() {
+        return responses::call_output(call_id, text);
+    }
+    let mut parts = vec![responses::text_part(&text)];
+    parts.extend(
+        images
+            .iter()
+            .map(|image| responses::image_part(&data_url(image))),
+    );
+    responses::call_output(call_id, parts)
+}
+
+/// One Chat Completions tool result. Its images follow in a user message.
 pub(crate) fn append_openai_tool_result(
     messages: &mut Vec<OpenAIMessage>,
     tool_call_id: &str,
     result: ToolResult,
     pending_images: &mut Vec<ToolImage>,
 ) {
-    let (tool_text, images) = match result {
-        ToolResult::Text(text) => (text, Vec::new()),
-        ToolResult::PdfBase64(_) => (
-            "Cannot read PDF visually via this API. Use the extracted paper text or rendered page assets instead.".to_string(),
-            Vec::new(),
-        ),
-        ToolResult::ImageBase64 { data, media_type } => (
-            "The requested document image is attached in the next message.".to_string(),
-            vec![ToolImage { data, media_type }],
-        ),
-        ToolResult::ImageBatch { metadata, images } => (metadata, images),
-        ToolResult::Error(message) => (message, Vec::new()),
-    };
+    let (tool_text, images) = text_and_images(
+        result,
+        "The requested document image is attached in the next message.",
+    );
     messages.push(OpenAIMessage {
         role: "tool".to_string(),
         content: Some(serde_json::Value::String(tool_text)),
@@ -106,12 +133,10 @@ pub(crate) fn append_openai_image_message(
         "type": "text",
         "text": "Visual document assets returned by the preceding tool call, in media_index order."
     })];
-    parts.extend(images.into_iter().map(|image| {
+    parts.extend(images.iter().map(|image| {
         serde_json::json!({
             "type": "image_url",
-            "image_url": {
-                "url": format!("data:{};base64,{}", image.media_type, image.data)
-            }
+            "image_url": { "url": data_url(image) }
         })
     }));
     messages.push(OpenAIMessage {

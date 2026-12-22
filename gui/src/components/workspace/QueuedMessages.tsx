@@ -1,6 +1,7 @@
 // Messages written while a response runs, shown as muted lines above the
-// message box until they are sent. Edit puts a message back in the box;
-// Remove takes it out of the queue.
+// message box until they are sent. Send now adds one to the response that is
+// running, where the connection allows it, and sends it on its own otherwise.
+// Edit puts a message back in the box; Remove takes it out of the queue.
 import Button from "../../ui/Button";
 import type { Followup } from "../../lib/programClient";
 
@@ -27,10 +28,12 @@ export function queuedStateLabel(state: string): string {
 
 export default function QueuedMessages({
   rows,
+  added,
   name,
   busy,
   held,
   working,
+  sendable,
   automatic,
   onEdit,
   onCancel,
@@ -38,22 +41,33 @@ export default function QueuedMessages({
   onDismiss,
 }: {
   rows: Followup[];
+  /** Messages the running response has taken; the transcript has them later. */
+  added: Followup[];
   /** Who answers next, as the transcript names it. */
   name: string;
-  /** A response is running, so nothing can be sent now. */
   busy: boolean;
   /** The response stopped or failed, so a queued message waits. */
   held: boolean;
   working: boolean;
+  /** Whether Send now is possible: nothing is running, or it can join. */
+  sendable: boolean;
   automatic: (row: Followup) => boolean;
   onEdit: (row: Followup) => void;
   onCancel: (row: Followup) => void;
   onSendNow: (row: Followup) => void;
   onDismiss: (row: Followup) => void;
 }) {
-  if (!rows.length) return null;
+  if (!rows.length && !added.length) return null;
   return (
     <ul className="workspace-queued" aria-label="Queued messages">
+      {added.map((row) => (
+        <li key={row.id} className="workspace-queued-row" data-sent>
+          <p className="workspace-queued-text">{row.request.text}</p>
+          <span className="workspace-queued-status" role="status">
+            Sent to {name}
+          </span>
+        </li>
+      ))}
       {rows.map((row) => {
         const queued = row.state === "queued";
         const status = !queued
@@ -71,7 +85,7 @@ export default function QueuedMessages({
             <span className="workspace-queued-status">{status}</span>
             {queued && (
               <span className="workspace-queued-actions">
-                {!busy && (
+                {sendable && (
                   <Button
                     size="sm"
                     variant="quiet"

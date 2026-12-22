@@ -3,11 +3,13 @@
 //! model text.
 //!
 //! - `quotes` verifies quoted evidence after every Review.
+//! - `prose` scans a document for the prose editors while it is planned.
 //! - `references`, `replication`, and `paper_code` run as analyzer workflow
 //!   steps, listed in `registry`.
 
 pub mod fold;
 pub mod paper_code;
+pub mod prose;
 pub mod quotes;
 pub mod references;
 pub mod registry;

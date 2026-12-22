@@ -19,8 +19,8 @@ import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 import type { ProfileOperations } from "./useProfileOperations";
 import type { WorkflowView } from "./useWorkflowView";
-/** The one action list for the open review design: the header's "⋯" menu
- * and a right-click on the design's name show these items, in this order. */
+/** The one action list for the open workflow: the header's "⋯" menu
+ * and a right-click on the workflow's name show these items, in this order. */
 function DesignMenuItems({
   operations,
   activeProfile,
@@ -55,7 +55,7 @@ function DesignMenuItems({
       groups={[
         [
           onOpenGallery && (
-            <MenuItem onSelect={onOpenGallery}>Design gallery</MenuItem>
+            <MenuItem onSelect={onOpenGallery}>Workflow gallery</MenuItem>
           ),
         ],
         [
@@ -63,7 +63,7 @@ function DesignMenuItems({
             onSelect={handleNewProfile}
             disabled={profileMutationPending}
           >
-            New review design…
+            New workflow…
           </MenuItem>,
           <MenuItem
             onSelect={handleDuplicateProfile}
@@ -86,10 +86,10 @@ function DesignMenuItems({
             Export selected step
           </MenuItem>,
           <MenuItem onSelect={handleExportProfile}>
-            Export design &ldquo;{activeProfileName}&rdquo;
+            Export workflow &ldquo;{activeProfileName}&rdquo;
           </MenuItem>,
           <MenuItem onSelect={handleExportBundle}>
-            Export all (designs + settings)
+            Export all (workflows + settings)
           </MenuItem>,
         ],
         [
@@ -239,7 +239,7 @@ export function WorkflowNavigator({
       <header className="designer-page-head">
         <PageHeader
           variant="workspace"
-          title="Review designer"
+          title="Workflow designer"
           context={
             <div
               className="designer-review-name"
@@ -247,7 +247,7 @@ export function WorkflowNavigator({
               onContextMenu={designMenu.onContextMenu(activeProfile)}
             >
               <Select
-                label="Review design"
+                label="Workflow"
                 value={activeProfile}
                 onChange={handleSwitchProfile}
                 disabled={profileMutationPending}
@@ -263,7 +263,7 @@ export function WorkflowNavigator({
                 {config.steps.length === 1 ? "step" : "steps"} ·{" "}
                 {config.steps.filter((step) => step.enabled).length} enabled ·{" "}
                 {inReview
-                  ? "New review uses this design"
+                  ? "New review uses this workflow"
                   : reviewName
                     ? `New review uses ${reviewName}`
                     : "Not used by New review"}
@@ -282,7 +282,7 @@ export function WorkflowNavigator({
                   ? "Cannot save: fix the invalid schema draft."
                   : activeBuiltin
                     ? dirty
-                      ? "Unsaved changes go into a new design."
+                      ? "Unsaved changes go into a new workflow."
                       : ""
                     : dirty
                       ? editor.recoveryWarning
@@ -292,7 +292,7 @@ export function WorkflowNavigator({
                         ? "Saved."
                         : "All changes saved."}
               </span>
-              {/* New review runs saved designs, so unsaved edits come first. */}
+              {/* New review runs saved workflows, so unsaved edits come first. */}
               <Button
                 onClick={() => void handleUseForReview()}
                 disabled={
@@ -315,7 +315,7 @@ export function WorkflowNavigator({
                   }
                 >
                   <Icon name="copy" className="h-3.5 w-3.5" />
-                  {dirty ? "Save as new design…" : "Duplicate to edit"}
+                  {dirty ? "Save as new workflow…" : "Duplicate to edit"}
                 </Button>
               ) : (
                 <Button
@@ -333,7 +333,7 @@ export function WorkflowNavigator({
               )}
               <IconButton
                 ref={profileTrigger}
-                label="More design actions"
+                label="More workflow actions"
                 aria-haspopup="menu"
                 aria-expanded={profileMenuOpen}
                 onClick={() => setProfileMenuOpen((open) => !open)}
@@ -344,7 +344,7 @@ export function WorkflowNavigator({
                 open={profileMenuOpen}
                 onClose={() => setProfileMenuOpen(false)}
                 anchorRef={profileTrigger}
-                label="Design actions"
+                label="Workflow actions"
                 side="bottom"
                 align="end"
                 width={256}
@@ -360,14 +360,14 @@ export function WorkflowNavigator({
             <p>
               <strong>{activeProfileName}</strong> is built in, so it stays as
               shipped. Try changes freely; to keep them, save them as a new
-              design.
+              workflow.
             </p>
           </div>
         )}
         {activeInvalid && (
           <Notice tone="warning" role="alert" className="designer-notice">
-            This saved review design can't run until it is repaired. Fix it here
-            and save, or export it to keep a copy. Reason: {activeInvalid}
+            This saved workflow can't run until it is repaired. Fix it here and
+            save, or export it to keep a copy. Reason: {activeInvalid}
           </Notice>
         )}
 
@@ -457,7 +457,7 @@ export function WorkflowNavigator({
           </div>
         </div>
       </header>
-      <ContextMenu menu={designMenu} label="Design actions">
+      <ContextMenu menu={designMenu} label="Workflow actions">
         {designItems}
       </ContextMenu>
       {schemas ? (

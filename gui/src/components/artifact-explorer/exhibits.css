@@ -1,0 +1,8 @@
+/* Figures and tables are drawn for white paper, so their frame stays white in
+   a dark window too, and a message inside it stays dark. */
+.exhibit-paper {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: white;
+  color: #525252;
+}

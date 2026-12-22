@@ -6,6 +6,7 @@
 // unacknowledged snapshot and serialize writes across successive table mounts.
 import type { Issue } from "../../lib/issues";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
+import type { EditSet } from "../../lib/reviewTypes";
 import {
   evidenceCitation,
   type ArtifactLabels,
@@ -104,6 +105,16 @@ export function parseNotes(text: string): Annotations {
     throw new Error("The notes file is not in the expected format.");
   }
   return loaded;
+}
+
+/** The IDs of a report's edits with each decision, a moment-old one included. */
+export async function editDecisions(runId: string, set: EditSet) {
+  const notes = parseNotes((await readNotes(runId)).text);
+  const having = (status: Verdict) =>
+    set.edits
+      .filter((edit) => (notes[edit.id]?.status ?? "") === status)
+      .map((edit) => edit.id);
+  return { accepted: having("accept"), undecided: having("") };
 }
 
 /** A finding as Markdown, for Copy: title, severity, text and evidence. */

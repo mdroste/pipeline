@@ -73,14 +73,15 @@ const autoReviewRouting = {
 describe("PipelineProgress", () => {
   it("renders the base stages without the merge stage by default", () => {
     render(<PipelineProgress state={{ kind: "extracting" }} />);
-    // The preparation row is titled by the stage under way, as in the sidebar.
-    expect(screen.getAllByText("Reading the document")).toHaveLength(2);
+    // Each preparation stage has a row of its own, so neither name repeats.
+    expect(screen.getAllByText("Reading the document")).toHaveLength(1);
     expect(screen.getByText("Planning the review")).toBeInTheDocument();
     expect(screen.getByText("Independent reviewers")).toBeInTheDocument();
     expect(
       screen.getByText("Checking and ranking findings"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Report ready")).toBeInTheDocument();
+    // The report opens by itself, so its arrival is not a step.
+    expect(screen.queryByText("Report ready")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Combining reviewers’ comments"),
     ).not.toBeInTheDocument();
@@ -108,7 +109,7 @@ describe("PipelineProgress", () => {
     expect(screen.queryByText("Planning the review")).not.toBeInTheDocument();
   });
 
-  it("names orientation the same way for every design", () => {
+  it("names orientation the same way for every workflow", () => {
     render(
       <PipelineProgress
         state={{ kind: "orienting" }}
@@ -129,7 +130,7 @@ describe("PipelineProgress", () => {
         ]}
       />,
     );
-    expect(screen.getAllByText("Planning the review")).toHaveLength(2);
+    expect(screen.getAllByText("Planning the review")).toHaveLength(1);
     expect(screen.queryByText("Choosing reviewers")).not.toBeInTheDocument();
   });
 
@@ -320,16 +321,23 @@ describe("PipelineProgress", () => {
         }}
       />,
     );
+    const pass = (label: string) => screen.getByText(label).closest("li");
     expect(screen.getByText("Technical (Claude)")).toBeInTheDocument();
     expect(screen.getByText("Empirical")).toBeInTheDocument();
-    expect(screen.getByText("Running")).toBeInTheDocument();
-    expect(screen.getAllByText("Finished").length).toBeGreaterThan(0);
+    expect(pass("Technical (Claude)")).toHaveTextContent("Running");
+    expect(pass("Empirical")).toHaveTextContent("Finished");
   });
 
   it("formats merge pass keys", () => {
     render(
       <PipelineProgress
-        state={{ kind: "merging", passes: { "merge/technical": "running" } }}
+        state={{
+          kind: "merging",
+          passes: {
+            "merge/technical": "running",
+            "merge/empirical": "pending",
+          },
+        }}
       />,
     );
     expect(
@@ -343,8 +351,9 @@ describe("PipelineProgress", () => {
         state={{ kind: "error", message: "boom", failedAt: "extracting" }}
       />,
     );
-    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Reading the document")).toHaveLength(2);
+    expect(
+      screen.getByText("Reading the document").closest("li"),
+    ).toHaveTextContent("Failed");
   });
 
   describe("a stage whose reviewer failed", () => {
@@ -655,33 +664,114 @@ describe("PipelineProgress", () => {
       .getByText("Consolidate Feedback")
       .closest("[data-status]");
     expect(consolidate).toHaveAttribute("data-status", "done");
-    expect(consolidate).toHaveAttribute("data-step", "2");
     expect(consolidate).toHaveTextContent("Finished");
     const validate = screen
       .getByText("Validate Feedback")
       .closest("[data-status]");
     expect(validate).toHaveAttribute("data-status", "active");
-    expect(validate).toHaveAttribute("data-step", "3");
     expect(validate).toHaveTextContent("Running");
   });
 
-  it("numbers rows like the workflow overview: preparation, then each wave", () => {
+  it("shows one quiet row per step for a prose edit with unused optional editors", () => {
+    const ids = [
+      "declaude_referee_1",
+      "declaude_referee_2",
+      "declaude_referee_3",
+    ];
+    const labels = [
+      "Edit Document Prose",
+      "Edit Second Subject (Optional)",
+      "Edit Third Subject (Optional)",
+    ];
+    const wave = {
+      id: "edit",
+      kind: "dispatching" as const,
+      label: "Parallel agent wave",
+      stepIds: ids,
+      stepLabels: labels,
+    };
+    const plan: ExecutionPlanStage[] = [
+      ...autoReviewPlan.slice(0, 2),
+      wave,
+      {
+        id: "combine",
+        kind: "synthesizing",
+        label: "Sequential agent wave",
+        stepIds: ["declaude_editor"],
+        stepLabels: ["Reconcile Proposed Edits"],
+      },
+      { id: "done", kind: "done", label: "Complete", stepIds: [] },
+    ];
+    // Skips are announced before the editor that runs.
+    const passes = {
+      declaude_referee_2: "skipped",
+      declaude_referee_3: "skipped",
+      declaude_referee_1: "running",
+    } as const;
     render(
-      <PipelineProgress state={{ kind: "orienting" }} plan={autoReviewPlan} />,
+      <PipelineProgress
+        state={{ kind: "dispatching", passes }}
+        plan={plan}
+        stageHistory={[
+          {
+            id: "extract",
+            kind: "extracting",
+            label: "",
+            stepIds: [],
+            status: "done",
+            passes: {},
+            startedAt: 0,
+            endedAt: 310_000,
+          },
+          {
+            id: "orient",
+            kind: "orienting",
+            label: "",
+            stepIds: [],
+            status: "done",
+            passes: {},
+          },
+          { ...wave, status: "active", passes },
+        ]}
+      />,
     );
-    const stepOf = (text: string) =>
-      screen.getByText(text).closest("[data-status]");
-    const preparation = screen
-      .getAllByText("Planning the review")[0]
-      .closest("[data-status]");
-    expect(preparation).toHaveAttribute("data-step", "1");
-    expect(preparation).toHaveAttribute("data-status", "active");
-    expect(stepOf("Independent reviewers")).toHaveAttribute("data-step", "2");
-    expect(stepOf("Combining reviewers’ comments")).not.toHaveAttribute(
-      "data-step",
+    const rows = screen.getAllByRole("listitem");
+    expect(rows.map((row) => row.dataset.status)).toEqual([
+      "done",
+      "done",
+      "active",
+      "pending",
+    ]);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Reading the document5m 10sFinished",
+      "Planning the reviewFinished",
+      "Edit the proseRunning",
+      "Combine the editsNot started",
+    ]);
+  });
+
+  it("counts finished reviewers beside a step that has several", () => {
+    render(
+      <PipelineProgress
+        state={{ kind: "dispatching", passes: {} }}
+        stageHistory={[
+          {
+            id: "wave",
+            kind: "dispatching",
+            label: "Parallel agent wave",
+            stepIds: ["a", "b", "c"],
+            stepLabels: ["First", "Second", "Third"],
+            status: "active",
+            passes: { c: "done", a: "running", b: "error" },
+          },
+        ]}
+      />,
     );
-    expect(stepOf("Auto Review Synthesis")).toHaveAttribute("data-step", "3");
-    expect(stepOf("Report ready")).not.toHaveAttribute("data-step");
+    const stage = screen.getByText("Independent reviewers").closest("li")!;
+    expect(stage).toHaveTextContent("2 of 3");
+    expect(
+      [...stage.querySelectorAll("li")].map((row) => row.textContent),
+    ).toEqual(["FirstRunning", "SecondFailed", "ThirdFinished"]);
   });
 
   it("retains completed passes across alternating parallel and sequential waves", () => {
@@ -760,10 +850,8 @@ describe("PipelineProgress", () => {
       />,
     );
 
-    expect(screen.getAllByText("Independent reviewers")).toHaveLength(2);
-    expect(
-      screen.getByText("Editorial synthesis").closest("[data-status]"),
-    ).toHaveAttribute("data-step", "3");
+    // A wave with one step is that step, not a heading above it.
+    expect(screen.queryByText("Independent reviewers")).toBeNull();
     expect(screen.getByText("First review")).toBeInTheDocument();
     expect(screen.getByText("Editorial synthesis")).toBeInTheDocument();
     expect(screen.getByText("Final check")).toBeInTheDocument();

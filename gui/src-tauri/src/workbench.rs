@@ -34,6 +34,7 @@ pub(crate) mod web;
 pub mod acquisition;
 pub mod data;
 pub mod desk;
+pub mod digest;
 pub mod search;
 
 pub mod programs;

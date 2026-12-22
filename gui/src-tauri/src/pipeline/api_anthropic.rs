@@ -11,14 +11,13 @@ pub(crate) fn resolve_model(_settings: &Settings, override_model: Option<&str>) 
     let raw = override_model
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("");
-    // Dateless aliases track the current model in each tier; dated snapshots
-    // get retired (the 20250514 snapshots died 2026-06-15 and broke this path).
-    match raw {
-        "" | "sonnet" => "claude-sonnet-4-6".to_string(),
-        "opus" => "claude-opus-4-6".to_string(),
-        "haiku" => "claude-haiku-4-5".to_string(),
-        other => other.to_string(),
-    }
+    let role = match raw {
+        "" | "sonnet" => "balanced",
+        "opus" => "quality",
+        "haiku" => "fast",
+        other => return other.to_string(),
+    };
+    crate::model_catalog::bundled_model("claude", role)
 }
 
 /// Map the effort setting to the Messages API's `output_config`.
@@ -67,6 +66,10 @@ fn structured_format_capability_error(error: &str) -> bool {
         .iter()
         .any(|needle| error.contains(needle))
 }
+
+/// The stop reason of a reply that never matched the schema it was given. The
+/// request succeeded, so it arrives with HTTP 200 and no usable output.
+const SCHEMA_ENFORCEMENT_FAILED: &str = "(stop reason: schema_enforcement_failed)";
 
 fn remove_structured_format(config: &mut Option<serde_json::Value>) {
     let Some(object) = config.as_mut().and_then(serde_json::Value::as_object_mut) else {
@@ -385,7 +388,8 @@ pub async fn call_anthropic_api(
         }
         Err(error)
             if has_structured_format(fallback_request.output_config.as_ref())
-                && structured_format_capability_error(&error) =>
+                && (structured_format_capability_error(&error)
+                    || error.contains(SCHEMA_ENFORCEMENT_FAILED)) =>
         {
             if !clock.has_time_for_request() {
                 return Err(error);
@@ -393,7 +397,7 @@ pub async fn call_anthropic_api(
             log(
                 app,
                 format!(
-                    "WARNING: {label}: Anthropic rejected the structured-output schema; retrying once without it. Pipeline still checks the reply against the contract."
+                    "WARNING: {label}: Anthropic couldn't use the structured-output schema; retrying once without it. Pipeline still checks the reply against the contract."
                 ),
             );
             remove_structured_format(&mut fallback_request.output_config);
@@ -487,10 +491,10 @@ mod tests {
         // started returning 404. Aliases must not carry date suffixes.
         let settings = Settings::default();
         for (shorthand, expected) in [
-            ("", "claude-sonnet-4-6"),
-            ("sonnet", "claude-sonnet-4-6"),
-            ("opus", "claude-opus-4-6"),
-            ("haiku", "claude-haiku-4-5"),
+            ("", "claude-sonnet-5-6"),
+            ("sonnet", "claude-sonnet-5-6"),
+            ("opus", "claude-opus-5-6"),
+            ("haiku", "claude-haiku-5-5"),
         ] {
             assert_eq!(resolve_model(&settings, Some(shorthand)), expected);
         }

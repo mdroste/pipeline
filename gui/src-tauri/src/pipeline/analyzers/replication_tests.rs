@@ -67,6 +67,13 @@ fn a_typical_unready_package_gets_specific_findings() {
         .find(|finding| finding["id"] == "replication-absolute-paths")
         .unwrap();
     assert_eq!(absolute_finding["severity"], "high");
+    // A finding is titled with the problem, not the requirement it fails.
+    assert_eq!(absolute_finding["title"], "Code uses absolute paths");
+    for finding in findings {
+        let id = finding["id"].as_str().unwrap();
+        let failed = check(&output, &id["replication-".len()..].replace('-', "_"));
+        assert_ne!(finding["title"], failed["label"], "{id} reads as a pass");
+    }
     assert_eq!(
         absolute_finding["evidence"][0]["source_path"],
         "code/analysis.do"

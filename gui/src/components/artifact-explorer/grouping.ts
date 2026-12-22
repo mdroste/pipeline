@@ -1,34 +1,4 @@
 import type { ArtifactEntry } from "../../lib/artifactTypes";
-export const GROUPS: { id: string; label: string; description?: string }[] = [
-  { id: "report", label: "Report" },
-  { id: "product", label: "Findings and products" },
-  { id: "document", label: "Document" },
-  { id: "pages", label: "Pages" },
-  { id: "figures", label: "Figures" },
-  { id: "tables", label: "Tables" },
-  { id: "equations", label: "Equations" },
-  { id: "context", label: "Review inputs" },
-  {
-    id: "agent_response",
-    label: "Reviewer responses",
-    description: "Each reviewer’s full response, including retries.",
-  },
-  {
-    id: "step",
-    label: "Combined results by reviewer",
-    description:
-      "One result for each reviewer, combining the responses of every model it used.",
-  },
-  { id: "files", label: "Files" },
-];
-
-/** Artifacts in a group the list above does not name, so none can disappear. */
-export function ungroupedArtifacts(
-  byGroup: Map<string, ArtifactEntry[]>,
-): ArtifactEntry[] {
-  const named = new Set(GROUPS.map(({ id }) => id));
-  return [...byGroup].flatMap(([id, items]) => (named.has(id) ? [] : items));
-}
 
 export interface AgentReportGroup {
   key: string;

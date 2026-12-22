@@ -197,6 +197,24 @@ pub async fn workbench_list_executions(
     run_store(move |store| crate::workbench::research::list_executions(&store, &workspace_id)).await
 }
 
+/// The week's work across projects, for the Dashboard's Weekly review.
+#[tauri::command]
+pub async fn workbench_weekly_digest(days: u32) -> WorkbenchResult<serde_json::Value> {
+    run_store(move |store| crate::workbench::digest::digest(&store, days)).await
+}
+
+/// The latest runs across the given projects, without output, for Dashboard.
+#[tauri::command]
+pub async fn workbench_recent_executions(
+    workspace_ids: Vec<String>,
+    limit: usize,
+) -> WorkbenchResult<Vec<crate::workbench::research::RecentExecution>> {
+    run_store(move |store| {
+        crate::workbench::research::recent_executions(&store, &workspace_ids, limit)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn workbench_execution_summary(
     workspace_id: String,

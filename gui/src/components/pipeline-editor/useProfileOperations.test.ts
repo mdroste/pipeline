@@ -245,7 +245,7 @@ it("numbers an imported step that has an Auto Review specialist's id", async () 
   ]);
 });
 
-describe("saving while the design changes", () => {
+describe("saving while the workflow changes", () => {
   const config = (prompt: string) => ({
     steps: [],
     merge: { enabled: false, prompt, agents: [] },
@@ -302,13 +302,15 @@ describe("saving while the design changes", () => {
   });
 
   it("reports only the save failure when saving before export fails", async () => {
-    const { result } = setup(() => Promise.reject(new Error("invalid design")));
+    const { result } = setup(() =>
+      Promise.reject(new Error("invalid workflow")),
+    );
     await waitFor(() => expect(result.current.ops.loading).toBe(false));
     edit(result, "B");
     await act(async () => await result.current.ops.handleExportProfile());
     expect(mocks.notify).toHaveBeenCalledTimes(1);
     expect(mocks.notify).toHaveBeenCalledWith(
-      "Couldn't save the review design. invalid design",
+      "Couldn't save the workflow. invalid workflow",
     );
     expect(mocks.invoke).not.toHaveBeenCalledWith(
       "export_profile",
@@ -335,7 +337,7 @@ describe("workflow draft recovery", () => {
         if (cmd === "get_pipeline_config") return config(`${active} saved`);
         if (cmd === "get_active_profile") return active;
         if (cmd === "list_profiles") return [];
-        // The designer opens a design without making it New review's.
+        // The designer opens a workflow without making it New review's.
         if (cmd === "get_profile_config") {
           if (args?.id === "broken") throw new Error("refused");
           return config(`${args!.id} saved`);
@@ -418,7 +420,7 @@ describe("workflow draft recovery", () => {
 });
 
 describe("Use for a new review", () => {
-  it("makes the open design New review's only when asked", async () => {
+  it("makes the open workflow New review's only when asked", async () => {
     localStorage.clear();
     const config = {
       steps: [],

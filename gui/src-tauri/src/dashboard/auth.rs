@@ -29,6 +29,12 @@ const GOOGLE_TOKEN: &str = "https://oauth2.googleapis.com/token";
 pub(super) enum Provider {
     Github,
     Google,
+    /// A personal API token, sent as a bearer token to api.todoist.com.
+    Todoist,
+    /// The researcher's own API key (kept as `client_id`) and a token.
+    Trello,
+    /// A free API key; OpenAlex takes it in the query string.
+    OpenAlex,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -102,6 +108,16 @@ impl Grant {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn for_test(provider: Provider, access: &str) -> Grant {
+        token_grant(provider, String::new(), access.into()).unwrap()
+    }
+
+    /// Trello's API key, which the researcher created and pasted.
+    pub(super) fn key(&self) -> &str {
+        &self.client_id
+    }
+
     pub(super) fn expiring(&self) -> bool {
         self.expires
             .is_some_and(|exp| exp <= Utc::now().timestamp() + 120)
@@ -125,6 +141,9 @@ impl Grant {
                 GOOGLE_TOKEN
             }
             Provider::Github => GITHUB_TOKEN,
+            Provider::Todoist | Provider::Trello | Provider::OpenAlex => {
+                return Err("Access expired. Reconnect in Manage.".into())
+            }
         };
         let json = post(url, &fields).await?;
         let tokens =
@@ -150,9 +169,42 @@ pub(crate) enum Login {
     Token {
         token: String,
     },
+    Todoist {
+        token: String,
+    },
+    Trello {
+        key: String,
+        token: String,
+    },
+    /// `author` is an ORCID or a name to look up.
+    #[serde(rename = "openalex")]
+    OpenAlex {
+        key: String,
+        author: String,
+    },
     Existing {
         id: String,
     },
+}
+/// A pasted key or token: one line of visible ASCII, no longer than `most`.
+fn pasted(value: &str, most: usize, message: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > most || !value.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(message.into());
+    }
+    Ok(value.into())
+}
+fn token_grant(provider: Provider, key: String, token: String) -> Result<Grant, String> {
+    Grant::new(
+        provider,
+        key,
+        String::new(),
+        Tokens {
+            access_token: token,
+            refresh_token: None,
+            expires_in: None,
+        },
+    )
 }
 
 #[derive(Serialize, Clone)]
@@ -242,6 +294,7 @@ fn client(value: String, default: Option<&str>, google: bool) -> Result<String, 
 
 async fn sign_in(login: Login, prompt: Channel<Prompt>) -> Result<Ready, String> {
     let mut existing = None;
+    let mut hint = String::new();
     let grant = match login {
         Login::Github { client_id } => {
             browser::github(
@@ -280,13 +333,39 @@ async fn sign_in(login: Login, prompt: Channel<Prompt>) -> Result<Ready, String>
                 },
             )?
         }
+        Login::Todoist { token } => token_grant(
+            Provider::Todoist,
+            String::new(),
+            pasted(
+                &token,
+                256,
+                "Paste a Todoist API token from Settings → Integrations → Developer.",
+            )?,
+        )?,
+        Login::Trello { key, token } => token_grant(
+            Provider::Trello,
+            pasted(&key, 128, "Paste your Trello API key.")?,
+            pasted(
+                &token,
+                512,
+                "Paste the Trello token you allowed for Pipeline.",
+            )?,
+        )?,
+        Login::OpenAlex { key, author } => {
+            hint = author.chars().take(200).collect();
+            token_grant(
+                Provider::OpenAlex,
+                String::new(),
+                pasted(&key, 128, "Paste your OpenAlex API key.")?,
+            )?
+        }
         Login::Existing { id } => {
             let grant = connections::authorized(&id).await?;
             existing = Some(id);
             grant
         }
     };
-    let (account, resources) = providers::discover(&grant).await?;
+    let (account, resources) = providers::discover(&grant, &hint).await?;
     Ok(Ready {
         grant,
         choices: Catalog { account, resources },

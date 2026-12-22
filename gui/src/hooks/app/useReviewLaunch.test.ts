@@ -435,7 +435,7 @@ it("uses Slide Review for a slide document and Paper Review for a paper", async 
 });
 
 it.each([false, true])(
-  "clears a previous secret when the design changes (masked %s)",
+  "clears a previous secret when the workflow changes (masked %s)",
   async (secret) => {
     const { result } = await setupReview();
     client.executionPlan.mockRejectedValueOnce(Error("changed"));

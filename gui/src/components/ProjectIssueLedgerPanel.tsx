@@ -999,11 +999,11 @@ export default function ProjectIssueLedgerPanel({
           ]}
         />
         <FindingFilter
-          label="Review design"
+          label="Workflow"
           value={workflowFilter}
           onChange={setWorkflowFilter}
           options={[
-            { value: "all", label: "All review designs" },
+            { value: "all", label: "All workflows" },
             ...workflows.map(([id, name]) => ({ value: id, label: name })),
           ]}
         />

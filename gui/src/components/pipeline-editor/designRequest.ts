@@ -1,8 +1,8 @@
 /**
- * Which design the designer should open next, for links such as the
- * Gallery's "Open in designer" that name a design New review is not using.
+ * Which workflow the designer should open next, for links such as the
+ * Gallery's "Open in designer" that name a workflow New review is not using.
  * The designer reads the request when it loads and clears it once that
- * design is open; without one it opens the design New review uses.
+ * workflow is open; without one it opens the workflow New review uses.
  */
 let requested: string | null = null;
 

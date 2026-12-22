@@ -1,7 +1,7 @@
 # Pipeline
 
 [![CI](https://github.com/mdroste/pipeline/actions/workflows/build.yml/badge.svg)](https://github.com/mdroste/pipeline/actions/workflows/build.yml)
-[![Version 1.8.2](https://img.shields.io/badge/version-1.8.2-blue)](CHANGELOG.md)
+[![Version 1.8.3](https://img.shields.io/badge/version-1.8.3-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/mdroste/pipeline)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#install)
 [![Windows](https://img.shields.io/badge/Windows-0078D4)](#install)
@@ -35,7 +35,7 @@ PaddleOCR from **Settings → Reviews**. It typically extracts equations and
 tables more accurately than Claude, ChatGPT, or Gemini.
 
 **Slide Review** and **Grant Proposal Review** cover presentations and
-proposals, and **Deslopify** edits formulaic prose.
+proposals, and **Deslopify** rewrites prose that sounds like a language model.
 
 You can annotate findings, compare reviews, and track comments across drafts.
 See the [review guide](docs/reviews.md).

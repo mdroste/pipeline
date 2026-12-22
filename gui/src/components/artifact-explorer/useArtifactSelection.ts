@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { artifactClient } from "../../lib/artifactClient";
 import type {
   ArtifactContent,
-  ArtifactEntry,
   ArtifactExplorerProps,
   RunManifest,
 } from "../../lib/artifactTypes";
@@ -13,23 +12,21 @@ import {
   pageSelection,
   selectedPage,
 } from "./navigation";
+import { FILES, PAPER, isView, paperPdf, paperSelection } from "./sources";
 export default function useArtifactSelection({
   runId,
-  deferInitialArtifact = false,
   preload = null,
   selectionRequest = null,
   compact = false,
 }: Pick<
   ArtifactExplorerProps,
-  "runId" | "deferInitialArtifact" | "preload" | "selectionRequest" | "compact"
+  "runId" | "preload" | "selectionRequest" | "compact"
 >) {
   const [fileTab, setFileTab] = useState<FileLocation | null>(null);
   const [manifest, setManifest] = useState<RunManifest | null>(null);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [manifestAttempt, setManifestAttempt] = useState(0);
-  const [selected, setSelected] = useState<string>(
-    deferInitialArtifact ? "" : "report.md",
-  );
+  const [selected, setSelected] = useState("");
   const [selectionHistory, setSelectionHistory] = useState<string[]>([]);
   const [content, setContent] = useState<ArtifactContent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,6 +44,8 @@ export default function useArtifactSelection({
   // every later navigation re-applied it, bouncing the user back to the
   // requested artifact.
   const appliedRequestKey = useRef<number | null>(null);
+  const requested = useRef(selectionRequest);
+  requested.current = selectionRequest;
 
   useEffect(() => {
     let live = true;
@@ -56,7 +55,7 @@ export default function useArtifactSelection({
     appliedRequestKey.current = null;
     setManifest(null);
     setManifestError(null);
-    setSelected(deferInitialArtifact ? "" : "report.md");
+    setSelected("");
     setSelectionHistory([]);
     setContent(null);
     setLoadError(null);
@@ -69,12 +68,10 @@ export default function useArtifactSelection({
     request
       .then((m) => {
         if (live) {
-          const initial = deferInitialArtifact
-            ? ""
-            : m.artifacts.some((artifact) => artifact.rel_path === "report.md")
-              ? "report.md"
-              : (m.artifacts[0]?.rel_path ?? "");
-          setSelected(initial);
+          // Sources opens on the paper, unless a link asked for something.
+          setSelected(
+            compact || requested.current ? "" : (paperSelection(m) ?? FILES),
+          );
           setManifest(m);
         }
       })
@@ -85,13 +82,17 @@ export default function useArtifactSelection({
     return () => {
       live = false;
     };
-  }, [deferInitialArtifact, preload, runId, manifestAttempt]);
+  }, [compact, preload, runId, manifestAttempt]);
 
   useEffect(() => {
     if (!manifest || !selected) return;
     let live = true;
     setContent(null);
     setLoadError(null);
+    // A list reads its own content, and the PDF reader draws its own pages.
+    if (isView(selected)) return;
+    const paper = compact ? null : paperPdf(manifest);
+    if (paper && selectedPage(selected) !== null) return;
     const compactPage = manifest.page_artifacts ? selectedPage(selected) : null;
     const preloadedReadable =
       preload?.runId === runId && selected === "context/document.md"
@@ -116,20 +117,8 @@ export default function useArtifactSelection({
     return () => {
       live = false;
     };
-  }, [manifest, preload, runId, selected]);
+  }, [compact, manifest, preload, runId, selected]);
 
-  const artifactsByGroup = useMemo(() => {
-    const grouped = new Map<string, ArtifactEntry[]>();
-    for (const artifact of manifest?.artifacts ?? []) {
-      const items = grouped.get(artifact.group);
-      if (items) {
-        items.push(artifact);
-      } else {
-        grouped.set(artifact.group, [artifact]);
-      }
-    }
-    return grouped;
-  }, [manifest]);
   const artifactsByPath = useMemo(
     () =>
       new Map(
@@ -156,7 +145,14 @@ export default function useArtifactSelection({
     if (appliedRequestKey.current === selectionRequest.key) return;
     appliedRequestKey.current = selectionRequest.key;
     let next = "";
-    if (selectionRequest.relPath) {
+    // The paper's own pages open in its reader.
+    const paper = compact ? null : paperPdf(manifest);
+    const { page, relPath } = selectionRequest;
+    if (paper && (!relPath || relPath === paper.rel_path)) {
+      if (page && page > 0) next = pageSelection(page);
+      else if (relPath) next = PAPER;
+    }
+    if (!next && selectionRequest.relPath) {
       const indexedPage = indexedPageForPath(
         selectionRequest.relPath,
         manifest.page_artifacts,
@@ -222,13 +218,17 @@ export default function useArtifactSelection({
     setNavigationOpen(true);
     selectArtifact(next);
   }, [compact, manifest, selectArtifact, selectionRequest]);
-  const goBack = useCallback(() => {
-    const previous = selectionHistory[selectionHistory.length - 1];
-    if (!previous) return;
-    setSelectionHistory((history) => history.slice(0, -1));
-    setSelectionNotice(null);
-    setSelected(previous);
-  }, [selectionHistory]);
+  /** Return to an earlier selection and forget what came after it. */
+  const goBackTo = useCallback(
+    (index: number) => {
+      const earlier = selectionHistory[index];
+      if (!earlier) return;
+      setSelectionHistory((history) => history.slice(0, index));
+      setSelectionNotice(null);
+      setSelected(earlier);
+    },
+    [selectionHistory],
+  );
 
   const pageIndex = manifest?.page_artifacts ?? null;
   const compactPage = pageIndex ? selectedPage(selected) : null;
@@ -261,9 +261,8 @@ export default function useArtifactSelection({
     loadError,
     navigationOpen,
     setNavigationOpen,
-    artifactsByGroup,
     selectArtifact,
-    goBack,
+    goBackTo,
     entry,
     quote: requestedQuote?.selection === selected ? requestedQuote : null,
   };

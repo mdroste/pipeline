@@ -541,7 +541,7 @@ pub(super) fn finished_run(
 }
 
 #[cfg(unix)]
-fn old_blob(m: &Coordinator, digest: &str) -> std::path::PathBuf {
+pub(super) fn old_blob(m: &Coordinator, digest: &str) -> std::path::PathBuf {
     let dir = m.store.root.join("blobs").join(digest);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("paper.md"), "A paper").unwrap();

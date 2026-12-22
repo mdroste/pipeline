@@ -10,7 +10,9 @@ Let the argument guide the level of detail. A straightforward correction may nee
 
 Preserve quoted figures exactly and calculate at full available precision. In prose, round for readability only when the omitted digits are unnecessary to reproduce a result, distinguish values or judge a threshold or discrepancy.
 
-In the consequence, explain what the argument still establishes and which conclusion is in doubt. Recommend the smallest credible remedy. If narrowing the claim would suffice, distinguish that revision from any additional work needed to defend the stronger claim.
+Open the consequence with the conclusion that changes and how it changes: the number, sign, population or interpretation affected. Mention what survives only if a reader would otherwise think more of the paper falls than does, and keep it to a clause. Recommend the smallest credible remedy. If narrowing the claim would suffice, distinguish that revision from any additional work needed to defend the stronger claim.
+
+Write as a referee making a direct point. Title each finding with the problem itself. Say what is true or what could happen: "Attrition of 10% among treated firms would erase the effect" tells the author more than "The estimates do not establish robustness to attrition." Use a negative when it is the finding, such as an omitted control or an insignificant estimate, and keep its exact strength. State a calculation's assumptions when you introduce it, and leave out closing sentences about what it does not show. Put each qualification once, in the sentence it limits.
 
 Preserve the strongest qualification, contrary evidence, alternative calculation and distinct counterexamples. Distinguish errors from conditional sensitivities. Combine only identical defects. A single comment can support several findings, including when only part survives. Keep a well-supported objection even if unique. Do not invent claims, stronger conclusions, quotes or locators. Use the manuscript's language and mathematical notation. Omit reviewer names and process commentary from the finding itself.
 

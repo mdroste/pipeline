@@ -57,7 +57,7 @@ pub async fn save_report_html(
     app: AppHandle,
     run_id: String,
 ) -> Result<Option<ReportFormatExport>, String> {
-    save_report_format(app, run_id, ReportFormat::Html).await
+    save_report_format(app, run_id, ReportFormat::Html, None).await
 }
 
 /// Save a saved run's report and findings as a new Word document.
@@ -66,25 +66,29 @@ pub async fn save_report_docx(
     app: AppHandle,
     run_id: String,
 ) -> Result<Option<ReportFormatExport>, String> {
-    save_report_format(app, run_id, ReportFormat::Docx).await
+    save_report_format(app, run_id, ReportFormat::Docx, None).await
 }
 
-/// Save a copy of the reviewed `.docx` with one Word comment per finding.
+/// Save a copy of the reviewed `.docx` with one Word comment per finding, or
+/// for each place the edits in `edits` change.
 #[tauri::command]
 pub async fn save_report_docx_comments(
     app: AppHandle,
     run_id: String,
+    edits: Option<Vec<String>>,
 ) -> Result<Option<ReportFormatExport>, String> {
-    save_report_format(app, run_id, ReportFormat::DocxComments).await
+    save_report_format(app, run_id, ReportFormat::DocxComments, edits).await
 }
 
-/// Save a copy of the reviewed PDF with highlights and notes per finding.
+/// Save a copy of the reviewed PDF with highlights and notes per finding, or
+/// for each place the edits in `edits` change.
 #[tauri::command]
 pub async fn save_report_annotated_pdf(
     app: AppHandle,
     run_id: String,
+    edits: Option<Vec<String>>,
 ) -> Result<Option<ReportFormatExport>, String> {
-    save_report_format(app, run_id, ReportFormat::AnnotatedPdf).await
+    save_report_format(app, run_id, ReportFormat::AnnotatedPdf, edits).await
 }
 
 #[tauri::command]

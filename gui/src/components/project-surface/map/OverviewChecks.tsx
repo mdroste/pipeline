@@ -2,13 +2,9 @@ import { Icon } from "../../../ui/icons";
 import {
   attentionFirst,
   checkTone,
-  folderRows,
+  type MapTone,
 } from "../../../lib/project-map/derive";
-import type {
-  MapCheck,
-  ProjectChecks,
-  ProjectMap,
-} from "../../../lib/project-map/types";
+import type { MapCheck, ProjectChecks } from "../../../lib/project-map/types";
 import type { OverviewAction } from "../../../lib/project-overview/types";
 import {
   OverviewLine,
@@ -16,19 +12,24 @@ import {
   SECTION_ROWS,
 } from "../overview/OverviewSection";
 
-/** The mark before a check: a tick when it holds, a dot when it needs a look. */
-export function CheckMark({ status }: { status: MapCheck["status"] }) {
-  return status === "pass" ? (
+/** A tick when it holds, a dot when it needs a look, a ring otherwise. */
+export function ToneMark({ tone }: { tone: MapTone }) {
+  return tone === "ok" ? (
     <Icon name="check" className="map-check-mark ui-status--ok" />
   ) : (
     <span
-      className={`map-check-mark ui-status--${checkTone(status)}`}
-      data-hollow={status === "attention" ? undefined : true}
+      className={`map-check-mark ui-status--${tone}`}
+      data-hollow={tone === "idle" || undefined}
     >
       <i aria-hidden="true" className="ui-status-dot" />
     </span>
   );
 }
+
+/** The mark before a check. */
+export const CheckMark = ({ status }: { status: MapCheck["status"] }) => (
+  <ToneMark tone={checkTone(status)} />
+);
 
 export const CHECK_STATUS_LABEL: Record<MapCheck["status"], string> = {
   pass: "Holds",
@@ -85,84 +86,5 @@ export default function OverviewChecks({
         />
       ))}
     </OverviewSection>
-  );
-}
-
-const ROLE_ICON = {
-  paper: "manuscript",
-  slides: "media",
-  code: "code",
-  outputs: "result",
-  data: "data",
-} as const;
-
-/** How the folder's layout was read: where the paper, code and data are. */
-export function OverviewFolder({
-  map,
-  onAction,
-  onReload,
-  flat = false,
-}: {
-  map: ProjectMap;
-  onAction: (action: OverviewAction) => void;
-  onReload?: () => void;
-  /** A section of a project page instead of an Overview card. */
-  flat?: boolean;
-}) {
-  const rows = folderRows(map);
-  if (!rows.length) return null;
-  return (
-    <section
-      className={`${flat ? "project-section" : "overview-card"} map-folder`}
-      aria-label="How Pipeline reads this folder"
-    >
-      <div className="overview-card-heading">
-        <h2>How Pipeline reads this folder</h2>
-        {onReload && (
-          <button
-            type="button"
-            className="project-home-link"
-            onClick={onReload}
-          >
-            Read again
-          </button>
-        )}
-      </div>
-      <ul className="map-folder-rows">
-        {rows.map((row) => (
-          <li key={row.id}>
-            <span className="map-folder-icon">
-              <Icon name={ROLE_ICON[row.id]} />
-            </span>
-            <strong>{row.label}</strong>
-            <span className="map-folder-where">
-              <span className="map-mono">{row.where}</span>
-              <small>{row.detail}</small>
-            </span>
-            {row.open && (
-              <button
-                type="button"
-                className="project-home-link"
-                onClick={() =>
-                  onAction({
-                    kind: "file",
-                    label: "Open",
-                    location: { path: row.open! },
-                  })
-                }
-              >
-                Open
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {!map.paper && (
-        <p className="overview-meta">
-          No paper was found in this folder, in LaTeX, Quarto, R Markdown or
-          Word, so there is no outline and no list of tables and figures yet.
-        </p>
-      )}
-    </section>
   );
 }

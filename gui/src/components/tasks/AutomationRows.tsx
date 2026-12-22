@@ -4,8 +4,12 @@
  * that order, each newest first. History stays newest first. Every row shows
  * its type and project, its status, and a right-aligned time. A row's second
  * line is its own reason, or when a scheduled start is still ahead, that
- * time; rows never invent a reason.
+ * time; rows never invent a reason. A row on History has a right-click menu
+ * that opens or deletes it.
  */
+import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
+import { MenuGroups, MenuItem } from "../../ui/Menu";
+import { type KeyboardEventHandler, type MouseEventHandler } from "react";
 import { relativeTime } from "../../lib/time";
 import { taskTime } from "../../lib/taskPresentation";
 import { workStatus } from "../../lib/workStatus";
@@ -47,11 +51,14 @@ function Row({
   history,
   selected,
   onOpen,
+  ...menu
 }: {
   run: AutomationSummary;
   history: boolean;
   selected: boolean;
   onOpen: (ref: AutomationRef) => void;
+  onContextMenu?: MouseEventHandler<HTMLElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const line =
     run.reason || (future(run) ? `Starts ${taskTime(run.dueAt)}` : null);
@@ -60,6 +67,7 @@ function Row({
       aria-pressed={selected}
       className={`task-list-row ${selected ? "is-selected" : ""}`}
       onClick={() => onOpen({ kind: run.kind, id: run.id })}
+      {...menu}
     >
       <div>
         <strong>{run.name}</strong>
@@ -87,12 +95,16 @@ export default function AutomationRows({
   history,
   selected,
   onOpen,
+  onDelete,
 }: {
   runs: AutomationSummary[];
   history: boolean;
   selected: AutomationRef | null;
   onOpen: (ref: AutomationRef) => void;
+  onDelete: (run: AutomationSummary) => void;
 }) {
+  const menu = useContextMenu<AutomationSummary>();
+  const target = menu.target;
   const row = (run: AutomationSummary) => (
     <Row
       key={`${run.kind}:${run.id}`}
@@ -100,9 +112,45 @@ export default function AutomationRows({
       history={history}
       selected={selected?.kind === run.kind && selected.id === run.id}
       onOpen={onOpen}
+      {...(history
+        ? {
+            onContextMenu: menu.onContextMenu(run),
+            onKeyDown: (event) => menu.onMenuKey(run, event),
+          }
+        : {})}
     />
   );
-  if (history) return <>{runs.map(row)}</>;
+  if (history)
+    return (
+      <>
+        {runs.map(row)}
+        <ContextMenu
+          menu={menu}
+          label={`Actions for ${target ? target.name : "automation"}`}
+        >
+          {target && (
+            <MenuGroups
+              groups={[
+                [
+                  <MenuItem
+                    onSelect={() =>
+                      onOpen({ kind: target.kind, id: target.id })
+                    }
+                  >
+                    Open
+                  </MenuItem>,
+                ],
+                [
+                  <MenuItem danger onSelect={() => onDelete(target)}>
+                    Delete…
+                  </MenuItem>,
+                ],
+              ]}
+            />
+          )}
+        </ContextMenu>
+      </>
+    );
   return (
     <>
       {GROUPS.map(([group, label]) => {

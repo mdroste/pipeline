@@ -201,7 +201,7 @@ impl Context<'_> {
     }
 
     fn explained(&self, error: WorkbenchError) -> WorkbenchError {
-        WorkbenchError::invalid(errors::explain(&error.message, self.remote()))
+        errors::problem(&error.message, self.remote())
     }
 
     fn local(&self, args: &[&str]) -> WorkbenchResult<Vec<u8>> {
@@ -347,8 +347,19 @@ fn clone_into_empty(context: &Context<'_>, url: &str) -> WorkbenchResult<Outcome
     {
         return Err(WorkbenchError::invalid("Cloning requires an empty attached folder. Existing files are preserved; attach an empty destination or open an existing clone."));
     }
-    context.git.act(&["clone", "--", &url, "."], NETWORK_TIMEOUT, Some(context.cancel))
-        .map_err(|error| WorkbenchError::invalid(format!("Cloning did not finish. Inspect the destination before retrying; any partial files remain available. {}", errors::explain(&error.message, repository::parse_remote("origin", &url).as_ref()))))?;
+    context
+        .git
+        .act(
+            &["clone", "--", &url, "."],
+            NETWORK_TIMEOUT,
+            Some(context.cancel),
+        )
+        .map_err(|error| {
+            errors::clone_problem(
+                &error.message,
+                repository::parse_remote("origin", &url).as_ref(),
+            )
+        })?;
     context.git.record_fetch("origin")?;
     Ok(Outcome::notice(
         "Repository cloned. Inspect its files and select the project connection when ready.",
@@ -979,11 +990,7 @@ fn push(context: &Context<'_>) -> WorkbenchResult<Outcome> {
             if tracked {
                 context.explained(error)
             } else {
-                WorkbenchError::invalid(errors::explain_publish(
-                    &error.message,
-                    context.remote(),
-                    &branch,
-                ))
+                errors::publish_problem(&error.message, context.remote(), &branch)
             }
         })?;
     Ok(Outcome::default())

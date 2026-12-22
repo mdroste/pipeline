@@ -716,7 +716,7 @@ describe("ReportWorkspace", () => {
       screen.queryByText("Could not open this report."),
     ).not.toBeInTheDocument();
     const preserved = await screen.findByRole("button", {
-      name: "Technical · Codex · Attempt 1 · Rejected envelope",
+      name: "Technical · Codex",
     });
     await user.click(preserved);
     expect(
@@ -725,7 +725,7 @@ describe("ReportWorkspace", () => {
     expect(screen.getByText(/analysis survived/)).toBeVisible();
   });
 
-  it("keeps source bytes lazy until an artifact is selected", async () => {
+  it("reads no source before Sources needs it", async () => {
     invoke.mockImplementation(
       (command: string, args?: Record<string, unknown>) => {
         if (command === "get_run_manifest") {
@@ -764,7 +764,7 @@ describe("ReportWorkspace", () => {
       relPath: "context/document.md",
     });
     await userEvent.setup().click(screen.getByRole("tab", { name: "Sources" }));
-    await screen.findByText("Select a file to preview it.");
+    await screen.findByText("No saved files.");
     expect(invoke).not.toHaveBeenCalledWith("read_artifact", {
       runId: "saved_run",
       relPath: "context/document.md",

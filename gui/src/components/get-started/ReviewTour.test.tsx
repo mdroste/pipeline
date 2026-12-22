@@ -77,8 +77,8 @@ async function setupToPreview(user: ReturnType<typeof userEvent.setup>) {
       name: HOME_REVIEW,
     }),
   );
-  await screen.findByRole("combobox", { name: "Review design" });
-  await advance(user, "The review design");
+  await screen.findByRole("combobox", { name: "Workflow" });
+  await advance(user, "The workflow");
   await advance(user, "Additional instructions");
   const note = screen.getByRole("textbox", { name: "Additional instructions" });
   await user.clear(note);
@@ -86,7 +86,7 @@ async function setupToPreview(user: ReturnType<typeof userEvent.setup>) {
   await advance(user, "Models");
   // The model list has loaded once a model control names the example model.
   await screen.findAllByText(/^Example model/, {
-    selector: '[role="combobox"] span',
+    selector: "[data-model-column] span",
   });
   await advance(user, "Check before starting");
   await user.click(screen.getByRole("button", { name: "Details" }));
@@ -378,7 +378,7 @@ it("blocks live-app shortcuts while keeping editing shortcuts available", async 
   fireEvent.keyDown(document, { key: "n", ctrlKey: true });
   expect(liveShortcut).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: HOME_REVIEW }));
-  await advance(user, "The review design");
+  await advance(user, "The workflow");
   await advance(user, "Additional instructions");
   liveShortcut.mockClear();
   const note = screen.getByRole("textbox", { name: "Additional instructions" });

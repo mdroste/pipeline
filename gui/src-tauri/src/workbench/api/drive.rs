@@ -95,7 +95,7 @@ pub(super) async fn run(
             if calls > 128 {
                 return Err("The conversation reached its tool-call limit".into());
             }
-            messages.push(reply.message);
+            messages.extend(reply.history);
             let mut results = Vec::new();
             for (index, call) in reply.calls.iter().enumerate() {
                 // Gemini may omit IDs. Our round-scoped IDs remain unique while
@@ -176,7 +176,8 @@ pub(super) async fn model_call(
 fn reported_tokens(provider: Provider, value: &Value) -> Option<[u64; 4]> {
     let u = &value["usage"];
     Some(match provider {
-        Provider::OpenAi | Provider::Local => [
+        Provider::OpenAi => crate::agent_runtime::api::responses::tokens(u)?,
+        Provider::Local => [
             u["prompt_tokens"].as_u64()?,
             u["completion_tokens"].as_u64()?,
             u["prompt_tokens_details"]["cached_tokens"]
@@ -405,8 +406,19 @@ mod allowance_tests {
     #[test]
     fn missing_usage_stays_reserved_and_cached_tokens_use_owner_counts() {
         assert_eq!(
-            reported_tokens(Provider::OpenAi, &json!({"usage":{"prompt_tokens":18}})),
+            reported_tokens(Provider::Local, &json!({"usage":{"prompt_tokens":18}})),
             None
+        );
+        assert_eq!(
+            reported_tokens(Provider::OpenAi, &json!({"usage":{"input_tokens":18}})),
+            None
+        );
+        assert_eq!(
+            reported_tokens(
+                Provider::OpenAi,
+                &json!({"usage":{"input_tokens":18,"output_tokens":2,"input_tokens_details":{"cached_tokens":6,"cache_write_tokens":5}}})
+            ),
+            Some([18, 2, 6, 5])
         );
         assert_eq!(
             reported_tokens(

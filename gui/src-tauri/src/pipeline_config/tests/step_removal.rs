@@ -132,7 +132,8 @@ fn step_removal_results_from_the_designer_pass_every_save_validator() {
             "grant-review",
             super::super::builtins::grant_review_profile as fn() -> ProfileData,
         ),
-        ("declaude", super::super::declaude::declaude_profile),
+        // Its combining step gives this one the richer graph.
+        ("declaude", super::super::declaude::first_declaude_profile),
         ("quorum", quorum_profile),
     ] {
         let entry = &fixture[name];

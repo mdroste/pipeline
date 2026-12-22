@@ -39,6 +39,7 @@ import {
 import ChangesPane from "./ChangesPane";
 import RemoteDestinations from "./RemoteDestinations";
 import GitHubCollaboration from "./GitHubCollaboration";
+import GitProblem from "./GitProblem";
 import type { ProjectHome } from "../../lib/projectClient";
 import HistoryPane from "./HistoryPane";
 import { ConnectRemote, RepositorySetup } from "./RepositorySetup";
@@ -51,7 +52,6 @@ import {
   type NetworkKind,
 } from "./pageSession";
 import "./versionControl.css";
-import ReportIssueLink from "../ReportIssueLink";
 
 /** Picks up edits made elsewhere while the page is open. */
 const REFRESH_MS = 15_000;
@@ -355,7 +355,8 @@ export default function VersionControl({
   onFilesChanged: () => void;
 }) {
   const [session, update] = usePageSession(workspaceId);
-  const { state, stamp, message, actionError, busy, running } = session;
+  const { state, stamp, message, actionError, actionErrorCode, busy, running } =
+    session;
   // A failed action stays on screen until the next action; a failed refresh
   // clears on the next good one.
   const [loadError, setLoadError] = useState("");
@@ -439,6 +440,7 @@ export default function VersionControl({
       update({
         busy: true,
         actionError: "",
+        actionErrorCode: "",
         running: action.kind in NETWORK ? (action.kind as NetworkKind) : null,
       });
       try {
@@ -471,7 +473,11 @@ export default function VersionControl({
           onFilesChanged();
         return true;
       } catch (cause) {
-        update({ actionError: workbenchErrorMessage(cause) });
+        const { code } = (cause ?? {}) as { code?: unknown };
+        update({
+          actionError: workbenchErrorMessage(cause),
+          actionErrorCode: typeof code === "string" ? code : "",
+        });
         return false;
       } finally {
         update({ busy: false, running: null });
@@ -486,15 +492,20 @@ export default function VersionControl({
     [workspaceId],
   );
 
+  const problem = error ? (
+    <GitProblem
+      message={error}
+      code={actionError ? actionErrorCode : ""}
+      remote={state?.state === "ready" ? state.status.remote : null}
+      busy={busy}
+      onAct={act}
+    />
+  ) : null;
+
   if (!state)
     return (
       <div className="vc-page">
-        {error ? (
-          <Notice tone="error" role="alert" className="vc-notice">
-            {error}
-            <ReportIssueLink />
-          </Notice>
-        ) : (
+        {problem ?? (
           <div className="vc-diff-message">
             <Spinner label="Loading changes…" />
           </div>
@@ -505,12 +516,7 @@ export default function VersionControl({
   if (state.state !== "ready")
     return (
       <div className="vc-page">
-        {error && (
-          <Notice tone="error" role="alert" className="vc-notice">
-            {error}
-            <ReportIssueLink />
-          </Notice>
-        )}
+        {problem}
         <RepositorySetup
           onCancel={() => void versionControlClient.cancel(workspaceId)}
           state={state}
@@ -580,12 +586,7 @@ export default function VersionControl({
           onRemote={() => setConnecting(true)}
         />
       </PaneToolbar>
-      {error && (
-        <Notice tone="error" role="alert" className="vc-notice">
-          {error}
-          <ReportIssueLink />
-        </Notice>
-      )}
+      {problem}
       {state.operation && (
         <OperationBanner view={state} busy={busy} onAct={act} />
       )}

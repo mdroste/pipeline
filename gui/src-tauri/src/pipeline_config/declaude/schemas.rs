@@ -1,4 +1,5 @@
-//! Portable, bounded editorial records. Referees are unique scalar IDs rather
+//! Portable, bounded editorial records. The current brief comes first; the rest
+//! is the first contract's. Referees are unique scalar IDs rather
 //! than objects: JSON Schema can then enforce uniqueness without trusting the
 //! model to keep differently worded assignments from duplicating a specialty.
 
@@ -12,8 +13,42 @@ fn texts(max: usize) -> Value {
     json!({"type": "array", "maxItems": max, "items": text()})
 }
 
+/// The planner's notes for the editors.
+pub(super) fn brief_schema() -> Value {
+    json!({
+        "type": "object",
+        crate::pipeline::editorial::STAGE_KEY: crate::pipeline::editorial::BRIEF_V2,
+        "title": "Deslopify editing notes",
+        "required": ["document", "style_target", "style_anchors", "protected_content", "extraction_quality_notes"],
+        "properties": {
+            "document": {
+                "type": "object",
+                "required": ["title", "type", "subject", "audience", "purpose", "language"],
+                "properties": {
+                    "title": {"type": "string"},
+                    "type": {"type": "string", "enum": ["paper", "slides", "website", "documentation", "grant", "policy_memo", "referee_response", "mixed", "other", "unknown"]},
+                    "subject": text(), "audience": text(), "purpose": text(), "language": text()
+                }
+            },
+            "style_target": text(),
+            "style_anchors": {
+                "type": "array", "maxItems": 3,
+                "items": {"type": "object", "required": ["location", "quote", "qualities"],
+                    "properties": {"location": text(), "quote": text(), "qualities": text()}}
+            },
+            "protected_content": texts(30),
+            "extraction_quality_notes": {
+                "type": "array",
+                "description": "Preserve all host extraction diagnostics; include any other limitations.",
+                "items": {"type": "object", "required": ["page_range", "description"],
+                    "properties": {"page_range": text(), "description": text()}}
+            }
+        }
+    })
+}
+
 pub(super) fn orientation_schema() -> Value {
-    let roles: Vec<&str> = std::iter::once(super::GENERAL_TOPIC)
+    let roles: Vec<&str> = std::iter::once(super::v1::GENERAL_TOPIC)
         .chain(crate::auto_review::SUBJECTS.iter().map(|role| role.id))
         .collect();
     json!({

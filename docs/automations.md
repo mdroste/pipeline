@@ -37,14 +37,19 @@ from as its type: **Review and revise**, **Follow-up**, **Wait for input**,
 **Custom steps**, **Investigation**, or **Discovery**. **Active** groups rows
 under **Needs you**, **Running**, **Waiting and scheduled**, and **Ready to
 start**, with the time each last changed. **History** says when each one
-finished or stopped. **Scheduled** lists recurring schedules.
-**Automations** in the sidebar opens **Active**.
+finished or stopped.
+
+In the sidebar, click **Automations** to show or hide its choices. **All
+automations** opens **Active**, and **Schedules** lists recurring schedules.
+Below them, **Underway** lists up to three automations that need you or are
+running, those that need you first. Choose one to open its details.
 
 Selecting a row opens its details in the same order for every type: status
 and reason, then **Results**, then **Start**, **Pause**, **Resume**, **Stop**,
-and **Open conversation**. **Results** lists what the automation produced,
-with **Open**, **Save as…**, or **Show in project**. **Technical details** at
-the bottom holds identifiers and **Copy diagnostic** for a support request.
+**Open conversation**, and **Delete…**. **Results** lists what the automation
+produced, with **Open**, **Save as…**, or **Show in project**. **Technical
+details** at the bottom holds identifiers and **Copy diagnostic** for a support
+request.
 
 Every type uses the same status words, here and on the Dashboard. On
 **Active**, filter by **Needs you**, **Running**, **Waiting or paused**, or
@@ -54,7 +59,16 @@ Every type uses the same status words, here and on the Dashboard. On
 Finished runs built from steps leave **History** 30 days after they end,
 once you've opened them, or if they saved no result. Their scheduled
 conversations move to the archive. Investigation and discovery results stay
-available in **History**. Assistant steps use the conversation's
+available in **History** until you delete them.
+
+To delete a finished or stopped automation, choose **Delete…** in its details,
+or right-click it on **History**. This can't be undone. Files it already
+delivered, reviews it ran, and its project stay. Conversations it made in the
+project move to the archive, unless you went on to use them. Everything else
+goes, including papers a discovery hadn't delivered and methods you kept from
+an investigation, so save what you need first.
+
+Assistant steps use the conversation's
 provider, saved model, thinking level, tools, and file permissions. This
 applies to subscription, API, and local connections. A step can choose another
 model; in that case, set its thinking level for that model.
@@ -83,7 +97,7 @@ Enter an idea under **Idea or instructions**, and the assistant drafts a paper
 in Markdown. To start from a file instead, open **Start from an existing
 paper**.
 
-Pipeline reviews the paper with the **Review design** you choose, asks the
+Pipeline reviews the paper with the **Workflow** you choose, asks the
 assistant to revise it, and reviews it again. It stops when a complete review
 has no high-priority or unclassified findings, or after **Maximum reviews**.
 A review is complete when every step finished, the whole document was read, and
@@ -103,12 +117,12 @@ Under **When**, choose **Now**, **Later** for a single date and time, **At an
 interval** to repeat every so many minutes, or **On a schedule** for a time of
 day on chosen weekdays and time zone. The form says how it repeats, such as
 **Every weekday at 9:00 AM (America/New_York)**, and shows the next three run
-times. Each schedule on the **Scheduled** tab shows the same sentence and its
+times. Each schedule in **Schedules** shows the same sentence and its
 project. **When something happens** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
 [Start when something happens](#start-when-something-happens). To change a
-schedule later, use **Pause** or **Edit timing** on the
-**Scheduled** tab. **Delete schedule** stops future runs. Past runs stay in
+schedule later, use **Pause** or **Edit timing** in
+**Schedules**. **Delete schedule** stops future runs. Past runs stay in
 **History**, and a run in progress keeps going. Right-click a schedule for
 the same choices.
 
@@ -123,7 +137,7 @@ the same choices.
 - Project activity, such as a new note or a delivered result, doesn't stop a
   schedule. If the conversation's permissions, research profile, or folder
   change, the next run asks for attention. Choose **Use current conversation
-  settings** on the **Scheduled** tab to accept the change, then **Stop** that
+  settings** in **Schedules** to accept the change, then **Stop** that
   run so the next one can start. A changed connection needs a new schedule.
 
 ### Start when something happens
@@ -163,7 +177,7 @@ Each run gets what happened as the input named `event`. Write
 to 50 files and `ids` the runs or commits. `notListed` counts the rest,
 each file once.
 
-On the **Scheduled** tab, the schedule says what it waits for, such as
+In **Schedules**, the schedule says what it waits for, such as
 **After each build in Port Harlan**. While an event waits to start a run, it
 shows when the run starts and what happened. **Pause**, **Edit timing**, and
 **Delete schedule** work as for any schedule. Pausing, or changing what the
@@ -382,7 +396,8 @@ research** saves a ZIP, and beside **Portfolio report** a Markdown summary.
 
 If a step fails, or Pipeline quits during one, the run shows **Needs you**. So does a reply that still can't be used after two repair
 attempts. **Retry** repeats the step with the conversation as it is now, and
-**Stop** ends the run. A run marked **Stopped · Needs review** has ended, and
+**Stop** ends the run. If you do neither before the run's time limit passes, it
+ends as **Limit reached**. A run marked **Stopped · Needs review** has ended, and
 its recorded work stays available to export.
 
 ## In a project
@@ -428,6 +443,8 @@ and limits**.
 | Run a check | `check` | Runs a tested command from **Project settings → Commands** |
 | Run a saved analysis plan | `capturedCheck` | Runs an approved plan from **Saved analysis plans** (JSON only) |
 | Look up literature | `literatureLookup` | Searches Crossref; needs project literature search on |
+| Search arXiv | `paperSearch` | Lists recent arXiv papers that match the search words |
+| Gather the week's work | `digest` | Counts notes, action items, conversations, runs, and words across projects |
 | Deliver a result | `deliver` | Copies a result into the conversation |
 | Wait for me | `input` | Waits for your answer, with an optional timeout |
 | Wait, Wait until a time | `delay`, `until` | Waits for a duration or until a set time |

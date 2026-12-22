@@ -23,7 +23,7 @@ import {
 } from "./stepAccess";
 
 /**
- * Read-only details of one stage of the chosen design, shown in place on
+ * Read-only details of one stage of the chosen workflow, shown in place on
  * New review: what it reads, which model runs it and what it produces.
  * Changing the stage is the designer's job, so "Edit in designer" is the
  * only way out of setup from here.

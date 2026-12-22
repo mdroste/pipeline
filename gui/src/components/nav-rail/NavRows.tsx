@@ -1,4 +1,4 @@
-import type { PointerEvent, ReactNode, Ref } from "react";
+import { useId, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Icon, type IconName } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import Tooltip from "../../ui/Tooltip";
@@ -98,6 +98,45 @@ export function NavGroup({
   );
 }
 
+/**
+ * Specific things below a section's pages, such as recent projects: a small
+ * caption, then rows that each start with a mark saying what kind of thing
+ * they are. Pages stay plain rows above it. Leave the band out when it would
+ * be empty.
+ */
+export function NavBand({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="nav-band" role="group" aria-labelledby={id}>
+      <div id={id} className="nav-label">
+        {label}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** A thing's mark in a NavBand: the icon of its kind, or its live status. */
+export function NavMark({
+  icon,
+  children,
+}: {
+  icon?: IconName;
+  children?: ReactNode;
+}) {
+  return (
+    <span className="nav-mark" aria-hidden={icon ? true : undefined}>
+      {icon ? <Icon name={icon} /> : children}
+    </span>
+  );
+}
+
 export function NavChild({
   label,
   current = false,
@@ -105,6 +144,7 @@ export function NavChild({
   quiet = false,
   disabled,
   onClick,
+  leading,
   suffix,
   title,
   ariaLabel,
@@ -122,6 +162,8 @@ export function NavChild({
   quiet?: boolean;
   disabled?: boolean;
   onClick: () => void;
+  /** The mark of a specific thing in a NavBand, before its name. */
+  leading?: ReactNode;
   suffix?: ReactNode;
   /** Text beyond the label, such as a folder path. Without it the full label
    *  shows only when it is cut off. */
@@ -150,6 +192,7 @@ export function NavChild({
       }}
       title={title}
     >
+      {leading}
       <span className="nav-row-label">{label}</span>
       {suffix}
     </button>

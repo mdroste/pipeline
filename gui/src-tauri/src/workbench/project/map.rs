@@ -29,14 +29,16 @@ mod outline;
 mod paper;
 mod papers;
 pub(crate) use papers::supported_paper_root;
+pub(super) use papers::{tex_papers, tex_sources};
 mod paths;
 mod pictures;
 mod quarto;
 mod slides;
 mod tables;
-mod tex;
+pub(super) mod tex;
 mod theory;
 mod word;
+mod writing;
 mod yaml;
 
 #[cfg(test)]
@@ -48,6 +50,9 @@ pub use inspect::{
 };
 pub(crate) use inspect::{read_listing, GitTimes, Inputs};
 pub use tables::Grid;
+pub use writing::{
+    record_words, writing_progress, WritingProgress, MAX_PROJECTS as MAX_WRITING_PROJECTS,
+};
 
 /// One file of the project, as listed. Nothing is read to make this.
 #[derive(Debug, Clone)]

@@ -26,7 +26,7 @@ it("shows the default PDF method by name with a Default tag", async () => {
   const picker = screen.getByRole("combobox", { name: "Read this PDF with" });
   await waitFor(() => expect(picker).toHaveTextContent("Full ParserDefault"));
   expect(picker).not.toHaveTextContent(
-    /Review default|Workflow default|Design’s default|local/,
+    /Review default|Workflow’s default|local/,
   );
   expect(screen.queryByText("Check a sample page")).not.toBeInTheDocument();
   expect(invoke.mock.calls).toEqual([

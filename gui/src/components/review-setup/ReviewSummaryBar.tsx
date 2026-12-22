@@ -18,7 +18,7 @@ interface Props {
   onReason?: () => void;
   /** Documents chosen for a batch; 0 for one document; null for a folder. */
   batchCount: number | null;
-  /** The design collects run options before it starts. */
+  /** The workflow collects run options before it starts. */
   needsOptions: boolean;
   runActivity?: { running: number; queued: number; limit: number };
   /** A start is being prepared or queued. */
@@ -30,7 +30,7 @@ interface Props {
 
 /** New review's sticky summary: what this review will use, with Details and
  *  the one Start action. The estimate comes from a plan prepared quietly for
- *  the current draft; a batch or a design with run options is prepared when
+ *  the current draft; a batch or a workflow with run options is prepared when
  *  Start is clicked, and Review details then confirms it. */
 export default function ReviewSummaryBar({
   designName,
@@ -110,7 +110,7 @@ export default function ReviewSummaryBar({
       <div className="review-summary-inner">
         <div className="review-summary-text">
           <p className="review-summary-headline">
-            {designName ?? "Review design"}
+            {designName ?? "Workflow"}
             {headline && <> · {headline}</>}
           </p>
           {details.length > 0 && (

@@ -1,0 +1,160 @@
+/* Edits as cards in one column: a passage that wraps, its changes marked, and
+   the decision. The reader's own type and header come from reviewReader. */
+.edit-card,
+.edit-question {
+  padding-bottom: 1.6em;
+  margin-bottom: 1.6em;
+  border-bottom: 1px solid var(--ui-border);
+}
+.edit-card .reader-finding {
+  margin-bottom: 0.7em;
+  scroll-margin-top: 0.75rem;
+}
+.edit-card .reader-title {
+  font-family: var(--edit-passage-font);
+  font-size: 1.2em;
+}
+.report-content .edit-passage {
+  margin: 0 0 0.75em;
+  padding-left: 1em;
+  border-left: 2px solid var(--ui-border-strong);
+  color: var(--ui-text);
+  font-family: var(--edit-passage-font);
+  font-style: normal;
+  overflow-wrap: anywhere;
+}
+/* Removed words are struck in the danger color; added words sit on neutral
+   gray. Each reads without color. */
+.edit-passage del {
+  color: var(--ui-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--ui-danger);
+}
+.edit-passage ins {
+  padding: 0.05em 0.2em;
+  border-radius: var(--ui-radius-xs);
+  background: color-mix(in srgb, var(--ui-text) 11%, transparent);
+  text-decoration: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.edit-version {
+  margin-bottom: 0.25em;
+  font-size: var(--ui-text-meta);
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+.report-content .edit-original {
+  color: var(--ui-muted);
+}
+.report-content .edit-suggested {
+  border-left-color: var(--ui-text);
+}
+.edit-place {
+  min-height: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-strong);
+  text-underline-offset: 0.2em;
+}
+.edit-place:hover {
+  color: var(--ui-text);
+  text-decoration-color: currentColor;
+}
+.review-reader .reader-actions .edit-place {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-strong);
+}
+.review-reader .reader-actions .edit-place:hover {
+  background: none;
+}
+.report-content .edit-links,
+.report-content .edit-reason {
+  margin-bottom: 0.85em;
+  font-size: var(--ui-text-body);
+  color: var(--ui-muted);
+}
+.edit-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 1em;
+}
+.edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+.edit-card[data-verdict="reject"] > :not(.edit-actions) {
+  opacity: 0.6;
+}
+/* An accepted deletion keeps its struck text, so the card still says what
+   went. */
+.report-content .reader-priorities ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.report-content .edit-repeat {
+  margin: 0;
+}
+.edit-repeat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.2em 1em;
+  padding-block: 0.65em;
+  border-top: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+}
+.edit-repeat-count,
+.edit-repeat-pages {
+  font-weight: 400;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.edit-repeat-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 0.8em;
+}
+/* The same problem somewhere else, under the first place. */
+.edit-more {
+  margin-top: 0.4em;
+}
+.edit-more-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-bottom: 0.2em;
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.edit-repeat-more {
+  font-weight: 400;
+  color: var(--ui-muted);
+}
+.review-reader .reader-priorities .edit-repeat-link {
+  display: inline;
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  font-weight: 400;
+  color: var(--ui-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-strong);
+  text-underline-offset: 0.2em;
+}
+.edit-question {
+  font-size: var(--ui-text-body);
+}
+.edit-question > .edit-place,
+.edit-question > span {
+  display: inline-block;
+  margin-bottom: 0.5em;
+  color: var(--ui-muted);
+}
+.edit-question .edit-passage {
+  font-size: calc(var(--report-unit, 1px) * 16);
+}

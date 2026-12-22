@@ -47,7 +47,42 @@ export interface GitHubSnapshot {
     artifacts_url: string;
   }[];
 }
+/** A Zotero item as the Dashboard's Reading queue lists it. */
+export interface ZoteroItem {
+  key: string;
+  title: string;
+  authors: string;
+  year: string;
+  added: string;
+  doi: string | null;
+  url: string | null;
+}
+/** A paper waiting in a project's reading inbox. */
+export interface QueuedReading {
+  id: string;
+  workspaceId: string;
+  title: string;
+  provider: string;
+  retrievedAt: string | null;
+  url: string | null;
+}
+
 export const projectIntegrations = {
+  /** Items added most recently to the Zotero library or a collection. */
+  zoteroRecent: (collection: string | null, limit: number) =>
+    invoke<ZoteroItem[]>("workbench_zotero_recent", { collection, limit }),
+  readingQueue: (workspaceIds: string[], limit: number) =>
+    invoke<QueuedReading[]>("workbench_reading_queue", {
+      workspaceIds,
+      limit,
+    }),
+  readingState: (workspaceId: string, id: string, state: "read" | "excluded") =>
+    invoke<DeskRecord>("workbench_reading_state", {
+      workspaceId,
+      id,
+      state,
+      operationId: `reading-${crypto.randomUUID()}`,
+    }),
   saveCheckPolicy: (
     workspaceId: string,
     expectedRevision: number,

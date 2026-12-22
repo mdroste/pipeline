@@ -92,7 +92,7 @@ pub(crate) async fn stop_idle_app_servers(
 }
 
 /// The connection running this thread's turn: its own conversation's.
-async fn thread_supervisor(
+pub(super) async fn thread_supervisor(
     thread_id: &str,
 ) -> Option<Arc<crate::workbench::codex::AppServerSupervisor>> {
     let epoch = {

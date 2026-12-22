@@ -25,7 +25,7 @@ pub(crate) struct Context {
     pub(super) preview: Option<String>,
 }
 
-fn read(path: &str) -> Result<String, String> {
+pub(super) fn read(path: &str) -> Result<String, String> {
     let file = crate::safety::open_regular_file(std::path::Path::new(path))
         .map_err(|error| format!("Cannot read editorial source: {error}"))?;
     let mut bytes = Vec::new();
@@ -40,15 +40,11 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 impl Context {
-    pub(crate) async fn load(stage: &str, namespace: &str, inputs: Inputs) -> Result<Self, String> {
-        let stage = stage.to_string();
-        let namespace = namespace.to_string();
-        crate::run_scope::spawn_blocking(move || Self::load_blocking(stage, namespace, inputs))
-            .await
-            .map_err(|error| error.to_string())?
-    }
-
-    fn load_blocking(stage: String, namespace: String, inputs: Inputs) -> Result<Self, String> {
+    pub(super) fn load_blocking(
+        stage: String,
+        namespace: String,
+        inputs: Inputs,
+    ) -> Result<Self, String> {
         let source = read(&inputs.paper_path)?;
         let hash = format!("{:x}", Sha256::digest(source.as_bytes()));
         let brief: Value = serde_json::from_str(&read(&inputs.orientation_path)?)
@@ -150,7 +146,7 @@ impl Context {
         Ok(set)
     }
 
-    pub(crate) fn instruction(&self) -> String {
+    pub(super) fn instruction(&self) -> String {
         let mut text = format!(
             "\n\nHOST EDITORIAL CONTRACT\nReturn stage {} and source_hash {} exactly. Use edit IDs beginning with '{}:'. Anchors refer to the exact readable document file, before presentation cleanup. Read that file to verify exact anchors when the shared context has been cleaned; this required source check overrides no-reread efficiency notes. Copy original/prefix/suffix literally; do not normalize whitespace, Unicode, HTML, or LaTeX. A match establishes readable-text identity, not OCR correctness.\n",
             self.stage, self.hash, self.namespace
@@ -168,7 +164,7 @@ impl Context {
     /// Called inside the supervised response acceptance/retry loop. Native
     /// provider schemas are not enough: imported profiles cannot weaken these
     /// host-owned constraints by editing a marked schema's fields.
-    pub(crate) fn check(&self, canonical: &str) -> Result<Option<String>, String> {
+    pub(super) fn check(&self, canonical: &str) -> Result<Option<String>, String> {
         let value: Value = serde_json::from_str(canonical).map_err(|error| error.to_string())?;
         let schema = if self.stage == super::STAGES[2] {
             super::schemas::verification()
@@ -185,7 +181,15 @@ impl Context {
             // Also check the size of the final accepted combination, which may
             // differ from the preview when the verifier rejects a candidate.
             super::validate::apply(&self.source, &accepted)?;
-            super::render::report(self, &verification, &accepted).map(Some)
+            let set = super::product::build(&super::product::Records {
+                step_id: &self.namespace,
+                upstream: &self.upstream,
+                candidates,
+                verification: &verification,
+                brief: &self.brief,
+                source: Some(&self.source),
+            });
+            super::render::report(&set).map(Some)
         } else {
             let candidates: Candidates =
                 serde_json::from_value(value).map_err(|error| error.to_string())?;

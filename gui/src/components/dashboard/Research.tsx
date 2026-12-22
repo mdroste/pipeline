@@ -21,6 +21,7 @@ import { actions, chats, commits, runRoute, runs, useRows } from "./data";
 import { Action, List, project, quiet, Row, type Props } from "./Rows";
 import { loadAttentionPreferences } from "../../lib/project-overview/attention";
 import { Commit } from "./commit";
+import { limitOf } from "./layout";
 
 export function Projects({ projects, tile }: Props) {
   return (
@@ -35,7 +36,7 @@ export function Projects({ projects, tile }: Props) {
           onClick={() => project(p.id, "overview")}
         />
       ))}
-      limit={tile.rows}
+      limit={limitOf(tile)}
       pending={false}
       empty="No projects in this view."
     />
@@ -130,7 +131,7 @@ export function Conversations({
             }
           />
         ))}
-        limit={tile.rows}
+        limit={limitOf(tile)}
         empty={
           tile.scope === "unfiled"
             ? "No unfiled conversations."
@@ -177,7 +178,7 @@ export function Commits({ tile, projects, revision }: Props) {
     <List
       {...data}
       projects={projects}
-      limit={tile.rows}
+      limit={limitOf(tile)}
       empty="No local commits in available project folders."
       errors={[
         ...data.errors,
@@ -335,7 +336,7 @@ export function Automations({
         pending={active.pending || history.pending || pinned.pending}
         errors={[...active.errors, ...history.errors, ...pinned.errors]}
         projects={projects}
-        limit={tile.rows}
+        limit={limitOf(tile)}
         rows={[...recovery, ...summaries, ...notes]}
         empty={
           attention

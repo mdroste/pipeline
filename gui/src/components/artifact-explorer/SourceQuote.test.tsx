@@ -87,7 +87,6 @@ describe("ArtifactExplorer opened from a finding", () => {
       <ArtifactExplorer
         runId={"run"}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{ key: 1, page: 1, quote: "the sign flips" }}
         returnTo={{ label: "Back to finding 3", onReturn }}
       />,
@@ -111,7 +110,6 @@ describe("ArtifactExplorer opened from a finding", () => {
       <ArtifactExplorer
         runId={"run"}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{
           key: 1,
           relPath: "artifacts/01_technical.md",
@@ -120,7 +118,7 @@ describe("ArtifactExplorer opened from a finding", () => {
         }}
       />,
     );
-    await screen.findByRole("heading", { name: "Technical" });
+    await screen.findByRole("heading", { name: "Technical", level: 1 });
     await waitFor(() =>
       expect(
         container.querySelector("mark.report-quote-hit"),
@@ -139,7 +137,6 @@ describe("ArtifactExplorer opened from a finding", () => {
       <ArtifactExplorer
         runId={"run"}
         fallbackMarkdown=""
-        deferInitialArtifact
         selectionRequest={{
           key: 1,
           relPath: "artifacts/01_technical.md",
@@ -158,7 +155,6 @@ describe("ArtifactExplorer opened from a finding", () => {
       <ArtifactExplorer
         runId={"run"}
         fallbackMarkdown=""
-        deferInitialArtifact
         compact
         selectionRequest={{ key: 1, page: 1 }}
       />,

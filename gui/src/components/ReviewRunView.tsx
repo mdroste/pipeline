@@ -241,7 +241,7 @@ export default function ReviewRunView(props: Props) {
         context={
           props.run && (
             <>
-              <span>{props.run.profileName || "Active review design"}</span>
+              <span>{props.run.profileName || "Active workflow"}</span>
               <WorkStatus state={reviewRunState(props.run)} />
             </>
           )

@@ -316,7 +316,7 @@ it("shares commit entries across projects and distinguishes account allowance fr
   await user.click(button(/main.tex/));
   expect(router.route).toMatchObject({ projectId: "p0", file: "main.tex" });
 });
-it("reorders and duplicates cards, cancels changes, and restores the saved view", async () => {
+it("arranges a copy of every view, cancels it, then saves a duplicated view", async () => {
   const { view, user } = await mount();
   await user.click(button("Customize"));
   await user.click(button("Remove Schedule"));
@@ -326,17 +326,19 @@ it("reorders and duplicates cards, cancels changes, and restores the saved view"
   const input = screen.getByRole("textbox", { name: "View name" });
   await user.clear(input);
   await user.type(input, "Monday");
-  await user.click(button("Move Schedule earlier"));
-  await user.click(screen.getByRole("combobox", { name: "Add section" }));
-  await user.click(screen.getByRole("option", { name: "Conversations" }));
+  await user.click(screen.getByRole("tab", { name: "Section" }));
+  await user.click(button("Select Schedule"));
+  await user.click(button("Earlier"));
+  await user.click(screen.getByRole("tab", { name: "Add section" }));
+  await user.click(button("Add Conversations"));
   await user.click(button("Save layout"));
   expect(screen.getAllByRole("region", { name: "Conversations" })).toHaveLength(
     2,
   );
   const layout = readLayout(key);
   expect(layout.views[3].tiles.map((t) => t.kind)).toEqual([
-    "chats",
     "schedule",
+    "chats",
     "attention",
     "chats",
     "actions",
@@ -347,6 +349,50 @@ it("reorders and duplicates cards, cancels changes, and restores the saved view"
     "aria-selected",
     "true",
   );
+});
+it("resizes a section from the size grid and the corner handle", async () => {
+  const { user } = await mount();
+  await user.click(button("Customize"));
+  await user.click(button("Full width, 2 rows"));
+  expect(button("Full width, 2 rows")).toHaveAttribute("aria-pressed", "true");
+  button(/^Resize Needs attention/).focus();
+  await user.keyboard("{ArrowLeft}{ArrowDown}");
+  expect(button("Half width, 3 rows")).toHaveAttribute("aria-pressed", "true");
+  await user.click(button("Save layout"));
+  expect(readLayout(key).views[0].tiles[0]).toMatchObject({
+    kind: "attention",
+    wide: false,
+    rows: 10,
+  });
+});
+it("moves a section as it is dragged over another", async () => {
+  const { user } = await mount();
+  await user.click(button("Customize"));
+  const target = screen.getByRole("region", { name: "Conversations" });
+  const find = vi.fn(() => target);
+  Object.defineProperty(document, "elementFromPoint", {
+    configurable: true,
+    value: find,
+  });
+  try {
+    fireEvent.pointerDown(button("Select Needs attention"), {
+      button: 0,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 240 });
+    fireEvent.pointerUp(window);
+  } finally {
+    delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+  }
+  expect(find).toHaveBeenCalled();
+  await user.click(button("Save layout"));
+  expect(readLayout(key).views[0].tiles.map((t) => t.kind)).toEqual([
+    "schedule",
+    "chats",
+    "attention",
+    "actions",
+  ]);
 });
 it("saves the No project list and query and keeps it pinned through project switches", async () => {
   const add = render(
@@ -401,6 +447,17 @@ it("files a conversation with a fresh optimistic revision", async () => {
   );
 });
 it("keeps a deadline and a work block independent, then completes the native task", async () => {
+  const own = {
+    id: "d1",
+    projectId: "all",
+    title: "NSF report",
+    at: 2000000000000,
+    kind: "grant",
+  };
+  localStorage.setItem(
+    key + ".plan",
+    JSON.stringify({ blocks: [], due: {}, deadlines: [own] }),
+  );
   const { user } = await mount();
   await user.click(button("Plan Update weights"));
   fireEvent.change(screen.getByLabelText("Due"), {
@@ -410,6 +467,9 @@ it("keeps a deadline and a work block independent, then completes the native tas
     target: { value: "2032-02-08T14:00" },
   });
   await user.click(button("Save"));
+  expect(JSON.parse(localStorage.getItem(key + ".plan")!).deadlines).toEqual([
+    own,
+  ]);
   const schedule = within(screen.getByRole("region", { name: "Schedule" }));
   expect(await schedule.findByText("Prices · Due")).toBeVisible();
   expect(schedule.getByText("Prices · Work block")).toBeVisible();
@@ -462,7 +522,7 @@ it("names a deleted project instead of showing its ID", async () => {
 it("moves focus into the layout editor and back to Customize", async () => {
   const { user } = await mount();
   await user.click(button("Customize"));
-  expect(screen.getByRole("textbox", { name: "View name" })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "Section" })).toHaveFocus();
   await user.click(button("Cancel"));
   expect(button("Customize")).toHaveFocus();
 
@@ -471,8 +531,8 @@ it("moves focus into the layout editor and back to Customize", async () => {
   expect(name).toHaveFocus();
   await user.clear(name);
   await user.type(name, "Grants");
-  await user.click(screen.getByRole("combobox", { name: "Add section" }));
-  await user.click(screen.getByRole("option", { name: "Conversations" }));
+  await user.click(screen.getByRole("tab", { name: "Add section" }));
+  await user.click(button("Add Conversations"));
   await user.click(button("Save layout"));
   expect(button("Customize")).toHaveFocus();
 });

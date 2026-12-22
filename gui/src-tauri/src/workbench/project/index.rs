@@ -15,6 +15,9 @@ pub struct ProjectIndexItem {
     pub next_task: Option<IndexEntry>,
     pub proposed_notes: u32,
     pub interrupted_edits: u32,
+    /// The paper's publication stage from project settings, for Dashboard.
+    #[serde(default)]
+    pub submission: Option<super::home::Submission>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -57,6 +60,11 @@ pub fn project_index_page(
                         next_task: None,
                         proposed_notes: row.get(9)?,
                         interrupted_edits: row.get(10)?,
+                        // Settings are validated when saved; an unreadable
+                        // value hides the stage rather than the project.
+                        submission: row
+                            .get::<_, Option<String>>(11)?
+                            .and_then(|json| serde_json::from_str(&json).ok()),
                     },
                     [
                         row.get::<_, Option<String>>(5)?,

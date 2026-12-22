@@ -5,12 +5,21 @@ import {
   dashboardClient,
   type Change,
   type Connection,
+  type Work,
 } from "../../lib/dashboardClient";
 export type { Selection } from "../../lib/dashboardClient";
 import { useEffect, useSyncExternalStore } from "react";
 import { googleEvents } from "./googleEvents";
 import type { Meeting } from "./calendar";
 type Issue = { title: string; url: string; number: number };
+/** An open Todoist task or Trello card. */
+export type Task = {
+  id: string;
+  title: string;
+  due: string | null;
+  url: string;
+  list: string;
+};
 export type Feed = Connection & {
   updated?: number;
   checked?: number;
@@ -18,7 +27,41 @@ export type Feed = Connection & {
   refreshing?: boolean;
   events: Meeting[];
   issues: Issue[];
+  tasks: Task[];
+  works: Work[];
 };
+const TASK_LINK =
+  /^https:\/\/(app\.todoist\.com\/app\/task|trello\.com\/c)\/[\w-]+$/;
+export function tasks(text: string): Task[] {
+  const list: unknown = JSON.parse(text);
+  if (!Array.isArray(list)) throw Error();
+  return list
+    .filter(
+      (t) =>
+        typeof t?.id === "string" &&
+        typeof t.title === "string" &&
+        typeof t.url === "string" &&
+        TASK_LINK.test(t.url) &&
+        (t.due === null || typeof t.due === "string"),
+    )
+    .map((t) => ({
+      id: t.id,
+      title: t.title.slice(0, 300),
+      due: t.due,
+      url: t.url,
+      list: typeof t.list === "string" ? t.list.slice(0, 120) : "",
+    }));
+}
+export function works(text: string): Work[] {
+  const list: unknown = JSON.parse(text);
+  if (!Array.isArray(list)) throw Error();
+  return list.filter(
+    (w) =>
+      typeof w?.id === "string" &&
+      typeof w.title === "string" &&
+      (w.url === null || /^https:\/\//.test(w.url)),
+  );
+}
 function parse(text: string, busy: boolean): Promise<Meeting[]> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
@@ -116,11 +159,15 @@ function refresh(feed: Feed) {
       const rows =
         provider === "GitHub"
           ? { issues: issues(raw) }
-          : {
-              events: feed.account
-                ? googleEvents(raw, busy)
-                : await parse(raw, busy),
-            };
+          : provider === "Todoist" || provider === "Trello cards"
+            ? { tasks: tasks(raw) }
+            : provider === "OpenAlex"
+              ? { works: works(raw) }
+              : {
+                  events: feed.account
+                    ? googleEvents(raw, busy)
+                    : await parse(raw, busy),
+                };
       result = { ...rows, updated: Date.now(), error: undefined };
     } catch (e) {
       result = {
@@ -157,7 +204,7 @@ async function change(change: Change) {
         return { ...prev, ...c };
       pending.delete(c.id);
       if (change.action === "save") reload.add(c.id);
-      return { ...c, events: [], issues: [] };
+      return { ...c, events: [], issues: [], tasks: [], works: [] };
     });
     for (const id of pending.keys())
       if (!feeds.some((f) => f.id === id)) pending.delete(id);

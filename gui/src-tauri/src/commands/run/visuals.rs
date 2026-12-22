@@ -17,6 +17,7 @@ pub(super) async fn collect_visual_artifacts(
     // compiled companion PDF. The semantic LaTeX source remains primary, but
     // the page renders preserve the visual evidence needed to inspect figures,
     // tables, equation layout, and extraction quality.
+    let figure_pdf = captured_visual_pdf.clone();
     if input_mode == "document" {
         if let Some(pdf) = captured_visual_pdf {
             let rendered = with_writer_blocking(run_writer, move |w| {
@@ -55,7 +56,9 @@ pub(super) async fn collect_visual_artifacts(
 
     if extraction.method == "paddleocr-vl-full" {
         let paper_hash = extraction.paper_hash.clone();
-        match with_writer_blocking(run_writer, move |w| collect_figures(w, &paper_hash)).await {
+        let collect =
+            move |w: &mut RunWriter| collect_figures(w, &paper_hash, figure_pdf.as_deref());
+        match with_writer_blocking(run_writer, collect).await {
             None => {}
             Some(Ok(lines)) => lines.into_iter().for_each(&log),
             Some(Err(e)) => log(format!("WARNING: full-parser image collection failed: {e}")),
@@ -110,18 +113,25 @@ fn register_pages(w: &mut RunWriter, names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Copies the full parser's figures into the run and registers them. Returns
-/// the log lines to show.
-fn collect_figures(w: &mut RunWriter, paper_hash: &str) -> Vec<String> {
-    let inventory = match crate::pipeline::extract::paddle_full_image_inventory(paper_hash) {
-        Ok(inventory) => inventory,
+/// The most exhibits one document gets whole images for.
+const MAX_WHOLE_EXHIBITS: usize = 300;
+
+/// Saves each figure and table whole, cropped from the PDF, then the parser's
+/// own images, which the readable text links to. Returns the log lines to show.
+fn collect_figures(
+    w: &mut RunWriter,
+    paper_hash: &str,
+    pdf: Option<&std::path::Path>,
+) -> Vec<String> {
+    let visuals = match crate::pipeline::extract::paddle_full_visuals(paper_hash) {
+        Ok(visuals) => visuals,
         Err(error) => {
             return vec![format!(
                 "WARNING: full-parser image discovery stopped: {error}"
             )]
         }
     };
-    if inventory.artifacts.is_empty() {
+    if visuals.images.is_empty() && visuals.exhibits.is_empty() {
         return Vec::new();
     }
     let figures_dir = w.dir().join("artifacts").join("figures");
@@ -130,19 +140,19 @@ fn collect_figures(w: &mut RunWriter, paper_hash: &str) -> Vec<String> {
             "WARNING: could not create full-parser figures directory: {error}"
         )];
     }
+    let mut lines = Vec::new();
+    if let Some(pdf) = pdf {
+        lines.extend(save_whole_exhibits(w, &visuals.exhibits, pdf, &figures_dir));
+    }
     let mut copied = 0usize;
-    for artifact in &inventory.artifacts {
-        let Some(name) = artifact
-            .source_path
-            .file_name()
-            .and_then(|name| name.to_str())
-        else {
+    for image in &visuals.images {
+        let Some(name) = image.source_path.file_name().and_then(|name| name.to_str()) else {
             continue;
         };
-        if std::fs::copy(&artifact.source_path, figures_dir.join(name)).is_ok()
+        if std::fs::copy(&image.source_path, figures_dir.join(name)).is_ok()
             && w.register_existing(
                 &format!("artifacts/figures/{name}"),
-                &artifact.display_name,
+                &image.display_name,
                 "figures",
             )
             .is_ok()
@@ -150,17 +160,65 @@ fn collect_figures(w: &mut RunWriter, paper_hash: &str) -> Vec<String> {
             copied += 1;
         }
     }
-    vec![format!(
-        "Collected {copied} image artifact(s) from PaddleOCR-VL Full Parser{}",
-        if inventory.disambiguated_labels == 0 {
-            String::new()
-        } else {
-            format!(
-                " (disambiguated {} repeated figure/table label(s))",
-                inventory.disambiguated_labels
-            )
+    lines.push(format!(
+        "Collected {copied} image artifact(s) from PaddleOCR-VL Full Parser"
+    ));
+    lines
+}
+
+fn save_whole_exhibits(
+    w: &mut RunWriter,
+    exhibits: &[crate::pipeline::extract::exhibits::Exhibit],
+    pdf: &std::path::Path,
+    figures_dir: &std::path::Path,
+) -> Vec<String> {
+    let mut titles = Vec::new();
+    let mut regions = Vec::new();
+    for exhibit in exhibits {
+        for (index, part) in exhibit.parts.iter().enumerate() {
+            let Some(region) = part.region else { continue };
+            titles.push(if index == 0 {
+                exhibit.full_title()
+            } else {
+                format!("{} (page {})", exhibit.full_title(), part.page)
+            });
+            regions.push((exhibit.image_stem(index), part.page, region));
         }
-    )]
+    }
+    regions.truncate(MAX_WHOLE_EXHIBITS);
+    let rendered = crate::pipeline::extract::render_pdf_regions(pdf, figures_dir, &regions);
+    let (mut saved, mut failed, mut problem) = (0usize, 0usize, None);
+    for (title, image) in titles.iter().zip(rendered) {
+        let registered = image.and_then(|image| {
+            let Some(image) = image else {
+                return Ok(false);
+            };
+            let name = image
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or("an exhibit image has no name")?;
+            w.register_existing(&format!("artifacts/figures/{name}"), title, "figures")?;
+            Ok(true)
+        });
+        match registered {
+            Ok(true) => saved += 1,
+            Ok(false) => {}
+            Err(error) => {
+                failed += 1;
+                problem = problem.or(Some(error));
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    if saved > 0 {
+        lines.push(format!("Saved {saved} figure and table image(s)"));
+    }
+    if let Some(error) = problem {
+        lines.push(format!(
+            "WARNING: {failed} figure or table image(s) could not be saved: {error}"
+        ));
+    }
+    lines
 }
 
 /// Only a successfully produced PDF supersedes the native extraction's visual

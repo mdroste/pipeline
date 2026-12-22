@@ -116,7 +116,7 @@ export function usePipeline(selectedKey: string | null = null) {
           if (runKey && id && !skipped && stage !== "done")
             activeStages.current.set(runKey, id);
           updateView(event.payload.runKey, (view) =>
-            applyStage(view, event.payload),
+            applyStage(view, event.payload, Date.now()),
           );
         }),
         listen<Tagged<{ name: string; status: string }>>(

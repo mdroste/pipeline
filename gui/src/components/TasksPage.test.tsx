@@ -190,18 +190,23 @@ it("surfaces preparation failures without launching or clearing the request", as
     mocks.invoke.mock.calls.some(([command]) => command === "task_control"),
   ).toBe(false);
 });
-it("keeps recurring schedules separate from active occurrences", async () => {
-  render(<TasksPage />);
-  await screen.findByText("No automations running.");
-  fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
+it("gives recurring schedules their own page, apart from the list tabs", async () => {
+  render(<TasksPage initialView="scheduled" />);
   await screen.findByText("No schedules yet.");
-  expect(screen.getByRole("tab", { name: "Scheduled" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Schedules" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(screen.queryByRole("tabpanel")).toBeNull();
+  expect(
+    screen.getByRole("textbox", { name: "Search schedules" }),
+  ).toBeVisible();
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_schedules"),
   );
+  expect(
+    mocks.invoke.mock.calls.some(([command]) => command === "automation_list"),
+  ).toBe(false);
 });
 it("opens on the tab or setup the sidebar asked for and reports it back", async () => {
   const reports: unknown[] = [];
@@ -226,7 +231,11 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
     "aria-selected",
     "true",
   );
-  expect(reports.at(-1)).toEqual({ view: "history", creating: false });
+  expect(reports.at(-1)).toEqual({
+    view: "history",
+    creating: false,
+    open: null,
+  });
   expect(saved()).toBe("#/automations?view=history");
 
   rerender(page({ entryRequest: 2, initialCreate: true }));
@@ -238,7 +247,11 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
     screen.getByRole("heading", { level: 1, name: "New automation" }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("tab", { name: "Active" })).toBeNull();
-  expect(reports.at(-1)).toEqual({ view: "active", creating: true });
+  expect(reports.at(-1)).toEqual({
+    view: "active",
+    creating: true,
+    open: null,
+  });
   expect(saved()).toBe("#/automations?new=1");
 
   const location = screen.getByRole("navigation", { name: "Location" });
@@ -247,12 +260,21 @@ it("opens on the tab or setup the sidebar asked for and reports it back", async 
   );
   await screen.findByText("No automations running.");
   await waitFor(() =>
-    expect(reports.at(-1)).toEqual({ view: "active", creating: false }),
+    expect(reports.at(-1)).toEqual({
+      view: "active",
+      creating: false,
+      open: null,
+    }),
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
+  // The sidebar's Schedules row is a new visit to the same page.
+  rerender(page({ entryRequest: 3, initialView: "scheduled" }));
   await screen.findByText("No schedules yet.");
   await waitFor(() =>
-    expect(reports.at(-1)).toEqual({ view: "scheduled", creating: false }),
+    expect(reports.at(-1)).toEqual({
+      view: "scheduled",
+      creating: false,
+      open: null,
+    }),
   );
   expect(saved()).toBe("#/automations?view=scheduled");
   rerender(
@@ -393,25 +415,26 @@ it("roves tabs without loading until activation and associates every panel", asy
   render(<TasksPage />);
   await screen.findByText("No automations running.");
   const active = screen.getByRole("tab", { name: "Active" });
-  const scheduled = screen.getByRole("tab", { name: "Scheduled" });
+  const history = screen.getByRole("tab", { name: "History" });
+  expect(screen.getAllByRole("tab")).toEqual([active, history]);
   const calls = mocks.invoke.mock.calls.length;
   act(() => active.focus());
   await user.keyboard("{ArrowRight}");
-  expect(scheduled).toHaveFocus();
+  expect(history).toHaveFocus();
   expect(active).toHaveAttribute("aria-selected", "true");
   expect(
     screen.getAllByRole("tab").filter((tab) => tab.tabIndex === 0),
-  ).toEqual([scheduled]);
+  ).toEqual([history]);
   expect(mocks.invoke.mock.calls).toHaveLength(calls);
   await user.keyboard("{Enter}");
-  await screen.findByText("No schedules yet.");
-  expect(screen.getByRole("tabpanel", { name: "Scheduled" }).id).toBe(
-    scheduled.getAttribute("aria-controls"),
+  await screen.findByText("No finished automations yet.");
+  expect(screen.getByRole("tabpanel", { name: "History" }).id).toBe(
+    history.getAttribute("aria-controls"),
   );
-  await user.keyboard("{End}");
-  expect(screen.getByRole("tab", { name: "History" })).toHaveFocus();
   await user.keyboard("{Home}");
   expect(active).toHaveFocus();
+  await user.keyboard("{End}");
+  expect(history).toHaveFocus();
   for (const tab of screen.getAllByRole("tab"))
     expect(
       document.getElementById(tab.getAttribute("aria-controls")!),
@@ -886,8 +909,8 @@ it("opens the prepared research scope from the shared chooser before starting", 
   ).toBe(false);
 });
 
-it("clears incompatible type and status filters when switching to schedules", async () => {
-  render(<TasksPage />);
+it("clears incompatible type and status filters when moving to Schedules", async () => {
+  const { rerender } = render(<TasksPage />);
   await screen.findByRole("combobox", { name: "Automation type" });
   fireEvent.change(
     screen.getByRole("textbox", { name: "Search automations" }),
@@ -901,20 +924,21 @@ it("clears incompatible type and status filters when switching to schedules", as
     screen.getByRole("combobox", { name: "Automation status" }),
     "Running",
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Scheduled" }));
+  // The sidebar's Schedules and All automations rows are new visits.
+  rerender(<TasksPage entryRequest={1} initialView="scheduled" />);
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Automation status" }),
     ).toHaveAttribute("data-value", ""),
   );
-  expect(
-    screen.getByRole("textbox", { name: "Search automations" }),
-  ).toHaveValue("Follow-up");
+  expect(screen.getByRole("textbox", { name: "Search schedules" })).toHaveValue(
+    "Follow-up",
+  );
   await choose(
     screen.getByRole("combobox", { name: "Automation status" }),
     "Enabled",
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Active" }));
+  rerender(<TasksPage entryRequest={2} />);
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Automation type" }),
@@ -1071,4 +1095,64 @@ it("filters by status group and type rather than raw states", async () => {
       "Limit reached",
     ]),
   );
+});
+
+it("warns on Schedules when the Claude sign-in will end, while a schedule is on", async () => {
+  const signIn = {
+    ready: true,
+    deps: [
+      {
+        name: "Claude CLI",
+        found: true,
+        version: "2.1.354",
+        path: "",
+        required: true,
+        hint: "",
+        cli_auth_status: "signed_in" as const,
+        sign_in_ends: new Date(Date.now() + 2 * 864e5).toISOString(),
+      },
+    ],
+  };
+  const check = vi.fn();
+  const base = mocks.invoke.getMockImplementation()!;
+  let enabled = false;
+  mocks.invoke.mockImplementation(async (command: string, args) =>
+    command === "task_schedules"
+      ? [
+          {
+            id: "nightly",
+            revision: 1,
+            name: "Nightly check",
+            enabled,
+            trigger: {
+              kind: "calendar",
+              time: "02:00",
+              weekdays: [1],
+              timezone: "UTC",
+            },
+            nextDueAt: Math.floor(Date.now() / 1000) + 3600,
+            blockingRun: null,
+            pendingEvent: null,
+            scope: run.scope,
+            chain: run.chain,
+          },
+        ]
+      : base(command, args),
+  );
+  const page = () => (
+    <TasksPage
+      initialView="scheduled"
+      dependencies={signIn}
+      onCheckDependencies={check}
+    />
+  );
+  const paused = render(page());
+  await screen.findByText("Nightly check");
+  expect(screen.queryByText(/Your Claude sign-in/)).toBeNull();
+  paused.unmount();
+  enabled = true;
+  render(page());
+  expect(await screen.findByText(/Your Claude sign-in ends on/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(check).toHaveBeenCalledOnce();
 });

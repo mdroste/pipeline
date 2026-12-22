@@ -193,13 +193,14 @@ describe("findSelection", () => {
       kind: "pass",
       key: "technical/claude",
     });
-    expect(found?.stage.label).toBe("Independent reviewers");
+    // The wave's only step names the stage; its provider names the pass.
+    expect(found?.stage.label).toBe("Technical");
     expect(found?.item?.label).toBe("Technical (Claude)");
   });
 
   it("finds a preparation row by its runtime stage", () => {
     expect(
-      findSelection(stages, { kind: "stage", id: "extracting" })?.item?.label,
+      findSelection(stages, { kind: "stage", id: "extracting" })?.stage.label,
     ).toBe("Reading the document");
   });
 

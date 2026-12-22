@@ -214,3 +214,55 @@ fn settings_accept_an_older_accepted_note_after_500_newer_ones() {
     invalid.brief_note_ids = vec!["missing".into()];
     assert!(super::super::save_home(&s, &ws, 1, invalid).is_err());
 }
+
+#[test]
+fn submission_details_reach_the_index_and_keep_their_stage_date() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open_at(temp.path()).unwrap();
+    let ws = workspace(&s, "paper");
+    let submission = super::super::home::Submission {
+        stage: "under_review".into(),
+        journal: "  Journal of Labor Economics ".into(),
+        submitted_on: Some("2026-09-02".into()),
+        due_on: None,
+        stage_since: Some("2026-09-02".into()),
+    };
+    let settings = ProjectHomeSettings {
+        submission: Some(Box::new(submission.clone())),
+        ..Default::default()
+    };
+    let saved = super::super::save_home(&s, &ws, 0, settings.clone()).unwrap();
+    // The retired stage and venue stay unwritten; the new record is nested.
+    assert!(saved.body.get("stage").is_none() && saved.body.get("venue").is_none());
+    let indexed = project_index(&s).unwrap().remove(0).submission.unwrap();
+    assert_eq!(indexed.journal, "Journal of Labor Economics");
+    assert_eq!(indexed.stage_since.as_deref(), Some("2026-09-02"));
+
+    // A form that resends the same stage without a date keeps the saved date.
+    let mut same = settings.clone();
+    same.submission.as_mut().unwrap().stage_since = None;
+    super::super::save_home(&s, &ws, 1, same).unwrap();
+    let kept = project_index(&s).unwrap().remove(0).submission.unwrap();
+    assert_eq!(kept.stage_since.as_deref(), Some("2026-09-02"));
+
+    for bad in [
+        super::super::home::Submission {
+            stage: "idea".into(),
+            ..submission.clone()
+        },
+        super::super::home::Submission {
+            due_on: Some("2026-02-30".into()),
+            ..submission.clone()
+        },
+        super::super::home::Submission {
+            journal: "x".repeat(201),
+            ..submission.clone()
+        },
+    ] {
+        let invalid = ProjectHomeSettings {
+            submission: Some(Box::new(bad)),
+            ..Default::default()
+        };
+        assert!(super::super::save_home(&s, &ws, 2, invalid).is_err());
+    }
+}

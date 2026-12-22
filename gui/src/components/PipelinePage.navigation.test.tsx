@@ -43,16 +43,16 @@ it("keeps all export actions, skips disabled steps, and restores trigger focus",
   const user = userEvent.setup();
   render(<PipelinePage onClose={() => {}} />);
   const trigger = await screen.findByRole("button", {
-    name: "More design actions",
+    name: "More workflow actions",
   });
   await user.click(trigger);
-  const menu = screen.getByRole("menu", { name: "Design actions" });
+  const menu = screen.getByRole("menu", { name: "Workflow actions" });
   const selectedStep = within(menu).getByRole("menuitem", {
     name: "Export selected step",
   });
   expect(selectedStep).toBeDisabled();
   const exportDesign = within(menu).getByRole("menuitem", {
-    name: /Export design/,
+    name: /Export workflow/,
   });
   within(menu).getByRole("menuitem", { name: "Import" }).focus();
   await user.keyboard("{ArrowDown}");
@@ -60,7 +60,7 @@ it("keeps all export actions, skips disabled steps, and restores trigger focus",
   await user.keyboard("{ArrowDown}");
   expect(
     within(menu).getByRole("menuitem", {
-      name: "Export all (designs + settings)",
+      name: "Export all (workflows + settings)",
     }),
   ).toHaveFocus();
   await user.keyboard("{Escape}");
@@ -108,9 +108,9 @@ it("opens a disabled reviewer from the picker even when the graph has no enabled
   const picker = await screen.findByRole("combobox", {
     name: "Choose a stage",
   });
-  expect(
-    screen.getByRole("combobox", { name: "Review design" }),
-  ).toHaveTextContent("Declaude");
+  expect(screen.getByRole("combobox", { name: "Workflow" })).toHaveTextContent(
+    "Declaude",
+  );
   expect(screen.queryByRole("button", { name: "Read" })).toBeNull();
   await user.click(picker);
   await user.click(screen.getByRole("option", { name: /Read.*Disabled/ }));

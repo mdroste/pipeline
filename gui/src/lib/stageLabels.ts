@@ -54,18 +54,39 @@ function extractingLabel(executorLabel?: string | null): string {
   return STAGE_LABELS.extracting;
 }
 
+/** Parallel stages whose workflow doesn't use reviewers, by step ID prefix. */
+const PARALLEL_STAGES = [
+  { prefix: "declaude_edit_", label: "Edit the prose" },
+  { prefix: "declaude_referee_", label: "Edit the prose" },
+] as const;
+
 /**
- * The researcher-facing name of one stage. A synthesizing stage with a
- * single step takes that step's own name; one with several steps checks and
- * ranks the reviewers' findings. `executorLabel` only tells which input the
+ * The researcher-facing name of one stage. A stage with a single step takes
+ * that step's own name. With several, parallel ones are independent reviewers
+ * unless the workflow does other work there, and synthesizing ones check and
+ * rank the reviewers' findings. `executorLabel` only tells which input the
  * extracting stage reads; it is never shown.
  */
 export function stageLabel(
   kind: string | null | undefined,
-  options: { stepLabels?: string[]; executorLabel?: string | null } = {},
+  options: {
+    stepIds?: string[];
+    stepLabels?: string[];
+    executorLabel?: string | null;
+  } = {},
 ): string {
   if (kind === "extracting") return extractingLabel(options.executorLabel);
-  if (kind === "synthesizing" && options.stepLabels?.length === 1)
-    return options.stepLabels[0] || STAGE_LABELS.synthesizing;
+  if (kind === "dispatching" && options.stepIds?.length) {
+    const named = PARALLEL_STAGES.find(({ prefix }) =>
+      options.stepIds!.every((id) => id.startsWith(prefix)),
+    );
+    if (named) return named.label;
+  }
+  if (
+    (kind === "synthesizing" || kind === "dispatching") &&
+    options.stepLabels?.length === 1 &&
+    options.stepLabels[0]
+  )
+    return options.stepLabels[0];
   return STAGE_LABELS[kind as ReviewStageKind] ?? "Starting";
 }

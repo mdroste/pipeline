@@ -64,7 +64,7 @@ export function makeConfig(): PipelineConfig {
   };
 }
 
-// The editor tests work on a researcher's own design: built-ins are
+// The editor tests work on a researcher's own workflow: built-ins are
 // read-only, and PipelinePage.builtin.test.tsx covers them.
 export const profiles: ProfileSummary[] = [
   {

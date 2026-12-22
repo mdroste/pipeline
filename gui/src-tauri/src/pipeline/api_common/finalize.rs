@@ -102,6 +102,25 @@ pub(super) fn openai_final_body(request: &OpenAIRequest) -> Result<serde_json::V
     )
 }
 
+pub(super) fn responses_final_body(
+    request: &ResponsesRequest,
+) -> Result<serde_json::Value, String> {
+    with_tool_choice(
+        request,
+        !request.tools.is_empty(),
+        serde_json::json!("none"),
+    )
+}
+
+/// The developer's message, not the user's: that would start a new turn, which
+/// ends the model's use of its earlier thinking.
+pub(super) fn responses_append_final_note(input: &mut Vec<serde_json::Value>) {
+    input.push(crate::agent_runtime::api::responses::message(
+        "developer",
+        FINAL_ANSWER_NOTE,
+    ));
+}
+
 pub(super) fn openai_append_final_note(messages: &mut Vec<OpenAIMessage>) {
     messages.push(OpenAIMessage {
         role: "user".to_string(),

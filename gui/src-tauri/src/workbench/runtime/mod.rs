@@ -1,7 +1,8 @@
 //! Conversation runtime services below the Tauri facade.
 //! Turns owns one slot for each conversation; admission reports the running
 //! turns; storage owns bounded workers; codex owns submission and event
-//! reconciliation; local_submission owns API and Claude turn bookkeeping.
+//! reconciliation; local_submission owns API and Claude turn bookkeeping;
+//! steering adds a message to a running turn.
 //! Providers never import IPC wrappers.
 pub(crate) mod admission;
 pub(crate) mod chat_approval;
@@ -9,6 +10,7 @@ pub(crate) mod codex;
 pub(crate) mod contracts;
 pub(crate) mod local_submission;
 pub(crate) mod session_state;
+pub(crate) mod steering;
 pub(crate) mod storage;
 pub(crate) mod style_draft;
 pub(crate) mod submission;
@@ -31,6 +33,7 @@ pub(crate) use contracts::{
     SendTurnResult,
 };
 pub(crate) use session_state::clear_sent_draft;
+pub(crate) use steering::steer_turn;
 pub(crate) use storage::{
     run_gated_files_then_store, run_storage_maintenance, run_store, run_store_exclusive,
     run_store_owned, run_store_phased,

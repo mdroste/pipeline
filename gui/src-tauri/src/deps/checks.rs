@@ -49,12 +49,20 @@ pub(super) fn check_claude_auth(command: &ResolvedCommand) -> Option<bool> {
         command,
         crate::agent_runtime::claude::AuthMode::Subscription,
     )
+    .map(|sign_in| sign_in.valid)
 }
 
-fn check_claude_auth_mode(
+/// What `claude auth status` says about the selected sign-in.
+pub(super) struct ClaudeSignIn {
+    pub(super) valid: bool,
+    /// Reported by Claude Code 2.1.318 and later.
+    pub(super) ends: Option<String>,
+}
+
+pub(super) fn check_claude_auth_mode(
     command: &ResolvedCommand,
     mode: crate::agent_runtime::claude::AuthMode,
-) -> Option<bool> {
+) -> Option<ClaudeSignIn> {
     let args = crate::agent_runtime::claude::sandbox_auth_args(
         mode,
         None,
@@ -71,10 +79,14 @@ fn check_claude_auth_mode(
     let stdout = String::from_utf8_lossy(&output.stdout);
     let value = serde_json::from_str::<serde_json::Value>(stdout.trim()).ok()?;
     value.get("loggedIn")?.as_bool()?;
-    Some(
+    let valid =
         crate::agent_runtime::claude::validate_auth_status(mode, &value, output.status.success())
-            .is_ok(),
-    )
+            .is_ok();
+    let ends = value["loginExpiresAt"]
+        .as_str()
+        .filter(|ends| valid && chrono::DateTime::parse_from_rfc3339(ends).is_ok())
+        .map(str::to_owned);
+    Some(ClaudeSignIn { valid, ends })
 }
 
 /// Only the explicitly selected legacy subscription backend consults ambient
@@ -134,6 +146,7 @@ pub(super) fn google_dependency(settings: &crate::settings::Settings, required: 
         },
         help_url: None,
         authenticated: Some(configured),
+        sign_in_ends: None,
         cli_auth_status: None,
     }
 }
@@ -345,6 +358,12 @@ pub(super) fn required_providers(
             needs_merge |= step.agents.len() > 1;
         }
     }
+    if crate::auto_review::uses_auto_review_contract(config) {
+        if let Some(specialists) = &settings.specialist_models {
+            required.extend(specialists.agents.iter().cloned());
+            needs_merge |= specialists.agents.len() > 1;
+        }
+    }
     if config.merge.enabled && needs_merge {
         required.insert(
             config
@@ -500,9 +519,10 @@ fn check_all_for(
         });
 
         // Collect results
-        let (found, ver, path, claude_auth) = claude_h
+        let (found, ver, path, claude_sign_in) = claude_h
             .join()
             .unwrap_or_else(|_| (false, String::new(), String::new(), None));
+        let claude_auth = claude_sign_in.as_ref().map(|sign_in| sign_in.valid);
         let claude_setup = cli_setup_recommendation(
             "Claude Code",
             "npm install -g @anthropic-ai/claude-code",
@@ -549,6 +569,7 @@ fn check_all_for(
             } else {
                 claude_auth
             },
+            sign_in_ends: claude_sign_in.and_then(|sign_in| sign_in.ends),
             cli_auth_status: cli_auth_status(found, claude_auth),
         };
 
@@ -605,6 +626,7 @@ fn check_all_for(
             } else {
                 codex_auth
             },
+            sign_in_ends: None,
             cli_auth_status: if settings.codex_backend == "legacy_cli" && !codex_api_mode {
                 cli_auth_status(found, codex_auth)
             } else {
@@ -653,6 +675,7 @@ fn check_all_for(
             },
             help_url: None,
             authenticated: None,
+            sign_in_ends: None,
             cli_auth_status: None,
         };
 
@@ -680,6 +703,7 @@ fn check_all_for(
             },
             help_url: None,
             authenticated: None,
+            sign_in_ends: None,
             cli_auth_status: None,
         };
 
@@ -709,6 +733,7 @@ fn check_all_for(
             },
             help_url: None,
             authenticated: None,
+            sign_in_ends: None,
             cli_auth_status: None,
         };
 
@@ -732,6 +757,7 @@ fn check_all_for(
             },
             help_url: None,
             authenticated: None,
+            sign_in_ends: None,
             cli_auth_status: None,
         };
 
@@ -756,6 +782,7 @@ fn check_all_for(
             },
             help_url: None,
             authenticated: None,
+            sign_in_ends: None,
             cli_auth_status: None,
         };
 

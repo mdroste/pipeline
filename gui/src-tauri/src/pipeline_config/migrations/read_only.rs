@@ -1,4 +1,4 @@
-//! Built-in review designs became read-only. Edits an earlier release saved
+//! Built-in workflows became read-only. Edits an earlier release saved
 //! into a built-in move to a design of their own, and Paper Review (Fast)
 //! retires.
 
@@ -83,7 +83,7 @@ fn keep_customization_as_copy(
     let json = serde_json::to_string_pretty(&copy).map_err(|e| format!("Serialize error: {e}"))?;
     if destination.try_exists().map_err(|e| e.to_string())? {
         if fs::read(&destination).map_err(|e| e.to_string())? != json.as_bytes() {
-            return Err(format!("The migrated copy at {} changed before the upgrade finished. Preserve that design and move it aside to resume.", destination.display()));
+            return Err(format!("The migrated copy at {} changed before the upgrade finished. Preserve that workflow and move it aside to resume.", destination.display()));
         }
     } else {
         restore_profile_bytes(&destination, json.as_bytes()).map_err(|error| {

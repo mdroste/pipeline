@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   act,
   fireEvent,
@@ -14,7 +14,9 @@ import NavRail, { NAV_RAIL_WIDTH } from "./NavRail";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import { queuedRun } from "../test/queuedRunFixture";
 import type { QueuedRun } from "../lib/reviewTypes";
+import type { AutomationSummary } from "../lib/automationClient";
 import { router } from "../lib/router";
+import type { AutomationsRailReport } from "./nav-rail/navRailSlot";
 
 const index = vi.hoisted(() =>
   vi.fn(async () => ({ items: [] as unknown[], nextCursor: null })),
@@ -25,6 +27,21 @@ vi.mock("../lib/workbench/conversationClient", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
+const automationList = vi.hoisted(() =>
+  vi.fn(async (_view: string): Promise<AutomationSummary[]> => []),
+);
+vi.mock("../lib/automationClient", () => ({
+  automationClient: { list: automationList },
+}));
+function automation(
+  kind: AutomationSummary["kind"],
+  id: string,
+  name: string,
+  state: string,
+  updatedAt: number,
+): AutomationSummary {
+  return { kind, id, name, state, reason: null, updatedAt, dueAt: null };
+}
 const unfiledRow = {
   session: {
     id: "loose",
@@ -78,7 +95,11 @@ const expand = (user: ReturnType<typeof userEvent.setup>, section: string) =>
   user.click(screen.getByRole("button", { name: section, expanded: false }));
 
 describe("NavRail", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    automationList.mockReset();
+    automationList.mockResolvedValue([]);
+  });
 
   it("animates toggles from the visible width without animating manual resizing", () => {
     const cancel = vi.fn();
@@ -180,62 +201,154 @@ describe("NavRail", () => {
 
     await expand(user, "Reviews");
     const reviews = within(screen.getByRole("group", { name: "Reviews" }));
-    // New review leads the places; it opens the same page as New → New review.
+    // Only places: New review lives in the New menu, and Collections opens
+    // from Review history.
     expect(
       reviews.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["New review", "Review history", "Collections", "Designer"]);
+    ).toEqual(["Review history", "Designer"]);
     await user.click(reviews.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("history");
-    await user.click(reviews.getByRole("button", { name: "Collections" }));
-    expect(props.onNavigate).toHaveBeenLastCalledWith("projects");
     await user.click(reviews.getByRole("button", { name: "Designer" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("pipeline");
     expect(props.onNewRun).not.toHaveBeenCalled();
-    await user.click(reviews.getByRole("button", { name: "New review" }));
-    expect(props.onNewRun).toHaveBeenCalledOnce();
   });
 
-  it("marks New review only while its setup page is open", () => {
-    const { rerender } = render(
-      <NavRail {...railProps({ activePage: "main", newReviewOpen: true })} />,
-    );
-    expect(screen.getByRole("button", { name: "New review" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    // A review on screen is not New review, though both use the same page.
-    rerender(
-      <NavRail {...railProps({ activePage: "main", activeRunKey: "run-1" })} />,
-    );
-    expect(
-      screen.getByRole("button", { name: "New review" }),
-    ).not.toHaveAttribute("aria-current");
+  it("marks no Reviews row while New review's setup is open", () => {
+    render(<NavRail {...railProps({ activePage: "main" })} />);
+    const reviews = within(screen.getByRole("group", { name: "Reviews" }));
+    for (const row of reviews.getAllByRole("button"))
+      expect(row).not.toHaveAttribute("aria-current");
   });
 
-  it("opens Automations from one row that carries its update badge", async () => {
+  it("lists Automations' pages, then what needs you or is running", async () => {
     const user = userEvent.setup();
+    const navigate = vi.spyOn(router, "navigate").mockResolvedValue(true);
+    onTestFinished(() => navigate.mockRestore());
     const onNewAutomation = vi.fn();
+    automationList.mockResolvedValueOnce([
+      automation("task", "t1", "Weekly check", "queued", 50),
+      automation("discovery", "d1", "Housing discovery", "running", 40),
+      automation("task", "t2", "Revise chapter 2", "attention", 10),
+      automation("research", "r1", "Wage mechanism", "starting", 30),
+      automation("task", "t3", "Older run", "running", 20),
+    ]);
     const props = renderRail({ onNewAutomation, tasksAttention: true });
 
-    const automations = screen.getByRole("button", { name: /^Automations/ });
-    expect(automations).not.toHaveAttribute("aria-expanded");
     expect(screen.getByLabelText("Automation update")).toBeVisible();
-    await user.click(automations);
-    expect(props.onNavigate).toHaveBeenCalledWith("tasks");
-    expect(screen.queryByRole("group", { name: "Automations" })).toBeNull();
-    for (const name of ["Active", "Scheduled", "History", "New automation"])
-      expect(screen.queryByRole("button", { name })).toBeNull();
+    // Nothing is read while the section is closed.
+    expect(automationList).not.toHaveBeenCalled();
+    // The header's name includes its update badge.
+    await user.click(
+      screen.getByRole("button", { name: /^Automations/, expanded: false }),
+    );
+    expect(automationList).toHaveBeenCalledWith("active");
+    const section = within(screen.getByRole("group", { name: "Automations" }));
+    const underway = within(
+      await section.findByRole("group", { name: "Underway" }),
+    );
+    // Needs you first, then running ones newest first, at most three. Waiting
+    // work stays on the page. Each row names its status for screen readers
+    // and in its tooltip; on screen a status dot leads it.
+    const rows = underway.getAllByRole("button");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Revise chapter 2, Needs you",
+      "Housing discovery, Running",
+      "Wage mechanism, Running",
+    ]);
+    expect(rows[0]).toHaveAccessibleName("Revise chapter 2, Needs you");
+    expect(rows[0]).toHaveAttribute("title", "Revise chapter 2 · Needs you");
+    expect(
+      section.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(expect.arrayContaining(["All automations", "Schedules"]));
+    expect(section.queryByRole("button", { name: "New automation" })).toBe(
+      null,
+    );
+
+    await user.click(section.getByRole("button", { name: "All automations" }));
+    expect(props.onNavigate).toHaveBeenLastCalledWith("tasks");
+    await user.click(section.getByRole("button", { name: "Schedules" }));
+    expect(navigate).toHaveBeenLastCalledWith({
+      page: "tasks",
+      view: "scheduled",
+    });
+    await user.click(underway.getByRole("button", { name: /Housing/ }));
+    expect(navigate).toHaveBeenLastCalledWith({
+      page: "tasks",
+      discoveryId: "d1",
+    });
+    await user.click(underway.getByRole("button", { name: /Wage/ }));
+    expect(navigate).toHaveBeenLastCalledWith({
+      page: "tasks",
+      investigationId: "r1",
+    });
+    await user.click(underway.getByRole("button", { name: /Revise/ }));
+    expect(navigate).toHaveBeenLastCalledWith({ page: "tasks", taskId: "t2" });
 
     await user.click(screen.getByRole("button", { name: "New" }));
     await user.click(screen.getByRole("menuitem", { name: /^New automation/ }));
     expect(onNewAutomation).toHaveBeenCalledOnce();
   });
 
-  it("marks Automations as the page on every tab", () => {
-    renderRail({ activePage: "tasks" });
+  it("leaves Underway out while nothing needs you or runs", async () => {
+    const user = userEvent.setup();
+    automationList.mockResolvedValueOnce([
+      automation("task", "t1", "Weekly check", "queued", 50),
+    ]);
+    renderRail();
+    await expand(user, "Automations");
+    await waitFor(() => expect(automationList).toHaveBeenCalled());
+    const section = within(screen.getByRole("group", { name: "Automations" }));
     expect(
-      screen.getByRole("button", { name: /^Automations/ }),
+      section.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["All automations", "Schedules"]);
+    expect(section.queryByRole("group", { name: "Underway" })).toBeNull();
+  });
+
+  it("marks the Automations page on screen and the automation open beside it", async () => {
+    automationList.mockResolvedValue([
+      automation("discovery", "d1", "Housing discovery", "running", 40),
+    ]);
+    const { rerender } = render(
+      <NavRailSlotProvider>
+        <NavRail {...railProps({ activePage: "tasks" })} />
+        <AutomationsReporter
+          report={{
+            view: "history",
+            creating: false,
+            open: { kind: "discovery", id: "d1" },
+          }}
+        />
+      </NavRailSlotProvider>,
+    );
+    // The section holding the page opens by itself.
+    const section = within(screen.getByRole("group", { name: "Automations" }));
+    expect(
+      section.getByRole("button", { name: "All automations" }),
     ).toHaveAttribute("aria-current", "page");
+    expect(
+      await section.findByRole("button", { name: /Housing discovery/ }),
+    ).toHaveAttribute("aria-current", "true");
+
+    const show = (report: AutomationsRailReport) =>
+      rerender(
+        <NavRailSlotProvider>
+          <NavRail {...railProps({ activePage: "tasks" })} />
+          <AutomationsReporter report={report} />
+        </NavRailSlotProvider>,
+      );
+    show({ view: "scheduled", creating: false, open: null });
+    expect(section.getByRole("button", { name: "Schedules" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      section.getByRole("button", { name: "All automations" }),
+    ).not.toHaveAttribute("aria-current");
+
+    // The builder is no row's page.
+    show({ view: "active", creating: true, open: null });
+    for (const row of section.getAllByRole("button"))
+      expect(row).not.toHaveAttribute("aria-current");
   });
 
   it("keeps the name Reviews inside a project", () => {
@@ -374,7 +487,14 @@ describe("NavRail", () => {
     });
 
     await expand(user, "Projects");
-    await user.click(screen.getByRole("button", { name: "Monetary policy" }));
+    // Pages first, then the projects themselves under their own caption.
+    const projects = within(screen.getByRole("group", { name: "Projects" }));
+    const recent = within(projects.getByRole("group", { name: "Recent" }));
+    expect(
+      recent.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Monetary policy", "Trade paper"]);
+    expect(recent.queryByRole("button", { name: "All projects" })).toBeNull();
+    await user.click(recent.getByRole("button", { name: "Monetary policy" }));
     expect(onOpenProject).toHaveBeenCalledWith("monetary");
     // The badge names the problem; the row repeats nothing in a tooltip.
     expect(
@@ -397,12 +517,12 @@ describe("NavRail", () => {
     expect(screen.getByLabelText("needs attention")).toBeVisible();
   });
 
-  it("marks each review page as its own place", () => {
+  it("marks the row each review page belongs to", () => {
     for (const [page, row] of [
       ["gallery", "Designer"],
       ["pipeline", "Designer"],
       ["batch", "Batch reviews"],
-      ["projects", "Collections"],
+      ["projects", "Review history"],
       ["history", "Review history"],
     ] as const) {
       const { unmount } = render(
@@ -588,7 +708,7 @@ describe("NavRail", () => {
     expect(flyout.queryByRole("button", { name: "Open" })).toBeNull();
     expect(
       flyout.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["New review", "Review history", "Collections", "Designer"]);
+    ).toEqual(["Review history", "Designer"]);
     expect(props.onNavigate).toHaveBeenCalledOnce();
     await user.click(flyout.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenCalledWith("history");
@@ -603,6 +723,16 @@ describe("NavRail", () => {
     expect(screen.queryByRole("dialog", { name: "Reviews" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Automations" }));
+    const automations = within(
+      screen.getByRole("dialog", { name: "Automations" }),
+    );
+    expect(automationList).toHaveBeenCalledWith("active");
+    expect(
+      automations.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["All automations", "Schedules"]);
+    await user.click(
+      automations.getByRole("button", { name: "All automations" }),
+    );
     expect(props.onNavigate).toHaveBeenLastCalledWith("tasks");
     expect(screen.queryByRole("dialog", { name: "Automations" })).toBeNull();
 
@@ -617,6 +747,14 @@ describe("NavRail", () => {
     ).toBeNull();
   });
 });
+
+function AutomationsReporter({ report }: { report: AutomationsRailReport }) {
+  const setAutomations = useNavRailSlot()?.setAutomations;
+  useLayoutEffect(() => {
+    setAutomations?.(report);
+  }, [setAutomations, report]);
+  return null;
+}
 
 function ProjectReporter() {
   const setWorkspace = useNavRailSlot()?.setWorkspace;

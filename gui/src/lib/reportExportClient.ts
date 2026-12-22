@@ -27,10 +27,11 @@ export type ReportFormat = "html" | "docx" | "docxComments" | "annotatedPdf";
 
 export interface ReportFormatExport {
   path: string;
+  /** Findings, or the places a report's edits change. */
   findings: number;
-  /** Findings placed on a quoted passage (comments or highlights). */
+  /** Those placed on a quoted passage (comments or highlights). */
   anchored: number;
-  /** Findings listed in a summary comment or page note instead. */
+  /** Those listed in a summary comment or page note instead. */
   unanchored: number;
 }
 
@@ -52,9 +53,12 @@ export const reportExportClient = {
     invoke<string>("read_full_report", args),
   saveMarkdown: (args: { markdown: string; suggestedName: string }) =>
     invoke<unknown>("save_report_md", args),
-  /** Resolves to null when the save dialog is cancelled. */
-  saveFormat: (format: ReportFormat, args: { runId: string }) =>
-    invoke<ReportFormatExport | null>(REPORT_FORMAT_COMMANDS[format], args),
+  /** Resolves to null when the save dialog is cancelled. `edits` names the
+   * edits to put on a copy of the manuscript, for a report of edits. */
+  saveFormat: (
+    format: ReportFormat,
+    args: { runId: string; edits?: string[] },
+  ) => invoke<ReportFormatExport | null>(REPORT_FORMAT_COMMANDS[format], args),
   print: (args: { markdown: string; provenanceMarkdown: string | null }) =>
     invoke<unknown>("print_report_html", args),
   savePdf: (

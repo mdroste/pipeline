@@ -28,7 +28,11 @@ fn work_json(work: &crossref::Work) -> Value {
 
 /// Classifies a reference against its best Crossref candidate.
 pub(super) fn classify(reference: &mut Reference, work: &crossref::Work, by_doi: bool) {
-    let coverage = crossref::title_coverage(&work.title, &reference.text);
+    let coverage = if omits_subtitle(reference, work, by_doi) {
+        1.0
+    } else {
+        crossref::title_coverage(&work.title, &reference.text)
+    };
     let author = crossref::author_match(work, reference.first_author.as_deref());
     let year_gap = match (reference.year, work.year) {
         (Some(cited), Some(found)) => cited.abs_diff(found),
@@ -145,6 +149,38 @@ fn title_agreement(cited: &str, found: &str) -> f64 {
     crossref::title_coverage(cited, found).min(crossref::title_coverage(found, cited))
 }
 
+/// Whether the reference gives a record's main title without its subtitle, as
+/// "Prospect Theory" does for "Prospect Theory: An Analysis of Decision under
+/// Risk". A citation that has a different subtitle does not qualify. A search
+/// result needs more to go on than a cited DOI does: a longer main title, the
+/// same first author, and a year within one.
+fn omits_subtitle(reference: &Reference, work: &crossref::Work, by_doi: bool) -> bool {
+    let same_author = crossref::author_match(work, reference.first_author.as_deref()) == Some(true);
+    let near_year = reference
+        .year
+        .zip(work.year)
+        .is_some_and(|(cited, found)| cited.abs_diff(found) <= 1);
+    if !by_doi && !(same_author && near_year) {
+        return false;
+    }
+    let least_words = if by_doi { 2 } else { 3 };
+    crossref::main_titles(&work.title).any(|main| {
+        // Text that lacks the main title was not the title: the entry's style
+        // hid it, so the whole entry is searched, which only a DOI can support.
+        let isolated = cited_title(reference)
+            .filter(|cited| crossref::title_coverage(main, cited) >= STRONG_TITLE);
+        crossref::title_words(main) >= least_words
+            && match isolated {
+                Some(cited) => crossref::title_coverage(cited, main) >= STRONG_TITLE,
+                None => {
+                    by_doi
+                        && same_author
+                        && crossref::title_coverage(main, &reference.text) >= STRONG_TITLE
+                }
+            }
+    })
+}
+
 /// The closest of Crossref's candidates: title coverage first, then the named
 /// author, the nearest year, and the kind of record the reference describes.
 /// Crossref's own order settles anything still equal.
@@ -166,9 +202,19 @@ pub(super) fn best_candidate<'a>(
             (work.kind == "journal-article") != unpublished,
         )
     };
+    // A main title without its subtitle ranks as a strong match, below a
+    // record whose whole title is cited.
+    let coverage = |work: &crossref::Work| {
+        let coverage = crossref::title_coverage(&work.title, &reference.text);
+        if omits_subtitle(reference, work, false) {
+            coverage.max(STRONG_TITLE)
+        } else {
+            coverage
+        }
+    };
     works.iter().rev().max_by(|left, right| {
-        crossref::title_coverage(&left.title, &reference.text)
-            .total_cmp(&crossref::title_coverage(&right.title, &reference.text))
+        coverage(left)
+            .total_cmp(&coverage(right))
             .then_with(|| {
                 title.map_or(std::cmp::Ordering::Equal, |cited| {
                     title_agreement(cited, &left.title)
@@ -188,8 +234,9 @@ fn confirmed_work(reference: &Reference, work: &crossref::Work, by_doi: bool) ->
     reference.status == "matched"
         && crossref::author_match(work, reference.first_author.as_deref()) == Some(true)
         && crossref::title_words(&work.title) >= 3
-        && cited_title(reference)
-            .is_some_and(|cited| title_agreement(cited, &work.title) >= STRONG_TITLE)
+        && (omits_subtitle(reference, work, false)
+            || cited_title(reference)
+                .is_some_and(|cited| title_agreement(cited, &work.title) >= STRONG_TITLE))
 }
 
 const UNREGISTERED_DOI: &str = "This DOI is not registered with Crossref. It may belong to another registration agency such as DataCite; check it manually.";

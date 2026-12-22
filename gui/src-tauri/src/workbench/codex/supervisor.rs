@@ -521,6 +521,34 @@ impl AppServerSupervisor {
         Ok(turn_id)
     }
 
+    /// Adds a message to a running turn. App Server records it in the thread
+    /// before answering, and refuses a turn that is no longer the active one.
+    pub(crate) async fn steer_turn(
+        &self,
+        thread_id: &str,
+        turn_id: &str,
+        text: &str,
+        message_id: &str,
+    ) -> Result<(), RequestError> {
+        validate_identifier("thread id", thread_id)?;
+        validate_identifier("turn id", turn_id)?;
+        validate_identifier("client user message id", message_id)?;
+        self.native
+            .client
+            .request(
+                "turn/steer",
+                json!({
+                    "threadId": thread_id,
+                    "expectedTurnId": turn_id,
+                    "clientUserMessageId": message_id,
+                    "input": [{"type": "text", "text": text}],
+                }),
+                DEFAULT_REQUEST_TIMEOUT,
+            )
+            .await?;
+        Ok(())
+    }
+
     pub async fn interrupt_turn(&self, thread_id: &str, turn_id: &str) -> Result<(), RequestError> {
         validate_identifier("thread id", thread_id)?;
         validate_identifier("turn id", turn_id)?;

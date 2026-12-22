@@ -1,7 +1,7 @@
 //! Bounded SSE assembly. Only complete, terminal provider replies enter the
 //! tool loop. Text deltas are presentation only; signatures and tool arguments
 //! are retained in native messages and never emitted as assistant text.
-use super::wire;
+use super::{responses::MESSAGE_BREAK, wire};
 use crate::connections::ApiProvider as Provider;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -21,7 +21,10 @@ pub(crate) struct Stream {
     scanned: usize,
     data: String,
     value: Value,
+    /// Tool calls, or for Anthropic and OpenAI every part of the reply.
     calls: BTreeMap<usize, Value>,
+    /// The OpenAI output item whose text arrived last.
+    speaking: Option<usize>,
     inputs: BTreeMap<usize, String>,
     done: bool,
     total: usize,
@@ -36,6 +39,7 @@ impl Stream {
             scanned: 0,
             data: String::new(),
             calls: BTreeMap::new(),
+            speaking: None,
             inputs: BTreeMap::new(),
             done: false,
             total: 0,
@@ -43,7 +47,11 @@ impl Stream {
             value: match provider {
                 Provider::Anthropic => json!({"content":[],"usage":{}}),
                 Provider::Google => json!({"candidates":[{"content":{"role":"model","parts":[]}}]}),
-                _ => json!({"choices":[{"message":{"role":"assistant","content":""}}]}),
+                // The last event carries the whole response.
+                Provider::OpenAi => Value::Null,
+                Provider::Local => {
+                    json!({"choices":[{"message":{"role":"assistant","content":""}}]})
+                }
             },
         }
     }
@@ -97,7 +105,7 @@ impl Stream {
         if self.done {
             return Err("Unexpected data after model stream completion".into());
         }
-        if data == "[DONE]" && matches!(self.provider, Provider::OpenAi | Provider::Local) {
+        if data == "[DONE]" && self.provider == Provider::Local {
             self.done = true;
             return Ok(());
         }
@@ -109,7 +117,8 @@ impl Stream {
             );
         }
         match self.provider {
-            Provider::OpenAi | Provider::Local => {
+            Provider::OpenAi => self.response_event(event, emit)?,
+            Provider::Local => {
                 if event["usage"].is_object() {
                     self.value["usage"] = event["usage"].clone();
                 }
@@ -266,6 +275,47 @@ impl Stream {
         Ok(())
     }
 
+    /// OpenAI's Responses events. Each finished item is kept as it was sent,
+    /// because its encrypted thinking is complete only then.
+    fn response_event(
+        &mut self,
+        mut event: Value,
+        emit: &mut dyn FnMut(&str),
+    ) -> Result<(), String> {
+        match event["type"].as_str().unwrap_or_default() {
+            "response.output_text.delta" | "response.refusal.delta" => {
+                let text = event["delta"].as_str().ok_or("Missing text delta")?;
+                if text.is_empty() {
+                    return Ok(());
+                }
+                let item = output_index(&event)?;
+                if self.speaking.is_some_and(|last| last != item) {
+                    emit(MESSAGE_BREAK);
+                }
+                self.speaking = Some(item);
+                emit(text);
+            }
+            "response.output_item.done" => {
+                let item = event["item"].take();
+                keep(&mut self.assembled, wire::encoded(&item))?;
+                if self.calls.insert(output_index(&event)?, item).is_some() {
+                    return Err("Duplicate streamed output item".into());
+                }
+            }
+            "response.completed" | "response.incomplete" => {
+                self.value = event["response"].take();
+                self.done = true;
+            }
+            "response.failed" => {
+                return Err(
+                    "Model server reported a streaming error; the request was not retried".into(),
+                )
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
     pub fn finish(mut self) -> Result<Value, String> {
         if !self.pending.iter().all(u8::is_ascii_whitespace)
             || !self.data.is_empty()
@@ -291,7 +341,10 @@ impl Stream {
                 }
                 self.value["content"] = json!(self.calls.into_values().collect::<Vec<_>>());
             }
-            Provider::OpenAi | Provider::Local if !self.calls.is_empty() => {
+            Provider::OpenAi if !self.calls.is_empty() => {
+                self.value["output"] = json!(self.calls.into_values().collect::<Vec<_>>())
+            }
+            Provider::Local if !self.calls.is_empty() => {
                 self.value["choices"][0]["message"]["tool_calls"] =
                     json!(self.calls.into_values().collect::<Vec<_>>())
             }
@@ -306,6 +359,15 @@ fn index(value: &Value) -> Result<usize, String> {
         .filter(|n| *n < 128)
         .map(|n| n as usize)
         .ok_or_else(|| "Invalid streamed content index".into())
+}
+/// Thinking, notes, and calls are separate items, so a reply can hold more of
+/// them than it may hold calls.
+fn output_index(event: &Value) -> Result<usize, String> {
+    event["output_index"]
+        .as_u64()
+        .filter(|n| *n < 1024)
+        .map(|n| n as usize)
+        .ok_or_else(|| "Invalid streamed output index".into())
 }
 /// Counts what a reply retains, so the cap applies to the assembled reply
 /// rather than to the SSE framing around it.
@@ -346,7 +408,7 @@ mod tests {
         Ok((stream.finish()?, text))
     }
 
-    fn openai_stream(newline: &str) -> String {
+    fn chat_stream(newline: &str) -> String {
         let deltas = ["Café ", "naïve — ", "日本語 ", "🎉"];
         let mut bytes = String::new();
         for (index, delta) in deltas.iter().enumerate() {
@@ -371,9 +433,9 @@ mod tests {
     #[test]
     fn chunks_split_inside_utf8_and_crlf_assemble_the_same_reply() {
         for newline in ["\n", "\r\n", "\r\r\n"] {
-            let bytes = openai_stream(newline);
+            let bytes = chat_stream(newline);
             let bytes = bytes.as_bytes();
-            let whole = assemble(Provider::OpenAi, bytes, []).unwrap();
+            let whole = assemble(Provider::Local, bytes, []).unwrap();
             assert_eq!(whole.1, "Café naïve — 日本語 🎉");
             let mut inside_utf8 = 0;
             let mut inside_crlf = 0;
@@ -383,7 +445,7 @@ mod tests {
                     inside_crlf += usize::from(bytes[split - 1] == b'\r');
                 }
                 assert_eq!(
-                    assemble(Provider::OpenAi, bytes, [split]).as_ref(),
+                    assemble(Provider::Local, bytes, [split]).as_ref(),
                     Ok(&whole),
                     "{newline:?} split at {split}"
                 );
@@ -393,7 +455,7 @@ mod tests {
             for size in 1..=9 {
                 let chunks = std::iter::repeat_n(size, bytes.len() / size);
                 assert_eq!(
-                    assemble(Provider::OpenAi, bytes, chunks).as_ref(),
+                    assemble(Provider::Local, bytes, chunks).as_ref(),
                     Ok(&whole),
                     "{newline:?} in chunks of {size}"
                 );
@@ -403,23 +465,23 @@ mod tests {
 
     #[test]
     fn invalid_utf8_fails_its_line_and_unfinished_bytes_fail_the_stream() {
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         assert_eq!(
             stream.push(b"data: \xff\n", &mut |_| {}).unwrap_err(),
             "Invalid UTF-8 in model stream"
         );
         // The error is the line's, wherever the chunk ends.
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         stream.push(b"data: \xc3", &mut |_| {}).unwrap();
         assert_eq!(
             stream.push(b"(\n", &mut |_| {}).unwrap_err(),
             "Invalid UTF-8 in model stream"
         );
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         stream.push(b"data: \xff", &mut |_| {}).unwrap();
         assert!(stream.finish().is_err());
         // Trailing whitespace without a line feed still ends a stream.
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         stream
             .push(b"data: [DONE]\r\n\r\n \t\r", &mut |_| {})
             .unwrap();
@@ -428,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_failed_line_leaves_the_lines_after_it_pending() {
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         assert_eq!(
             stream
                 .push(b"data: {bad\n\ndata: [DONE]\n\npartial", &mut |_| {})
@@ -448,13 +510,13 @@ mod tests {
         // Checked before the chunk's lines are read, so one chunk holding a
         // whole event over the cap fails even though its lines are complete.
         let event = format!("data: {}\n\n", "a".repeat(wire::MAX_BODY));
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         assert_eq!(stream.push(event.as_bytes(), &mut |_| {}).unwrap_err(), cap);
         // Assembled data lines and the unfinished line count together, up to
         // exactly the cap.
         let line = format!("data: {}\n", "a".repeat(5 * 1024 * 1024));
         let data = line.len() - "data: ".len();
-        let mut stream = Stream::new(Provider::OpenAi);
+        let mut stream = Stream::new(Provider::Local);
         stream.push(line.as_bytes(), &mut |_| {}).unwrap();
         assert_eq!(stream.data.len(), data);
         let partial = "b".repeat(wire::MAX_BODY - data);

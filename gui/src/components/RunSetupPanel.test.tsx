@@ -1,6 +1,11 @@
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import RunSetupPanel from "./RunSetupPanel";
+import {
+  ReviewSetupEnvironment,
+  type ReviewSetupEnvironmentValue,
+} from "./reviewSetupEnvironment";
 import type { PrimaryInputSelection } from "../lib/workflowTypes";
 import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
 import type { PreparedLaunch } from "../lib/appRunPreparation";
@@ -13,14 +18,17 @@ vi.mock("./PaperSelector", () => ({
 vi.mock("./WorkflowPanel", () => ({ default: () => null }));
 vi.mock("./RunPlanPreview", () => ({ default: () => null }));
 vi.mock("./ReviewPdfOptions", () => ({ default: () => null }));
-vi.mock("./RunModelChoice", () => ({ default: () => null }));
+// The settings card carries the workflow row and optional inputs.
+vi.mock("./RunModelChoice", () => ({
+  default: ({ leading }: { leading?: ReactNode }) => leading ?? null,
+}));
 vi.mock("./RunPreview", () => ({
   default: ({ onRun }: { onRun?: () => void }) => (
     <button onClick={onRun}>Start from details</button>
   ),
 }));
 vi.mock("./review-setup/ReviewWorkflowSteps", () => ({
-  default: () => <p>Design steps</p>,
+  default: () => <p>Workflow steps</p>,
 }));
 
 const prepared = {
@@ -193,7 +201,7 @@ describe("RunSetupPanel", () => {
     expect(alert).toHaveTextContent("code is invalid");
     expect(alert).not.toHaveTextContent("could not be loaded");
     expect(
-      screen.queryByRole("button", { name: "Retry review design" }),
+      screen.queryByRole("button", { name: "Retry workflow" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start review/ })).toBeEnabled();
   });
@@ -229,11 +237,52 @@ describe("RunSetupPanel", () => {
     ).toBeDisabled();
   });
 
+  it("offers the LaTeX beside a PDF to a workflow that edits prose", async () => {
+    const inputFiles = vi.fn(async () => [
+      "/papers/draft.pdf",
+      "/papers/Draft.tex",
+      "/papers/notes.tex",
+    ]);
+    const onPaperPathChange = vi.fn();
+    const onInputSelectionChange = vi.fn();
+    const inEnvironment = (
+      props: Partial<Parameters<typeof RunSetupPanel>[0]>,
+    ) => (
+      <ReviewSetupEnvironment.Provider
+        value={{ inputFiles } as unknown as ReviewSetupEnvironmentValue}
+      >
+        {panel({
+          inputSelection: {
+            paths: ["/papers/draft.pdf"],
+            interpretation: "document",
+            selectionKind: "file",
+          },
+          onPaperPathChange,
+          onInputSelectionChange,
+          ...props,
+        })}
+      </ReviewSetupEnvironment.Provider>
+    );
+    const { rerender } = render(inEnvironment({}));
+    expect(inputFiles).not.toHaveBeenCalled();
+
+    rerender(inEnvironment({ prefersLatex: true }));
+    const use = await screen.findByRole("button", {
+      name: "Use Draft.tex instead",
+    });
+    expect(inputFiles).toHaveBeenCalledWith("/papers/");
+    use.click();
+    expect(onPaperPathChange).toHaveBeenCalledWith("/papers/Draft.tex");
+    expect(onInputSelectionChange).toHaveBeenCalledWith({
+      paths: ["/papers/Draft.tex"],
+      interpretation: "document",
+      selectionKind: "file",
+    });
+  });
+
   it("still blocks Start review when the workflow setup failed to load", () => {
     renderPanel({ configError: "profile unreadable" });
-    expect(
-      screen.getByText(/Couldn.t load the review design/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Couldn.t load the workflow/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
   });
 });
@@ -245,7 +294,7 @@ it("prevents launching an over-limit author note without discarding it", () => {
   expect(screen.getByRole("alert")).toHaveTextContent("4,000");
 });
 
-it("keeps review updates errors separate from design errors and retains diagnostics", () => {
+it("keeps review updates errors separate from workflow errors and retains diagnostics", () => {
   renderPanel({
     listenersReady: false,
     configError: {
@@ -258,9 +307,7 @@ it("keeps review updates errors separate from design errors and retains diagnost
     "Could not receive review updates",
   );
   expect(screen.getByRole("button", { name: /Start review/ })).toBeDisabled();
-  expect(
-    screen.queryByRole("button", { name: "Retry review design" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry workflow" })).toBeNull();
   expect(
     screen.getByText("event permission denied").closest("details"),
   ).not.toHaveAttribute("open");
@@ -331,7 +378,7 @@ describe("summary bar", () => {
     expect(onStartPrepared).toHaveBeenCalled();
   });
 
-  it("shows the design's steps in Details before a plan is ready", () => {
+  it("shows the workflow's steps in Details before a plan is ready", () => {
     renderPanel({
       inputSelection: null,
       paperPath: null,
@@ -339,7 +386,7 @@ describe("summary bar", () => {
     });
     const sheet = screen.getByRole("dialog", { name: "Review details" });
     expect(sheet).toHaveTextContent("Choose a document to start.");
-    expect(sheet).toHaveTextContent("Design steps");
+    expect(sheet).toHaveTextContent("Workflow steps");
   });
 
   it("says when a connection stops the estimate", () => {

@@ -29,6 +29,8 @@ export type Step = { id: string; label: string } & (
   | { kind: "check"; profileId: string }
   | { kind: "capturedCheck"; planId: string }
   | { kind: "literatureLookup"; query: string }
+  | { kind: "paperSearch"; query: string; days?: number }
+  | { kind: "digest"; days?: number }
   | { kind: "deliver"; input: Binding }
   | { kind: "delay"; seconds: number }
   | { kind: "until"; at: number }

@@ -98,15 +98,16 @@ describe("ReviewRunView", () => {
     },
   );
 
-  it("names a paused parse the same way in the Now row and the Now title", () => {
+  it("says the parse is paused in the step list and the title", () => {
     const run = queuedRun("paper", "running", {
       stage: "extracting",
       paddlePaused: true,
     });
     renderView({ run, runs: [run], state: { kind: "extracting" } });
 
-    const nowRow = screen.getByRole("button", { name: /^Now/ });
-    expect(nowRow).toHaveTextContent("Parsing paused");
+    expect(
+      screen.getByRole("button", { name: /^Reading the document/ }),
+    ).toHaveTextContent("Paused");
     expect(
       screen.getByRole("heading", { name: "Parsing paused" }),
     ).toBeVisible();

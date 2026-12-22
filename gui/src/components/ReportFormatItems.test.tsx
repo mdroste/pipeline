@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ExportControls from "./ExportControls";
 import { reviewedFileKind } from "./ReportFormatItems";
+import type { PipelineReport } from "../lib/reviewTypes";
 
 const invoke = vi.hoisted(() => vi.fn());
 const notify = vi.hoisted(() => vi.fn());
@@ -146,5 +147,66 @@ describe("report format exports", () => {
     expect(notify).toHaveBeenCalledWith(
       "Couldn't export: The Word (.docx) file has changed since this Review ran",
     );
+  });
+
+  describe("a report of edits", () => {
+    const report = {
+      products: {
+        edits: {
+          edits: ["a", "b", "c"].map((id) => ({ id, original: id })),
+          brief: {},
+        },
+      },
+    } as unknown as PipelineReport;
+    const open = async (notes: Record<string, { status: string }>) => {
+      invoke.mockImplementation(async (command: string) =>
+        command === "get_annotations"
+          ? JSON.stringify(notes)
+          : {
+              path: "/out/draft with review highlights.pdf",
+              findings: 3,
+              anchored: 2,
+              unanchored: 1,
+            },
+      );
+      render(
+        <ExportControls
+          runId={`edits-${Object.keys(notes).join("")}`}
+          markdown="# report"
+          inputPath="/papers/draft.pdf"
+          report={report}
+        />,
+      );
+      await openMenu();
+      return screen.findByRole("button", { name: "PDF with highlights…" });
+    };
+
+    it("puts the accepted edits on the manuscript", async () => {
+      const button = await open({
+        a: { status: "accept" },
+        b: { status: "reject" },
+      });
+      expect(button).toHaveAccessibleDescription(
+        "Your 1 accepted edit, as highlights and notes on a copy of your PDF.",
+      );
+      await userEvent.setup().click(button);
+      expect(invoke).toHaveBeenCalledWith("save_report_annotated_pdf", {
+        runId: "edits-ab",
+        edits: ["a"],
+      });
+      // An edit can change several places, so the count is of changes.
+      expect(
+        await screen.findByText(
+          "2 of 3 changes highlighted; 1 added as page notes.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("puts every edit not skipped there before any is accepted", async () => {
+      const button = await open({ c: { status: "reject" } });
+      expect(button).toHaveAccessibleDescription(
+        "2 suggested edits, as highlights and notes on a copy of your PDF.",
+      );
+    });
   });
 });

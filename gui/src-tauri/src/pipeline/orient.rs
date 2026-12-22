@@ -195,7 +195,7 @@ pub async fn build_paper_orientation(
     let mut index = uses_manuscript_index(output_schema)
         .then(|| ManuscriptIndex::new(&extraction.text, bundle, artifact_root))
         .flatten();
-    let map = build_indexed_orientation_map(
+    let mut map = build_indexed_orientation_map(
         app,
         extraction,
         prompt_template,
@@ -205,6 +205,7 @@ pub async fn build_paper_orientation(
         index.as_mut(),
     )
     .await?;
+    crate::pipeline::editorial::attach_scan(output_schema, &extraction.text, &mut map)?;
     Ok(PreparedReview {
         orientation: map,
         index: index.map(|index| index.serialize()).transpose()?,

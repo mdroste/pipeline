@@ -83,6 +83,27 @@ pub(super) fn notice(overrides: &RunModelOverrides) -> String {
         };
         text.push_str(&format!(" Review model: {provider}, {model}{effort}."));
     }
+    // An added model no stage or step uses made no calls.
+    let used = |index: usize| {
+        overrides
+            .stage_models
+            .values()
+            .chain(overrides.step_models.values())
+            .any(|positions| positions.contains(&(index + 1)))
+    };
+    let added = overrides
+        .added_models
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| used(*index))
+        .map(|(_, choice)| match choice.model.trim() {
+            "" => agent_names(std::iter::once(choice.provider.as_str())),
+            model => model.to_string(),
+        })
+        .collect::<Vec<_>>();
+    if !added.is_empty() {
+        text.push_str(&format!(" Other models: {}.", added.join(", ")));
+    }
     if !overrides.agents.is_empty() {
         let parallel = agent_names(overrides.agents.iter().map(String::as_str));
         text.push_str(&format!(" Parallel: {parallel}."));
@@ -224,6 +245,28 @@ mod tests {
             text.ends_with("Review model: Claude Code, claude-opus-5-5, max thinking."),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_notice_names_only_the_added_models_the_review_used() {
+        let added = |provider: &str, model: &str| crate::commands::ReviewModelChoice {
+            provider: provider.into(),
+            model: model.into(),
+            effort: String::new(),
+        };
+        let choice = RunModelOverrides {
+            review: Some(added("claude", "claude-opus-5-5")),
+            added_models: vec![
+                added("codex", "gpt-big"),
+                added("codex", "unused"),
+                added("antigravity", ""),
+            ],
+            stage_models: [("review".to_string(), vec![0, 1])].into(),
+            step_models: [("rank".to_string(), vec![3])].into(),
+            ..Default::default()
+        };
+        let text = notice(&choice);
+        assert!(text.ends_with("Other models: gpt-big, Google."), "{text}");
     }
 
     #[test]

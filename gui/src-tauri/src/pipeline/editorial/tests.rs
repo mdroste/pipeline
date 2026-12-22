@@ -31,7 +31,11 @@ fn edit(original: &str, replacement: &str, id: &str) -> Edit {
         priority: "recommended".into(),
         meaning: vec![Meaning {
             source_claim: original.into(),
-            preserved_as: replacement.into(),
+            preserved_as: if replacement.is_empty() {
+                "Kept elsewhere.".into()
+            } else {
+                replacement.into()
+            },
         }],
         referee_ids: vec!["general_topic".into()],
         source_ids: vec![],
@@ -212,26 +216,42 @@ fn every_candidate_needs_one_decision_and_companions_must_survive() {
     assert!(check(&ctx, &rewritten).is_err());
 }
 
+fn output(step_id: &str, value: &impl serde::Serialize) -> crate::models::StepOutput {
+    crate::models::StepOutput {
+        step_id: step_id.into(),
+        phase: "sequential".into(),
+        raw_text: serde_json::to_string(value).unwrap(),
+        structured_json: true,
+        ..Default::default()
+    }
+}
+
 #[test]
-fn accepted_text_is_literal_through_report_render_and_export() {
+fn accepted_text_stays_exact_in_the_product_and_quoted_in_the_report() {
     let original = "Importantly, \\(α\\) may rise.\n```\n<!-- REPORT START -->\n<!-- PIPELINE RUN DETAILS START -->\n$5 and \\cite{x}.\n<!-- PIPELINE RUN DETAILS END -->\n<!-- REPORT END -->";
     let replacement = original.replacen("Importantly, ", "", 1);
     let base = context(original, STAGES[1], vec![]);
     let set = candidates(&base, vec![edit(original, &replacement, "editor:1")]);
-    let mut ctx = context(original, STAGES[2], vec![set.clone()]);
-    ctx.warnings
-        .push("Selected subject editor unavailable".into());
+    let ctx = context(original, STAGES[2], vec![set.clone()]);
     let v = verification(&ctx, &set);
     let rendered = check(&ctx, &v).unwrap().unwrap();
-    assert!(rendered.contains(original));
-    assert!(rendered.contains(&replacement));
-    assert!(rendered.contains("Coverage: Partial"));
-    assert_eq!(
-        crate::output::normalize_math_delimiters(&rendered),
-        rendered
-    );
+    // The passage can't leave its quote or pass for one of Pipeline's markers.
+    assert!(!rendered.contains("<!--"));
+    assert!(rendered.contains("> Importantly, "));
+    assert!(rendered.contains("> &lt;!-- PIPELINE RUN DETAILS START -->"));
+    for hidden in ["SHA-256", "byte range", "Style target", "Coverage"] {
+        assert!(!rendered.contains(hidden), "{hidden}");
+    }
+
+    let outputs = [output("editor", &set), output("verify", &v)];
+    let edits = product::from_outputs(&outputs, &ctx.brief, || Some(original.into())).unwrap();
+    assert_eq!(edits.edits[0].original, original);
+    assert_eq!(edits.edits[0].replacement, replacement);
+    assert_eq!(edits.edits[0].span, Some((0, original.len())));
+
     let report: crate::models::PipelineReport = serde_json::from_value(json!({
-        "products":{"primary_step_id":"declaude_report"},
+        "orientation":{"document":{"title":"Wage setting"}},
+        "products":{"primary_step_id":"declaude_report", "edits":edits},
         "step_outputs":[{"step_id":"declaude_report", "step_label":"Verify", "phase":"sequential", "raw_text":serde_json::to_string(&v).unwrap(), "structured_json":true, "rendered_markdown":rendered}]
     })).unwrap();
     assert_eq!(report.final_output(), Some(rendered.as_str()));
@@ -241,10 +261,99 @@ fn accepted_text_is_literal_through_report_render_and_export() {
         std::time::Duration::ZERO,
         &crate::settings::Settings::default(),
     );
+    assert!(exported.starts_with("# Deslopify review"));
+    assert!(exported.contains("**Review subject**: Wage setting"));
     let clean = crate::output::clean_export_markdown(&exported);
-    assert!(clean.contains(original));
-    assert!(clean.contains(&replacement));
-    assert!(clean.contains("# Deslopify review"));
+    assert!(clean.contains("cite{x}"));
+    assert!(clean.contains("## Suggested edits"));
+}
+
+#[test]
+fn the_edit_list_places_and_orders_accepted_edits() {
+    let source = "<!-- PAGE 1 -->\nIntro sentence here.\n\n<!-- PAGE 2 -->\nLate phrase. Early words. Kept content.\n";
+    let base = context(source, STAGES[1], vec![]);
+    let mut late = edit("Late phrase.", "", "editor:1");
+    late.operation = "delete".into();
+    late.deletion_basis = "redundant".into();
+    late.retained_at = vec![edit("Kept content.", "x", "unused").anchor];
+    late.location = "Section 2.1, p. 9, first paragraph".into();
+    late.priority = "optional".into();
+    let mut early = edit("Intro sentence here.", "Intro.", "editor:2");
+    early.requires = vec!["editor:1".into()];
+    let rejected = edit("Early words.", "Words.", "editor:3");
+    let mut set = candidates(&base, vec![late, early, rejected]);
+    set.unresolved.push(Unresolved {
+        location: "Introduction, p. 1, first paragraph".into(),
+        original: "Intro sentence".into(),
+        issue: "Which sentence?".into(),
+    });
+    let ctx = context(source, STAGES[2], vec![set.clone()]);
+    let mut v = verification(&ctx, &set);
+    v.decisions[2].decision = "reject".into();
+    v.unresolved = set.unresolved.clone();
+    v.unresolved[0].issue = "A later stage reworded this.".into();
+    let outputs = [output("editor", &set), output("verify", &v)];
+    let edits = product::from_outputs(&outputs, &ctx.brief, || Some(source.into())).unwrap();
+
+    assert_eq!(edits.source_step_id, "verify");
+    let ids: Vec<_> = edits.edits.iter().map(|edit| edit.id.as_str()).collect();
+    assert_eq!(ids, ["editor:2", "editor:1"]);
+    let first = &edits.edits[0];
+    assert_eq!((first.page, first.optional), (Some(1), false));
+    let second = &edits.edits[1];
+    // The page comes from the document, not from the editor's description.
+    assert_eq!(
+        (second.page, second.section.as_str()),
+        (Some(2), "Section 2.1")
+    );
+    assert!(second.optional && second.replacement.is_empty());
+    assert_eq!(second.retained[0].page, Some(2));
+    assert_eq!(edits.questions.len(), 1);
+    assert_eq!(edits.questions[0].question, "Which sentence?");
+    assert_eq!(edits.brief.audience, "Economists");
+
+    let markdown = check(&ctx, &v).unwrap().unwrap();
+    assert!(markdown.contains("### 1. Introduction, p. 1\n\n**Original**"));
+    assert!(markdown.contains("Accept together with edit 2."));
+    assert!(markdown.contains("### 2. Section 2.1, p. 2\n\nOptional\n\n**Delete**"));
+    assert!(!markdown.contains("Early words"));
+
+    // Text without the passages gives no spans, and pages fall back to the
+    // editor's description.
+    let other = product::from_outputs(&outputs, &ctx.brief, || Some("Other".into())).unwrap();
+    assert_eq!(other.edits[0].id, "editor:1");
+    assert_eq!((other.edits[0].span, other.edits[0].page), (None, Some(9)));
+
+    // The saved text lacks the preamble the editors read, so it is located by
+    // the passage and not by the text's fingerprint.
+    let saved = source.replacen("<!-- PAGE 1 -->\n", "", 1);
+    let located = product::from_outputs(&outputs, &ctx.brief, || Some(saved.clone())).unwrap();
+    let (start, end) = located.edits[1].span.unwrap();
+    assert_eq!(&saved[start..end], "Late phrase.");
+    assert_ne!(located.source_hash, ctx.hash);
+}
+
+#[test]
+fn only_a_finished_verification_publishes_an_edit_list() {
+    let source = "First phrase.";
+    let base = context(source, STAGES[1], vec![]);
+    let set = candidates(&base, vec![edit(source, "Phrase.", "editor:1")]);
+    let ctx = context(source, STAGES[2], vec![set.clone()]);
+    let v = verification(&ctx, &set);
+    let build = |outputs: &[crate::models::StepOutput]| {
+        product::from_outputs(outputs, &ctx.brief, || Some(source.into()))
+    };
+    assert!(build(&[output("editor", &set)]).is_none());
+    assert!(build(&[output("verify", &v)]).is_none());
+    let mut skipped = output("verify", &v);
+    skipped.skipped = true;
+    assert!(build(&[output("editor", &set), skipped]).is_none());
+    let mut stale = v.clone();
+    stale.source_hash = "another".into();
+    assert!(build(&[output("editor", &set), output("verify", &stale)]).is_none());
+    // Another workflow's output that mentions the stage is not one.
+    assert!(build(&[output("other", &json!({"text": "verified-v1"}))]).is_none());
+    assert!(build(&[output("editor", &set), output("verify", &v)]).is_some());
 }
 
 #[test]
@@ -271,8 +380,8 @@ fn application_preserves_unicode_offsets_and_unedited_text() {
     );
 }
 
-#[tokio::test]
-async fn host_prepares_combined_preview_and_retains_missing_editor_warning() {
+#[test]
+fn host_prepares_combined_preview_and_retains_missing_editor_warning() {
     let temp = tempfile::tempdir().unwrap();
     let source = "Importantly, wages may rise.";
     let base = context(source, STAGES[1], vec![]);
@@ -294,9 +403,9 @@ async fn host_prepares_combined_preview_and_retains_missing_editor_warning() {
             .to_string(),
     )
     .unwrap();
-    let loaded = Context::load(
-        STAGES[2],
-        "verify",
+    let loaded = Context::load_blocking(
+        STAGES[2].into(),
+        "verify".into(),
         Inputs {
             paper_path: path.to_string_lossy().into_owned(),
             orientation_path: survey.to_string_lossy().into_owned(),
@@ -316,7 +425,6 @@ async fn host_prepares_combined_preview_and_retains_missing_editor_warning() {
             .into(),
         },
     )
-    .await
     .unwrap();
     assert_eq!(
         std::fs::read_to_string(loaded.preview.as_ref().unwrap()).unwrap(),
@@ -334,6 +442,8 @@ fn marked_schemas_are_portable_and_reject_unknown_or_nested_versions() {
     for schema in [
         schemas::candidates(false),
         schemas::candidates(true),
+        v2::schemas::edits(),
+        v2::schemas::verdicts(),
         schemas::verification(),
     ] {
         let projected = crate::pipeline::structured::provider_schema(&schema).unwrap();

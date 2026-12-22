@@ -78,9 +78,8 @@ describe("PaperSelector", () => {
       interpretation: "document",
       selectionKind: "file",
     });
-    expect(
-      screen.getByRole("button", { name: "draft.pdf" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("draft.pdf")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace" })).toBeEnabled();
     expect(screen.getByText("/papers/example/draft.pdf")).toBeInTheDocument();
   });
 
@@ -227,9 +226,7 @@ describe("PaperSelector", () => {
         disabled={false}
       />,
     );
-    expect(
-      screen.getByRole("button", { name: "held.pdf" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("held.pdf")).toBeInTheDocument();
     rerender(
       <PaperSelector
         selection={null}

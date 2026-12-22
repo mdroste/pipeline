@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import type { AutomationRef } from "../../lib/automationClient";
 import type { AutomationView } from "../../lib/router";
 import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
 
@@ -22,13 +23,16 @@ export interface WorkspaceRailReport {
 }
 
 /**
- * What the open Automations page reports. The sidebar shows Automations as one
- * row and no longer reads it; it stays until the page stops sending it.
+ * What the open Automations page reports, so the sidebar marks the place on
+ * screen: All automations for Active and History, Schedules for schedules,
+ * and an Underway row whose details are open beside the list.
  */
 export interface AutomationsRailReport {
   view: AutomationView;
   /** The starting points or a builder are open. */
   creating: boolean;
+  /** The automation whose details are open. */
+  open?: AutomationRef | null;
 }
 
 interface NavRailSlotValue {

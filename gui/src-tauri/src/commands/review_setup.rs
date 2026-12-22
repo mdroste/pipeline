@@ -36,6 +36,8 @@ pub struct RunSetupResponse {
     pub input_mode: String,
     pub variables: Vec<crate::pipeline_config::VarSpec>,
     pub input_slots: Vec<crate::pipeline_config::InputSlot>,
+    /// Whether the workflow suggests replacement prose.
+    pub edits_prose: bool,
     /// Whether New review offers Match my writing: the workflow has editors
     /// that use style examples, and About you has some to send.
     pub match_writing_available: bool,
@@ -64,6 +66,7 @@ fn run_setup() -> Result<RunSetupResponse, String> {
     let snapshot = load_run_snapshot()?;
     let match_writing_available = writing_available(&snapshot.config);
     Ok(RunSetupResponse {
+        edits_prose: crate::pipeline::style_examples::accepts(&snapshot.config),
         profile_id: snapshot.settings.active_profile.clone(),
         profile_config_snapshot_id: snapshot.config_fingerprint,
         input_mode: match snapshot.config.extraction.input_mode.trim() {
@@ -292,12 +295,7 @@ pub async fn get_execution_plan(
             &snapshot.settings,
             &planning_config,
             &raw_config,
-            run_parallel_overrides
-                .as_ref()
-                .is_some_and(|overrides| overrides.review.is_some()),
-            run_parallel_overrides
-                .as_ref()
-                .is_some_and(|overrides| !overrides.agents.is_empty()),
+            run_parallel_overrides.as_ref(),
             diff,
         ),
         host_checks: crate::pipeline::analyzers::registry::host_checks(&planning_config),
@@ -323,12 +321,7 @@ pub async fn get_model_roster(
         &snapshot.settings,
         &config,
         &raw_config,
-        run_parallel_overrides
-            .as_ref()
-            .is_some_and(|overrides| overrides.review.is_some()),
-        run_parallel_overrides
-            .as_ref()
-            .is_some_and(|overrides| !overrides.agents.is_empty()),
+        run_parallel_overrides.as_ref(),
         diff.unwrap_or(false),
     ))
 }

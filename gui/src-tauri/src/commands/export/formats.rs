@@ -168,12 +168,13 @@ fn load_run(dir: &Path, manifest: RunManifest) -> Result<LoadedRun, String> {
     if manifest.status == "running" {
         return Err("Wait for this Review to finish before exporting it".into());
     }
-    let report: PipelineReport = serde_json::from_slice(&read_bounded(
+    let mut report: PipelineReport = serde_json::from_slice(&read_bounded(
         &dir.join("report.json"),
         MAX_REPORT_JSON_BYTES,
         "saved report data",
     )?)
     .map_err(|error| format!("The saved report data could not be read: {error}"))?;
+    crate::commands::rerun::files::ensure_edits(&mut report, dir);
     let markdown = match std::fs::symlink_metadata(dir.join("report.md")) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         _ => report_text(dir)?,
@@ -328,7 +329,23 @@ pub(super) fn document_stem(input_name: &str) -> String {
     }
 }
 
-fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> {
+/// `edits` names the edits to put on the manuscript, for a Review that has
+/// edits rather than findings.
+fn generate(
+    run: &LoadedRun,
+    format: ReportFormat,
+    edits: Option<&[String]>,
+) -> Result<Generated, String> {
+    let marked = match (&run.report.products.edits, edits) {
+        (Some(set), Some(ids)) => {
+            let marked = run.export.with_edits(set, ids);
+            if marked.findings.is_empty() {
+                return Err("Accept the edits you want on the copy first".into());
+            }
+            marked
+        }
+        _ => run.export.clone(),
+    };
     let date = &run.export.meta.date;
     let stem = document_stem(&run.export.meta.input_name);
     let protected = protected_inputs(&run.manifest, &run.bundle);
@@ -337,7 +354,7 @@ fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> 
         suggested_name,
         filter,
         extension,
-        findings: run.export.findings.len(),
+        findings: marked.findings.len(),
         anchored: 0,
         unanchored: 0,
         protected: protected.clone(),
@@ -358,7 +375,7 @@ fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> 
         ReportFormat::DocxComments => {
             let (path, original) = original_document(run, "docx")?;
             let annotated =
-                formats::annotate_docx(&original, &run.export, &format!("{date}T00:00:00Z"))?;
+                formats::annotate_docx(&original, &marked, &format!("{date}T00:00:00Z"))?;
             if docx_text(&annotated.bytes)? != docx_text(&original)? {
                 return Err(
                     "Adding comments would change the manuscript's text; no file was written"
@@ -386,7 +403,7 @@ fn generate(run: &LoadedRun, format: ReportFormat) -> Result<Generated, String> 
         ReportFormat::AnnotatedPdf => {
             let (path, original) = original_document(run, "pdf")?;
             let pages = formats::pdftotext_bbox_layout(&original)?;
-            let annotated = formats::annotate_pdf(&original, &pages, &run.export, date)?;
+            let annotated = formats::annotate_pdf(&original, &pages, &marked, date)?;
             Generated {
                 anchored: annotated.anchored,
                 unanchored: annotated.unanchored,
@@ -492,12 +509,13 @@ pub(super) async fn save_report_format(
     app: AppHandle,
     run_id: String,
     format: ReportFormat,
+    edits: Option<Vec<String>>,
 ) -> Result<Option<ReportFormatExport>, String> {
     let generated = tokio::task::spawn_blocking(move || {
         // Keep compaction and retention off the run while it is read.
         let _hold = crate::runs::hold_from_retention(&run_id);
         let (dir, manifest) = resolve_run(&run_id)?;
-        generate(&load_run(&dir, manifest)?, format)
+        generate(&load_run(&dir, manifest)?, format, edits.as_deref())
     })
     .await
     .map_err(|error| format!("Export failed: {error}"))??;

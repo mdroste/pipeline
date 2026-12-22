@@ -181,7 +181,7 @@ export default function BatchPanel({
   const legacyDesign = jobs.find((job) => job.profile_id)?.profile_id;
   const designName = showLegacy
     ? legacyDesign
-      ? (designNames[legacyDesign] ?? "Saved review design")
+      ? (designNames[legacyDesign] ?? "Saved workflow")
       : null
     : (queued[0]?.profileName ?? null);
   const description = [

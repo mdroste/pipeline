@@ -124,7 +124,7 @@ it("composes the draft→review→revise loop from an empty outline and prepares
   });
   await choose(
     within(reviewList).getByRole("combobox", {
-      name: /Review design/,
+      name: /Workflow/,
     }),
     "Automatic Paper Review",
   );

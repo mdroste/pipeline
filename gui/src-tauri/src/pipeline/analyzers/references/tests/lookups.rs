@@ -839,3 +839,107 @@ async fn an_unknown_doi_falls_back_to_a_search_by_the_entry_details() {
     assert!(reason.contains("not registered with Crossref"), "{reason}");
     assert!(reason.contains("10.1/real"), "{reason}");
 }
+
+/// One reference looked up against one record, which Crossref returns for
+/// both its DOI and a search.
+async fn one_lookup(
+    item: Reference,
+    found: (&'static str, &'static str, u16),
+    retracted: bool,
+) -> Value {
+    let (title, author, year) = found;
+    let api = fake_crossref(move |target| {
+        let found = record("10.1/found", title, author, year, "journal-article");
+        let body = if target.contains("filter=updates") {
+            if retracted {
+                retraction_of("10.1/found")
+            } else {
+                json!({"message": {"items": []}})
+            }
+        } else if target.starts_with("/works?") {
+            json!({"message": {"items": [found]}})
+        } else {
+            json!({"message": found})
+        };
+        (200, body)
+    });
+    let output = report(vec![item], LocalChecks::default(), &options(10), &api)
+        .await
+        .unwrap();
+    output["references"][0].clone()
+}
+
+const PROSPECT: &str = "Prospect Theory: An Analysis of Decision under Risk";
+const FAST_FOOD: &str = "Minimum Wages and Employment: A Case Study of the Fast-Food Industry in New Jersey and Pennsylvania";
+
+#[tokio::test]
+async fn a_cited_doi_matches_a_title_without_its_subtitle() {
+    let author_year = "Kahneman, Daniel, and Amos Tversky. 1979. Prospect Theory. Econometrica.";
+    // The year comes last here, so the title cannot be told from the venue.
+    let numeric = "D. Kahneman and A. Tversky, Prospect theory, Econometrica 47 (1979) 263-291.";
+    for text in [author_year, numeric] {
+        let item = listed(text, Some("10.1/found"));
+        let found = one_lookup(item, (PROSPECT, "Kahneman", 1979), false).await;
+        assert_eq!(found["status"], "matched", "{text}: {found}");
+    }
+    let question = "Bertrand, Marianne. 2004. Are Emily and Greg More Employable? AER.";
+    let title = "Are Emily and Greg More Employable? A Field Experiment on Labor Market Discrimination in Two Large American Cities";
+    let item = listed(question, Some("10.1/found"));
+    let found = one_lookup(item, (title, "Bertrand", 2004), false).await;
+    assert_eq!(found["status"], "matched", "{found}");
+}
+
+#[tokio::test]
+async fn a_bibtex_title_without_its_subtitle_still_carries_a_retraction() {
+    let mut item = listed(
+        "Kahneman, Daniel. 1979. Prospect Theory. Econometrica",
+        Some("10.1/found"),
+    );
+    item.origin = "bibtex";
+    item.bibtex_title = Some("{Prospect Theory}".into());
+    let found = one_lookup(item, (PROSPECT, "Kahneman", 1979), true).await;
+    assert_eq!(found["status"], "retracted", "{found}");
+}
+
+#[tokio::test]
+async fn a_doi_for_another_work_is_still_a_mismatch() {
+    for (text, title, author) in [
+        // Another subtitle under the same main title.
+        (
+            "Kahneman, Daniel. 1979. Prospect Theory: Notes on a Seminar. Econometrica.",
+            PROSPECT,
+            "Kahneman",
+        ),
+        // The same main title by someone else.
+        (
+            "Kahneman, Daniel. 1979. Prospect Theory. Econometrica.",
+            PROSPECT,
+            "Autor",
+        ),
+        // One shared word is not a main title.
+        (
+            "Kahneman, Daniel. 1979. Risk and the Weighting of Outcomes. Econometrica.",
+            "Risk: Collected Essays on Insurance Markets and Pricing",
+            "Kahneman",
+        ),
+    ] {
+        let item = listed(text, Some("10.1/found"));
+        let found = one_lookup(item, (title, author, 1979), false).await;
+        assert_eq!(found["status"], "metadata_mismatch", "{text}: {found}");
+    }
+}
+
+#[tokio::test]
+async fn a_search_matches_a_dropped_subtitle_only_with_its_author_and_year() {
+    let cited = "Card, David, and Alan Krueger. 1994. Minimum Wages and Employment. AER.";
+    for (author, year, expected) in [
+        ("Card", 1994, "matched"),
+        ("Neumark", 1994, "not_found"),
+        ("Card", 2000, "not_found"),
+    ] {
+        let found = one_lookup(listed(cited, None), (FAST_FOOD, author, year), false).await;
+        assert_eq!(found["status"], expected, "{author} {year}: {found}");
+    }
+    let found = one_lookup(listed(cited, None), (FAST_FOOD, "Card", 1994), true).await;
+    assert_eq!(found["status"], "retracted", "{found}");
+}

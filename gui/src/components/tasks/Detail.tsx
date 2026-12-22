@@ -1,6 +1,6 @@
 /** A step automation's detail pane, in the order every type shares: status,
- * name and reason; Results; Start, Pause, Resume, Stop and Open conversation;
- * Activity; Steps and limits; Technical details. */
+ * name and reason; Results; Start, Pause, Resume, Stop, Open conversation and
+ * Delete; Activity; Steps and limits; Technical details. */
 import { RecordedUsage } from "./Budget";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
@@ -14,7 +14,7 @@ import {
   type TaskEvent,
   type TaskRun,
 } from "../../lib/taskTypes";
-import { confirmStop, Outline, Status } from "./shared";
+import { confirmStop, DeleteButton, Outline, Status } from "./shared";
 import ReportIssueLink from "../ReportIssueLink";
 import Output from "./Output";
 import ScopePreview from "./ScopePreview";
@@ -111,6 +111,7 @@ export default function Detail({
   onUpdated,
   onClose,
   onConversation,
+  onDelete,
   background = null,
   onBackgroundSetup,
 }: {
@@ -118,6 +119,7 @@ export default function Detail({
   onUpdated: (run: TaskRun) => void;
   onClose: () => void;
   onConversation?: (id: string) => void | Promise<void>;
+  onDelete?: () => Promise<void>;
   background?: boolean | null;
   onBackgroundSetup?: () => void;
 }) {
@@ -190,6 +192,18 @@ export default function Detail({
             : undefined,
         ),
       );
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove() {
+    if (!onDelete) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onDelete();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -273,6 +287,9 @@ export default function Detail({
           >
             Open conversation
           </Button>
+        )}
+        {onDelete && !run.missionId && terminal && (
+          <DeleteButton disabled={busy} onDelete={() => void remove()} />
         )}
       </div>
       {run.missionId && (

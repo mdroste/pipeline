@@ -11,7 +11,7 @@ import type {
 import Badge from "../ui/Badge";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-import { NavChild } from "./nav-rail/NavRows";
+import { NavChild, NavMark } from "./nav-rail/NavRows";
 import RailConversations from "./nav-rail/RailConversations";
 import type { ConversationActions } from "./WorkspaceConversationActions";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
@@ -81,6 +81,8 @@ export default function WorkspaceRailNavigation({
               ref={switcher}
               strong
               label={project.name}
+              // The mark of every project row, as under Projects → Recent.
+              leading={<NavMark icon="project" />}
               ariaLabel={`Switch project: ${project.name}`}
               title={
                 project.missingRootAt

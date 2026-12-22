@@ -1,17 +1,6 @@
 //! Model thinking options shared by catalogs and both API callers.
 use serde_json::{json, Value};
 
-pub fn openai_effort(effort: &str) -> Option<&'static str> {
-    match effort {
-        "none" => Some("none"),
-        "minimal" => Some("minimal"),
-        "low" => Some("low"),
-        "medium" => Some("medium"),
-        "high" | "xhigh" => Some("high"),
-        _ => None,
-    }
-}
-
 pub fn google_config(model: &str, effort: &str) -> Result<Option<Value>, String> {
     if effort.trim().is_empty() {
         return Ok(None);

@@ -384,7 +384,7 @@ describe("Get started sheet", () => {
     expect(invoke).not.toHaveBeenCalledWith("save_settings", expect.anything());
   });
 
-  it("looks for research tools when the last step opens and explains each one", async () => {
+  it("looks for research tools when the last step opens and lists what it found", async () => {
     const user = userEvent.setup();
     renderHost();
     const dialog = await sheet();
@@ -408,18 +408,12 @@ describe("Get started sheet", () => {
     const tools = within(dialog).getByRole("list", { name: "Research tools" });
     expect(within(tools).getByText("Python 3.12")).toBeVisible();
     expect(within(tools).getByText("/usr/bin/python3")).toBeVisible();
-    expect(
-      within(tools).getByText(
-        /Run Python scripts in your project’s environment/,
-      ),
-    ).toBeVisible();
     // Tools that weren't found are named once, together.
     expect(
       within(dialog).getByText(
         /Not found: TeX, Stata, R, Jupyter, Julia, Quarto, Typst, MATLAB\./,
       ),
     ).toBeVisible();
-    expect(within(dialog).getByText(/Detection looked only/)).toBeVisible();
 
     // Moving between steps doesn't look again.
     await user.click(within(dialog).getByRole("button", { name: "Back" }));

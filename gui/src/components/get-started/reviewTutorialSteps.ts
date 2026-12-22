@@ -16,8 +16,8 @@ export const REVIEW_TUTORIAL_STEPS = [
   },
   {
     id: "workflow",
-    title: "The review design",
-    body: "Paper Review reads the paper, then picks specialist reviewers for its subject and methods. You can choose a different design here.",
+    title: "The workflow",
+    body: "Paper Review reads the paper, then picks specialist reviewers for its subject and methods. You can choose a different workflow here.",
     target: "#review-workflow",
     next: "Next",
   },
@@ -32,8 +32,8 @@ export const REVIEW_TUTORIAL_STEPS = [
   {
     id: "models",
     title: "Models",
-    body: "Choose the model and thinking level for the review. This example uses a stand-in model.",
-    target: ".review-model-card",
+    body: "One model runs the whole review. Click it to change the model or its thinking level, or add another model. This example uses a stand-in model.",
+    target: '[data-review-tour="models"]',
     next: "Next",
   },
   {

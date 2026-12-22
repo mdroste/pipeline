@@ -1,7 +1,7 @@
 // The review's progress as display rows: the planned schedule matched to the
-// stages the executor has reported, with preparation folded into one row and
-// rows numbered like the Workflow overview. Shared by the step navigator and
-// the Now view of the in-progress review page. Stage names come from
+// stages the executor has reported, one row per stage. Shared by the step list
+// and the Now view of the in-progress review page; Preview folds preparation
+// into one numbered row with `numberedStages`. Stage names come from
 // stageLabels; the executor's scheduling labels are never displayed.
 
 import { isCancellationMessage } from "./runViews";
@@ -111,9 +111,14 @@ export interface DisplayStage {
   /** A failed stage that only stopped because the researcher stopped the run. */
   cancelled?: boolean;
   subitems: DisplaySubitem[];
-  /** Same numbering as the Workflow overview: preparation is 1, then one
-   *  number per execution wave. Merge and completion rows are unnumbered. */
-  number?: number | null;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+/** A row of the workflow overview: preparation is 1, then one number per
+ *  execution wave. Merge and completion rows are unnumbered. */
+export interface NumberedStage extends DisplayStage {
+  number: number | null;
 }
 
 export interface DisplaySubitem {
@@ -214,6 +219,10 @@ function preparationStageTitle(stages: DisplayStage[]): string {
     stages.find((stage) => stage.status === "active") ??
     stages[0];
   return current.label;
+}
+
+function isPreparation(stage: DisplayStage): boolean {
+  return stage.kind === "extracting" || stage.kind === "orienting";
 }
 
 function combinedProcessingStatus(stages: DisplayStage[]): DisplayStatus {
@@ -424,8 +433,29 @@ export function buildProgressStages({
         }
       }
     }
+    // An optional step this document didn't need has nothing to show.
+    const skipped = new Set(
+      subitems
+        .filter((item) => item.status === "skipped")
+        .map((item) => passStepId(item.key)),
+    );
+    // Passes arrive in the order they start; rows keep the workflow's order.
+    const position = (item: DisplaySubitem) => {
+      const at = stepIds.indexOf(
+        passStepId(item.key.replace(/^(?:planned|adaptive)\//, "")),
+      );
+      return at < 0 ? stepIds.length : at;
+    };
+    const shown = subitems
+      .filter((item) => item.status !== "skipped")
+      .sort((a, b) => position(a) - position(b));
+    const shownIds = stepIds.filter((stepId) => !skipped.has(stepId));
+    const routed = shown.length > shownIds.length;
     const label = stageLabel(stage.kind, {
-      stepLabels: stepIds.map((stepId) => stepLabels.get(stepId) ?? ""),
+      stepIds: shownIds,
+      stepLabels: routed
+        ? undefined
+        : shownIds.map((stepId) => stepLabels.get(stepId) ?? ""),
       executorLabel: stage.label,
     });
     return {
@@ -442,61 +472,27 @@ export function buildProgressStages({
       // Only the stage running when the stop arrived was cancelled. An earlier
       // reviewer's failure stays a failure.
       cancelled: stoppedHere,
-      subitems,
+      subitems: shown,
+      startedAt: runtime?.startedAt,
+      endedAt: runtime?.endedAt,
     };
   });
 
-  // Extraction/normalization and the required orientation call are separate
-  // scheduler stages, but they are one user-facing phase. Preserve each
-  // stage's status as a subitem so failures still point to the exact work.
-  const processingStages = plannedStages.filter(
-    (stage) => stage.kind === "extracting" || stage.kind === "orienting",
-  );
-  let stages = plannedStages;
-  if (processingStages.length > 0) {
-    const processingIndex = plannedStages.findIndex(
-      (stage) => stage.kind === "extracting" || stage.kind === "orienting",
-    );
-    const processingStage: DisplayStage = {
-      id: "processing-inputs",
-      kind: "processing",
-      label: preparationStageTitle(processingStages),
-      status: combinedProcessingStatus(processingStages),
-      cancelled: allCancelled(processingStages),
-      subitems: processingStages.map((stage) => ({
-        key: stage.id,
-        label: stage.label,
-        status: statusForProcessingSubitem(stage),
-        stageId: stage.runtimeId ?? stage.id,
-      })),
-    };
-    stages = plannedStages.filter(
-      (stage) => stage.kind !== "extracting" && stage.kind !== "orienting",
-    );
-    // Routing can arrive before preparation finishes. Reveal the whole roster
-    // together, including any per-reviewer merges. Keep started work inspectable
-    // even if a reconnected run only has partial history.
-    if (
-      processingStage.status !== "done" &&
-      stages.every((stage) => stage.status === "pending")
-    ) {
-      for (const stage of stages) {
-        if (stage.kind === "dispatching" || stage.kind === "merging")
-          stage.subitems = [];
-      }
+  // Routing can arrive before preparation finishes. Reveal the whole roster
+  // together, including any per-reviewer merges. Keep started work inspectable
+  // even if a reconnected run only has partial history.
+  const stages = plannedStages;
+  const preparation = stages.filter(isPreparation);
+  if (
+    preparation.length > 0 &&
+    combinedProcessingStatus(preparation) !== "done" &&
+    stages.every((stage) => isPreparation(stage) || stage.status === "pending")
+  ) {
+    for (const stage of stages) {
+      if (stage.kind === "dispatching" || stage.kind === "merging")
+        stage.subitems = [];
     }
-    stages.splice(processingIndex, 0, processingStage);
   }
-  let stageNumber = 0;
-  stages = stages.map((stage) => ({
-    ...stage,
-    number:
-      stage.kind === "processing" ||
-      stage.kind === "dispatching" ||
-      stage.kind === "synthesizing"
-        ? ++stageNumber
-        : null,
-  }));
 
   const failedStages = stages.filter((stage) => stage.status === "failed");
   const activeStage = stages.find((stage) => stage.status === "active");
@@ -516,17 +512,37 @@ export function buildProgressStages({
   return { stages, isCancelled, announcement };
 }
 
-/** "Step 2 of 4" for a stage. A merge row has no number of its own; it
- *  finishes the wave before it, so it reads as that wave's step. */
-export function stepPosition(
-  stages: DisplayStage[],
-  stage: DisplayStage,
-): { step: number; of: number } | null {
-  const of = stages.filter((entry) => entry.number != null).length;
-  const index = stages.indexOf(stage);
-  for (let at = index; at >= 0; at--) {
-    const number = stages[at].number;
-    if (number != null) return { step: number, of };
+/**
+ * The rows as the workflow overview numbers them. Extraction and planning are
+ * separate stages of the run but one phase of the workflow, so they share the
+ * first row and keep their own states below it.
+ */
+export function numberedStages(stages: DisplayStage[]): NumberedStage[] {
+  const preparation = stages.filter(isPreparation);
+  const rows = stages.filter((stage) => !isPreparation(stage));
+  if (preparation.length > 0) {
+    rows.splice(stages.findIndex(isPreparation), 0, {
+      id: "processing-inputs",
+      kind: "processing",
+      label: preparationStageTitle(preparation),
+      status: combinedProcessingStatus(preparation),
+      cancelled: allCancelled(preparation),
+      subitems: preparation.map((stage) => ({
+        key: stage.id,
+        label: stage.label,
+        status: statusForProcessingSubitem(stage),
+        stageId: stage.runtimeId ?? stage.id,
+      })),
+    });
   }
-  return null;
+  let number = 0;
+  return rows.map((stage) => ({
+    ...stage,
+    number:
+      stage.kind === "processing" ||
+      stage.kind === "dispatching" ||
+      stage.kind === "synthesizing"
+        ? ++number
+        : null,
+  }));
 }

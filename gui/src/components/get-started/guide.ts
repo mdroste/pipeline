@@ -9,42 +9,17 @@ import {
 import type { DepsReport, DepStatus, Settings } from "../../lib/settingsTypes";
 import type { ToolchainKind } from "../../lib/workbench/toolchains";
 
-export const TOOL_NOTES: Record<ToolchainKind, { name: string; use: string }> =
-  {
-    latex: {
-      name: "TeX",
-      use: "Build your manuscript and preview its PDF in Projects.",
-    },
-    stata: {
-      name: "Stata",
-      use: "Run Stata do-files.",
-    },
-    r: {
-      name: "R",
-      use: "Run R scripts.",
-    },
-    python: {
-      name: "Python",
-      use: "Run Python scripts in your project’s environment.",
-    },
-    jupyter: {
-      name: "Jupyter",
-      use: "Run notebooks into an executed copy; the original is never overwritten.",
-    },
-    julia: {
-      name: "Julia",
-      use: "Run Julia scripts in your project’s environment.",
-    },
-    typst: { name: "Typst", use: "Compile Typst documents to PDF." },
-    quarto: {
-      name: "Quarto",
-      use: "Render Quarto or R Markdown documents as a check.",
-    },
-    matlab: {
-      name: "MATLAB",
-      use: "Run MATLAB scripts as commands. Pipeline checks only the outputs you list.",
-    },
-  };
+export const TOOL_NAMES: Record<ToolchainKind, string> = {
+  latex: "TeX",
+  stata: "Stata",
+  r: "R",
+  python: "Python",
+  jupyter: "Jupyter",
+  julia: "Julia",
+  typst: "Typst",
+  quarto: "Quarto",
+  matlab: "MATLAB",
+};
 
 /** The order the guide lists research tools in. */
 export const TOOL_ORDER: readonly ToolchainKind[] = [
@@ -62,7 +37,7 @@ export const TOOL_ORDER: readonly ToolchainKind[] = [
 /** Names of the kinds of tool found, in TOOL_ORDER, each once. */
 export function foundToolNames(kinds: readonly ToolchainKind[]): string[] {
   return TOOL_ORDER.filter((kind) => kinds.includes(kind)).map(
-    (kind) => TOOL_NOTES[kind].name,
+    (kind) => TOOL_NAMES[kind],
   );
 }
 
@@ -287,7 +262,7 @@ export function connectionRows(inputs: ConnectionInputs): ConnectionRow[] {
 
 export function connectionSummary(rows: ConnectionRow[]) {
   if (rows.some((row) => row.state === "connected"))
-    return "A model is connected, so reviews and conversations can run.";
+    return "A model is connected.";
   if (rows.some((row) => row.id === "api" && row.state === "not-checked"))
     return "API key saved. Verify it before starting a review.";
   return "Connect at least one model before your first review. The examples need no connection.";
@@ -319,7 +294,8 @@ export interface PdfMethodStatus {
   checking?: boolean;
   /** Completes "Reviews read PDFs with …". */
   method: string;
-  detail: string;
+  /** A limit, a cost, or what to do. Absent when there is nothing to weigh. */
+  detail?: string;
   tone: Tone;
 }
 
@@ -363,19 +339,16 @@ export function pdfMethodStatus({
       ? "paddleocr-vl-full"
       : "llm"
     : settings.pdf_extractor;
-  const chosen = automatic ? "" : "You chose this in Settings. ";
   switch (method) {
     case "paddleocr-vl-full":
       return parserInstalled === false
         ? {
             method: "the Full Parser, which isn't installed",
-            detail:
-              "You chose it in Settings. Reviews of PDFs stop with an error until you install it.",
+            detail: "Reviews of PDFs stop with an error until you install it.",
             tone: "attention",
           }
         : {
             method: "the Full Parser on this computer",
-            detail: `${chosen}It keeps equations, tables, and reading order, and the PDF stays on this computer while it's read.`,
             tone: "ok",
           };
     case "llm":
@@ -388,7 +361,7 @@ export function pdfMethodStatus({
           }
         : {
             method: "your selected model",
-            detail: `${chosen}The PDF is sent to your model's provider, and reading it uses model calls.${
+            detail: `The PDF is sent to your model's provider, and reading it uses model calls.${
               automatic
                 ? " Install the Full Parser to read PDFs on this computer instead."
                 : ""
@@ -398,7 +371,7 @@ export function pdfMethodStatus({
     case "pdftotext":
       return {
         method: "pdftotext",
-        detail: `${chosen}It's fast, but it loses page layout and usually loses equations.`,
+        detail: "It loses page layout and usually equations.",
         tone: "ok",
       };
     default:

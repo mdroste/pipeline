@@ -78,7 +78,6 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   const last = GET_STARTED_STEPS.length - 1;
   const step = Math.min(Math.max(props.step, 0), last);
   const titleId = useId();
-  const descriptionId = useId();
   const headingId = useId();
   const dialogRef = useModalDialog<HTMLDivElement>(onClose, true, true);
   const tones = stepTones(
@@ -103,28 +102,22 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={descriptionId}
         tabIndex={-1}
         className="ui-overlay-frame flex max-h-[calc(100vh-1rem)] w-full max-w-2xl flex-col overflow-hidden outline-none sm:max-h-[calc(100vh-3rem)]"
       >
         <header className="shrink-0 border-b border-line px-4 pb-3 pt-4 sm:px-5">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-ui-title font-semibold">
-                Get started with Pipeline
-              </h2>
-              <p
-                id={descriptionId}
-                className="mt-0.5 text-ui-label text-ink-muted"
-              >
-                Connect one model account to run reviews and conversations.
-              </p>
-            </div>
+          <div className="flex items-center gap-3">
+            <h2
+              id={titleId}
+              className="min-w-0 flex-1 text-ui-title font-semibold"
+            >
+              Get started with Pipeline
+            </h2>
             <IconButton label="Close setup guide" onClick={onClose}>
               <Icon name="close" className="h-4 w-4" />
             </IconButton>
           </div>
-          <ol aria-label="Setup steps" className="mt-3 flex flex-wrap gap-1.5">
+          <ol aria-label="Setup steps" className="mt-2 flex flex-wrap gap-1.5">
             {GET_STARTED_STEPS.map((label, index) => (
               <li key={label}>
                 <button

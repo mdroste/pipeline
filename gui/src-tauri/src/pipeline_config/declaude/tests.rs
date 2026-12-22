@@ -1,3 +1,7 @@
+use super::v1::{
+    first_declaude_profile, orientation_prompt, CONTRACT as FIRST_CONTRACT, EDITOR as COMBINER,
+    GENERAL_TOPIC, REFEREES, REPORT,
+};
 use super::*;
 use crate::pipeline::structured;
 use serde_json::json;
@@ -12,13 +16,112 @@ fn brief() -> serde_json::Value {
     })
 }
 
-#[test]
-fn declaude_profile_is_portable_and_publishes_only_verified_markdown() {
-    let profile = declaude_profile();
+fn portable(profile: ProfileData) -> crate::pipeline_config::WorkflowDocument {
     validate_profile_data(&profile).unwrap();
+    let document = WorkflowDocument::from_profile_data(profile).unwrap();
+    let loaded = parse_workflow_document_strict(&document.canonical_json).unwrap();
+    assert_eq!(document.fingerprint, loaded.fingerprint);
+    loaded
+}
+
+#[test]
+fn the_workflow_edits_by_part_then_checks() {
+    let profile = declaude_profile();
     assert!(profile_summary(DECLAUDE_ID.into(), &profile).builtin);
-    assert_eq!(profile.outputs.primary_step, REPORT);
+    assert_eq!(profile.outputs.primary_step, CHECKER);
     assert!(profile.outputs.findings_step.is_empty());
+    assert!(profile
+        .steps
+        .iter()
+        .all(|step| step.enabled && step.tools.is_empty()));
+    assert!(!profile.merge.enabled);
+    let labels: Vec<_> = profile
+        .steps
+        .iter()
+        .map(|step| step.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Edit the opening and conclusion",
+            "Edit the body",
+            "Edit exhibits and appendices",
+            "Check the meaning"
+        ]
+    );
+    let loaded = portable(profile.clone());
+    assert_eq!(loaded.config.outputs, profile.outputs);
+    // Keep this workflow out of Paper Review's materialization and count policy.
+    assert!(!crate::auto_review::uses_auto_review_contract(
+        &loaded.config
+    ));
+    let plan = crate::pipeline::executor::execution_plan(&profile.clone().into()).unwrap();
+    let waves: Vec<Vec<String>> = plan
+        .into_iter()
+        .map(|stage| stage.step_ids)
+        .filter(|ids| !ids.is_empty())
+        .collect();
+    let editors = PARTS.map(editor_id);
+    assert_eq!(waves, [editors.to_vec(), vec![CHECKER.into()]]);
+    for schema in profile
+        .steps
+        .iter()
+        .filter_map(|step| step.output_schema.as_ref())
+        .chain(profile.orientation_schema.as_ref())
+    {
+        structured::provider_schema(schema).unwrap();
+    }
+}
+
+#[test]
+fn an_editor_runs_only_when_the_scan_found_its_part() {
+    let profile = declaude_profile();
+    let runs = |parts: &[&str]| -> Vec<bool> {
+        let notes = json!({"prose_scan": {"present": parts}});
+        profile.steps[..3]
+            .iter()
+            .map(|step| {
+                step.run_if.as_ref().is_none_or(|condition| {
+                    crate::pipeline::conditions::condition_met(condition, &notes, &[])
+                })
+            })
+            .collect()
+    };
+    assert_eq!(runs(&["opening"]), [true, false, false]);
+    assert_eq!(runs(&["opening", "body"]), [true, true, false]);
+    assert_eq!(runs(&PARTS), [true, true, true]);
+}
+
+#[test]
+fn style_examples_reach_the_editors_and_checker() {
+    let mut config: PipelineConfig = declaude_profile().into();
+    assert!(crate::pipeline::style_examples::accepts(&config));
+    crate::pipeline::style_examples::apply(&mut config, Some("STYLE EXAMPLES FROM THE AUTHOR"));
+    let given: Vec<_> = config
+        .steps
+        .iter()
+        .map(|step| step.system_prompt.contains("STYLE EXAMPLES"))
+        .collect();
+    assert_eq!(given, [true; 4]);
+}
+
+#[test]
+fn an_untouched_copy_of_the_first_workflow_is_still_the_built_in() {
+    let stock = declaude_profile();
+    let first = first_declaude_profile();
+    assert!(matches_stock(DECLAUDE_ID, &first, &stock));
+    let mut edited = first;
+    edited.steps[0]
+        .prompt
+        .push_str("\nRetain British spelling.");
+    assert!(!matches_stock(DECLAUDE_ID, &edited, &stock));
+}
+
+#[test]
+fn the_first_workflow_stays_portable_for_copies_of_it() {
+    let profile = first_declaude_profile();
+    let loaded = portable(profile.clone());
+    assert_eq!(loaded.config.steps[0].system_prompt, FIRST_CONTRACT);
     assert_eq!(
         crate::pipeline::editorial::stage(
             profile
@@ -31,22 +134,6 @@ fn declaude_profile_is_portable_and_publishes_only_verified_markdown() {
         ),
         Some("verified-v1")
     );
-    assert!(profile
-        .steps
-        .iter()
-        .all(|step| step.enabled && step.tools.is_empty()));
-    assert!(!profile.merge.enabled);
-    let portable = WorkflowDocument::from_profile_data(profile.clone()).unwrap();
-    let loaded = parse_workflow_document_strict(&portable.canonical_json).unwrap();
-    assert_eq!(portable.fingerprint, loaded.fingerprint);
-    assert_eq!(loaded.config.outputs, profile.outputs);
-    assert_eq!(loaded.config.steps[0].system_prompt, CONTRACT);
-    // Keep this workflow out of Paper Review's materialization and count policy.
-    assert!(!crate::auto_review::uses_auto_review_contract(
-        &loaded.config
-    ));
-    structured::provider_schema(profile.orientation_schema.as_ref().unwrap()).unwrap();
-    structured::provider_schema(&schemas::edits_schema()).unwrap();
 }
 
 #[test]
@@ -61,7 +148,7 @@ fn declaude_orientation_enforces_one_to_three_unique_allowlisted_topics() {
         let mut value = brief();
         value["referees"] = json!(&ids[..count]);
         structured::validate(&schema, &value).unwrap();
-        let profile = declaude_profile();
+        let profile = first_declaude_profile();
         let selected = profile.steps[..3]
             .iter()
             .filter(|step| {
@@ -122,22 +209,22 @@ fn declaude_schema_accepts_clean_documents_and_requires_exact_edit_records() {
 
 #[test]
 fn declaude_dependencies_wait_for_all_slots_and_require_verification() {
-    let profile = declaude_profile();
+    let profile = first_declaude_profile();
     let steps: Vec<_> = profile.steps.iter().collect();
     let dependencies = resolve_dependencies(&steps);
     for id in REFEREES {
         assert!(dependencies[3].contains(id));
         assert!(dependencies[4].contains(id));
     }
-    assert!(dependencies[4].contains(EDITOR));
+    assert!(dependencies[4].contains(COMBINER));
     assert_eq!(profile.steps[3].dependency_policy.required, [REFEREES[0]]);
     assert_eq!(
         profile.steps[4].dependency_policy.required,
-        [REFEREES[0], EDITOR]
+        [REFEREES[0], COMBINER]
     );
     let plan = crate::pipeline::executor::execution_plan(&profile.into()).unwrap();
     assert_eq!(plan[2].step_ids, REFEREES);
-    assert_eq!(plan[3].step_ids, [EDITOR]);
+    assert_eq!(plan[3].step_ids, [COMBINER]);
     assert_eq!(plan[4].step_ids, [REPORT]);
 }
 
@@ -166,12 +253,12 @@ Retain British spelling.",
 
 #[test]
 fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidates() {
-    let profile = declaude_profile();
+    let profile = first_declaude_profile();
     let markdown = "# Deslopify review\n\n## Recommended edits\n\n**Original**\n> Importantly, employment falls by 2%.\n\n**Replacement**\n> Employment falls by 2%.";
     let mut report: crate::models::PipelineReport = serde_json::from_value(json!({
         "orientation": brief(), "products": {"primary_step_id": profile.outputs.primary_step},
         "step_outputs": [
-            {"step_id": EDITOR, "step_label": "Candidates", "phase": "sequential", "raw_text": "unverified candidates", "structured_json": true},
+            {"step_id": COMBINER, "step_label": "Candidates", "phase": "sequential", "raw_text": "unverified candidates", "structured_json": true},
             {"step_id": REPORT, "step_label": "Report", "phase": "sequential", "raw_text": "{\"stage\":\"verified-v1\"}", "structured_json": true, "rendered_markdown": markdown}
         ]
     })).unwrap();
@@ -204,27 +291,8 @@ fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidat
 }
 
 #[test]
-fn declaude_designer_labels_describe_the_editing_work() {
-    let labels: Vec<_> = declaude_profile()
-        .steps
-        .into_iter()
-        .map(|step| step.label)
-        .collect();
-    assert_eq!(
-        labels,
-        [
-            "Edit Document Prose",
-            "Edit Second Subject (Optional)",
-            "Edit Third Subject (Optional)",
-            "Reconcile Proposed Edits",
-            "Verify Meaning and Edit Interactions"
-        ]
-    );
-}
-
-#[test]
 fn declaude_prevents_unvalidated_multi_agent_merges_and_fanout() {
-    let mut profile = declaude_profile();
+    let mut profile = first_declaude_profile();
     profile.steps[0].agents = vec!["claude".into(), "codex".into()];
     assert!(validate_profile_data(&profile).is_err());
 }
