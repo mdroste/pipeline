@@ -672,7 +672,7 @@ fn paper_review_estimate_covers_reviewers_that_reread_a_long_paper() {
 }
 
 #[test]
-fn deslopify_estimate_grows_by_calls_that_each_get_a_share() {
+fn deslopify_estimate_counts_searches_of_the_whole_document_and_batches() {
     let estimate = |tokens: u64| {
         estimate_usage(
             &crate::pipeline_config::stock_deslopify(),
@@ -683,14 +683,15 @@ fn deslopify_estimate_grows_by_calls_that_each_get_a_share() {
             None,
         )
     };
-    // One planning call, then a reader, a writer, and a checker.
-    assert_eq!(estimate(2_000).calls_high, 4);
+    // Four searches, a writer, and a checker, with no planning call.
+    assert_eq!(estimate(2_000).calls_high, 6);
     let paper = estimate(66_000);
-    assert!((15..=30).contains(&paper.calls_low), "{paper:?}");
-    assert!((30..=60).contains(&paper.calls_high), "{paper:?}");
-    // The whole paper once for planning, and shares of it after that.
+    assert!((15..=25).contains(&paper.calls_low), "{paper:?}");
+    assert!((30..=50).contains(&paper.calls_high), "{paper:?}");
+    // The whole paper once for each search, and shares of it after that.
+    assert!(paper.input_tokens_low > 4 * 33_000, "{paper:?}");
     assert!(paper.input_tokens_high < 1_500_000, "{paper:?}");
     assert_eq!(paper.cached_input_tokens_high, 0);
     // A book reaches the steps' limits and no further.
-    assert_eq!(estimate(2_000_000).calls_high, 81);
+    assert_eq!(estimate(2_000_000).calls_high, 80);
 }

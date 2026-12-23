@@ -222,34 +222,43 @@ with Code** step, up to 100.
 
 Deslopify marks sentences that sound like a language model wrote them, and
 offers other ways to put each one. It isn't a copyeditor. It leaves a sentence
-that is only long, dull, hard to follow, or repeated on another page.
+that is only long, dull, or hard to follow.
 
-1. Pipeline divides your document into parts of about 2,500 words, with its
-   footnotes and the notes under tables and figures. One reader takes each part
-   and marks sentences. It must copy the words that give a sentence away.
-   Pipeline drops a mark when your document doesn't have those words.
-2. A writer offers up to three versions of each marked sentence. Pipeline drops
-   a version that loses a number, a citation, a cross-reference, a footnote, or
-   a formula.
-3. A checker compares each remaining version with your sentence and rejects one
-   that changes what it says.
+1. **Find sentences.** Four searches read your whole document at once, with its
+   footnotes and the notes under tables and figures. Each looks for a different
+   kind of sentence, because one reader looking for everything finds the obvious
+   kind and misses the rest. A search must copy the words that give a sentence
+   away. Pipeline drops a mark when your document doesn't have those words.
+2. **Write new versions.** A writer offers up to three versions of each marked
+   sentence. Pipeline drops a version that loses a number, a citation, a
+   cross-reference, a footnote, or a formula.
+3. **Check the meaning.** A checker compares each remaining version with your
+   sentence and rejects one that changes what it says. It rejects a cut only when
+   a fact would go with the sentence, or the text around it would mislead.
 
 Each mark is labeled with a pattern:
 
-| Pattern | What it means | Example |
-|---|---|---|
-| Denied alternative | Rejects something nobody claimed | “Tenure captures experience, not a separate return to loyalty.” |
-| Stranded caveat | States a limit or a distinction and never says what it changes | “Enrollment also reflects demographics, migration, and grade retention.” |
-| Staged contrast | Sets short sentences against each other for effect | “Their design varies prices. Mine varies information.” |
-| Stand-in word | Names a part or a mechanism instead of the thing | “The enrollment margin governs the response.” |
-| Packed label | Stacks nouns into a name you have to unpack | “Cohort-specific exposure-weighted peer composition is the regressor.” |
-| Narrated exhibit | Says what a figure is doing instead of what it shows | “The coefficients mirror this pattern.” |
-| Echo | Says the sentence before it again | “Prices rose. This increase shows that prices went up.” |
-| Overprecision | Stresses an exactness nobody doubts | “This is exactly the elasticity itself.” |
-| Hidden author | Has an abstraction do what the author did | “The analysis proceeds by comparing states.” |
+| Search | Pattern | What it means | Example |
+|---|---|---|---|
+| Defensive writing | Stranded caveat | States a limit or a distinction and never says what it changes | “Enrollment also reflects demographics, migration, and grade retention.” |
+| | Unasked defense | Answers an objection nobody raised | “We do not claim that tenure is the only source of wage growth.” |
+| | Extra hedge | Adds a qualifier the claim didn't need | “Attendance rises when classes shrink, although other changes could matter.” |
+| | Repeated caveat | Says a limit again that the document explains elsewhere | “As before, these estimates cover public schools only.” |
+| Staged writing | Denied alternative | Rejects something nobody claimed | “Tenure captures experience, not a separate return to loyalty.” |
+| | Staged contrast | Sets short sentences against each other for effect | “Their design varies prices. Mine varies information.” |
+| | Closing verdict | Pronounces on what you just read without adding a fact | “The other cohorts tell the same story.” |
+| Needless jargon | Stand-in word | Names a part or a mechanism instead of the thing | “The enrollment margin governs the response.” |
+| | Packed label | Stacks nouns into a name you have to unpack | “Cohort-specific exposure-weighted peer composition is the regressor.” |
+| | Insider shorthand | Uses a name from your own files or earlier drafts | “The restricted run keeps the updated weights.” |
+| | Dressed-up wording | Makes a simple statement sound like more | “Hours worked offer a window onto effort.” |
+| | Hidden author | Has an abstraction do what the author did | “The analysis proceeds by comparing states.” |
+| Commentary | Narrated exhibit | Says what a figure is doing instead of what it shows | “The coefficients mirror this pattern.” |
+| | Trailing comment | Adds a clause that says why a result matters | “Attendance rises by 2 percent, highlighting the role of class size.” |
+| | Echo | Says the sentence before it again | “Prices rose. This increase shows that prices went up.” |
 
 People write all of these too. A **strong** mark would stop someone who reads a
-lot of model prose. A **likely** one would make them hesitate.
+lot of model prose, or two searches stopped at the same sentence. A **likely**
+one would make them hesitate.
 
 The report opens on **Edits**. A table counts the marks in each section. Below
 it, choose **Strong** or **All**. Each mark shows your sentence with the words
@@ -257,7 +266,7 @@ that give it away, a short reason, and its versions:
 
 | Version | What it does |
 |---|---|
-| **Cut** | Deletes the sentence |
+| **Cut** | Deletes the sentence. Offered for a caveat that is empty or repeated, unless a fact goes with it |
 | **Trim** | Takes out the words that give it away |
 | **Say it** | Says who does what, or gives the number |
 | **Join** | Folds what is worth keeping into the sentence beside it |
@@ -275,6 +284,9 @@ document. When you've decided, [use the edits you accepted](#use-the-edits-you-a
   repeat on purpose.
 - **Details** shows what was read and what was left out. If a part wasn't read,
   the header says so.
+
+A document of more than about 40,000 words is divided, and each search reads
+every part.
 
 The marks, versions, and checks are AI judgments, so read each version before
 you use it. Check sentences from a PDF against the original, because reading a
@@ -590,7 +602,8 @@ a conversation never wait.
 
 You can queue reviews. **Settings → Reviews → Reviews at once** sets how many
 run at once: two by default, four at most. **Activity** at the bottom of the
-sidebar lists running and queued reviews. Stopping one review leaves the others
+sidebar lists running and queued reviews, and **See all activity** there opens
+them on a page with your conversations and automations. Stopping one review leaves the others
 running. Each row says where its review stands: the current step and clock
 while it runs, or **Queued**, **Paused**, **Finished**, **Partial result**
 (finished with failed steps), **Failed**, or **Stopped**. A review stopped

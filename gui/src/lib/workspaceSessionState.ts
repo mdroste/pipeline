@@ -22,6 +22,7 @@ export function mergeSessionSnapshot(
     session: next.session,
     workspace: next.workspace,
     folder: next.folder,
+    inheritedMode: next.inheritedMode,
     sequence: Math.max(current.sequence, next.sequence),
   };
 }
@@ -47,6 +48,7 @@ export function keepNewerSession(
           session: current.session,
           workspace: current.workspace,
           folder: current.folder,
+          inheritedMode: current.inheritedMode,
           sequence,
         }
       : { ...next, sequence };

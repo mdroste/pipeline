@@ -193,6 +193,9 @@ pub struct EditQuestion {
 /// What the editors were told and what they read, for Details.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EditBrief {
+    /// The document's title, when the review made no overview to record it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub audience: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]

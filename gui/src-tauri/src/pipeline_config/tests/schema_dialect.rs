@@ -35,7 +35,7 @@ fn published_contracts() -> Value {
         "declaude_report": schema_of(&first, "declaude_report"),
         "declaude_edits": schema_of(&second, "declaude_edit_opening"),
         "declaude_check": schema_of(&second, "declaude_check"),
-        "declaude_find": schema_of(&declaude, "declaude_find"),
+        "declaude_find": schema_of(&declaude, "declaude_find_jargon"),
         "declaude_rewrite": schema_of(&declaude, "declaude_rewrite"),
         "declaude_meaning": schema_of(&declaude, "declaude_meaning"),
     })

@@ -20,12 +20,13 @@ const MAX_BLOCK_BYTES: usize = 64 * 1024;
 
 /// Deslopify's steps that write or judge text in the author's voice. Their IDs
 /// are fixed, and copies of Deslopify keep them, while installed copies of its
-/// prompts predate this feature. The step that finds sentences and the one that
-/// checks meaning judge the document as it is, so they get no examples.
+/// prompts predate this feature. The searches and the step that checks meaning
+/// judge the document as it is, so they get no examples.
 fn editorial(step: &crate::pipeline_config::StepConfig) -> bool {
     step.kind.is_model()
         && step.id.starts_with("declaude_")
-        && !["declaude_find", "declaude_meaning"].contains(&step.id.as_str())
+        && !step.id.starts_with("declaude_find")
+        && step.id != "declaude_meaning"
 }
 
 /// Whether this workflow has steps that use style examples.

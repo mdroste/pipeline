@@ -35,7 +35,9 @@ export function reportTitle(
     const title = report.orientation.metadata?.title;
     if (title) return title;
   }
-  // Deslopify's plan records the title it read.
+  if (report?.products?.edits?.brief.title)
+    return report.products.edits.brief.title;
+  // Earlier Deslopify reviews recorded the title in their plan.
   const read = (
     report?.orientation as { document?: { title?: unknown } } | null
   )?.document?.title;
@@ -229,7 +231,9 @@ export function statusWithReportProblem(
  * How a report's stored status reads to a researcher. `degraded` stays the
  * stored value, but it also covers a single misquotation or a retry that
  * succeeded, so only a problem with the reading of the document is announced
- * as a limitation. status_label in output/quality.rs must agree.
+ * as a limitation. `label` is the word in exported reports, where status_label
+ * in output/quality.rs must agree. `heading` is the app's own: the same word
+ * Review history shows for the review.
  */
 export function reportStatusDisplay(
   status: string,
@@ -243,7 +247,7 @@ export function reportStatusDisplay(
   if (status === "done")
     return {
       label: "Completed",
-      heading: "Completed report",
+      heading: runStatusLabel(status),
       tone: "good",
       notes: [],
     };
@@ -253,7 +257,7 @@ export function reportStatusDisplay(
       : "Unknown";
     return {
       label,
-      heading: `${label} report`,
+      heading: status ? runStatusLabel(status) : label,
       tone:
         status === "partial"
           ? "caution"
@@ -287,13 +291,13 @@ export function reportStatusDisplay(
   return limited
     ? {
         label: "Completed with limitations",
-        heading: "Completed with limitations",
+        heading: "Finished with limitations",
         tone: "caution",
         notes,
       }
     : {
         label: "Completed",
-        heading: "Completed report",
+        heading: runStatusLabel(status),
         tone: "good",
         notes,
       };
@@ -314,13 +318,13 @@ const STATUS_SENTENCES: Record<string, string> = {
  */
 export function reportStatusSentence(
   status: string,
-  display: { heading: string; tone: string },
+  display: { label: string; tone: string },
 ): string {
   if (status === "degraded")
     return display.tone === "good"
       ? STATUS_SENTENCES.done
       : "The review completed with limitations.";
-  return STATUS_SENTENCES[status] ?? `${display.heading}.`;
+  return STATUS_SENTENCES[status] ?? `${display.label} report.`;
 }
 
 /**

@@ -119,7 +119,7 @@ export function usePipeline(selectedKey: string | null = null) {
             applyStage(view, event.payload, Date.now()),
           );
         }),
-        listen<Tagged<{ name: string; status: string }>>(
+        listen<Tagged<{ name: string; status: string; item?: string | null }>>(
           "pipeline:pass",
           (event) => {
             if (!mounted) return;

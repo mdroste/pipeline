@@ -3,6 +3,7 @@ import {
   listedRunStatus,
   reportStatusDisplay,
   reportStatusSentence,
+  runStatusLabel,
 } from "./reportPresentation";
 import type { ReportQuality } from "./reviewTypes";
 
@@ -24,7 +25,7 @@ describe("reportStatusDisplay", () => {
       ),
     ).toEqual({
       label: "Completed",
-      heading: "Completed report",
+      heading: "Finished",
       tone: "good",
       notes: ["2 quotes need checking"],
     });
@@ -32,7 +33,7 @@ describe("reportStatusDisplay", () => {
 
   it("says nothing extra after a retry that succeeded", () => {
     const display = reportStatusDisplay("degraded", quality({}));
-    expect(display.heading).toBe("Completed report");
+    expect(display.heading).toBe("Finished");
     expect(display.notes).toEqual([]);
   });
 
@@ -47,7 +48,7 @@ describe("reportStatusDisplay", () => {
         manual_review_items: 1,
       }),
     );
-    expect(display.heading).toBe("Completed report");
+    expect(display.heading).toBe("Finished");
     expect(display.notes).toEqual([
       "1 quote needs checking",
       "1 finding needs manual review",
@@ -64,7 +65,7 @@ describe("reportStatusDisplay", () => {
       ),
     ).toEqual({
       label: "Completed with limitations",
-      heading: "Completed with limitations",
+      heading: "Finished with limitations",
       tone: "caution",
       notes: ["Some files or items were not read"],
     });
@@ -81,7 +82,7 @@ describe("reportStatusDisplay", () => {
       ),
     ).toEqual({
       label: "Completed with limitations",
-      heading: "Completed with limitations",
+      heading: "Finished with limitations",
       tone: "caution",
       notes: [
         "Part of the document may be incomplete",
@@ -92,31 +93,39 @@ describe("reportStatusDisplay", () => {
 
   it("assumes a limitation when the quality record is missing", () => {
     const display = reportStatusDisplay("degraded");
-    expect(display.heading).toBe("Completed with limitations");
+    expect(display.heading).toBe("Finished with limitations");
     expect(display.notes).toEqual([]);
   });
 
   it("keeps the other statuses", () => {
-    expect(reportStatusDisplay("done").heading).toBe("Completed report");
+    expect(reportStatusDisplay("done").heading).toBe("Finished");
     expect(reportStatusDisplay("partial")).toMatchObject({
-      heading: "Partial report",
+      heading: "Partial result",
       tone: "caution",
     });
     expect(reportStatusDisplay("cancelled").tone).toBe("stopped");
     expect(reportStatusDisplay("failed").tone).toBe("bad");
   });
 
-  it("writes every other status as a heading", () => {
+  it("uses the word Review history shows for the same review", () => {
+    for (const status of [
+      "done",
+      "partial",
+      "interrupted",
+      "failed",
+      "cancelled",
+    ])
+      expect(reportStatusDisplay(status).heading).toBe(runStatusLabel(status));
     expect(reportStatusDisplay("interrupted")).toMatchObject({
       label: "Interrupted",
-      heading: "Interrupted report",
+      heading: "Interrupted",
       tone: "bad",
     });
     expect(reportStatusDisplay("failed")).toMatchObject({
       label: "Failed",
-      heading: "Failed report",
+      heading: "Failed",
     });
-    expect(reportStatusDisplay("cancelled").heading).toBe("Cancelled report");
+    expect(reportStatusDisplay("cancelled").heading).toBe("Stopped");
   });
 });
 
@@ -135,7 +144,7 @@ describe("reportStatusSentence", () => {
     expect(sentence("degraded", quality({}))).toBe("The review completed.");
   });
 
-  it("falls back to the heading for a status it does not know", () => {
+  it("still writes a sentence for a status it does not know", () => {
     expect(sentence("queued")).toBe("Queued report.");
   });
 });

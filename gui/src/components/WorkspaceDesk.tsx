@@ -19,6 +19,7 @@ import {
 } from "react";
 import { WorkspacePaneVisibility } from "./workspacePaneVisibility";
 import { DeskToolbarContext } from "./deskToolbar";
+import ErrorBoundary from "./ErrorBoundary";
 import ProjectLocation from "./ProjectLocation";
 import "../ui/page.css";
 import useContainerWidth from "../hooks/useContainerWidth";
@@ -293,6 +294,7 @@ export default function WorkspaceDesk({
     () => ({
       slot: effective === "assistant" ? null : tabSlot,
       disabled: toolsDisabled,
+      conversationShown: effective === "split",
     }),
     [effective, tabSlot, toolsDisabled],
   );
@@ -439,7 +441,11 @@ export default function WorkspaceDesk({
               value={visible && !hidden && effective !== "assistant"}
             >
               <DeskToolbarContext.Provider value={deskToolbar}>
-                {project}
+                {/* Each pane fails on its own: the other keeps its work and
+                    the bar above them keeps its controls. */}
+                <ErrorBoundary nested resetOn={projectRequest}>
+                  {project}
+                </ErrorBoundary>
               </DeskToolbarContext.Provider>
             </WorkspacePaneVisibility.Provider>
           </div>
@@ -460,7 +466,9 @@ export default function WorkspaceDesk({
             value={visible && !hidden && effective !== "project"}
           >
             <DeskDockContext.Provider value={deskDock}>
-              {children}
+              <ErrorBoundary nested resetOn={assistantRequest}>
+                {children}
+              </ErrorBoundary>
             </DeskDockContext.Provider>
           </WorkspacePaneVisibility.Provider>
           {effective === "split" && (

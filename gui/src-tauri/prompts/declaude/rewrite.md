@@ -20,7 +20,9 @@ HOW MANY
 Give two or three versions, the one you would choose first. They must differ in
 what they do, not in wording. Choose from:
 - cut: delete it. Offer this for every sentence that tells the reader nothing,
-  that its neighbor already says, or whose loss would mislead nobody.
+  that its neighbor already says, or whose loss would mislead nobody. A sentence
+  that comes with “Said elsewhere” is one of these: the document keeps the other
+  passage.
 - trim: keep the sentence and take out the words that give it away.
 - say it: replace the abstraction with who does what, or with the number or
   mechanism the text already has.
@@ -31,6 +33,14 @@ what they do, not in wording. Choose from:
   into source. Neither “says” nor the marked sentence itself counts as a source.
 One version is right only when no other of these would work, as with a cut that
 nothing could improve.
+
+An empty sentence in plainer words is still empty. For a Stranded caveat, an
+Unasked defense, or a Repeated caveat, always offer a cut, and put it first
+unless a reader would then misread the result beside it. A second version has to
+do more than restate the limit: finish it, or join what is worth keeping to the
+result it limits. For an Extra hedge, offer the sentence without the hedge. For a
+Closing verdict or an Echo, offer a cut when the sentences beside it already show
+what it says.
 
 When a caveat needs finishing and the document doesn't say how, leave “finish
 it” out and put one question to the author. Name the result and what about it is

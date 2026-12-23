@@ -89,6 +89,8 @@ export interface RuntimeStage {
   mergeStepIds?: string[];
   mergeStepLabels?: string[];
   passes: Record<string, PassStatus>;
+  /** What each run of a repeated step works on, such as "Pages 1–6". */
+  items?: Record<string, string>;
   status: "active" | "done" | "failed" | "skipped";
   /** When this window saw the stage start and end; unknown after a reload. */
   startedAt?: number;

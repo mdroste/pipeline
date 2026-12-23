@@ -1,5 +1,9 @@
 use super::*;
 
+/// How long the browser has to come for the sign-in page before it is opened
+/// again. One that updates itself as it opens forgets the page it was given.
+const REOPEN_AFTER: [Duration; 2] = [Duration::from_secs(6), Duration::from_secs(20)];
+
 #[tauri::command]
 pub(crate) async fn chatgpt_account_status(
     app: tauri::AppHandle,
@@ -43,16 +47,31 @@ pub(crate) async fn begin_browser_login(
 ) -> Result<(AccountLogin, LoginStart), String> {
     let owner = connect().await?;
     ensure_event_bridge(app.clone(), &owner);
-    let (login, page) = owner.begin_login(choice).await?;
-    use tauri_plugin_shell::ShellExt;
-    #[allow(deprecated)]
-    if !super::super::account::is_safe_auth_url(&page.auth_url)
-        || app.shell().open(&page.auth_url, None).is_err()
-    {
+    let (login, browser) = owner.begin_login(choice).await?;
+    let address = browser.address;
+    let open = move || {
+        use tauri_plugin_shell::ShellExt;
+        #[allow(deprecated)]
+        app.shell().open(&address, None).is_ok()
+    };
+    if !super::super::account::is_safe_auth_url(&browser.start.auth_url) || !open() {
         let _ = owner.cancel_login(&login.login_id, Some(login.epoch)).await;
         return Err("Could not open ChatGPT sign-in in the browser".into());
     }
-    Ok((login, page))
+    tokio::spawn(reopen_until_arrived(browser.arrived, open));
+    Ok((login, browser.start))
+}
+
+/// Opens the sign-in page again until the browser comes for it, the sign-in
+/// ends, or there are no tries left.
+async fn reopen_until_arrived(mut arrived: watch::Receiver<bool>, open: impl Fn() -> bool) {
+    for wait in REOPEN_AFTER {
+        let settled = arrived.wait_for(|here| *here);
+        if tokio::time::timeout(wait, settled).await.is_ok() {
+            return;
+        }
+        open();
+    }
 }
 
 #[tauri::command]
@@ -91,4 +110,41 @@ fn ensure_event_bridge(app: tauri::AppHandle, owner: &Arc<ChatgptAccount>) {
         }
         BRIDGE.store(false, Ordering::Release);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_page_opens_again_only_while_the_browser_has_not_come() {
+        let opened = AtomicUsize::new(0);
+        let open = || {
+            opened.fetch_add(1, Ordering::Relaxed);
+            true
+        };
+        // It never comes: two more tries, then it's left to the person.
+        let (_waiting, arrived) = watch::channel(false);
+        reopen_until_arrived(arrived, open).await;
+        assert_eq!(opened.swap(0, Ordering::Relaxed), 2);
+
+        // It comes after the second try.
+        let (arriving, arrived) = watch::channel(false);
+        let coming = async {
+            tokio::time::sleep(REOPEN_AFTER[0] + Duration::from_secs(1)).await;
+            arriving.send_replace(true);
+        };
+        tokio::join!(reopen_until_arrived(arrived, open), coming);
+        assert_eq!(opened.swap(0, Ordering::Relaxed), 1);
+
+        // It came at once, or the sign-in was cancelled.
+        let (arriving, arrived) = watch::channel(true);
+        reopen_until_arrived(arrived, open).await;
+        drop(arriving);
+        let (ended, arrived) = watch::channel(false);
+        drop(ended);
+        reopen_until_arrived(arrived, open).await;
+        assert_eq!(opened.load(Ordering::Relaxed), 0);
+    }
 }

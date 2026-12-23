@@ -30,8 +30,8 @@ fn open(temp: &tempfile::TempDir, service: &test_service::Service) -> Arc<Chatgp
 }
 
 /// The page's own query, as a browser would receive it.
-fn page(login: &LoginStart) -> std::collections::HashMap<String, String> {
-    reqwest::Url::parse(&login.auth_url)
+fn page(login: &BrowserLogin) -> std::collections::HashMap<String, String> {
+    reqwest::Url::parse(&login.start.auth_url)
         .unwrap()
         .query_pairs()
         .into_owned()

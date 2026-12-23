@@ -85,6 +85,10 @@ pub struct SessionSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<Workspace>,
     pub session: WorkbenchSession,
+    /// The access mode the project or the app's defaults give this
+    /// conversation while its own overrides name none.
+    #[serde(default)]
+    pub inherited_mode: Option<String>,
     pub sequence: i64,
 }
 
@@ -124,6 +128,9 @@ pub struct ConversationSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<Workspace>,
     pub session: WorkbenchSession,
+    /// As on [`SessionSnapshot::inherited_mode`].
+    #[serde(default)]
+    pub inherited_mode: Option<String>,
     pub active_binding: Option<SessionBinding>,
     pub turns: Vec<ConversationTurn>,
     pub items: Vec<TranscriptItem>,

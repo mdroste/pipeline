@@ -18,6 +18,9 @@ pub struct AnalyzerInfo {
     pub network_services: &'static [&'static str],
     /// What leaves the computer when the network is used.
     pub network_payload: &'static str,
+    /// Only prepares or tidies what the steps around it use, in no time. The
+    /// run page and the review details leave such a step out unless it fails.
+    pub bookkeeping: bool,
 }
 
 pub const REFERENCE_AUDIT: &str = "reference_audit";
@@ -41,6 +44,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Extracted document", "Bibliography files (.bib) beside a LaTeX source"],
         network_services: &["Crossref"],
         network_payload: "Each reference's text as written in the bibliography (titles, authors, years, venues, DOIs). No other manuscript text.",
+        bookkeeping: false,
     },
     AnalyzerInfo {
         id: REPLICATION_STATIC,
@@ -50,6 +54,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Source folder"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: false,
     },
     AnalyzerInfo {
         id: PAPER_CODE_MAP,
@@ -59,6 +64,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Paper source", "Code folder (named input)"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: false,
     },
     AnalyzerInfo {
         id: PAPER_CODE_PLAN,
@@ -68,6 +74,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Paper and code map", "Model links", "Code folder (named input)"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: false,
     },
     AnalyzerInfo {
         id: PAPER_CODE_REPORT,
@@ -77,24 +84,27 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Comparison list", "Comparisons", "Checked findings"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: false,
     },
     AnalyzerInfo {
         id: PROSE_FIND,
         version: 1,
         label: "Paragraphs to read",
-        description: "Numbers the document's paragraphs, footnotes, and exhibit notes, and divides them into parts of about 2,500 words, up to the limit of the step that reads them.",
+        description: "Numbers the document's paragraphs, footnotes, and exhibit notes, and divides a document too long for one reader, up to the limit of the step that reads it.",
         reads: &["Extracted document"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: true,
     },
     AnalyzerInfo {
         id: PROSE_MARKS,
         version: 1,
         label: "Check the marks",
-        description: "Keeps a mark only when the document has its sentence and the sentence has the words said to give it away, and groups the marks for the step that rewrites them.",
+        description: "Keeps a mark only when the document has its sentence and the sentence has the words said to give it away, and groups the marks for the step that rewrites them. Joins the marks that different searches put on one sentence.",
         reads: &["Extracted document", "Paragraphs to read", "Marks"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: true,
     },
     AnalyzerInfo {
         id: PROSE_VERSIONS,
@@ -104,6 +114,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Extracted document", "Checked marks", "Versions"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: true,
     },
     AnalyzerInfo {
         id: PROSE_REPORT,
@@ -113,6 +124,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Extracted document", "Checked versions", "Meaning checks"],
         network_services: &[],
         network_payload: "",
+        bookkeeping: true,
     },
     AnalyzerInfo {
         id: PANGRAM_CHECK,
@@ -122,6 +134,7 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Extracted document"],
         network_services: &["Pangram"],
         network_payload: "The paragraphs and footnotes of the text you chose, without the title page's names, tables, figures, equations, or references. No file name.",
+        bookkeeping: false,
     },
 ];
 
@@ -177,6 +190,7 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         REPLICATION_STATIC => &["max_files"],
         PAPER_CODE_MAP | PAPER_CODE_PLAN => &["code_input"],
         PANGRAM_CHECK => &["network", "approval", "max_words", "appendices"],
+        PROSE_FIND => &[crate::pipeline::editorial::v3::PART_WORDS_OPTION],
         _ => &[],
     };
     if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -190,6 +204,11 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         }
         REPLICATION_STATIC => check_count(map, "max_files", 1..=20_000),
         PAPER_CODE_MAP | PAPER_CODE_PLAN => check_key(map, "code_input"),
+        PROSE_FIND => check_count(
+            map,
+            crate::pipeline::editorial::v3::PART_WORDS_OPTION,
+            500..=100_000,
+        ),
         PANGRAM_CHECK => {
             check_bool(map, "network")?;
             check_bool(map, "appendices")?;

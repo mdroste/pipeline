@@ -149,7 +149,7 @@ pub fn model_roster(
         });
     }
 
-    if config.calls_model() {
+    if config.makes_overview() {
         let orientation = settings.orientation_agent().to_string();
         let model = effective(
             settings,

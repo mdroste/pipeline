@@ -71,7 +71,7 @@ function accessName(
   overrides: Record<string, unknown>,
 ): string {
   const runtime = conversationProvider(overrides.runtime);
-  return accessLabel({ ...overrides, mode }, runtime, assistantLabel(runtime));
+  return accessLabel({ ...overrides, mode }, runtime, assistantLabel(runtime))!;
 }
 
 /** Asks before a guided task changes this conversation's access. */

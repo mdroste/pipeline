@@ -90,6 +90,9 @@ interface Props {
   summary?: RunSummary | null;
   durationSecs?: number | null;
   onBack?: () => void;
+  /** Receives the title in the header, so the window can carry the same name;
+   * null once the report leaves the screen. Must be stable. */
+  onTitle?: (title: string | null) => void;
   /** Open a cited page or artifact when navigating here from a project ledger. */
   initialSourceSelection?: ArtifactSelectionTarget | null;
   /** Shown above the report header; receives the open tab. */
@@ -143,6 +146,7 @@ export default function ReportWorkspace({
   summary,
   durationSecs,
   onBack,
+  onTitle,
   initialSourceSelection = null,
   notice,
   selectedTab,
@@ -333,6 +337,11 @@ export default function ReportWorkspace({
     };
   }, [durationSecs, report, reportProblem, runId, runManifest, summary]);
   const title = reportTitle(report, summary);
+  const knownTitle = report || summary ? title : null;
+  useEffect(() => {
+    onTitle?.(knownTitle);
+    return () => onTitle?.(null);
+  }, [onTitle, knownTitle]);
   const loadProblem = [reportError, markdownError].filter(Boolean).join(" · ");
   const reportedStatus =
     report?.quality?.status ||

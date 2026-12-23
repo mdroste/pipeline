@@ -314,7 +314,7 @@ describe("ReportWorkspace", () => {
     expect(
       screen.queryByText("This is only the technical specialist analysis."),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Partial report")).toBeVisible();
+    expect(screen.getByText("Partial result")).toBeVisible();
 
     await user.click(
       screen.getByRole("button", { name: "Open saved outputs" }),
@@ -944,8 +944,8 @@ describe("a report with no final text", () => {
       render(<ReportWorkspace markdown={refusal} report={report} />);
 
       await screen.findByText("No final report was produced.");
-      expect(screen.queryByText("Completed report")).not.toBeInTheDocument();
-      expect(screen.getByRole("banner")).toHaveTextContent("Partial report");
+      expect(screen.queryByText("Finished")).not.toBeInTheDocument();
+      expect(screen.getByRole("banner")).toHaveTextContent("Partial result");
 
       await user.click(screen.getByRole("tab", { name: "Details" }));
       const details = await screen.findByRole("region", {

@@ -51,7 +51,8 @@ export default function ProjectOverview(props: OverviewProps) {
   const model = useOverviewData(props);
   const { checkRemote, reading, watching, brief, waiting, thin } = model;
   const { map } = reading;
-  const inDesk = useDeskToolbar() !== null;
+  const desk = useDeskToolbar();
+  const inDesk = desk !== null;
   const [panel, setLocalPanel] = useState<OverviewPanel | null>(
     props.initialPanel ?? null,
   );
@@ -126,7 +127,11 @@ export default function ProjectOverview(props: OverviewProps) {
       else if (tile.work) props.onOpenWork?.(tile.work);
     },
   };
-  const step = nextStep(model, Boolean(workspace?.root));
+  const step = nextStep(
+    model,
+    Boolean(workspace?.root),
+    desk?.conversationShown ? props.transcript?.sessionId : undefined,
+  );
   const runStep = (next: NextStep) => {
     const run = next.run;
     if (run.kind === "action") act(run.action);

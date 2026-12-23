@@ -19,6 +19,9 @@ pub struct QueuedStage {
     pub merge_step_labels: Vec<String>,
     /// Each reviewer's latest status while this stage was the active one.
     pub passes: BTreeMap<String, String>,
+    /// What each run of a repeated step works on, such as "Pages 1–6".
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub items: BTreeMap<String, String>,
     /// active, done or skipped. The window settles a stopped run's stage.
     pub status: &'static str,
 }
@@ -94,6 +97,7 @@ fn record(
                 merge_step_ids: texts("mergeStepIds"),
                 merge_step_labels: texts("mergeStepLabels"),
                 passes: BTreeMap::new(),
+                items: BTreeMap::new(),
                 status: if skipped { "skipped" } else { "active" },
             });
             starts
@@ -132,6 +136,9 @@ fn record(
                 .filter(|last| last.status == "active")
             {
                 last.passes.insert(name.into(), status.into());
+                if let Some(item) = text("item") {
+                    last.items.insert(name.into(), item.into());
+                }
             }
             false
         }
@@ -159,6 +166,28 @@ mod tests {
 
     fn pass(name: &str, status: &str) -> serde_json::Value {
         json!({"name": name, "status": status, "runKey": "progress"})
+    }
+
+    #[test]
+    fn keeps_what_each_run_of_a_repeated_step_works_on() {
+        let mut queue = Queue::default();
+        let mut entry = finished("progress", 0, false);
+        entry.info.status = QueuedRunStatus::Running;
+        queue.entries.push(entry);
+        let mut note = |event: &str, payload: serde_json::Value| {
+            record(&mut queue, "progress", event, &payload, 10)
+        };
+        note(
+            "pipeline:stage",
+            stage("dispatching", "wave-1-parallel", &["find"]),
+        );
+        let mut announced = pass("find/item_001", "pending");
+        announced["item"] = json!("Pages 1–6");
+        note("pipeline:pass", announced);
+        note("pipeline:pass", pass("find/item_001", "running"));
+        let stage = &queue.entries[0].info.stages[0];
+        assert_eq!(stage.items["find/item_001"], "Pages 1–6");
+        assert_eq!(stage.passes["find/item_001"], "running");
     }
 
     #[test]

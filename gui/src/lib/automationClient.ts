@@ -167,6 +167,27 @@ export function automationFilterLabels(
   };
 }
 
+/** States that end an automation of each kind: the History half of `PAGE` in
+ *  orchestration/store/automations.rs, which splits the two lists. */
+const ENDED: Record<AutomationRef["kind"], readonly string[]> = {
+  task: ["finished", "cancelled", "failed"],
+  research: ["completed", "exhausted", "stopped"],
+  discovery: [
+    "completed",
+    "partial",
+    "exhausted",
+    "blocked",
+    "failed",
+    "cancelled",
+  ],
+};
+
+/** The list that holds an automation: Active, or History once it ended. */
+export const automationListView = (
+  kind: AutomationRef["kind"],
+  state: string,
+): "active" | "history" => (ENDED[kind].includes(state) ? "history" : "active");
+
 /** Whether a read failed because the automation is gone, as after a delete
  *  in another window. The words are `store::DELETED` in the backend. */
 export const isDeletedAutomation = (error: unknown) =>

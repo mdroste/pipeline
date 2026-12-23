@@ -44,8 +44,8 @@ const access = (
   approvals: true,
   approvalMode: "ask" as const,
   savedMode: null,
+  inheritedMode: "edit" as const,
   inProject: true,
-  scope: "conversation",
   onAccessChange: vi.fn(),
   ...over,
 });
@@ -615,31 +615,45 @@ describe("separate selectors", () => {
     expect(onAccessChange).toHaveBeenCalledWith("inherit");
   });
 
-  it("reads an inherited access mode only when the menu opens", async () => {
-    const loadInheritedMode = vi.fn().mockResolvedValue("inspect");
-    render(
+  it("names inherited access before the menu opens and rereads it on opening", () => {
+    const onOpen = vi.fn();
+    const controls = (inheritedMode: "inspect" | "edit" | null) => (
       <WorkspaceComposerControls
         models={models}
         model=""
         effort=""
         disabled={false}
         onChange={vi.fn()}
-        access={access({ loadInheritedMode })}
-      />,
+        runtime="claude"
+        access={access({
+          assistant: "Claude",
+          approvalMode: "sandbox",
+          inheritedMode,
+          onOpen,
+        })}
+      />
     );
-    const chip = screen.getByRole("button", {
-      name: "Access: Ask before changes",
-    });
-    expect(loadInheritedMode).not.toHaveBeenCalled();
+    const view = render(controls("inspect"));
+    const chip = screen.getByRole("button", { name: "Access: Read only" });
+    expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(chip);
-    expect(
-      await screen.findByRole("button", { name: "Access: Read only" }),
-    ).toBe(chip);
-    expect(loadInheritedMode).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledOnce();
     expect(screen.getByRole("option", { name: /^Read only/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
+    // The project's access changed while the conversation was open.
+    view.rerender(controls("edit"));
+    expect(chip).toHaveAccessibleName("Access: Work freely");
+    // Unknown access names no level.
+    view.rerender(controls(null));
+    expect(chip).toHaveAccessibleName("Access");
+    expect(chip).toHaveTextContent("Access");
+    expect(
+      screen
+        .getAllByRole("option")
+        .filter((option) => option.getAttribute("aria-selected") === "true"),
+    ).toHaveLength(0);
   });
 
   it("explains why thinking cannot be set while the model is automatic", () => {

@@ -1,11 +1,13 @@
 //! Deslopify's current contract. Model steps find sentences, write new versions
-//! of them, and check what those keep. Each runs once per part of the document
-//! or batch of sentences, as an ordinary step with a plain schema. Between
-//! them, model-free steps decide what goes on and what the author sees:
+//! of them, and check what those keep, as ordinary steps with plain schemas.
+//! Several may search the same text, each for its own patterns. Between them,
+//! model-free steps decide what goes on and what the author sees:
 //!
-//! - `find` divides the document for the readers.
+//! - `find` numbers the paragraphs for the readers, and divides a document too
+//!   long for one.
 //! - `marks` keeps a mark only if the document has its sentence and the
-//!   sentence has the words said to give it away.
+//!   sentence has the words said to give it away. It joins the marks that
+//!   different searches put on one sentence.
 //! - `versions` drops a version that loses a number or a reference, repeats
 //!   the habit it was meant to remove, or cites a source that isn't there.
 //! - `report` publishes the marks with the versions that kept the meaning.
@@ -32,6 +34,11 @@ pub(crate) const FIND: &str = "prose_find";
 pub(crate) const MARKS: &str = "prose_marks";
 pub(crate) const VERSIONS: &str = "prose_versions";
 pub(crate) const REPORT: &str = "prose_report";
+pub(crate) const PART_WORDS_OPTION: &str = "part_words";
+
+/// A limit the document states in more than one place. Its mark has to name the
+/// paragraph that keeps it.
+pub(crate) const REPEATED_CAVEAT: &str = "Repeated caveat";
 
 /// Sentences one mark may cover.
 const MAX_SENTENCES: usize = 3;
@@ -55,6 +62,9 @@ struct Mark {
     strong: bool,
     why: String,
     says: String,
+    /// The number of the paragraph that says it too, for a repeated caveat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elsewhere: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     versions: Vec<Version>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -94,7 +104,7 @@ impl Marked {
             .iter()
             .filter_map(|batch| batch["id"].as_str())
             .filter(|id| !reports.iter().any(|(item, _)| item == id))
-            .map(|id| id.replacen('M', "m", 1))
+            .map(|id| id.replacen('S', "s", 1).replacen('M', "m", 1))
             .collect();
         if !missing.is_empty() {
             self.notes
@@ -107,6 +117,15 @@ impl Marked {
 /// names it, and `text` is what the prompt's `{item}` becomes.
 fn item(id: String, text: String) -> Value {
     json!({"id": id, ITEM_TEXT_KEY: text})
+}
+
+/// The other passage that says what a repeated caveat does, for the steps that
+/// see only the mark's own paragraph and would think a cut loses it.
+fn said_elsewhere(mark: &Mark, passages: &[Passage]) -> String {
+    mark.elsewhere
+        .and_then(|number| passages.get(number.checked_sub(1)?))
+        .map(|passage| format!("\nSaid elsewhere: {}", passage.text))
+        .unwrap_or_default()
 }
 
 /// "1 mark" or "3 marks".
@@ -141,13 +160,16 @@ struct Parts {
     ranges: Vec<(String, usize, usize)>,
 }
 
-fn divide(source: &str, limit: usize) -> Result<Parts, String> {
+fn divide(source: &str, limit: usize, words: usize) -> Result<Parts, String> {
     let passages = passages::read(source);
     if passages.is_empty() {
         return Err("Pipeline found no paragraphs of prose in this document".into());
     }
     let mut result = Parts::default();
-    for (index, range) in passages::parts(&passages, limit).into_iter().enumerate() {
+    for (index, range) in passages::parts(&passages, limit, words)
+        .into_iter()
+        .enumerate()
+    {
         let part = &passages[range.clone()];
         let pages: Vec<u32> = part
             .iter()
@@ -158,6 +180,7 @@ fn divide(source: &str, limit: usize) -> Result<Parts, String> {
         let name = match (pages.iter().min(), pages.iter().max()) {
             (Some(first), Some(last)) if first == last => format!("Page {first}"),
             (Some(first), Some(last)) => format!("Pages {first}–{last}"),
+            _ if part.len() == passages.len() => "Whole document".into(),
             _ => format!("Part {}", index + 1),
         };
         let text: Vec<_> = part
@@ -179,16 +202,25 @@ pub(crate) fn divides(id: &str) -> bool {
     [FIND, MARKS, VERSIONS].contains(&id)
 }
 
+/// The words in one reader's part, from the options of the step that divides
+/// the document.
+pub(crate) fn part_words(options: &Value) -> usize {
+    options[PART_WORDS_OPTION]
+        .as_u64()
+        .map_or(passages::PART_WORDS, |words| words as usize)
+}
+
 /// Run the model-free step `id` over the document's readable text.
 pub(crate) fn run(
     id: &str,
+    options: &Value,
     source: &str,
     upstream: &[UpstreamReport],
     limit: Option<usize>,
 ) -> Result<Value, String> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT);
     match id {
-        FIND => to_value(&divide(source, limit)?),
+        FIND => to_value(&divide(source, limit, part_words(options))?),
         MARKS => to_value(&marks::screen(source, upstream, limit)?),
         VERSIONS => to_value(&versions::screen(source, upstream, limit)?),
         REPORT => product::publish(source, upstream),

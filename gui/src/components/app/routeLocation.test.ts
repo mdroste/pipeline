@@ -8,10 +8,7 @@ describe("routeLocation", () => {
       trail: ["Reviews", "Review history"],
       title: "Review history",
     });
-    expect(routeLocation({ page: "activity" }).trail).toEqual([
-      "Dashboard",
-      "Activity",
-    ]);
+    expect(routeLocation({ page: "activity" }).trail).toEqual(["Activity"]);
     expect(routeLocation({ page: "projects" }).trail).toEqual([
       "Reviews",
       "Review history",
@@ -43,6 +40,13 @@ describe("routeLocation", () => {
         .trail,
     ).toEqual(["Reviews", "draft.pdf"]);
     expect(routeLocation({ page: "main" }).title).toBe("New review");
+    // A saved report names the window too, as its header does.
+    const report = routeLocation(
+      { page: "history", runId: "r" },
+      { reportTitle: "Minimum wage draft v7" },
+    );
+    expect(report.trail).toEqual(["Reviews", "Minimum wage draft v7"]);
+    expect(windowTitle(report)).toBe("Minimum wage draft v7 — Pipeline");
   });
 
   it("changes the navigation key for pages and sections, not in-page updates", () => {

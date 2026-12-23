@@ -48,9 +48,13 @@ function combinedLabel(stepLabel: string): string {
   return `Combined comments: ${stepLabel}`;
 }
 
+/** `items` says what each run of a repeated step works on. `alone` is a step
+ *  with its stage to itself, whose name the stage already has. */
 function formatPassName(
   key: string,
   stepLabels = new Map<string, string>(),
+  items: Record<string, string> = {},
+  alone = false,
 ): string {
   // Handle "merge/stepId" keys
   if (key.startsWith("merge/")) {
@@ -66,6 +70,17 @@ function formatPassName(
   const base = key.slice(0, slash);
   const agent = key.slice(slash + 1);
   const label = stepLabels.get(base) || titleize(base);
+  const item = items[key];
+  if (item) {
+    // "item_003/claude" is one of several models on the same item.
+    const model = agent.split("/")[1];
+    const name = model ? `${item} (${titleize(model)})` : item;
+    if (alone) return name;
+    const repeats = Object.keys(items).some(
+      (other) => other !== key && other.startsWith(`${base}/`),
+    );
+    return repeats ? `${label}: ${name}` : label;
+  }
   return `${label} (${titleize(agent)})`;
 }
 
@@ -391,12 +406,17 @@ export function buildProgressStages({
     const plannedStatus = (): DisplayPassStatus =>
       stoppedHere ? "stopped" : statusForPlannedSubitem(status);
     const coveredStepIds = new Set<string>();
+    const items = runtime?.items ?? {};
+    // One step repeated over parts of the work, not several reviewers.
+    const repeated =
+      stepIds.length === 1 &&
+      Object.keys(items).some((key) => key in currentPasses);
     const subitems: DisplaySubitem[] = Object.entries(currentPasses).map(
       ([name, passStatus]) => {
         coveredStepIds.add(passStepId(name));
         return {
           key: name,
-          label: formatPassName(name, stepLabels),
+          label: formatPassName(name, stepLabels, items, repeated),
           status:
             stoppedHere &&
             (passStatus === "running" || passStatus === "pending")
@@ -450,7 +470,7 @@ export function buildProgressStages({
       .filter((item) => item.status !== "skipped")
       .sort((a, b) => position(a) - position(b));
     const shownIds = stepIds.filter((stepId) => !skipped.has(stepId));
-    const routed = shown.length > shownIds.length;
+    const routed = !repeated && shown.length > shownIds.length;
     const label = stageLabel(stage.kind, {
       stepIds: shownIds,
       stepLabels: routed
@@ -478,10 +498,14 @@ export function buildProgressStages({
     };
   });
 
+  // Steps that only prepare or tidy what the next one uses take no time.
+  const stages = plannedStages.filter(
+    (stage, index) =>
+      !effectivePlan[index].bookkeeping || stage.status === "failed",
+  );
   // Routing can arrive before preparation finishes. Reveal the whole roster
   // together, including any per-reviewer merges. Keep started work inspectable
   // even if a reconnected run only has partial history.
-  const stages = plannedStages;
   const preparation = stages.filter(isPreparation);
   if (
     preparation.length > 0 &&

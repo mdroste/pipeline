@@ -10,6 +10,8 @@ export interface DeskToolbar {
   slot: HTMLElement | null;
   /** True while the project may not change view. */
   disabled: boolean;
+  /** The open conversation is on screen beside the project. */
+  conversationShown?: boolean;
 }
 
 export const DeskToolbarContext = createContext<DeskToolbar | null>(null);

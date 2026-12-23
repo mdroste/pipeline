@@ -228,3 +228,41 @@ describe("a step whose id is also a stage's", () => {
     expect(ids).toContain("step:merge");
   });
 });
+
+describe("bookkeeping checks", () => {
+  const steps = [
+    step({
+      id: "parts",
+      phase: "sequential",
+      kind: "analyzer",
+      analyzer: { id: "prose_find", version: 1 },
+    }),
+    step({ id: "search", after: ["parts"] }),
+  ];
+  const titles = (hideBookkeeping: boolean) =>
+    buildOverview({
+      steps,
+      merge,
+      inputMode: "document",
+      overview: false,
+      hideBookkeeping,
+    }).stages.map((stage) => [stage.number, stage.title]);
+
+  it("show in the designer and stay out of what a review does", () => {
+    expect(titles(false).slice(1)).toEqual([
+      [2, "parts"],
+      [3, "search"],
+    ]);
+    expect(titles(true).slice(1)).toEqual([[2, "search"]]);
+  });
+
+  it("leave out the overview when a run makes none", () => {
+    const nodes = buildOverview({
+      steps,
+      merge,
+      inputMode: "document",
+      overview: false,
+    }).stages[0].nodes.map((node) => node.id);
+    expect(nodes).toEqual(["extraction"]);
+  });
+});

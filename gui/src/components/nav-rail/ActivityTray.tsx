@@ -39,12 +39,17 @@ const NO_CONVERSATIONS: readonly RunningConversation[] = [];
  * Everything live in one place: running and queued reviews, finished reviews
  * not yet opened, conversations waiting for approval, automation updates, and
  * app-wide notices waiting behind the banner on screen. It is a popover, not a
- * page; "See all activity" opens the Activity page under Dashboard.
+ * page; "See all activity" opens the Activity page.
  */
 export default function ActivityTray({
   compact = false,
+  current = false,
   ...props
-}: ActivityTrayProps & { compact?: boolean }) {
+}: ActivityTrayProps & {
+  compact?: boolean;
+  /** The Activity page is open. */
+  current?: boolean;
+}) {
   const {
     runs,
     runLimit,
@@ -74,21 +79,17 @@ export default function ActivityTray({
   const running =
     runs.filter((run) => run.status === "running").length + responding;
   const queued = runs.filter((run) => run.status === "queued").length;
-  const forYou =
-    unseenRuns.size +
-    (workspaceAttention ? 1 : 0) +
-    (tasksAttention ? 1 : 0) +
-    notices.length;
-  const total = running + queued + forYou;
-  const live = total > 0;
-  const summary =
-    running && running === total
-      ? `${total} running`
-      : queued && queued === total
-        ? `${total} queued`
-        : total
-          ? `${total} ${total === 1 ? "update" : "updates"}`
-          : "";
+  const updates = unseenRuns.size + (tasksAttention ? 1 : 0) + notices.length;
+  // What is happening, most pressing first. The row has room for one; the
+  // control's name carries them all.
+  const parts = [
+    workspaceAttention && "Needs you",
+    running > 0 && `${running} running`,
+    queued > 0 && `${queued} queued`,
+    updates > 0 && `${updates} ${updates === 1 ? "update" : "updates"}`,
+  ].filter((part): part is string => Boolean(part));
+  const live = parts.length > 0;
+  const summary = parts.join(" · ");
   const attention =
     workspaceAttention ||
     tasksAttention ||
@@ -108,7 +109,7 @@ export default function ActivityTray({
           ref={anchor}
           icon="activity"
           label={summary ? `Activity: ${summary}` : "Activity"}
-          active={live}
+          current={current}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
@@ -128,6 +129,7 @@ export default function ActivityTray({
           type="button"
           className="nav-row nav-activity"
           aria-label={summary ? `Activity: ${summary}` : "Activity"}
+          aria-current={current ? "page" : undefined}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-live={live || undefined}
@@ -141,7 +143,7 @@ export default function ActivityTray({
             <Icon name="activity" />
           )}
           <span className="nav-row-label">Activity</span>
-          {summary && <span className="nav-activity-summary">{summary}</span>}
+          {live && <span className="nav-activity-summary">{parts[0]}</span>}
         </button>
       )}
       <Popover

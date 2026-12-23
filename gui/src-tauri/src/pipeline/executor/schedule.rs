@@ -11,6 +11,18 @@ pub struct ExecutionPlanStage {
     pub label: String,
     pub step_ids: Vec<String>,
     pub step_labels: Vec<String>,
+    /// Holds only bookkeeping steps, which a list of steps leaves out unless
+    /// they fail.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bookkeeping: bool,
+}
+
+/// Whether the step only prepares or tidies what the steps around it use.
+fn bookkeeping(step: &StepConfig) -> bool {
+    step.analyzer.as_ref().is_some_and(|spec| {
+        crate::pipeline::analyzers::registry::find(&spec.id, spec.version)
+            .is_some_and(|info| info.bookkeeping)
+    })
 }
 
 /// Human-facing work item for the input-preparation stage. The selected
@@ -43,8 +55,9 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
         label: input_processing_label(&config.extraction.input_mode).to_string(),
         step_ids: Vec::new(),
         step_labels: Vec::new(),
+        bookkeeping: false,
     }];
-    if config.calls_model() {
+    if config.makes_overview() {
         plan.push(ExecutionPlanStage {
             id: "orienting".to_string(),
             kind: "orienting".to_string(),
@@ -56,6 +69,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
             .to_string(),
             step_ids: Vec::new(),
             step_labels: Vec::new(),
+            bookkeeping: false,
         });
     }
 
@@ -96,6 +110,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
                 label: "Parallel agent wave".to_string(),
                 step_ids: wave_steps.iter().map(|step| step.id.clone()).collect(),
                 step_labels: wave_steps.iter().map(|step| step.label.clone()).collect(),
+                bookkeeping: wave_steps.iter().all(|step| bookkeeping(step)),
             });
             let merged_step_ids = wave_steps
                 .iter()
@@ -113,6 +128,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
                         .filter(|step| step.agents.len() > 1)
                         .map(|step| step.label.clone())
                         .collect(),
+                    bookkeeping: false,
                 });
             }
             mark_steps_done(&mut done, &wave_steps);
@@ -133,6 +149,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
             } else {
                 step.label.clone()
             }],
+            bookkeeping: bookkeeping(step),
         });
         done.insert(step.id.clone());
         remaining.retain(|candidate| *candidate != index);
@@ -143,6 +160,7 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
         label: "Complete".to_string(),
         step_ids: Vec::new(),
         step_labels: Vec::new(),
+        bookkeeping: false,
     });
     Ok(plan)
 }

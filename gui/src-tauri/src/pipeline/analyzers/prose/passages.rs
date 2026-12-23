@@ -6,9 +6,9 @@ use super::text::{Document, Heading, Sentence};
 use std::ops::Range;
 use std::sync::LazyLock;
 
-/// About as much prose as one reader gets. A longer document has more parts,
-/// up to the step's limit, and then longer ones.
-const PART_WORDS: usize = 2_500;
+/// About as much prose as one reader gets, unless the workflow says. A longer
+/// document has more parts, up to the step's limit, and then longer ones.
+pub(crate) const PART_WORDS: usize = 2_500;
 /// Fewer words than this are a label or a fragment, not a paragraph to judge.
 const MIN_WORDS: usize = 6;
 const BACK: &str = "Figures, tables, and appendices";
@@ -162,6 +162,39 @@ impl Places<'_> {
     }
 }
 
+/// The document's title: a top heading that comes before every other, or what
+/// LaTeX's `\title` holds. None when the reader of the file lost it.
+pub(crate) fn title(source: &str) -> Option<String> {
+    static LATEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\\title\s*(?:\[[^\]]*\])?\{((?:[^{}]|\{[^{}]*\})*)\}")
+            .expect("valid title pattern")
+    });
+    static COMMAND: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\\(?:thanks|footnote)\s*\{[^{}]*\}|\\\\|\\[a-zA-Z]+\*?|[{}]")
+            .expect("valid command pattern")
+    });
+    let found = match LATEX.captures(source) {
+        Some(found) => COMMAND.replace_all(&found[1], " ").into_owned(),
+        None => {
+            let headings = Document::read(source).headings;
+            let first = headings.first().filter(|heading| heading.level == 1)?;
+            let part = name(first);
+            if first.text.starts_with(|c: char| c.is_ascii_digit())
+                || part == "abstract"
+                || is_introduction(first)
+            {
+                return None;
+            }
+            first.text.clone()
+        }
+    };
+    let words: Vec<_> = found.split_whitespace().collect();
+    // The mark of a note of thanks isn't part of the title.
+    let title = words.join(" ");
+    let title = title.trim_end_matches(['*', '†', '‡', '~', ' ']);
+    (!title.is_empty()).then(|| title.to_string())
+}
+
 pub(crate) fn read(source: &str) -> Vec<Passage> {
     let document = Document::read(source);
     let parts = divide(&document, source);
@@ -232,12 +265,12 @@ pub(crate) fn read(source: &str) -> Vec<Passage> {
     passages
 }
 
-/// Consecutive runs of `passages`, at most `limit` of them, as index ranges.
-/// A part ends at a new section when it is nearly full.
-pub(crate) fn parts(passages: &[Passage], limit: usize) -> Vec<Range<usize>> {
+/// Consecutive runs of `passages` of about `words` words, at most `limit` of
+/// them, as index ranges. A part ends at a new section when it is nearly full.
+pub(crate) fn parts(passages: &[Passage], limit: usize, words: usize) -> Vec<Range<usize>> {
     let total: usize = passages.iter().map(Passage::words).sum();
     let limit = limit.max(1);
-    let size = PART_WORDS.max(total.div_ceil(limit));
+    let size = words.max(total.div_ceil(limit));
     let mut parts: Vec<Range<usize>> = Vec::new();
     let mut start = 0;
     let mut words = 0;

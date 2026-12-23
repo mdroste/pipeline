@@ -452,6 +452,40 @@ it("loads a replacement task while Automations stays mounted", async () => {
   );
 });
 
+it("opens a finished automation in History, where its row is, and leaves a running one in Active", async () => {
+  const implementation = mocks.invoke.getMockImplementation()!;
+  const finished = { ...run, id: "past", name: "Past run", state: "finished" };
+  const running = { ...run, id: "live", name: "Live run", state: "running" };
+  mocks.invoke.mockImplementation((command, args) => {
+    if (command === "task_get")
+      return Promise.resolve(args.id === "past" ? finished : running);
+    if (command === "automation_list")
+      return Promise.resolve([
+        { ...(args.view === "history" ? finished : running), kind: "task" },
+      ]);
+    return implementation(command, args);
+  });
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  const { rerender } = render(
+    <TasksPage initialTaskId="past" entryRequest={1} />,
+  );
+  expect(
+    await screen.findByRole("button", { name: /Past run/, pressed: true }),
+  ).toBeVisible();
+  expect(tab("History")).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByText("No automations running.")).toBeNull();
+  // Choosing Active afterwards stays there, with the automation still open.
+  fireEvent.click(tab("Active"));
+  expect(await screen.findByRole("button", { name: /Live run/ })).toBeVisible();
+  expect(tab("Active")).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("heading", { name: "Past run" })).toBeVisible();
+  rerender(<TasksPage initialTaskId="live" entryRequest={2} />);
+  expect(
+    await screen.findByRole("button", { name: /Live run/, pressed: true }),
+  ).toBeVisible();
+  expect(tab("Active")).toHaveAttribute("aria-selected", "true");
+});
+
 it("reloads repeated task links and keeps builder edits as a saved draft", async () => {
   const dirty = vi.fn();
   const { rerender } = render(

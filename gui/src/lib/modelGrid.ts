@@ -7,7 +7,7 @@
  * One step never runs two models from the same provider.
  */
 import { isAutoReview, reviewStepLabel } from "./autoReview";
-import { callsModel } from "./callsModel";
+import { makesOverview } from "./callsModel";
 import { providerTransport } from "./providers";
 import type {
   ModelCatalog,
@@ -97,8 +97,7 @@ export function gridStages(
     {
       id: "plan",
       label: "Plan",
-      // A workflow of Pipeline checks plans nothing.
-      steps: callsModel(config)
+      steps: makesOverview(config)
         ? [{ id: PLAN, label: "Planning the review", multi: false }]
         : [],
     },

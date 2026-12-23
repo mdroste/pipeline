@@ -142,6 +142,7 @@ fn assemble(source: &str, mut marked: Marked, checked: Vec<(String, Checked)>) -
         edits,
         repeats,
         brief: EditBrief {
+            title: passages::title(source).unwrap_or_default(),
             reviewed: marked.read,
             not_read: marked.not_read,
             caveats: marked.notes,

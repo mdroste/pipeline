@@ -2,6 +2,24 @@ import { useEffect, useRef, type RefObject } from "react";
 
 const activeDialogs: HTMLElement[] = [];
 
+/**
+ * Marks the layer that holds the app's confirmations and notifications. They
+ * can appear over any dialog, so one that makes the window inert skips it.
+ */
+export const ABOVE_DIALOGS = "data-above-dialogs";
+
+/**
+ * Puts a dialog on top of the stack, so the ones below leave Escape and Tab to
+ * it. Returns how to take it off again.
+ */
+export function stackDialog(element: HTMLElement): () => void {
+  activeDialogs.push(element);
+  return () => {
+    const position = activeDialogs.indexOf(element);
+    if (position >= 0) activeDialogs.splice(position, 1);
+  };
+}
+
 const FOCUSABLE = [
   "button:not([disabled])",
   "[href]",
@@ -34,7 +52,7 @@ export default function useModalDialog<T extends HTMLElement>(
   useEffect(() => {
     const element = dialogRef.current;
     if (!active || !element) return;
-    activeDialogs.push(element);
+    const unstack = stackDialog(element);
     const isTopmost = () => activeDialogs[activeDialogs.length - 1] === element;
     const previousFocus =
       document.activeElement instanceof HTMLElement
@@ -50,6 +68,7 @@ export default function useModalDialog<T extends HTMLElement>(
       while (branch?.parentElement) {
         for (const sibling of branch.parentElement.children) {
           if (sibling === branch || !(sibling instanceof HTMLElement)) continue;
+          if (sibling.hasAttribute(ABOVE_DIALOGS)) continue;
           inertSiblings.push({
             element: sibling,
             wasInert: sibling.hasAttribute("inert"),
@@ -123,8 +142,7 @@ export default function useModalDialog<T extends HTMLElement>(
     document.addEventListener("keydown", onKeyDown);
     return () => {
       const restoreFocus = isTopmost();
-      const position = activeDialogs.indexOf(element);
-      if (position >= 0) activeDialogs.splice(position, 1);
+      unstack();
       window.clearTimeout(focusInitial);
       document.removeEventListener("keydown", onKeyDown);
       for (const { element, wasInert } of inertSiblings) {

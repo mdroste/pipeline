@@ -74,7 +74,7 @@ impl OrientationRecipe {
     ) -> Result<Self, String> {
         // No overview: the key says so, and doesn't follow the planning model.
         // Adding a model step later changes it, which makes the overview then.
-        if !config.calls_model() {
+        if !config.makes_overview() {
             let plan = serde_json::json!({ "overview": false });
             return Ok(Self {
                 template: String::new(),

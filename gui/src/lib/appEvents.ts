@@ -19,6 +19,9 @@ export interface ProjectFileDrag {
 export interface AppEventMap {
   "open-search": { kind?: string };
   "agent-locks-changed": { workspaceId: string; paths: string[] };
+  /** Assistant settings that conversations inherit were saved, for one
+   * project or, without a project, as the app's defaults. */
+  "assistant-settings-changed": { workspaceId: string | null };
   "projects-changed": { updated?: Workspace };
   "project-notes-changed": { workspaceId: string };
   /** A folder was added to the project, renamed, moved, or removed. */

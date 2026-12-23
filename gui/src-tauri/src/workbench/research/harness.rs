@@ -102,7 +102,7 @@ fn resolve(
     let mut values = Map::new();
     let mut sources = Map::new();
     for (key, value) in [
-        ("mode", json!("inspect")),
+        ("mode", json!(super::config::DEFAULT_MODE)),
         ("fileMode", json!("review")),
         ("webSearch", json!(false)),
         ("commandNetwork", json!(false)),
@@ -127,7 +127,7 @@ fn resolve(
     let mode = values
         .get("mode")
         .and_then(Value::as_str)
-        .unwrap_or("inspect");
+        .unwrap_or(super::config::DEFAULT_MODE);
     if !matches!(mode, "inspect" | "edit") {
         return Err(WorkbenchError::invalid(
             "Workspace mode must be inspect or edit",

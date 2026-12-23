@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use store::{Record, Registration, Session, Store};
-use tokio::sync::{oneshot, Mutex, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::{oneshot, watch, Mutex, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 
 static ACCOUNT: OnceLock<Mutex<Option<Arc<ChatgptAccount>>>> = OnceLock::new();
 const BUSY: &str = "Wait for active Conversations, Reviews, or the current sign-in to finish before changing the ChatGPT account";
@@ -105,6 +105,16 @@ pub(crate) enum Choice<'a> {
 pub(crate) struct AccountLogin {
     pub login_id: String,
     pub epoch: u64,
+}
+
+/// A sign-in waiting for the browser.
+pub(crate) struct BrowserLogin {
+    pub start: LoginStart,
+    /// The address on this computer that leads to the sign-in page.
+    pub address: String,
+    /// Turns true when the browser comes for the page, and closes when the
+    /// sign-in ends.
+    pub arrived: watch::Receiver<bool>,
 }
 
 /// An account that can be signed in to again without a new registration.
@@ -442,7 +452,7 @@ impl ChatgptAccount {
     pub async fn begin_login(
         self: &Arc<Self>,
         choice: Choice<'_>,
-    ) -> Result<(AccountLogin, LoginStart), String> {
+    ) -> Result<(AccountLogin, BrowserLogin), String> {
         let permit = self.activity.clone().try_write_owned().map_err(|_| BUSY)?;
         let (known, consent) = {
             let record = locked(&self.record);
@@ -478,6 +488,7 @@ impl ChatgptAccount {
             },
         )?;
         let (cancel, canceled) = oneshot::channel();
+        let (arriving, arrived) = watch::channel(false);
         let login = AccountLogin {
             // Names this attempt to the page; the state stays private.
             login_id: Attempt::new()?.nonce,
@@ -490,12 +501,22 @@ impl ChatgptAccount {
         });
         *locked(&self.problem) = None;
         self.announce();
+        let browser = BrowserLogin {
+            start: LoginStart {
+                login_id: login.login_id.clone(),
+                auth_url: auth_url.clone(),
+            },
+            address: listener.start_address(),
+            arrived,
+        };
         let account = self.clone();
         tokio::spawn(async move {
+            let reply = listener.reply(&auth_url, &attempt.state, &arriving);
             let reply = tokio::select! {
                 _ = canceled => None,
-                reply = tokio::time::timeout(SIGN_IN_LIMIT, listener.reply(&attempt.state)) => Some(reply),
+                reply = tokio::time::timeout(SIGN_IN_LIMIT, reply) => Some(reply),
             };
+            drop(arriving);
             let result = match reply {
                 None => Ok(()),
                 Some(Err(_)) => Err("ChatGPT sign-in timed out. Try again.".to_string()),
@@ -513,11 +534,7 @@ impl ChatgptAccount {
             }
             account.settle(permit);
         });
-        let page = LoginStart {
-            login_id: login.login_id.clone(),
-            auth_url,
-        };
-        Ok((login, page))
+        Ok((login, browser))
     }
 
     /// Ends the sign-in's hold on the account and tells every page.

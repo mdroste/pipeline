@@ -106,7 +106,7 @@ async function projectActions(
         throw new Error(command);
     }
   });
-  const { container } = render(
+  render(
     <DialogService>
       <ProjectIndexPage
         onOpenProject={vi.fn()}
@@ -116,7 +116,7 @@ async function projectActions(
     </DialogService>,
   );
   // jsdom does not implement the native dialog methods.
-  const dialog = container.querySelector("dialog")!;
+  const dialog = document.querySelector("dialog")!;
   dialog.showModal = () => {
     dialog.open = true;
   };

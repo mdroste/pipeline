@@ -158,7 +158,7 @@ const session = {
   draft: "", revision: 3, archivedAt: null, createdAt: "2026-09-27T12:00:00Z", updatedAt: now,
 };
 const snapshot = {
-  workspace, sequence: 8, activeBinding: null, session,
+  workspace, sequence: 8, activeBinding: null, session, inheritedMode: "inspect",
   turns: [],
   items: [
     { id: "m1", turnId: null, providerItemId: "u1", itemKind: "userMessage", payload: { text: "Summarize how the border-county design handles spillovers, and whether Table 4 supports the no-anticipation claim." }, isFinal: true, createdAt: now, updatedAt: now },

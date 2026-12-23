@@ -22,7 +22,7 @@ import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { dateLabel, dateTimeLabel } from "../lib/time";
 import AccessControl, {
   AccessChoices,
-  useInheritedMode,
+  useAccessOpened,
   type AccessProps,
 } from "./workspace/AccessControl";
 import {
@@ -376,14 +376,8 @@ function CombinedControls({
   const choose = (next: string) => {
     if (!disabled && next !== model) onChange(next, "");
   };
-  // The menu holds Access too; its inherited mode is read when it opens.
-  const savedMode = access?.savedMode ?? null;
-  const inherited = useInheritedMode(
-    open,
-    access?.scope ?? "",
-    savedMode,
-    access?.loadInheritedMode,
-  );
+  // The menu holds Access too.
+  useAccessOpened(open, access?.onOpen);
   return (
     <>
       <Tooltip label={chip}>
@@ -447,11 +441,7 @@ function CombinedControls({
         />
         {access && (
           <div className="border-t border-line">
-            <AccessChoices
-              {...access}
-              inherited={inherited}
-              disabled={disabled}
-            />
+            <AccessChoices {...access} disabled={disabled} />
           </div>
         )}
       </Popover>

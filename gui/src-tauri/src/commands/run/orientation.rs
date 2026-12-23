@@ -14,8 +14,7 @@ pub(super) struct OrientedDocument {
 }
 
 impl OrientedDocument {
-    /// A workflow of Pipeline checks reads the document itself. It gets an
-    /// empty overview and no path to one.
+    /// No step reads an overview, so there is an empty one and no path to it.
     fn not_made(text: &str) -> Self {
         Self {
             orientation: serde_json::json!({}),
@@ -50,10 +49,10 @@ pub(super) async fn prepare_orientation(
     author_note: Option<&str>,
     supporting_inputs: &[orient::SupportingInput],
 ) -> Result<OrientedDocument, String> {
-    if !config.calls_model() {
+    if !config.makes_overview() {
         return Ok(OrientedDocument::not_made(&extraction.text));
     }
-    // Every model step works from the document overview, so it comes first.
+    // The steps work from the document overview, so it comes first.
     let orientation_label = stage_label(config);
     app.emit_event(
         "pipeline:stage",

@@ -108,6 +108,21 @@ describe("the one-row report header", () => {
     expect(band).toHaveTextContent("Technical did not complete.");
   });
 
+  it("tells the window its title while it is open, and clears it on leaving", () => {
+    const onTitle = vi.fn();
+    const { unmount } = render(
+      <ReportWorkspace
+        markdown={"# Referee Report\n\nBody."}
+        report={makeReport()}
+        onTitle={onTitle}
+      />,
+    );
+    // The same name as the header's heading.
+    expect(onTitle).toHaveBeenLastCalledWith("Monetary Policy and Networks");
+    unmount();
+    expect(onTitle).toHaveBeenLastCalledWith(null);
+  });
+
   it("keeps run details in the tab row and the title in one header row", async () => {
     render(
       <ReportWorkspace
@@ -125,7 +140,7 @@ describe("the one-row report header", () => {
     expect(heading).toHaveAttribute("title", "Monetary Policy and Networks");
     expect(heading).toHaveClass("line-clamp-2");
     expect(heading).not.toHaveClass("truncate");
-    expect(header).toHaveTextContent("Completed report");
+    expect(header).toHaveTextContent("Finished");
     expect(header).not.toHaveTextContent("gpt-5.6-sol");
     const tabRow = screen.getByRole("tablist", { name: "Report workspace" });
     expect(tabRow).toHaveTextContent("gpt-5.6-sol");

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { appEvents } from "../appEvents";
 import type {
   HarnessCatalog,
   BasePromptUpdate,
@@ -22,15 +23,20 @@ export const harnessClient = {
       workspaceId,
     });
   },
-  saveWorkspaceConfig(request: {
+  async saveWorkspaceConfig(request: {
     workspaceId: string | null;
     expectedRevision: number;
     body: Record<string, unknown>;
     operationId: string;
   }) {
-    return invoke<WorkspaceConfig>("workbench_save_workspace_config", {
-      request,
+    const saved = await invoke<WorkspaceConfig>(
+      "workbench_save_workspace_config",
+      { request },
+    );
+    appEvents.emit("assistant-settings-changed", {
+      workspaceId: request.workspaceId,
     });
+    return saved;
   },
   clonePreset(request: {
     workspaceId: string | null;

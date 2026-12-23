@@ -286,11 +286,13 @@ function AppShell() {
   useLayoutEffect(() => {
     if (contentRef.current) contentRef.current.scrollTop = 0;
   }, [page, routeRunKey, historyRunId]);
+  const [reportTitle, setReportTitle] = useState<string | null>(null);
   const locationContext = {
     projectName: rail?.workspace?.projectName,
     inProject: rail?.workspace ? rail.workspace.projectId !== null : undefined,
     destination: rail?.workspace?.destination,
     runLabel: selectedRun?.label,
+    reportTitle,
   };
   const location = routeLocation(route, locationContext);
   // Finished reviews not opened since they finished get a marker in the rail.
@@ -735,6 +737,7 @@ function AppShell() {
                     onRerun={(runId, onlyFailed) =>
                       void rerunReview(runId, onlyFailed)
                     }
+                    onReportTitle={setReportTitle}
                   />
                 ) : page === "projects" ? (
                   <ProjectsPage
@@ -748,6 +751,8 @@ function AppShell() {
                   <WorkflowGalleryPage onInstalled={handleProfileChange} />
                 ) : page === "activity" ? (
                   <ResearchActivity
+                    queue={runQueue.runs}
+                    onQueuedReview={(key) => void openRun(key)}
                     onSession={openConversation}
                     onProject={(id) => void openActivityProject(id)}
                     onTasks={(id) => void openActivityTask(id)}

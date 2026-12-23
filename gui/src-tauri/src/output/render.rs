@@ -24,10 +24,11 @@ pub fn render_markdown(
         .as_ref()
         .map(|m| m.title.trim().to_string())
         .or_else(|| {
-            // Deslopify's plan records the title it read.
+            // Earlier Deslopify reviews recorded the title in their plan.
             let title = report.orientation.pointer("/document/title")?.as_str()?;
             Some(title.trim().to_string())
         })
+        .or_else(|| Some(report.products.edits.as_ref()?.brief.title.clone()))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "Selected input".to_string());
     md.push_str(if report.products.edits.is_some() {

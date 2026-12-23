@@ -44,6 +44,7 @@ interface Props {
   leaveGuardedByShell?: boolean;
 }
 
+import { makesOverview } from "../lib/callsModel";
 import { DEFAULT_EXTRACTION } from "./pipeline-editor/editorState";
 import { useWorkflowEditor } from "./pipeline-editor/useWorkflowEditor";
 import { useProfileOperations } from "./pipeline-editor/useProfileOperations";
@@ -211,6 +212,7 @@ export default function PipelinePage({
                 adaptiveReview={autoReview}
                 adaptiveAgentCount={adaptiveAgentCount}
                 adaptiveAgentRange={adaptiveAgentRange}
+                overview={makesOverview(config)}
                 selectedId={editing}
                 onSelect={(id) => {
                   setEditing(id);

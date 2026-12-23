@@ -157,6 +157,7 @@ pub(super) fn build(records: &Records) -> EditSet {
         questions,
         sections: Vec::new(),
         brief: EditBrief {
+            title: String::new(),
             audience: text_at(brief, "/document/audience"),
             style: text_at(brief, "/style_target"),
             reviewed,

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import useModalDialog from "../hooks/useModalDialog";
 import DialogService, {
   confirmDialog,
   notify,
@@ -34,6 +35,15 @@ afterAll(() => {
     Object.defineProperty(HTMLDialogElement.prototype, "open", original.open);
   else delete (HTMLDialogElement.prototype as { open?: boolean }).open;
 });
+
+function Guide({ onClose }: { onClose: () => void }) {
+  const ref = useModalDialog<HTMLDivElement>(onClose, true, true);
+  return (
+    <div ref={ref} role="dialog" aria-label="Guide">
+      <button type="button">Next</button>
+    </div>
+  );
+}
 
 function mount() {
   return render(
@@ -293,9 +303,9 @@ it("keeps a specific title and label, and the red style only when destructive", 
 it("puts toasts in live regions that exist before the toast", () => {
   const restore = toastTimers();
   try {
-    const { container } = mount();
-    const polite = container.querySelector('[aria-live="polite"]');
-    const assertive = container.querySelector('[aria-live="assertive"]');
+    mount();
+    const polite = document.querySelector('[aria-live="polite"]');
+    const assertive = document.querySelector('[aria-live="assertive"]');
     expect(polite).toBeInTheDocument();
     expect(assertive).toBeInTheDocument();
     act(() => notify("Copied.", "success"));
@@ -305,4 +315,38 @@ it("puts toasts in live regions that exist before the toast", () => {
   } finally {
     restore();
   }
+});
+
+it("answers over a dialog that makes the rest of the window inert", async () => {
+  const closeGuide = vi.fn();
+  render(
+    <DialogService>
+      <p>Page</p>
+      <Guide onClose={closeGuide} />
+    </DialogService>,
+  );
+  expect(screen.getByText("Page").closest("[inert]")).not.toBeNull();
+  let answer: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    answer = confirmDialog("Requests use your plan.", {
+      title: "You're using your plan",
+      confirmLabel: "Got it",
+      acknowledgeOnly: true,
+    });
+    notify("Couldn't open the page.");
+  });
+  const accept = await screen.findByRole("button", { name: "Got it" });
+  expect(accept.closest("[inert]")).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "Dismiss notification" })
+      .closest("[inert]"),
+  ).toBeNull();
+  // Escape belongs to the question on top, not to the guide under it.
+  fireEvent.keyDown(accept, { key: "Escape" });
+  expect(closeGuide).not.toHaveBeenCalled();
+  fireEvent.click(accept);
+  await expect(answer).resolves.toBe(true);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(closeGuide).toHaveBeenCalledOnce();
 });

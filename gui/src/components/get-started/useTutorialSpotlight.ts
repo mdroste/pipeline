@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { ABOVE_DIALOGS } from "../../hooks/useModalDialog";
 
 export interface SpotlightRect {
   left: number;
@@ -188,7 +189,9 @@ export function useTutorialSpotlight(
       const allowed = [
         ...(selector ? [coach.current, area] : [scope]),
         ...ownedLayers(area),
-        ...document.querySelectorAll<HTMLElement>(WINDOW_CONTROLS),
+        ...document.querySelectorAll<HTMLElement>(
+          `${WINDOW_CONTROLS}, [${ABOVE_DIALOGS}]`,
+        ),
       ].filter((element): element is HTMLElement => element !== null);
       isolate(document.body, allowed, [
         ...document.querySelectorAll<HTMLElement>(DRAG_REGIONS),

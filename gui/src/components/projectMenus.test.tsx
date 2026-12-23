@@ -459,6 +459,7 @@ it("offers a note's actions, copy and settings on right-click", async () => {
   fireEvent.contextMenu(screen.getByText("Which shocks matter?"));
   expect(items()).toEqual([
     "Edit note",
+    "Mark no longer current",
     "Copy note text",
     "Pin in project brief",
     "Hide from the assistant",

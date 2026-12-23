@@ -58,6 +58,7 @@ function extractingLabel(executorLabel?: string | null): string {
 const PARALLEL_STAGES = [
   { prefix: "declaude_edit_", label: "Edit the prose" },
   { prefix: "declaude_referee_", label: "Edit the prose" },
+  { prefix: "declaude_find_", label: "Find sentences" },
 ] as const;
 
 /**

@@ -437,6 +437,7 @@ export default function NavRail({
   const activity = (
     <ActivityTray
       compact={collapsed}
+      current={activePage === "activity"}
       runs={runs}
       runLimit={runLimit}
       activeRunKey={activePage === "main" ? activeRunKey : null}
@@ -531,7 +532,6 @@ export default function NavRail({
             icon="grid"
             label="Dashboard"
             current={activePage === "dashboard"}
-            active={activePage === "activity"}
             onClick={() => onNavigate("dashboard")}
           />
           {groupIcon("projects")}
@@ -604,7 +604,6 @@ export default function NavRail({
           icon="grid"
           label="Dashboard"
           current={activePage === "dashboard"}
-          active={activePage === "activity"}
           onClick={() => onNavigate("dashboard")}
         />
         {group("projects")}

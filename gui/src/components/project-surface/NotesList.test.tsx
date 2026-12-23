@@ -161,6 +161,33 @@ it("uses the same filters, add button and state words in both places", async () 
   ]);
 });
 
+it("sets a finished next step aside and can bring it back", async () => {
+  const updateNote = vi
+    .spyOn(researchClient, "updateNote")
+    .mockResolvedValue({} as ResearchNote);
+  const data = home();
+  data.notes = [
+    { ...data.notes[0], id: "step", kind: "next_step", body: "Rerun Table 4" },
+    { ...data.notes[0], id: "old", state: "retired", body: "Rerun Table 3" },
+  ];
+  const surface = api(data);
+  vi.mocked(surface.run).mockImplementation(((task: () => unknown) =>
+    task()) as never);
+  render(<NotesList {...surface} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Mark no longer current" }),
+  );
+  expect(updateNote).toHaveBeenLastCalledWith(
+    expect.objectContaining({ noteId: "step", state: "retired" }),
+  );
+  await showNotes("No longer current");
+  fireEvent.click(screen.getByRole("button", { name: "Make current again" }));
+  expect(updateNote).toHaveBeenLastCalledWith(
+    expect.objectContaining({ noteId: "old", state: "accepted" }),
+  );
+  updateNote.mockRestore();
+});
+
 it("saves a new note as the researcher's own, for the given document", async () => {
   const createNote = vi.fn(async () => undefined);
   const props = api(makeProjectHome());

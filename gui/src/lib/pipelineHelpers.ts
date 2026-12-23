@@ -514,4 +514,7 @@ export interface ExecutionPlanStage {
   label: string;
   stepIds: string[];
   stepLabels?: string[];
+  /** Only prepares or tidies what the steps around it use. Lists leave it out
+   *  unless it fails. */
+  bookkeeping?: boolean;
 }

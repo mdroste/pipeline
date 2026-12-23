@@ -3,6 +3,7 @@
 // as the backend plan. Run progress numbers its rows the same way.
 
 import { computeWaves } from "./pipelineHelpers";
+import { isBookkeeping } from "./analyzers";
 import { callsModel } from "./callsModel";
 import { adaptiveAgentCountLabel, type AdaptiveAgentRange } from "./autoReview";
 import { PROVIDER_LABELS, type Provider } from "./providers";
@@ -85,6 +86,10 @@ export interface OverviewInput {
   adaptiveReview?: boolean;
   adaptiveAgentCount?: number | null;
   adaptiveAgentRange?: AdaptiveAgentRange;
+  /** Whether a run makes the document overview first. */
+  overview?: boolean;
+  /** Leave out checks that only prepare or tidy what other steps use. */
+  hideBookkeeping?: boolean;
 }
 
 export type PreparationKind = "document" | "source_tree" | "context";
@@ -145,6 +150,8 @@ export function buildOverview({
   adaptiveReview = false,
   adaptiveAgentCount = null,
   adaptiveAgentRange,
+  overview = callsModel({ steps }),
+  hideBookkeeping = false,
 }: OverviewInput): OverviewModel {
   const waves = computeWaves(steps, false);
   const enabled = steps.filter((step) => step.enabled);
@@ -187,8 +194,7 @@ export function buildOverview({
               ? "Collect review inputs"
               : "Text, tables, and layout",
         ),
-        // A workflow of Pipeline checks makes no overview.
-        ...(callsModel({ steps })
+        ...(overview
           ? [
               adaptiveReview
                 ? systemNode(
@@ -222,7 +228,15 @@ export function buildOverview({
   };
 
   let firstParallel = true;
-  waves.forEach((wave, index) => {
+  const shown = hideBookkeeping
+    ? waves.filter(
+        (wave) =>
+          !(wave.kind === "parallel" ? wave.steps : [wave.step]).every(
+            isBookkeeping,
+          ),
+      )
+    : waves;
+  shown.forEach((wave, index) => {
     const number = index + 2;
     const key = `wave-${index + 1}`;
     if (wave.kind === "parallel") {
@@ -288,7 +302,9 @@ export function buildOverview({
 
   return {
     stages,
-    stepCount: enabled.length,
+    stepCount: hideBookkeeping
+      ? enabled.filter((step) => !isBookkeeping(step)).length
+      : enabled.length,
     providerCalls: stepCalls + mergeCalls,
     adaptive: adaptiveReview,
     adaptiveLabel,

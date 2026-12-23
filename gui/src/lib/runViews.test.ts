@@ -115,3 +115,29 @@ describe("syncWithQueue", () => {
     ]);
   });
 });
+
+describe("applyPass", () => {
+  it("keeps what each run of a repeated step works on", () => {
+    const started = applyStage(
+      emptyRunView(),
+      {
+        stage: "dispatching",
+        id: "wave-1-parallel",
+        label: "Parallel agent wave",
+        stepIds: ["find"],
+      },
+      1,
+    );
+    const name = "find/item_001";
+    const waiting = applyPass(
+      started,
+      { name, status: "pending", item: "Pages 1–6" },
+      2,
+    );
+    const running = applyPass(waiting, { name, status: "running" }, 3);
+    expect(running.stageHistory[0]).toMatchObject({
+      passes: { [name]: "running" },
+      items: { [name]: "Pages 1–6" },
+    });
+  });
+});

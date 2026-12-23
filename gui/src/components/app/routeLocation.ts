@@ -26,6 +26,8 @@ export interface LocationContext {
   destination?: WorkspaceDestination;
   /** The review on screen when a run is open. */
   runLabel?: string | null;
+  /** The saved report open in Review history. */
+  reportTitle?: string | null;
 }
 
 const place = (title: string, ...outer: string[]): RouteLocation => ({
@@ -50,7 +52,7 @@ export function routeLocation(
     case "dashboard":
       return place("Dashboard");
     case "activity":
-      return place("Activity", "Dashboard");
+      return place("Activity");
     case "project-index":
       return route.conversations === "unfiled"
         ? place("Unfiled conversations", "Projects")
@@ -76,7 +78,7 @@ export function routeLocation(
         ? place(context.runLabel || "Review", "Reviews")
         : place("New review", "Reviews");
     case "history":
-      return place("Review history", "Reviews");
+      return place(context.reportTitle || "Review history", "Reviews");
     case "batch":
       return place("Batch reviews", "Reviews");
     case "projects":

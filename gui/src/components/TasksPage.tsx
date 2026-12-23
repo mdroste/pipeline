@@ -19,6 +19,7 @@ import {
   AUTOMATION_TYPES,
   automationClient,
   automationListQuery,
+  automationListView,
   isDeletedAutomation,
   type AutomationRef,
   type AutomationDetail,
@@ -139,6 +140,7 @@ export default function TasksPage({
     (id) => {
       void leaveSetup().then((ok) => {
         if (!ok) return;
+        followsEntry.current = false;
         setCreating(false);
         showView(id);
       });
@@ -187,10 +189,14 @@ export default function TasksPage({
   const [background, setBackground] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
+  // A link to one automation names no list, so its state picks the tab once
+  // it is read. Choosing a tab or another automation ends the wait.
+  const followsEntry = useRef(Boolean(selectedRef.current && !initialView));
   const refreshVersion = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++refreshVersion.current;
     const selectedId = selectedRef.current;
+    let changingTab = false;
     try {
       const [rows, planned, detail] = await Promise.all([
         view === "scheduled"
@@ -219,6 +225,24 @@ export default function TasksPage({
         (error) => ({ issues: [], error: String(error) }),
       );
       if (version !== refreshVersion.current) return;
+      if (
+        followsEntry.current &&
+        detail &&
+        selectedId === selectedRef.current
+      ) {
+        followsEntry.current = false;
+        if (
+          view === "active" &&
+          automationListView(detail.kind, detail.run.state) === "history"
+        ) {
+          // The tab change reads its own list; this one is for Active.
+          changingTab = true;
+          setSelected(detail);
+          setLoading(true);
+          showView("history");
+          return;
+        }
+      }
       setIssues(diagnostics.issues);
       setRuns(rows);
       setSchedules(planned);
@@ -234,8 +258,10 @@ export default function TasksPage({
       )
         setRefreshError(String(e));
     } finally {
-      if (version === refreshVersion.current) setLoading(false);
+      if (version === refreshVersion.current && !changingTab) setLoading(false);
     }
+    // showView only sets state, and `view` is what it compares against.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, offset, queried, queriedFiltered]);
   useEffect(() => {
     refreshVersion.current++;
@@ -246,6 +272,7 @@ export default function TasksPage({
         : initialTaskId
           ? { kind: "task", id: initialTaskId }
           : null;
+    followsEntry.current = Boolean(selectedRef.current && !initialView);
     setSelected(null);
     setCreating(opensSetup);
     showView(initialView ?? "active");
@@ -344,6 +371,7 @@ export default function TasksPage({
     setSelected(null);
   };
   const showDetail = (detail: AutomationDetail) => {
+    followsEntry.current = false;
     selectedRef.current = { kind: detail.kind, id: detail.run.id };
     setSelected(detail);
     setCreating(false);
@@ -374,6 +402,7 @@ export default function TasksPage({
   };
   const openDetail = async (ref: AutomationRef) => {
     if (!(await leaveSetup())) return;
+    followsEntry.current = false;
     selectedRef.current = ref;
     setSelected(null);
     setCreating(false);
@@ -462,12 +491,6 @@ export default function TasksPage({
   );
   return (
     <main className="ui-page ui-page--index tasks-page">
-      {detailProjectId && !creating && (
-        <ProjectBreadcrumb
-          projectId={detailProjectId}
-          location="Automation · All automations"
-        />
-      )}
       {creating ? (
         <PageHeader
           variant="standard"
@@ -490,6 +513,14 @@ export default function TasksPage({
         <PageHeader
           variant="standard"
           title={schedulesPage ? "Schedules" : "All automations"}
+          context={
+            detailProjectId && (
+              <ProjectBreadcrumb
+                projectId={detailProjectId}
+                location="Automations"
+              />
+            )
+          }
           description={
             schedulesPage
               ? "Automations that repeat on a schedule or start when something happens."
@@ -713,13 +744,7 @@ export default function TasksPage({
                           const run = await taskClient.get(id);
                           if (!(await leaveSetup())) return;
                           // All automations, without the schedule filters.
-                          showView(
-                            ["finished", "cancelled", "failed"].includes(
-                              run.state,
-                            )
-                              ? "history"
-                              : "active",
-                          );
+                          showView(automationListView("task", run.state));
                           select(run);
                         }}
                       />

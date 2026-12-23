@@ -12,7 +12,11 @@ import {
   recordVisit,
 } from "./project-overview/visits";
 import { arrangeOverview } from "./project-overview/arrange";
-import { briefNotes, leftOff } from "./project-overview/conversations";
+import {
+  briefNotes,
+  leftOff,
+  savedNextStep,
+} from "./project-overview/conversations";
 import {
   currentManuscript,
   draftBlock,
@@ -679,7 +683,7 @@ describe("where you left off", () => {
     ...patch,
   });
 
-  it("recalls the unsent draft, last request, and next steps of the latest conversation", () => {
+  it("recalls the unsent draft and last request of the latest conversation", () => {
     const data = home({
       notes: [
         {
@@ -727,7 +731,26 @@ describe("where you left off", () => {
       lastAsk: "Does Table 4 hold?",
       runs: { total: 2, failed: 1 },
     });
-    expect(result?.nextSteps.map((note) => note.id)).toEqual(["next"]);
+  });
+
+  it("finds the newest next step still kept, not one only suggested", () => {
+    const step = (id: string, updatedAt: string, patch = {}) => ({
+      id,
+      kind: "next_step",
+      body: id,
+      state: "accepted",
+      updatedAt,
+      ...patch,
+    });
+    const notes = [
+      step("older", "2026-09-01"),
+      step("newest", "2026-09-04"),
+      step("suggested", "2026-09-08", { state: "proposed" }),
+      step("done", "2026-09-08", { state: "retired" }),
+      step("decision", "2026-09-08", { kind: "decision" }),
+    ] as never;
+    expect(savedNextStep(home({ notes }))?.id).toBe("newest");
+    expect(savedNextStep(home({ notes: [] }))).toBeUndefined();
   });
 
   it("is absent without a conversation", () => {

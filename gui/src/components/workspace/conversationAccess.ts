@@ -61,14 +61,26 @@ export function accessOptions(
 }
 
 /**
- * What the conversation may do now. `mode` is the saved or inherited access
- * mode; while an inherited one is unknown, the approvals decide.
+ * What the conversation may do now. `mode` is its saved access mode or the one
+ * it inherits. Approvals say how edits are approved, not whether they are
+ * allowed, so without a mode the level is unknown and null.
  */
+export function accessLevel(
+  mode: AccessMode,
+  approvalMode: ChatApprovalMode,
+  approvals: boolean,
+): AccessLevel;
 export function accessLevel(
   mode: AccessMode | null,
   approvalMode: ChatApprovalMode,
   approvals: boolean,
-): AccessLevel {
+): AccessLevel | null;
+export function accessLevel(
+  mode: AccessMode | null,
+  approvalMode: ChatApprovalMode,
+  approvals: boolean,
+): AccessLevel | null {
+  if (!mode) return null;
   if (mode === "inspect") return "read";
   if (!approvals) return "free";
   return approvalMode === "sandbox"
@@ -127,21 +139,22 @@ export function savedApprovalMode(
 }
 
 /**
- * The Access label a conversation shows before its menu is opened: its own
- * access mode when it set one, otherwise what its approvals allow.
+ * The Access label for a conversation: its own access mode, or the one it
+ * inherits, with its approvals. Undefined when neither mode is known.
  */
 export function accessLabel(
   overrides: Record<string, unknown> | null | undefined,
   runtime: ConversationProvider,
   assistant: string,
-): string {
+  inheritedMode?: AccessMode | null,
+): string | undefined {
   const approvals = !isApiProvider(runtime);
   const level = accessLevel(
-    savedAccessMode(overrides),
+    savedAccessMode(overrides) ?? inheritedMode ?? null,
     savedApprovalMode(overrides?.approvalMode, runtime),
     approvals,
   );
   return accessOptions(assistant, approvals).find(
     (option) => option.level === level,
-  )!.label;
+  )?.label;
 }

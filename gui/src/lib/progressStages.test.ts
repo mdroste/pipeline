@@ -35,6 +35,90 @@ const plan: ExecutionPlanStage[] = [
   { id: "done", kind: "done", label: "Complete", stepIds: [] },
 ];
 
+describe("a step repeated over parts of the work", () => {
+  const wave = (
+    stepIds: string[],
+    stepLabels: string[],
+    items: Record<string, string>,
+  ) => {
+    const stage: ExecutionPlanStage = {
+      id: "wave-1-parallel",
+      kind: "dispatching",
+      label: "Parallel agent wave",
+      stepIds,
+      stepLabels,
+    };
+    const passes = Object.fromEntries(
+      Object.keys(items).map((key) => [key, "running" as const]),
+    );
+    return buildProgressStages({
+      state: { kind: "dispatching", passes },
+      plan: [stage],
+      stageHistory: [
+        { ...stage, kind: "dispatching", passes, items, status: "active" },
+      ],
+    }).stages[0];
+  };
+
+  it("takes the step's name and lists what each run works on", () => {
+    const stage = wave(["rewrite"], ["Write new versions"], {
+      "rewrite/item_001": "Sentences 1–12",
+      "rewrite/item_002": "Sentences 13–24",
+    });
+    expect(stage.label).toBe("Write new versions");
+    expect(stage.subitems.map((item) => item.label)).toEqual([
+      "Sentences 1–12",
+      "Sentences 13–24",
+    ]);
+  });
+
+  it("names Deslopify's searches, with pages only when there are several parts", () => {
+    const ids = ["declaude_find_defensive", "declaude_find_staging"];
+    const labels = ["Defensive writing", "Staged writing"];
+    const whole = wave(ids, labels, {
+      "declaude_find_defensive/item_001": "Pages 1–87",
+      "declaude_find_staging/item_001": "Pages 1–87",
+    });
+    expect(whole.label).toBe("Find sentences");
+    expect(whole.subitems.map((item) => item.label)).toEqual(labels);
+    const divided = wave(ids, labels, {
+      "declaude_find_defensive/item_001": "Pages 1–200",
+      "declaude_find_defensive/item_002": "Pages 201–400",
+    });
+    expect(divided.subitems.map((item) => item.label)).toEqual([
+      "Defensive writing: Pages 1–200",
+      "Defensive writing: Pages 201–400",
+      "Staged writing",
+    ]);
+  });
+});
+
+describe("bookkeeping steps", () => {
+  const tidy: ExecutionPlanStage = {
+    id: "wave-1-sequential",
+    kind: "synthesizing",
+    label: "Sequential agent wave",
+    stepIds: ["marks"],
+    stepLabels: ["Join the marks"],
+    bookkeeping: true,
+  };
+  const labels = (status: RuntimeStage["status"]) =>
+    buildProgressStages({
+      state:
+        status === "failed"
+          ? { kind: "error", message: "No text", failedAt: "synthesizing" }
+          : { kind: "synthesizing", passes: {} },
+      plan: [plan[0], tidy, plan[3]],
+      stageHistory: [{ ...tidy, kind: "synthesizing", passes: {}, status }],
+    }).stages.map((stage) => stage.label);
+
+  it("are left out unless they fail", () => {
+    expect(labels("done")).not.toContain("Join the marks");
+    expect(labels("active")).not.toContain("Join the marks");
+    expect(labels("failed")).toContain("Join the marks");
+  });
+});
+
 describe("buildProgressStages", () => {
   it("lists a resumed run's whole schedule when it starts at the reviewers", () => {
     // A resumed run reuses preparation and announces the reviewer wave first.

@@ -328,19 +328,23 @@ its own folder.
 
 Deslopify (profile ID `declaude`) is owned by `pipeline/editorial/`. Finding
 sentences, writing versions of them, and checking their meaning are separate
-model steps, each run once per part of the document or batch of marks, so no
-call gets the whole document and none is asked both to find and to improve.
-Between them, the model-free steps in `editorial/v3/` keep only marks and
-versions the document bears out, and build `products.edits`. The paragraphs they
-share come from `pipeline/analyzers/prose/passages.rs`. A saved choice names a
-version or holds the author's own wording, and `DocumentEdit::chosen` turns it
-into the text that the LaTeX and the exports use. The two workflows before it
-still run for copies: their editors see the whole document, and
-`editorial/v2/` and `editorial/context.rs` accept their answers. Raw records stay
-in `StepOutput.raw_text`, so opening an older run derives the same list. The
-optional `rendered_markdown` field carries the list as Markdown for exports, the
-CLI, and Tasks, and is included in checkpoint receipts. Semantic fidelity
-remains a model judgment.
+model steps, so no call is asked both to find and to improve. Several searches
+read the whole document, each with its own few patterns, because one given every
+pattern finds the easiest and misses the rest. Writing and checking run once per
+batch of marks. No step reads a document overview, so a run makes none
+(`PipelineConfig::makes_overview`). Between the model steps, the model-free ones
+in `editorial/v3/` join the marks, keep only marks and versions the document
+bears out, and build `products.edits`. The registry calls these `bookkeeping`:
+the designer shows them, and the run page leaves them out unless one fails. The
+paragraphs they share come from `pipeline/analyzers/prose/passages.rs`. A saved
+choice names a version or holds the author's own wording, and
+`DocumentEdit::chosen` turns it into the text that the LaTeX and the exports
+use. The three workflows before it still run for copies. The first two have
+editors, and `editorial/v2/` and `editorial/context.rs` accept their answers.
+Raw records stay in `StepOutput.raw_text`, so opening an older run derives the
+same list. The optional `rendered_markdown` field carries the list as Markdown
+for exports, the CLI, and Tasks, and is included in checkpoint receipts.
+Semantic fidelity remains a model judgment.
 
 **Pipeline checks.** Analyzer steps (`pipeline/analyzers/`) make no model
 call. `executor/analyzer_step.rs` gives a check the primary source, the named

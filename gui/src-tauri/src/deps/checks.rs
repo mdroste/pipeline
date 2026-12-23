@@ -343,7 +343,7 @@ pub(super) fn required_providers(
     // A workflow of Pipeline checks makes no overview and no automatic
     // comparison with the previous review, so it needs no connection.
     let calls_model = config.calls_model();
-    if calls_model {
+    if config.makes_overview() {
         required.insert(settings.orientation_agent().to_string());
     }
     if (calls_model && settings.auto_revision_reconciliation) || diff || extraction_uses_preferred {

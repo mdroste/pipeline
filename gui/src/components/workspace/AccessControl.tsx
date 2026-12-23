@@ -1,7 +1,7 @@
 // The composer's Access selector: what the assistant may do in this
 // conversation, in one list with one set of names. Choosing a level saves both
-// the access mode and the approval setting. An inherited access mode is read
-// only when the menu opens, so plain chat loads no assistant settings.
+// the access mode and the approval setting. The conversation arrives with the
+// access mode it inherits, so the label never waits for assistant settings.
 import { useEffect, useRef, useState } from "react";
 import Popover from "../../ui/Popover";
 import Button from "../../ui/Button";
@@ -22,10 +22,12 @@ export interface AccessProps {
   approvalMode: ChatApprovalMode;
   /** The conversation's own access mode; null while it inherits one. */
   savedMode: AccessMode | null;
-  /** Reads the inherited access mode, when the menu opens. */
-  loadInheritedMode?: () => Promise<AccessMode | null>;
-  /** The conversation; an inherited mode read for another one is dropped. */
-  scope: string;
+  /** The mode it inherits, which applies while it has none of its own. Null
+   * when unknown: the control then names no level instead of guessing. */
+  inheritedMode: AccessMode | null;
+  /** Reads the conversation again as the menu opens, in case its inherited
+   * access was changed outside this window. */
+  onOpen?: () => void;
   /** Names where an inherited mode comes from. */
   inProject: boolean;
   disabled: boolean;
@@ -34,36 +36,13 @@ export interface AccessProps {
   onClearApprovals?: () => Promise<void>;
 }
 
-/**
- * The inherited mode, read each time the menu opens and kept for the chip
- * until another conversation is shown.
- */
-export function useInheritedMode(
-  open: boolean,
-  scope: string,
-  savedMode: AccessMode | null,
-  load?: () => Promise<AccessMode | null>,
-) {
-  const [inherited, setInherited] = useState<{
-    scope: string;
-    mode: AccessMode | null;
-  } | null>(null);
-  const loader = useRef(load);
-  loader.current = load;
+/** Calls `onOpen` each time the menu holding Access opens. */
+export function useAccessOpened(open: boolean, onOpen?: () => void) {
+  const opened = useRef(onOpen);
+  opened.current = onOpen;
   useEffect(() => {
-    if (!open || savedMode || !loader.current) return;
-    let live = true;
-    void Promise.resolve()
-      .then(loader.current)
-      .then((mode) => {
-        if (live) setInherited({ scope, mode: mode ?? null });
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [open, scope, savedMode]);
-  return savedMode || inherited?.scope !== scope ? null : inherited.mode;
+    if (open) opened.current?.();
+  }, [open]);
 }
 
 /** The list of levels, for a menu of its own or inside the combined menu. */
@@ -72,25 +51,26 @@ export function AccessChoices({
   approvals,
   approvalMode,
   savedMode,
-  inherited,
+  inheritedMode,
   inProject,
   disabled,
   onAccessChange,
   onClearApprovals,
   onDone,
-}: Omit<AccessProps, "loadInheritedMode" | "scope"> & {
-  inherited: AccessMode | null;
-  onDone?: () => void;
-}) {
+}: Omit<AccessProps, "onOpen"> & { onDone?: () => void }) {
   const options = accessOptions(assistant, approvals);
-  const level = accessLevel(savedMode ?? inherited, approvalMode, approvals);
+  const level = accessLevel(
+    savedMode ?? inheritedMode,
+    approvalMode,
+    approvals,
+  );
   const source = inProject ? "project" : "default";
   return (
     <ChoicePanel<AccessLevel>
       title="Access"
       meta={savedMode ? "This conversation" : `Follows the ${source} setting`}
       disabled={disabled}
-      value={level}
+      value={level ?? ""}
       options={options.map((option) => ({
         value: option.level,
         label: option.label,
@@ -132,25 +112,27 @@ export function AccessChoices({
 
 /** The Access chip under the message box and its menu. */
 export default function AccessControl(props: AccessProps) {
-  const { assistant, approvals, approvalMode, savedMode } = props;
+  const { onOpen, ...choices } = props;
+  const { assistant, approvals, approvalMode, savedMode, inheritedMode } =
+    choices;
   const chip = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const inherited = useInheritedMode(
-    open,
-    props.scope,
-    savedMode,
-    props.loadInheritedMode,
+  useAccessOpened(open, onOpen);
+  const level = accessLevel(
+    savedMode ?? inheritedMode,
+    approvalMode,
+    approvals,
   );
-  const options = accessOptions(assistant, approvals);
-  const level = accessLevel(savedMode ?? inherited, approvalMode, approvals);
-  const current = options.find((option) => option.level === level)!;
+  const current = accessOptions(assistant, approvals).find(
+    (option) => option.level === level,
+  );
   return (
     <>
       <ComposerChip
         buttonRef={chip}
-        label={`Access: ${current.label}`}
-        text={current.label}
-        compact={current.short}
+        label={current ? `Access: ${current.label}` : "Access"}
+        text={current?.label ?? "Access"}
+        compact={current?.short ?? "Access"}
         fixed
         open={open}
         onClick={() => setOpen((value) => !value)}
@@ -165,8 +147,7 @@ export default function AccessControl(props: AccessProps) {
         width={320}
       >
         <AccessChoices
-          {...props}
-          inherited={inherited}
+          {...choices}
           onDone={() => {
             setOpen(false);
             chip.current?.focus();

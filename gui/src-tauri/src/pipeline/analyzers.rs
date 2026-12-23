@@ -123,8 +123,9 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
                 .ok_or("The document’s readable text isn’t available")?;
             let upstream = context.upstream.to_vec();
             let limit = context.fan_out_limit;
+            let options = spec.options.clone();
             crate::run_scope::spawn_blocking(move || {
-                crate::pipeline::editorial::v3::run(info.id, &source, &upstream, limit)
+                crate::pipeline::editorial::v3::run(info.id, &options, &source, &upstream, limit)
             })
             .await
             .map_err(|error| format!("Deslopify stopped: {error}"))?

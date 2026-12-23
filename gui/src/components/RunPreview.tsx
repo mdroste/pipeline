@@ -1,4 +1,5 @@
-import { callsModel } from "../lib/callsModel";
+import { makesOverview as runMakesOverview } from "../lib/callsModel";
+import { isBookkeeping } from "../lib/analyzers";
 import { PangramSentText } from "./review-setup/PangramCheckRows";
 import { reviewStage, MAX_REVIEW_GROUPS } from "../lib/reviewStages";
 import PreparedModelTable from "./PreparedModelTable";
@@ -211,7 +212,7 @@ export default function RunPreview({
     adaptiveMinimum * specialistProviders,
     adaptiveMaximum * specialistProviders,
   );
-  const makesOverview = callsModel(config);
+  const makesOverview = runMakesOverview(config);
   const accessRows = useMemo(() => {
     const stepResults = stepResultLabels(config.steps);
     const rows: AccessRow[] = [];
@@ -251,6 +252,7 @@ export default function RunPreview({
     };
     for (const step of steps) {
       if (step.phase === "sequential") insertAdaptiveRows();
+      if (isBookkeeping(step)) continue;
       const row = fixedAccessRow(step, stepResults);
       if (
         autoAssembled &&

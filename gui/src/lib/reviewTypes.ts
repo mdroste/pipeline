@@ -280,6 +280,8 @@ export interface EditSet {
   /** Marks in each main section, for reviews that mark sentences. */
   sections?: { name: string; strong: number; likely: number }[];
   brief: {
+    /** The document's title, when the review made no overview to record it. */
+    title?: string;
     audience?: string;
     style?: string;
     reviewed?: string[];

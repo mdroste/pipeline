@@ -84,7 +84,10 @@ use builtins::{
     RESOLVED_RETIRED_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
     V9_RETIRED_BUILTIN_PROFILES,
 };
-use declaude::{declaude_profile, first_declaude_profile, second_declaude_profile, DECLAUDE_ID};
+use declaude::{
+    declaude_profile, first_declaude_profile, second_declaude_profile, third_declaude_profile,
+    DECLAUDE_ID,
+};
 use legacy::{
     convert_legacy_steps, older_step_with_context, post_step_to_step, referee_to_step,
     wire_implicit_context, LegacyPostStepConfig, LegacyProfileData, LegacyRefereeConfig,

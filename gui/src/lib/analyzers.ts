@@ -10,7 +10,20 @@ export interface AnalyzerInfo {
   reads: string[];
   networkServices: string[];
   networkPayload: string;
+  bookkeeping?: boolean;
 }
+
+/** The registry's bookkeeping checks: they only prepare or tidy what the steps
+ *  around them use. The designer shows them; lists of what a review does don't. */
+const BOOKKEEPING: ReadonlySet<string> = new Set([
+  "prose_find",
+  "prose_marks",
+  "prose_versions",
+  "prose_report",
+]);
+
+export const isBookkeeping = (step: StepConfig) =>
+  !!step.analyzer && BOOKKEEPING.has(step.analyzer.id);
 
 /** A Pangram Check has to be the only step of its workflow, so the designer
  *  shows it but doesn't offer it as a step to add. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { stripLeadingReportHeading } from "./reportPresentation";
+import { reportTitle, stripLeadingReportHeading } from "./reportPresentation";
+import type { PipelineReport } from "./reviewTypes";
 
 describe("stripLeadingReportHeading", () => {
   it("leaves out the title, the status line and the rule after them", () => {
@@ -30,5 +31,15 @@ describe("stripLeadingReportHeading", () => {
     expect(
       stripLeadingReportHeading("# Referee Report\n\n> **Status:** Completed."),
     ).toBe("");
+  });
+});
+
+describe("reportTitle", () => {
+  it("takes a Deslopify report's title from its list of edits", () => {
+    const report = {
+      orientation: {},
+      products: { edits: { brief: { title: "Class Size and Attendance" } } },
+    } as unknown as PipelineReport;
+    expect(reportTitle(report)).toBe("Class Size and Attendance");
   });
 });

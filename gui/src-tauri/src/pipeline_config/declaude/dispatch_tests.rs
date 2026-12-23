@@ -245,7 +245,7 @@ async fn a_copy_of_the_second_workflow_scans_edits_by_part_and_checks() {
 }
 
 #[tokio::test]
-async fn the_current_workflow_marks_rewrites_and_checks_in_separate_calls() {
+async fn the_current_workflow_searches_rewrites_and_checks_in_separate_calls() {
     let filler = "Firms in the sample report wages, sales, and tax in every year. ".repeat(24);
     let source = format!(
         "## 1. Data\n\nWages also reflect hours, skill, and \\(\\tau\\) “bonuses.” {filler}\n\n{}## 2. Results\n\nThe tax margin governs the response. {filler}\n",
@@ -254,21 +254,20 @@ async fn the_current_workflow_marks_rewrites_and_checks_in_separate_calls() {
     let (url, prompts) = serve(|prompt| {
         if prompt.contains("THE PARAGRAPHS") {
             // The reader sees the document's own characters, not escaped ones.
-            let mark = |paragraph: &str, quote: &str, words: &str, strength: &str| json!({"paragraph":paragraph,"quote":quote,"words":words,"pattern":"Stand-in word","strength":strength,"why":"Names a part.","says":"Pay has parts."});
-            let marks = if prompt.contains("[P1]") {
-                vec![mark(
-                    "P1",
-                    "Wages also reflect hours, skill, and \\(\\tau\\) “bonuses.”",
-                    "also reflect hours",
-                    "strong",
-                )]
-            } else if prompt.contains("The tax margin governs") {
-                vec![mark(
-                    "P12",
-                    "The tax margin governs the response.",
-                    "margin governs",
-                    "likely",
-                )]
+            let mark = |pattern: &str, paragraph: &str, quote: &str, words: &str| json!({"paragraph":paragraph,"quote":quote,"words":words,"pattern":pattern,"strength":"likely","why":"Names a part.","says":"Pay has parts."});
+            let wages = "Wages also reflect hours, skill, and \\(\\tau\\) “bonuses.”";
+            let marks = if prompt.contains("YOUR KIND: DEFENSIVE WRITING") {
+                vec![mark("Stranded caveat", "P1", wages, "also reflect hours")]
+            } else if prompt.contains("YOUR KIND: NEEDLESS JARGON") {
+                vec![
+                    mark("Packed label", "P1", wages, "hours, skill"),
+                    mark(
+                        "Stand-in word",
+                        "P12",
+                        "The tax margin governs the response.",
+                        "margin governs",
+                    ),
+                ]
             } else {
                 Vec::new()
             };
@@ -342,6 +341,8 @@ async fn the_current_workflow_marks_rewrites_and_checks_in_separate_calls() {
     assert_eq!(set.edits.len(), 2);
     assert!(set.edits.iter().all(|edit| edit.span.is_some()));
     assert_eq!(set.edits[0].versions.as_deref(), Some(&[][..]));
+    // Two searches stopped at the first sentence, and one at the second.
+    assert!(!set.edits[0].optional && set.edits[1].optional);
     // The version that made up a number never reached the checker.
     let versions = set.edits[1].versions.as_ref().unwrap();
     assert_eq!(versions.len(), 1);
@@ -352,15 +353,15 @@ async fn the_current_workflow_marks_rewrites_and_checks_in_separate_calls() {
     assert!(set.brief.not_read.is_empty());
 
     let prompts = prompts.lock().unwrap();
-    // Two parts, one batch of marks, one of versions.
-    assert_eq!(prompts.len(), 4, "{prompts:#?}");
+    // Four searches, one batch of marks, one of versions.
+    assert_eq!(prompts.len(), 6, "{prompts:#?}");
+    let whole = prompts
+        .iter()
+        .filter(|prompt| prompt.contains("[P1]") && prompt.contains("[P12]"));
+    assert_eq!(whole.count(), SEARCHES.len());
     assert!(!prompts
         .iter()
         .any(|prompt| prompt.contains("in 40 states") && prompt.contains("Versions:")));
-    // No call has the whole document.
-    assert!(!prompts
-        .iter()
-        .any(|prompt| prompt.contains("[P1]") && prompt.contains("[P12]")));
 }
 
 #[tokio::test]

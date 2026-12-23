@@ -76,7 +76,10 @@ impl Events for CliEvents {
             "pipeline:pass" => {
                 let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 let status = payload.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                eprintln!("  {name}: {status}");
+                match payload.get("item").and_then(|v| v.as_str()) {
+                    Some(item) => eprintln!("  {name} ({item}): {status}"),
+                    None => eprintln!("  {name}: {status}"),
+                }
             }
             "pipeline:provider-limit" => {
                 let provider = payload

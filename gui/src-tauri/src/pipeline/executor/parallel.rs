@@ -257,13 +257,15 @@ pub(super) async fn run_parallel_wave(
             // a worker permit. The progress view can then distinguish queued
             // work from a logical step that never expanded into provider calls.
             // Preparation and provider failures both settle the announced unit.
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({
-                    "name": step_key,
-                    "status": "pending"
-                }),
-            );
+            let mut waiting = serde_json::json!({
+                "name": step_key,
+                "status": "pending"
+            });
+            // What a repeated step works on, such as "Pages 1–6" or a file name.
+            if fan_out_item.is_some() {
+                waiting["item"] = unit.display.clone().into();
+            }
+            let _ = app.emit_event("pipeline:pass", waiting);
 
             let inputs = inputs.clone();
             let step_config = step_config.clone();

@@ -17,7 +17,7 @@ import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { workStatus, type WorkGroup } from "../lib/workStatus";
-import type { RunSummary } from "../lib/reviewTypes";
+import type { QueuedRun, RunSummary } from "../lib/reviewTypes";
 import PageHeader from "../ui/PageHeader";
 import WorkStatus from "../ui/WorkStatus";
 import Button from "../ui/Button";
@@ -85,13 +85,31 @@ function ActivityMenuItems({
   );
 }
 
+/**
+ * Reviews the queue still holds. One waiting its turn has no saved record yet,
+ * and a running one opens its progress rather than a report, so both come from
+ * the queue. So does one that failed before anything was saved.
+ */
+const isQueueRow = (run: QueuedRun) =>
+  run.status === "queued" ||
+  run.status === "running" ||
+  (run.status === "failed" && !run.runId);
+
+const NO_QUEUE: QueuedRun[] = [];
+
 /** The Activity page: what is running, waiting, and recently finished. */
 export default function ResearchActivity({
+  queue = NO_QUEUE,
+  onQueuedReview,
   onSession,
   onProject,
   onTasks,
   onReview,
 }: {
+  /** The review queue, as the app shell follows it. */
+  queue?: QueuedRun[];
+  /** Opens a review in the queue by its key. */
+  onQueuedReview?: (key: string) => void;
   onSession: (id: string) => void;
   onProject: (id: string) => void;
   onTasks: (id: string) => void;
@@ -213,7 +231,7 @@ export default function ResearchActivity({
     // The queue reports every stage of every running review; a burst of
     // events reads the list once.
     let queued: number | undefined;
-    const queue = listen("runs:queue", () => {
+    const queueEvents = listen("runs:queue", () => {
       if (queued !== undefined) return;
       queued = window.setTimeout(() => {
         queued = undefined;
@@ -224,9 +242,14 @@ export default function ResearchActivity({
       clearInterval(timer);
       clearInterval(reviewTimer);
       window.clearTimeout(queued);
-      void queue.then((off) => off?.());
+      void queueEvents.then((off) => off?.());
     };
   }, []);
+  // A running review is in both lists; the queue's row opens its progress.
+  const inQueue = new Set(
+    queue.filter(isQueueRow).flatMap((run) => (run.runId ? [run.runId] : [])),
+  );
+  const savedReviews = reviews.filter((review) => !inQueue.has(review.run_id));
   const rows: ActivityRow[] = [
     ...(activity?.turns ?? []).map((turn): ActivityRow => {
       const requests = activity!.pendingRequests.filter(
@@ -298,7 +321,16 @@ export default function ResearchActivity({
       updated: automation.updatedAt,
       open: () => openAutomation(automation),
     })),
-    ...reviews.map((review): ActivityRow => ({
+    ...queue.filter(isQueueRow).map((run): ActivityRow => ({
+      id: `queue:${run.key}`,
+      title: run.label,
+      kind: "Review",
+      state: run.status,
+      reason: run.error ?? run.waiting ?? undefined,
+      updated: (run.finishedAt ?? run.startedAt ?? run.queuedAt) / 1000,
+      open: () => onQueuedReview?.(run.key),
+    })),
+    ...savedReviews.map((review): ActivityRow => ({
       id: `review:${review.run_id}`,
       title: review.title || review.input_name,
       kind: "Review",

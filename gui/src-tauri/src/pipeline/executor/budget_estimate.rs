@@ -140,14 +140,16 @@ fn agent_rounds(step: &StepConfig) -> Option<(u64, u64)> {
 /// paragraphs around each marked sentence.
 const SHARE_TOKENS: (u64, u64) = (4_000, 9_000);
 
-/// How many calls a Deslopify step makes for a document this long. Each reads
-/// a part or a batch of marks and never the whole document, so a longer
-/// document means more calls and not longer ones. None for any other step.
+/// The calls a Deslopify step makes for a document this long, fewest and most,
+/// and the tokens of the document each gets. A step reads a part or a batch of
+/// marks, so past that length a longer document means more calls and not longer
+/// ones. None for any other step.
 fn document_shares(
     config: &PipelineConfig,
     step: &StepConfig,
     document_tokens: u64,
-) -> Option<(u64, u64)> {
+) -> Option<(u64, u64, u64)> {
+    use crate::pipeline::editorial::v3;
     let each = step.for_each.as_ref()?;
     let producer = &each.artifact.as_ref()?.step;
     let analyzer = config
@@ -156,10 +158,21 @@ fn document_shares(
         .find(|other| other.id == *producer)?
         .analyzer
         .as_ref()?;
-    crate::pipeline::editorial::v3::divides(&analyzer.id).then(|| {
+    v3::divides(&analyzer.id).then(|| {
         let most = u64::from(each.max.max(1));
         let calls = |tokens: u64| document_tokens.div_ceil(tokens).clamp(1, most);
-        (calls(SHARE_TOKENS.1), calls(SHARE_TOKENS.0))
+        if analyzer.id == v3::FIND {
+            // A part is counted in words. Its tokens depend on how much of the
+            // document is tables, which nobody reads.
+            let words = v3::part_words(&analyzer.options) as u64;
+            let high = calls(words * 8 / 5);
+            return (calls(words * 18 / 5), high, document_tokens.div_ceil(high));
+        }
+        (
+            calls(SHARE_TOKENS.1),
+            calls(SHARE_TOKENS.0),
+            document_tokens.min(SHARE_TOKENS.1),
+        )
     })
 }
 
@@ -275,7 +288,7 @@ pub fn estimate_usage(
     // Paper Review can batch a second read of up to four locations.
     let indexed =
         crate::pipeline::orient::uses_manuscript_index(config.orientation_schema.as_ref());
-    if config.calls_model() {
+    if config.makes_overview() {
         account(
             settings.orientation_agent(),
             settings.orientation_model_selection(settings.orientation_agent()),
@@ -328,9 +341,9 @@ pub fn estimate_usage(
         // a real Paper Review always has comments, so the low end includes one
         // checking group and the ranking call like every other step.
         let shares = document_shares(config, step, document_tokens);
-        let units_low = shares.map_or(1, |(low, _)| low);
+        let units_low = shares.map_or(1, |(low, ..)| low);
         // A fan-out runs once per matching item, up to its declared cap.
-        let units_high = if let Some((_, high)) = shares {
+        let units_high = if let Some((_, high, _)) = shares {
             high
         } else if step.phase == Phase::Parallel {
             step.for_each
@@ -344,8 +357,7 @@ pub fn estimate_usage(
             1
         };
         let merge = agents > 1 && config.merge.enabled && step.phase == Phase::Parallel;
-        let (input, output_low, output_high) = if shares.is_some() {
-            let share = document_tokens.min(SHARE_TOKENS.1);
+        let (input, output_low, output_high) = if let Some((.., share)) = shares {
             (share + PROMPT_TOKENS, 3_000, 15_000)
         } else if step.phase == Phase::Parallel {
             (document_tokens + PROMPT_TOKENS, 3_000, 8_000)

@@ -771,10 +771,14 @@ beside the question opens the project's context. **Add** adds a
 **Project folder…** when none is attached. **Ask** starts a conversation, and
 the settings button opens **Project settings**.
 
-**Next step** names the one thing to do next, with a button to do it. It is
-the most pressing open item, or else the conversation or file you left off.
-Without either, it is what the project still lacks, such as a folder or a
-document. The sections below appear
+**Next step** names the one thing to do next, with a button to do it.
+Anything blocking your work comes first, then items you pinned, edits to
+review, the latest **Next step** note you saved, and your action items. After
+those come tables and figures that are out of date and the conversation or
+file you left off. When nothing is waiting, it is what the project still
+lacks, such as a folder or a document. Notes the assistant suggests wait under
+**Needs attention**. When you finish a saved next step, choose **Open note**,
+then **Mark no longer current**. The sections below appear
 as the project grows. Each shows a few rows. **See all** opens the matching
 view, such as **Tables & figures** or **Checks**, or lists the rest in place
 when there is no such view. For a LaTeX, Quarto, R Markdown or Word paper,
@@ -1230,7 +1234,8 @@ same controls. Search the notes, or choose **Current**, **Suggested**,
 assistant suggests waits for **Accept** or **Decline**. Each note shows
 whether it's **Suggested**, **Saved**, **Declined**, or **No longer current**.
 Saved notes go to future conversations unless you choose **Hide from the
-assistant**. **Pin in project brief** puts a saved note in the brief. Keep
+assistant**. When one no longer holds, choose **Mark no longer current**;
+**Make current again** brings it back. **Pin in project brief** puts a saved note in the brief. Keep
 anything you would once have recorded as a theory note, a decision, or
 notation here.
 

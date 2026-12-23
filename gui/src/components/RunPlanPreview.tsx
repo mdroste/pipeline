@@ -6,6 +6,7 @@ import {
   adaptiveAgentRange,
   isAutoReview,
 } from "../lib/autoReview";
+import { makesOverview } from "../lib/callsModel";
 import type { WaveSelection } from "../lib/workflowOverview";
 import WaveDiagram from "./WaveDiagram";
 import StepDetails from "./review-setup/StepDetails";
@@ -78,6 +79,8 @@ export default function RunPlanPreview({
           adaptiveReview={isAutoReview(config)}
           adaptiveAgentCount={adaptiveAgentCount(config)}
           adaptiveAgentRange={adaptiveAgentRange(config)}
+          overview={makesOverview(config)}
+          hideBookkeeping
           selectedId={selected}
           onSelect={(id) =>
             setSelected((current) => (current === id ? null : id))

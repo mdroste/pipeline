@@ -4,6 +4,8 @@ import {
   type Notification as Toast,
 } from "../lib/notificationState";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ABOVE_DIALOGS, stackDialog } from "../hooks/useModalDialog";
 import ReportIssueLink from "./ReportIssueLink";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -107,6 +109,11 @@ export function notify(
   toastHandler?.({ id: nextToastId++, message, kind, action });
 }
 
+/**
+ * Confirmations, prompts and notifications for the whole app. They live at the
+ * end of the document body, outside the app, because the dialog that raised one
+ * may have made everything else in the window inert.
+ */
 export default function DialogService({
   children,
 }: {
@@ -163,6 +170,11 @@ export default function DialogService({
     }
   }, [request]);
 
+  const asking = request !== null;
+  useEffect(() => {
+    if (asking && dialogRef.current) return stackDialog(dialogRef.current);
+  }, [asking]);
+
   const finish = (accepted: boolean) => {
     const active = request;
     if (!active) return;
@@ -179,107 +191,114 @@ export default function DialogService({
   return (
     <>
       {children}
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="pipeline-confirm-title"
-        aria-describedby={
-          copy?.message ? "pipeline-confirm-description" : undefined
-        }
-        onCancel={(event) => {
-          event.preventDefault();
-          finish(false);
-        }}
-        className="ui-overlay-frame m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] overflow-auto p-0"
-      >
-        {request && copy && (
-          <form
-            key={request.id}
-            method="dialog"
-            className="ui-overlay-body"
-            onSubmit={(event) => {
+      {createPortal(
+        <div {...{ [ABOVE_DIALOGS]: "" }}>
+          <dialog
+            ref={dialogRef}
+            aria-labelledby="pipeline-confirm-title"
+            aria-describedby={
+              copy?.message ? "pipeline-confirm-description" : undefined
+            }
+            onCancel={(event) => {
               event.preventDefault();
-              if (request.kind === "prompt") finish(true);
+              finish(false);
             }}
+            className="ui-overlay-frame m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100%-2rem))] overflow-auto p-0"
           >
-            <h2
-              id="pipeline-confirm-title"
-              className="break-words text-ui-title font-semibold"
-            >
-              {copy.title}
-            </h2>
-            {copy.message && (
-              <p
-                id="pipeline-confirm-description"
-                className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-muted"
+            {request && copy && (
+              <form
+                key={request.id}
+                method="dialog"
+                className="ui-overlay-body"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (request.kind === "prompt") finish(true);
+                }}
               >
-                {copy.message}
-              </p>
-            )}
-            {request.kind === "prompt" && (
-              <label className="mt-4 block text-sm font-medium">
-                {request.label && <span>{request.label}</span>}
-                <input
-                  ref={inputRef}
-                  type={request.concealed ? "password" : "text"}
-                  autoComplete={request.concealed ? "off" : undefined}
-                  aria-label={request.label ? undefined : request.message}
-                  defaultValue={request.defaultValue ?? ""}
-                  placeholder={request.placeholder}
-                  className="ui-input mt-1 w-full font-normal"
-                />
-              </label>
-            )}
-            <div className="ui-overlay-footer">
-              {!request.acknowledgeOnly && (
-                <button
-                  autoFocus={request.kind === "confirm"}
-                  type="button"
-                  onClick={() => finish(false)}
-                  className="ui-button"
+                <h2
+                  id="pipeline-confirm-title"
+                  className="break-words text-ui-title font-semibold"
                 >
-                  {request.cancelLabel || "Cancel"}
-                </button>
-              )}
-              <button
-                autoFocus={request.acknowledgeOnly}
-                type={request.kind === "prompt" ? "submit" : "button"}
-                onClick={
-                  request.kind === "confirm" ? () => finish(true) : undefined
-                }
-                className={`ui-button ${request.destructive ? "ui-button--danger" : "ui-button--primary"}`}
+                  {copy.title}
+                </h2>
+                {copy.message && (
+                  <p
+                    id="pipeline-confirm-description"
+                    className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-muted"
+                  >
+                    {copy.message}
+                  </p>
+                )}
+                {request.kind === "prompt" && (
+                  <label className="mt-4 block text-sm font-medium">
+                    {request.label && <span>{request.label}</span>}
+                    <input
+                      ref={inputRef}
+                      type={request.concealed ? "password" : "text"}
+                      autoComplete={request.concealed ? "off" : undefined}
+                      aria-label={request.label ? undefined : request.message}
+                      defaultValue={request.defaultValue ?? ""}
+                      placeholder={request.placeholder}
+                      className="ui-input mt-1 w-full font-normal"
+                    />
+                  </label>
+                )}
+                <div className="ui-overlay-footer">
+                  {!request.acknowledgeOnly && (
+                    <button
+                      autoFocus={request.kind === "confirm"}
+                      type="button"
+                      onClick={() => finish(false)}
+                      className="ui-button"
+                    >
+                      {request.cancelLabel || "Cancel"}
+                    </button>
+                  )}
+                  <button
+                    autoFocus={request.acknowledgeOnly}
+                    type={request.kind === "prompt" ? "submit" : "button"}
+                    onClick={
+                      request.kind === "confirm"
+                        ? () => finish(true)
+                        : undefined
+                    }
+                    className={`ui-button ${request.destructive ? "ui-button--danger" : "ui-button--primary"}`}
+                  >
+                    {copy.confirmLabel}
+                  </button>
+                </div>
+              </form>
+            )}
+          </dialog>
+          {/* Two live regions that are always in the page, so a toast added to
+              one is read even though its card and text mount together: errors
+              interrupt, everything else waits its turn. */}
+          <div className="pointer-events-none fixed right-4 top-10 z-ui-toast flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2">
+            {(["assertive", "polite"] as const).map((politeness) => (
+              <div
+                key={politeness}
+                aria-live={politeness}
+                className="flex flex-col gap-2 empty:hidden"
               >
-                {copy.confirmLabel}
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
-      {/* Two live regions that are always in the page, so a toast added to
-          one is read even though its card and text mount together: errors
-          interrupt, everything else waits its turn. */}
-      <div className="pointer-events-none fixed right-4 top-10 z-ui-toast flex w-[min(24rem,calc(100%-2rem))] flex-col gap-2">
-        {(["assertive", "polite"] as const).map((politeness) => (
-          <div
-            key={politeness}
-            aria-live={politeness}
-            className="flex flex-col gap-2 empty:hidden"
-          >
-            {toasts
-              .filter(
-                (toast) =>
-                  (toast.kind === "error") === (politeness === "assertive"),
-              )
-              .map((toast) => (
-                <ToastCard
-                  key={toast.id}
-                  toast={toast}
-                  onDismiss={dismissToast}
-                  onExpire={hideToast}
-                />
-              ))}
+                {toasts
+                  .filter(
+                    (toast) =>
+                      (toast.kind === "error") === (politeness === "assertive"),
+                  )
+                  .map((toast) => (
+                    <ToastCard
+                      key={toast.id}
+                      toast={toast}
+                      onDismiss={dismissToast}
+                      onExpire={hideToast}
+                    />
+                  ))}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+        </div>,
+        document.body,
+      )}
     </>
   );
 }

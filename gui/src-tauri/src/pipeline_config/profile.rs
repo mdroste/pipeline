@@ -62,7 +62,7 @@ pub struct PipelineConfig {
     pub context_cache: ContextCacheConfig,
     /// Compatibility field retained for existing profile files and exports.
     /// An older explicit `false` is normalized to `true` while deserializing;
-    /// [`PipelineConfig::calls_model`] decides whether a run makes the overview.
+    /// [`PipelineConfig::makes_overview`] decides whether a run makes the overview.
     #[serde(
         default = "default_true",
         deserialize_with = "deserialize_required_orientation"
@@ -161,24 +161,53 @@ impl ProfileData {
 }
 
 impl PipelineConfig {
-    /// Whether the workflow itself calls a model. Every model step works from
-    /// the document overview, so a run that has one makes the overview first.
-    /// A workflow of Pipeline checks alone skips the overview and needs no
-    /// connected model. Reading a PDF with a model is a separate choice, made
-    /// by the extraction method.
+    /// Whether a run makes the document overview before its steps. A workflow
+    /// of Pipeline checks alone doesn't. Nor does one that sets up no overview
+    /// and whose model steps get only what a check hands them, so none could
+    /// read it. Otherwise a blank prompt means the default overview.
+    pub fn makes_overview(&self) -> bool {
+        let unread = self.orientation_prompt.trim().is_empty()
+            && self.orientation_schema.is_none()
+            && !self.context_cache.enabled
+            && self.steps.iter().any(|step| step.enabled)
+            && self.steps.iter().filter(|step| step.enabled).all(|step| {
+                !reads_overview(step) && (!step.kind.is_model() || self.works_from_a_check(step))
+            });
+        self.calls_model() && !unread
+    }
+
+    /// Whether the step runs once per item a Pipeline check lists and selects
+    /// nothing else.
+    fn works_from_a_check(&self, step: &StepConfig) -> bool {
+        step.context.include.is_empty()
+            && step
+                .for_each
+                .as_ref()
+                .and_then(|each| each.artifact.as_ref())
+                .is_some_and(|source| {
+                    self.steps
+                        .iter()
+                        .any(|other| other.id == source.step && other.analyzer.is_some())
+                })
+    }
+
+    /// Whether the workflow itself calls a model. A workflow of Pipeline checks
+    /// alone needs no connected model. Reading a PDF with a model is a separate
+    /// choice, made by the extraction method.
     pub fn calls_model(&self) -> bool {
         let mut enabled = self.steps.iter().filter(|step| step.enabled).peekable();
-        enabled.peek().is_none()
-            || enabled.any(|step| {
-                step.kind.is_model()
-                    || matches!(step.run_if, Some(RunCondition::SurveyPath { .. }))
-                    || step
-                        .context
-                        .include
-                        .iter()
-                        .any(|selector| matches!(selector, ArtifactSelector::Survey))
-            })
+        enabled.peek().is_none() || enabled.any(|step| step.kind.is_model() || reads_overview(step))
     }
+}
+
+/// Whether the step gets the document overview or runs only on what it says.
+fn reads_overview(step: &StepConfig) -> bool {
+    matches!(step.run_if, Some(RunCondition::SurveyPath { .. }))
+        || step
+            .context
+            .include
+            .iter()
+            .any(|selector| matches!(selector, ArtifactSelector::Survey))
 }
 
 impl From<ProfileData> for PipelineConfig {

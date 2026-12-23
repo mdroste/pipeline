@@ -11,8 +11,10 @@ describe("conversation access", () => {
   it("names one level for the access mode and approvals together", () => {
     expect(accessLevel("inspect", "sandbox", true)).toBe("read");
     expect(accessLevel("edit", "ask", true)).toBe("ask");
-    expect(accessLevel(null, "auto", true)).toBe("review");
-    expect(accessLevel(null, "sandbox", true)).toBe("free");
+    expect(accessLevel("edit", "auto", true)).toBe("review");
+    expect(accessLevel("edit", "sandbox", true)).toBe("free");
+    // Approvals alone don't say whether the assistant may edit at all.
+    expect(accessLevel(null, "sandbox", true)).toBeNull();
     // Connections without approval prompts only read or edit.
     expect(accessLevel("edit", "ask", false)).toBe("free");
   });
@@ -46,12 +48,21 @@ describe("conversation access", () => {
     ).toEqual(["Read", "Work"]);
   });
 
-  it("labels a conversation from what it saved and its connection's default", () => {
-    expect(accessLabel({}, "codex", "ChatGPT")).toBe("Ask before changes");
-    expect(accessLabel({}, "claude", "Claude")).toBe("Work freely");
-    expect(accessLabel({ mode: "inspect" }, "claude", "Claude")).toBe(
+  it("labels a conversation from what it saved or inherits, never a guess", () => {
+    // A new conversation inherits read-only access on every connection.
+    for (const runtime of ["codex", "claude", "openai-api"] as const)
+      expect(accessLabel({}, runtime, "Assistant", "inspect")).toBe(
+        "Read only",
+      );
+    expect(accessLabel({}, "codex", "ChatGPT", "edit")).toBe(
+      "Ask before changes",
+    );
+    expect(accessLabel({}, "claude", "Claude", "edit")).toBe("Work freely");
+    // Its own choice wins over the inherited one.
+    expect(accessLabel({ mode: "inspect" }, "claude", "Claude", "edit")).toBe(
       "Read only",
     );
+    expect(accessLabel({}, "claude", "Claude")).toBeUndefined();
     expect(savedAccessMode({ mode: "other" })).toBeNull();
   });
 });

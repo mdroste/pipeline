@@ -26,6 +26,7 @@ import {
   briefNotes,
   leftOff,
   projectSessions,
+  savedNextStep,
 } from "../../../lib/project-overview/conversations";
 import {
   draftBlock,
@@ -160,6 +161,7 @@ export function useOverviewData(props: OverviewProps) {
       ),
     [data],
   );
+  const nextStepNote = useMemo(() => savedNextStep(data), [data]);
   const conversation = useMemo(
     () => leftOff(data, sessions, workspaceId, transcript, payloadText),
     [data, sessions, workspaceId, transcript?.sessionId, transcript?.items],
@@ -330,6 +332,7 @@ export function useOverviewData(props: OverviewProps) {
     reload,
     checkRemote,
     brief,
+    nextStepNote,
     tiles,
     work,
     own,

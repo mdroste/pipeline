@@ -1,6 +1,8 @@
 //! Which of the writers' versions stand, and the batches the checkers get.
 use super::marks::span;
-use super::{item, marked, reports, Mark, Marked, Passage, Version, BATCH};
+use super::{
+    item, marked, reports, said_elsewhere, Mark, Marked, Passage, Version, BATCH, REPEATED_CAVEAT,
+};
 use crate::pipeline::analyzers::prose::{added_slip, passages};
 use crate::pipeline::analyzers::UpstreamReport;
 use crate::pipeline::editorial::v2::merge::Folded;
@@ -9,6 +11,9 @@ use serde::Deserialize;
 use std::sync::LazyLock;
 
 const MAX_VERSIONS: usize = 3;
+/// Marks on a sentence that tells the reader nothing. Deleting it is one of the
+/// choices, whether or not the writer thought of it, unless a fact goes with it.
+const EMPTY: [&str; 3] = ["Stranded caveat", "Unasked defense", REPEATED_CAVEAT];
 
 #[derive(Debug, Default, Deserialize)]
 struct Written {
@@ -68,6 +73,15 @@ fn lacks(needed: Vec<String>, mut given: Vec<String>) -> bool {
             }
             None => true,
         })
+}
+
+/// Whether deleting `text` takes a number, a citation, a footnote, or a formula
+/// with it. A cross-reference alone is no loss.
+pub(super) fn holds_a_fact(text: &str) -> bool {
+    !numbers(text).is_empty()
+        || fixed(text)
+            .iter()
+            .any(|part| !part.contains("ref") && !part.starts_with("??"))
 }
 
 /// "we" or "I", when the document uses one and hardly ever the other.
@@ -171,7 +185,7 @@ fn shares(a: &str, b: &str) -> bool {
     a.has(&b) || b.has(&a)
 }
 
-fn describe(mark: &Mark, passage: &Passage) -> String {
+fn describe(mark: &Mark, passages: &[Passage]) -> String {
     let versions: Vec<_> = mark
         .versions
         .iter()
@@ -190,10 +204,12 @@ fn describe(mark: &Mark, passage: &Passage) -> String {
         })
         .collect();
     format!(
-        "## {}\nParagraph: {}\nSentence: {}\nVersions:\n{}",
+        "## {}\nParagraph: {}\nSentence: {}\nMarked words: {}{}\nVersions:\n{}",
         mark.id,
-        passage.text,
+        passages[mark.paragraph - 1].text,
         mark.original,
+        mark.words.join(" … "),
+        said_elsewhere(mark, passages),
         versions.join("\n")
     )
 }
@@ -255,6 +271,16 @@ pub(super) fn screen(
                     None => dropped += 1,
                 }
             }
+            if EMPTY.contains(&mark.pattern.as_str())
+                && versions.iter().all(|version| !version.text.is_empty())
+                && !holds_a_fact(&mark.original)
+            {
+                versions.truncate(MAX_VERSIONS - 1);
+                versions.push(Version {
+                    kind: "cut".into(),
+                    ..Default::default()
+                });
+            }
             for (index, version) in versions.iter_mut().enumerate() {
                 version.id = format!("{}.{}", mark.id, index + 1);
             }
@@ -281,10 +307,7 @@ pub(super) fn screen(
     marked.batches = with
         .chunks(size)
         .map(|batch| {
-            let rows: Vec<_> = batch
-                .iter()
-                .map(|mark| describe(mark, &passages[mark.paragraph - 1]))
-                .collect();
+            let rows: Vec<_> = batch.iter().map(|mark| describe(mark, &passages)).collect();
             item(span(batch), rows.join("\n\n"))
         })
         .collect();

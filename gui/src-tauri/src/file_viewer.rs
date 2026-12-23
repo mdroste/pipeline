@@ -468,7 +468,8 @@ mod tests {
     #[test]
     fn every_route_to_the_system_opener_is_accounted_for() {
         let accounted: BTreeMap<String, usize> = [
-            // `is_safe_auth_url` admits https addresses only.
+            // A sign-in address made here. It leads to a page that
+            // `is_safe_auth_url` passed, which admits https addresses only.
             ("agent_runtime/codex/chatgpt/commands.rs", 1),
             // `check_artifact`.
             ("commands/artifacts.rs", 1),

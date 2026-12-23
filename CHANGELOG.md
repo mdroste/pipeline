@@ -3,6 +3,39 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## Unreleased
+
+- Show what the assistant may really do under the message box. New conversations
+  could say **Work freely** or **Ask before changes** while the assistant could
+  only read, until you opened **Access**.
+- Put your own plans first in a project's **Next step**. It now shows a next step
+  you saved and your action items, and no longer offers a note the assistant
+  suggested as something to do.
+- Clear a finished next step, or any saved note that no longer holds, with **Mark
+  no longer current**.
+- Open a finished automation in **History**, where it is listed. It used to open
+  beside “No automations running.”
+- See reviews waiting their turn on the **Activity** page, which the sidebar now
+  marks while it is open.
+- Keep a project's tabs and conversation working when one of its views can't be
+  shown.
+- Name the window after the report you have open, and use the same status word in
+  a report as in **Review history**, such as **Finished**.
+- Fix **Got it** doing nothing in the note about your ChatGPT plan when you sign
+  in from **Get started**. Questions and notifications that appear over other
+  windows, such as search and project settings, had the same problem.
+- Open the ChatGPT sign-in page again if your browser starts without it. Firefox
+  could lose the page when it installed an update as it opened.
+- Find more of what sounds like AI with **Deslopify**. Four searches now read your
+  whole document, each for a different kind of sentence: defensive writing, staged
+  writing, needless jargon, and commentary. One reader looking for everything
+  missed most of the short, staged ones.
+- Catch a caveat your document repeats in several sections. The mark says which
+  page already explains it.
+- Follow a Deslopify review in three steps instead of eight. Each row of a
+  running review says what it covers, such as **Sentences 1–12**, in place of
+  “Item 001”.
+
 ## 1.8.4 — 2026-12-22
 
 - Connect your ChatGPT plan with **Continue with ChatGPT**, OpenAI's own sign-in

@@ -337,3 +337,32 @@ it("finds the nearest side within reach of an edge", () => {
   expect(dockZone(box, 600, 200)).toBeNull();
   expect(dockZone(box, 50, 300)).toBeNull();
 });
+
+it("keeps the conversation and the desk's controls when the project pane fails", () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  let broken = true;
+  const Project = () => {
+    if (broken) throw new Error("The project could not be shown");
+    return <p>Paper</p>;
+  };
+  const desk = (projectRequest: number) => (
+    <WorkspaceDesk project={<Project />} projectRequest={projectRequest}>
+      <textarea aria-label="Message" />
+    </WorkspaceDesk>
+  );
+  const view = render(desk(0));
+  resize(1000);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "This view stopped working",
+  );
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Still here" },
+  });
+  expect(screen.getByRole("button", { name: "View" })).toBeEnabled();
+  // Opening something in the project again clears the error.
+  broken = false;
+  view.rerender(desk(1));
+  expect(screen.getByText("Paper")).toBeVisible();
+  expect(screen.getByLabelText("Message")).toHaveValue("Still here");
+  quiet.mockRestore();
+});

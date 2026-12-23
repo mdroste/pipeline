@@ -1,6 +1,7 @@
 //! Views persistence operations.
 
 use super::*;
+use crate::workbench::research::inherited_mode;
 
 pub(crate) enum RuntimeFileOwner {
     Private,
@@ -62,10 +63,12 @@ impl Store {
             .map(|workspace_id| load_workspace(&connection, workspace_id))
             .transpose()?;
         let folder = folders::chosen(&connection, workspace.as_ref(), &session)?;
+        let inherited_mode = inherited_mode(&connection, session.workspace_id.as_deref())?;
         Ok(SessionSnapshot {
             workspace,
             folder,
             session,
+            inherited_mode,
             sequence: current_sequence(&connection)?,
         })
     }
@@ -92,10 +95,12 @@ impl Store {
         timing.mark("conversation_turns");
         let page = history::first_page(&connection, &history)?;
         timing.mark("conversation_page");
+        let inherited_mode = inherited_mode(&connection, session.workspace_id.as_deref())?;
         Ok(ConversationSnapshot {
             workspace,
             folder,
             session,
+            inherited_mode,
             active_binding,
             turns,
             items: page.items,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callsModel } from "./callsModel";
+import { callsModel, makesOverview } from "./callsModel";
 import type { StepConfig } from "./workflowTypes";
 
 const step = (patch: Partial<StepConfig>): StepConfig => ({
@@ -36,6 +36,44 @@ describe("callsModel", () => {
     expect(
       callsModel({
         steps: [{ ...check, context: { include: [{ kind: "survey" }] } }],
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("makesOverview", () => {
+  const list = step({
+    id: "list",
+    kind: "analyzer",
+    analyzer: { id: "prose_find", version: 1 },
+  });
+  const reader = step({
+    id: "reader",
+    for_each: {
+      glob: "",
+      max: 4,
+      artifact: { step: "list", pointer: "/parts" },
+    },
+  });
+
+  it("is false when no step could read the overview", () => {
+    expect(makesOverview({ steps: [check] })).toBe(false);
+    expect(makesOverview({ steps: [list, reader] })).toBe(false);
+  });
+
+  it("is true for a prompt, a schema, or a step that isn't given its text", () => {
+    const steps = [list, reader];
+    expect(makesOverview({ steps, orientation_prompt: "Read it." })).toBe(true);
+    expect(makesOverview({ steps, orientation_schema: {} })).toBe(true);
+    // A blank prompt means the default overview for any other workflow.
+    expect(makesOverview({ steps: [step({})] })).toBe(true);
+    expect(makesOverview({ steps: [...steps, step({})] })).toBe(true);
+    expect(
+      makesOverview({
+        steps: [
+          list,
+          { ...reader, context: { include: [{ kind: "survey" }] } },
+        ],
       }),
     ).toBe(true);
   });

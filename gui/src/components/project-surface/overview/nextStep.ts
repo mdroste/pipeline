@@ -1,8 +1,17 @@
 // The one thing Overview suggests doing next, picked from what the page
-// already knows, in a fixed order: the first open item, then the work the
-// researcher left off, then what the project still lacks. It is a pointer to
+// already knows. What the researcher decided comes before what Pipeline
+// noticed: a blocker or an item they pinned, edits waiting for their decision,
+// the next step they saved, and their action items; then outputs that are out
+// of date, the work they left off, and what the project still lacks. A note
+// the assistant suggests waits under Needs attention, since it is something
+// to accept or decline rather than something to do. The card is a pointer to
 // existing work and actions; it starts nothing on its own.
-import type { OverviewAction } from "../../../lib/project-overview/types";
+import type {
+  OverviewAction,
+  OverviewRow,
+} from "../../../lib/project-overview/types";
+import { priorityPinned } from "../../../lib/project-overview/attention";
+import { clip } from "../../../lib/project-overview/presentation";
 import type { PickUpTile } from "../../../lib/project-overview/pickup";
 import type { OverviewData } from "./useOverviewData";
 
@@ -25,20 +34,52 @@ export interface NextStep {
   tileId?: string;
 }
 
+const suggestedNote = (row: OverviewRow) => row.action.kind === "notes";
+const editToReview = (row: OverviewRow) =>
+  row.action.kind === "tab" && row.action.tab === "edits";
+
+const fromRow = (row: OverviewRow): NextStep => ({
+  title: row.text,
+  detail: row.detail,
+  button: row.action.label,
+  run: { kind: "action", action: row.action },
+  rowId: row.id,
+});
+
 export function nextStep(
-  model: Pick<OverviewData, "due" | "tiles" | "documents">,
+  model: Pick<
+    OverviewData,
+    "due" | "tiles" | "documents" | "nextStepNote" | "preferences"
+  >,
   hasFolder: boolean,
+  /** The conversation already on screen beside the page, if any. */
+  openSessionId?: string,
 ): NextStep {
-  const [first] = model.due;
-  if (first)
+  const rows = model.due.filter(
+    (row) => !suggestedNote(row) || priorityPinned(row, model.preferences),
+  );
+  const urgent =
+    rows.find((row) => row.category === "blocker") ??
+    rows.find((row) => priorityPinned(row, model.preferences)) ??
+    rows.find(editToReview);
+  if (urgent) return fromRow(urgent);
+  const note = model.nextStepNote;
+  if (note)
     return {
-      title: first.text,
-      detail: first.detail,
-      button: first.action.label,
-      run: { kind: "action", action: first.action },
-      rowId: first.id,
+      title: clip(note.body, 140),
+      button: "Open note",
+      run: {
+        kind: "action",
+        action: { kind: "notes", label: "Open note", noteId: note.id },
+      },
     };
-  const [tile] = model.tiles;
+  const planned =
+    rows.find((row) => row.category === "task") ??
+    rows.find((row) => row.category === "decision");
+  if (planned) return fromRow(planned);
+  const tile = model.tiles.find(
+    (item) => !item.sessionId || item.sessionId !== openSessionId,
+  );
   if (tile)
     return {
       title: tile.title,
@@ -49,6 +90,7 @@ export function nextStep(
       run: { kind: "resume", tile },
       tileId: tile.id,
     };
+  if (rows[0]) return fromRow(rows[0]);
   if (!hasFolder)
     return {
       title: "Attach the project folder",
@@ -65,7 +107,10 @@ export function nextStep(
       run: { kind: "add-document" },
     };
   return {
-    title: "Nothing needs your attention.",
+    // Suggested notes may still be waiting below.
+    title: model.due.length
+      ? "Plan what to do next."
+      : "Nothing needs your attention.",
     detail: "Ask the assistant to plan the next step.",
     button: "Ask",
     run: { kind: "ask" },

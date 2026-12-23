@@ -35,6 +35,10 @@ interface Props {
   adaptiveReview?: boolean;
   adaptiveAgentCount?: number | null;
   adaptiveAgentRange?: AdaptiveAgentRange;
+  /** Whether a run makes the document overview first. */
+  overview?: boolean;
+  /** Leave out checks that only prepare or tidy what other steps use. */
+  hideBookkeeping?: boolean;
   selectedId: WaveSelection | null;
   onSelect: (id: WaveSelection) => void;
   /** Single-column layout for the designer sidebar. */
@@ -58,6 +62,8 @@ export default function WaveDiagram({
   adaptiveReview = false,
   adaptiveAgentCount = null,
   adaptiveAgentRange,
+  overview,
+  hideBookkeeping,
   selectedId,
   onSelect,
   compact = false,
@@ -80,6 +86,8 @@ export default function WaveDiagram({
     adaptiveReview,
     adaptiveAgentCount,
     adaptiveAgentRange,
+    overview,
+    hideBookkeeping,
   });
   const lastIndex = model.stages.length - 1;
 

@@ -162,7 +162,7 @@ export function applyStage(
 
 export function applyPass(
   view: RunView,
-  payload: { name: string; status: string },
+  payload: { name: string; status: string; item?: string | null },
   now: number,
 ): RunView {
   const { name } = payload;
@@ -190,7 +190,13 @@ export function applyPass(
       : view.state;
   const stageHistory = view.stageHistory.map((entry, index) =>
     index === view.stageHistory.length - 1 && entry.status === "active"
-      ? { ...entry, passes: { ...entry.passes, [name]: status } }
+      ? {
+          ...entry,
+          passes: { ...entry.passes, [name]: status },
+          ...(payload.item && {
+            items: { ...entry.items, [name]: payload.item },
+          }),
+        }
       : entry,
   );
   return { ...view, passTimes, state, stageHistory };

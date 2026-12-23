@@ -282,9 +282,13 @@ pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData
             // upgrading to read-only designs is still a shipped definition.
             saved == stock
                 || (id == DECLAUDE_ID
-                    && [first_declaude_profile(), second_declaude_profile()]
-                        .into_iter()
-                        .any(|former| serde_json::to_value(former).ok().as_ref() == Some(&saved)))
+                    && [
+                        first_declaude_profile(),
+                        second_declaude_profile(),
+                        third_declaude_profile(),
+                    ]
+                    .into_iter()
+                    .any(|former| serde_json::to_value(former).ok().as_ref() == Some(&saved)))
                 || (id == PAPER_REVIEW_ID && {
                     let mut previous = adaptive_review_profile(
                         "Paper Review",

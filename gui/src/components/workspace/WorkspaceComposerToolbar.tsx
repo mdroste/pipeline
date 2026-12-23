@@ -1,11 +1,12 @@
-import type { ComponentProps } from "react";
+import { useCallback, useEffect, type ComponentProps } from "react";
 import type {
   ConversationSnapshot,
   SessionSnapshot,
 } from "../../lib/workbench/sessionTypes";
 import type { ChatApprovalMode } from "../../lib/workbench/runtimeTypes";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
-import { harnessClient } from "../../lib/workbench/harnessClient";
+import { conversationClient } from "../../lib/workbench/conversationClient";
+import { appEvents } from "../../lib/appEvents";
 import { useAppPreferences } from "../../lib/appPreferences";
 import FolderControl from "./FolderControl";
 import { assistantLabel } from "../../lib/secondModel";
@@ -64,6 +65,20 @@ export default function WorkspaceComposerToolbar({
   onSecondChange,
 }: Props) {
   const { composerControls } = useAppPreferences();
+  // The conversation carries the access it inherits. Read it again when those
+  // settings are saved, or as Access opens, so its label stays true.
+  const sessionId = snapshot?.session.id;
+  const refreshAccess = useCallback(() => {
+    if (!sessionId) return;
+    void conversationClient
+      .sessionSnapshot(sessionId)
+      .then((next) => next && onSnapshot(next))
+      .catch(() => undefined);
+  }, [sessionId, onSnapshot]);
+  useEffect(
+    () => appEvents.on("assistant-settings-changed", refreshAccess),
+    [refreshAccess],
+  );
   return (
     <>
       <WorkspaceComposerControls
@@ -86,11 +101,8 @@ export default function WorkspaceComposerToolbar({
                 ),
                 savedMode: savedAccessMode(snapshot.session.overrides),
                 inProject: Boolean(snapshot.workspace),
-                scope: snapshot.session.id,
-                loadInheritedMode: () =>
-                  harnessClient
-                    .effectiveHarness(snapshot.session.id)
-                    .then((effective) => effective?.mode ?? null),
+                inheritedMode: snapshot.inheritedMode ?? null,
+                onOpen: refreshAccess,
                 onAccessChange: (level) => {
                   if (level === "inherit") {
                     saveSelection(model, effort, runtime, undefined, null);

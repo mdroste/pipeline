@@ -300,8 +300,12 @@ it("keeps proposed research questions out of the brief while showing their pendi
   mocks.home.mockResolvedValue(data);
   await mount();
   // The page lays out its cards once the folder's first reading settles.
+  // A suggestion is something to accept or decline, never the next step.
   expect(
     await screen.findByRole("region", { name: "Next step" }),
+  ).not.toHaveTextContent("An unaccepted claim");
+  expect(
+    screen.getByRole("region", { name: "Needs attention" }),
   ).toHaveTextContent("An unaccepted claim");
   fireEvent.click(
     screen.getByRole("button", {

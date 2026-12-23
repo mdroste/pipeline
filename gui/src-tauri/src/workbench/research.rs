@@ -45,6 +45,7 @@ mod harness;
 mod snapshots;
 mod tool_catalog;
 
+pub(crate) use config::inherited_mode;
 pub use config::{clone_preset, harness_catalog, load_config, save_config, update_preset};
 pub(crate) use harness::resolve_harness_as;
 pub use harness::{fingerprint_without_result, resolve_harness};

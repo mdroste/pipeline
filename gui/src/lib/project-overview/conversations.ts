@@ -15,7 +15,6 @@ export interface LeftOff {
   /** The last thing the researcher asked there, when its transcript is loaded. */
   lastAsk: string | null;
   runs: { total: number; failed: number };
-  nextSteps: ResearchNote[];
 }
 export function projectSessions(
   sessions: WorkbenchSession[],
@@ -56,15 +55,14 @@ export function leftOff(
         ["failed", "timed_out", "interrupted"].includes(run.outcome),
       ).length,
     },
-    nextSteps: data.notes
-      .filter(
-        (note) =>
-          note.state === "accepted" &&
-          (note.kind === "next_step" || note.kind === "handoff"),
-      )
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 2),
   };
+}
+
+/** The newest next step the researcher saved or accepted, and still keeps. */
+export function savedNextStep(data: ProjectHome): ResearchNote | undefined {
+  return data.notes
+    .filter((note) => note.state === "accepted" && note.kind === "next_step")
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
 /** Curated brief notes, or pinned notes and questions when none were curated. */

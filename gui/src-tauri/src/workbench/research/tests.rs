@@ -239,6 +239,43 @@ fn paper_revisions_preserve_locators_and_stale_prior_evidence() {
 }
 
 #[test]
+fn a_snapshot_names_the_access_its_conversation_inherits() {
+    let f = fixture();
+    let check = |expected: &str| {
+        let session = f.store.session_snapshot(&f.session_id).unwrap();
+        let conversation = f.store.conversation_snapshot(&f.session_id).unwrap();
+        assert_eq!(session.inherited_mode.as_deref(), Some(expected));
+        assert_eq!(conversation.inherited_mode, session.inherited_mode);
+        // The label must match what a response in this conversation may do.
+        assert_eq!(
+            resolve_harness(&f.store, &f.session_id).unwrap().mode,
+            expected
+        );
+    };
+    let save = |workspace_id: Option<&str>, mode: serde_json::Value, operation: &str| {
+        let revision = load_config(&f.store, workspace_id).unwrap().revision;
+        save_config(
+            &f.store,
+            SaveWorkspaceConfigRequest {
+                workspace_id: workspace_id.map(str::to_string),
+                expected_revision: Some(revision),
+                body: json!({ "mode": mode }),
+                operation_id: operation.into(),
+            },
+        )
+        .unwrap();
+    };
+    check("inspect");
+    save(None, json!("edit"), "default-edit");
+    check("edit");
+    save(Some(&f.workspace_id), json!("inspect"), "project-read");
+    check("inspect");
+    // A project that clears its choice follows the default again.
+    save(Some(&f.workspace_id), json!(null), "project-inherits");
+    check("edit");
+}
+
+#[test]
 fn dynamic_tools_are_scoped_and_exactly_once() {
     let first_fixture = fixture();
     select_preset(&first_fixture, "research", "inspect");

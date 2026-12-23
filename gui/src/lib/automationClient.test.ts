@@ -6,6 +6,7 @@ import {
   AUTOMATION_STATUS_GROUPS,
   automationFilterLabels,
   automationListQuery,
+  automationListView,
   automationTypeLabel,
 } from "./automationClient";
 import { workStatus } from "./workStatus";
@@ -26,6 +27,15 @@ describe("automation presentation", () => {
     );
     expect(automationTypeLabel({ kind: "research" })).toBe("Investigation");
     expect(automationTypeLabel({ kind: "discovery" })).toBe("Discovery");
+  });
+
+  it("knows which list holds an automation, as the backend splits them", () => {
+    expect(automationListView("task", "finished")).toBe("history");
+    expect(automationListView("task", "attention")).toBe("active");
+    expect(automationListView("research", "exhausted")).toBe("history");
+    expect(automationListView("research", "paused")).toBe("active");
+    expect(automationListView("discovery", "blocked")).toBe("history");
+    expect(automationListView("discovery", "awaitingSelection")).toBe("active");
   });
 
   it("filters by status group and type, translating to raw states", () => {

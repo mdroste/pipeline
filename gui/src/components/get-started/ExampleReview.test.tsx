@@ -111,7 +111,7 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
       name: "Bus Rapid Transit and Women's Employment: Evidence from Port Harlan",
     }),
   ).toBeVisible();
-  expect(within(dialog).getByText("Completed report")).toBeVisible();
+  expect(within(dialog).getByText("Finished")).toBeVisible();
   expect(within(dialog).getByText("2 quotes need checking")).toBeVisible();
   expect(
     await within(dialog).findByRole(

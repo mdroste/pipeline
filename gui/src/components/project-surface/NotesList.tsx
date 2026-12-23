@@ -13,6 +13,7 @@ import {
   useContextMenu,
   type ContextMenuController,
 } from "../../ui/ContextMenu";
+import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import Checkbox from "../../ui/Checkbox";
 import Notice from "../../ui/Notice";
@@ -79,7 +80,7 @@ export function NoteCard({
     });
     setSaving(false);
   };
-  const update = (patch: { state?: "accepted" | "rejected" }) =>
+  const update = (patch: { state?: "accepted" | "rejected" | "retired" }) =>
     run(() =>
       researchClient.updateNote({
         noteId: note.id,
@@ -124,10 +125,14 @@ export function NoteCard({
     });
   const proposed = note.state === "proposed";
   const accepted = note.state === "accepted";
+  const retire = () => void update({ state: "retired" });
+  const restore = () => void update({ state: "accepted" });
   const actions: NoteMenuActions = {
     edit: accepted && !editing ? startEdit : undefined,
     accept: proposed ? () => void update({ state: "accepted" }) : undefined,
     reject: proposed ? () => void update({ state: "rejected" }) : undefined,
+    retire: accepted && !editing ? retire : undefined,
+    restore: note.state === "retired" ? restore : undefined,
     text: note.body,
     brief: accepted
       ? { checked: inBrief, toggle: () => setInBrief(!inBrief) }
@@ -238,13 +243,14 @@ export function NoteCard({
           {accepted && (
             <div className={`flex flex-wrap items-center gap-4 ${muted}`}>
               {!editing && (
-                <button
-                  type="button"
-                  className="ui-button ui-button--quiet ui-button--sm"
-                  onClick={startEdit}
-                >
-                  Edit note
-                </button>
+                <>
+                  <Button variant="quiet" size="sm" onClick={startEdit}>
+                    Edit note
+                  </Button>
+                  <Button variant="quiet" size="sm" onClick={retire}>
+                    Mark no longer current
+                  </Button>
+                </>
               )}
               <Checkbox
                 label="Pin in project brief"
@@ -257,6 +263,11 @@ export function NoteCard({
                 onChange={(checked) => setHidden(checked)}
               />
             </div>
+          )}
+          {note.state === "retired" && (
+            <Button size="sm" onClick={restore}>
+              Make current again
+            </Button>
           )}
         </div>
       )}

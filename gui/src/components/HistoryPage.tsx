@@ -59,6 +59,8 @@ interface Props {
   initialSourceSelection?: ArtifactSelectionTarget | null;
   /** Re-run a past run (reusing its captured document/orientation and steps). */
   onRerun?: (runId: string, onlyFailed: boolean) => void;
+  /** Receives the open report's title, and null when none is open. */
+  onReportTitle?: (title: string | null) => void;
   /** Disables Resume/Regenerate while a run or batch is already active. */
   runInProgress?: boolean;
 }
@@ -69,6 +71,7 @@ export default function HistoryPage({
   initialRunId,
   initialSourceSelection,
   onRerun,
+  onReportTitle,
   runInProgress = false,
 }: Props) {
   // The Usage column is a saved view choice; a row's token breakdown opens
@@ -361,6 +364,7 @@ export default function HistoryPage({
           runId={openRunId}
           summary={run}
           onBack={closeRun}
+          onTitle={onReportTitle}
           initialSourceSelection={openSourceSelection}
         />
       </ErrorBoundary>

@@ -36,7 +36,7 @@ fn waves(profile: &ProfileData) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn the_workflow_finds_then_rewrites_then_checks() {
+fn several_searches_read_the_whole_document_then_one_writes_and_one_checks() {
     let profile = declaude_profile();
     assert!(profile_summary(DECLAUDE_ID.into(), &profile).builtin);
     assert_eq!(profile.outputs.primary_step, LIST);
@@ -46,44 +46,88 @@ fn the_workflow_finds_then_rewrites_then_checks() {
     assert!(!crate::auto_review::uses_auto_review_contract(
         &loaded.config
     ));
-    let order: Vec<String> = waves(&profile).concat();
+    let searches: Vec<String> = SEARCHES.iter().map(|search| search.id.into()).collect();
+    let one = |id: &str| vec![id.to_string()];
     assert_eq!(
-        order,
-        [PARTS, FIND, MARKS, REWRITE, VERSIONS, MEANING, LIST]
+        waves(&profile),
+        [
+            one(PARTS),
+            searches,
+            one(MARKS),
+            one(REWRITE),
+            one(VERSIONS),
+            one(MEANING),
+            one(LIST)
+        ]
     );
-    let (models, checks): (Vec<_>, Vec<_>) =
-        profile.steps.iter().partition(|step| step.kind.is_model());
-    assert_eq!(models.len(), 3);
-    for step in models {
-        // No call gets the whole document, and none may look for it.
+    for step in &profile.steps {
+        if let Some(spec) = &step.analyzer {
+            let info = crate::pipeline::analyzers::registry::find(&spec.id, spec.version).unwrap();
+            crate::pipeline::analyzers::registry::validate_options(info, &spec.options).unwrap();
+            continue;
+        }
+        // A step gets its text in the prompt, and may not look for more.
         assert!(step.context.include.is_empty() && step.tools.is_empty());
         assert!(step.for_each.is_some() && step.prompt.contains("{item}"));
         structured::provider_schema(step.output_schema.as_ref().unwrap()).unwrap();
     }
-    for step in checks {
-        let spec = step.analyzer.as_ref().unwrap();
-        assert!(crate::pipeline::analyzers::registry::find(&spec.id, spec.version).is_some());
-    }
-    structured::provider_schema(profile.orientation_schema.as_ref().unwrap()).unwrap();
-    // The planner says what the document is, and nothing about how to edit it.
-    assert!(!profile.orientation_prompt.contains("style"));
-    assert_eq!(
-        crate::pipeline::editorial::stage(profile.orientation_schema.as_ref().unwrap()),
-        None
-    );
 }
 
 #[test]
-fn the_reader_is_offered_only_the_patterns_the_answer_allows() {
-    let prompt = include_str!("../../../prompts/declaude/find.md");
-    for (index, pattern) in v3::schemas::PATTERNS.iter().enumerate() {
-        assert!(
-            prompt.contains(&format!("\n{}. {pattern}. ", index + 1)),
-            "{pattern}"
-        );
+fn a_run_shows_three_steps_and_plans_nothing() {
+    let config: PipelineConfig = declaude_profile().into();
+    assert!(config.calls_model() && !config.makes_overview());
+    let plan = crate::pipeline::executor::execution_plan(&config).unwrap();
+    assert!(plan.iter().all(|stage| stage.kind != "orienting"));
+    let shown: Vec<_> = plan
+        .iter()
+        .filter(|stage| !stage.bookkeeping && !stage.step_ids.is_empty())
+        .map(|stage| stage.step_labels.join(", "))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "Defensive writing, Staged writing, Needless jargon, Commentary",
+            "Write new versions",
+            "Check the meaning"
+        ]
+    );
+    // Copies of the workflow before it still plan, as they always did.
+    assert!(PipelineConfig::from(third_declaude_profile()).makes_overview());
+}
+
+/// The numbered names a prompt lists, in order.
+fn listed(prompt: &str) -> Vec<&str> {
+    prompt
+        .lines()
+        .filter(|line| line.starts_with(|first: char| first.is_ascii_digit()))
+        .filter_map(|line| line.split(". ").nth(1))
+        .collect()
+}
+
+#[test]
+fn each_search_is_offered_only_the_patterns_its_answer_allows() {
+    let steps = declaude_profile().steps;
+    let mut every = std::collections::HashSet::new();
+    for search in &SEARCHES {
+        assert_eq!(listed(search.kind), search.patterns, "{}", search.id);
+        let step = steps.iter().find(|step| step.id == search.id).unwrap();
+        assert!(step.prompt.contains(search.kind.trim()) && !step.prompt.contains("{kind}"));
+        let allowed = step
+            .output_schema
+            .as_ref()
+            .unwrap()
+            .pointer("/properties/marks/items/properties/pattern/enum");
+        assert_eq!(allowed, Some(&json!(search.patterns)));
+        // Two searches for one pattern would report agreement that isn't there.
+        assert!(search.patterns.iter().all(|pattern| every.insert(*pattern)));
     }
+    assert_eq!(
+        listed(include_str!("../../../prompts/declaude/v3/find.md")),
+        super::v3::PATTERNS
+    );
     let prompt = include_str!("../../../prompts/declaude/rewrite.md");
-    for kind in v3::schemas::KINDS {
+    for kind in prose::schemas::KINDS {
         assert!(prompt.contains(&format!("\n- {kind}: ")), "{kind}");
     }
 }
@@ -183,10 +227,14 @@ fn style_examples_reach_the_second_workflows_editors_and_checker() {
 #[test]
 fn an_untouched_copy_of_an_earlier_workflow_is_still_the_built_in() {
     let stock = declaude_profile();
-    for earlier in [first_declaude_profile(), second_declaude_profile()] {
+    for earlier in [
+        first_declaude_profile(),
+        second_declaude_profile(),
+        third_declaude_profile(),
+    ] {
         assert!(matches_stock(DECLAUDE_ID, &earlier, &stock));
         let mut edited = earlier;
-        edited.steps[0]
+        edited.steps[1]
             .prompt
             .push_str("\nRetain British spelling.");
         assert!(!matches_stock(DECLAUDE_ID, &edited, &stock));
@@ -195,6 +243,7 @@ fn an_untouched_copy_of_an_earlier_workflow_is_still_the_built_in() {
 
 #[test]
 fn earlier_workflows_stay_portable_for_copies_of_them() {
+    portable(third_declaude_profile());
     portable(second_declaude_profile());
     let profile = first_declaude_profile();
     let loaded = portable(profile.clone());

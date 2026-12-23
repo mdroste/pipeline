@@ -94,7 +94,8 @@ pub(super) struct Authorize<'a> {
     pub consent: bool,
 }
 
-fn random() -> Result<String, String> {
+/// An unguessable value for one sign-in.
+pub(super) fn random() -> Result<String, String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|_| "Could not prepare ChatGPT sign-in")?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))

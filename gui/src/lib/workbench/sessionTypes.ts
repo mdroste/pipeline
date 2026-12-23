@@ -69,6 +69,9 @@ export interface SessionSnapshot {
   /** The further folder the conversation works in, if not the main one. */
   folder?: Workspace;
   session: WorkbenchSession;
+  /** The access mode its project or the app's defaults give it, which applies
+   * while the conversation's own overrides name none. Null when unreadable. */
+  inheritedMode?: "inspect" | "edit" | null;
   sequence: number;
 }
 

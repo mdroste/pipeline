@@ -932,6 +932,7 @@ function WorkspacePage({
                       snapshot.session.overrides,
                       runtime,
                       assistantLabel(runtime),
+                      snapshot.inheritedMode,
                     )
                   : undefined
               }

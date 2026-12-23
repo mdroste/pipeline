@@ -440,8 +440,8 @@ pub(super) async fn rerun_run_inner(
         &orientation_notes,
         &planning_inputs,
     )?;
-    let calls_model = config.calls_model();
-    if !calls_model {
+    let makes_overview = config.makes_overview();
+    if !makes_overview {
         orientation_value = serde_json::json!({});
     }
     let orientation_error =
@@ -460,7 +460,7 @@ pub(super) async fn rerun_run_inner(
         .unwrap_or(false);
     let orientation_error = orientation_error
         .or_else(|| (!same_recipe).then(|| "the orientation inputs or instructions changed, or the parent predates execution contracts".to_string()))
-        .filter(|_| calls_model);
+        .filter(|_| makes_overview);
     let completion = RunCompletion {
         author_note: author_note.clone(),
         input_path: parent.input_path,
@@ -548,7 +548,7 @@ pub(super) async fn rerun_run_inner(
         if is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
-    } else if calls_model {
+    } else if makes_overview {
         for (path, label) in [
             (orient::ORIENTATION_INDEX_PATH, "Document index"),
             (orient::PREPARATION_PATH, "Document preparation"),
@@ -599,7 +599,7 @@ pub(super) async fn rerun_run_inner(
         .flatten()
         .and_then(|json| serde_json::from_str::<orient::OrientationSample>(&json).ok())
         .filter(|sample| sample.original_bytes == document_text.len());
-    let orientation_sampling = if calls_model {
+    let orientation_sampling = if makes_overview {
         saved_sampling.unwrap_or_else(|| orient::orientation_sample(&document_text))
     } else {
         orient::OrientationSample::not_made(&document_text)
@@ -644,7 +644,7 @@ pub(super) async fn rerun_run_inner(
     };
 
     let mut _orient_tmp = None;
-    let orientation_path = if calls_model {
+    let orientation_path = if makes_overview {
         let orient_json = serde_json::to_string(&orientation_value).unwrap_or_default();
         let (file, path) = write_run_input_file(
             run_input_dir.path(),

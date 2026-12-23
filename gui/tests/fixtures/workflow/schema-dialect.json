@@ -1180,14 +1180,10 @@
               },
               "pattern": {
                 "enum": [
-                  "Denied alternative",
-                  "Stranded caveat",
-                  "Staged contrast",
                   "Stand-in word",
                   "Packed label",
-                  "Narrated exhibit",
-                  "Echo",
-                  "Overprecision",
+                  "Insider shorthand",
+                  "Dressed-up wording",
                   "Hidden author"
                 ],
                 "type": "string"

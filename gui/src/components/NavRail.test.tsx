@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -373,14 +374,25 @@ describe("NavRail", () => {
     expect(props.onNavigate).toHaveBeenCalledWith("batch");
   });
 
-  it("files the Activity page under Dashboard", () => {
-    renderRail({ activePage: "activity" });
-    const dashboard = screen.getByRole("button", { name: "Dashboard" });
-    expect(dashboard).toHaveAttribute("data-active", "true");
-    expect(dashboard).not.toHaveAttribute("aria-current");
-    expect(
-      screen.getByRole("button", { name: /^Activity/ }),
-    ).not.toHaveAttribute("aria-current");
+  it("marks Activity, and nothing else, while its page is open", () => {
+    for (const collapsed of [false, true]) {
+      renderRail({
+        activePage: "activity",
+        collapsed,
+        // Work in progress never makes the row look like the open page.
+        runs: [run("active", "running")],
+      });
+      expect(
+        screen
+          .getAllByRole("button")
+          .filter((button) => button.getAttribute("aria-current") === "page")
+          .map((button) => button.getAttribute("aria-label")),
+      ).toEqual(["Activity: 1 running"]);
+      expect(
+        screen.getByRole("button", { name: "Dashboard" }),
+      ).not.toHaveAttribute("data-active");
+      cleanup();
+    }
   });
 
   it("shows each shortcut in its tooltip", async () => {
@@ -563,7 +575,12 @@ describe("NavRail", () => {
     });
 
     const activity = screen.getByRole("button", { name: /^Activity/ });
-    expect(activity).toHaveTextContent("3 updates");
+    // The row names the most pressing state; its name lists them all.
+    expect(activity).toHaveTextContent(/^Activity1 running$/);
+    expect(activity).toHaveAccessibleName(
+      "Activity: 1 running · 1 queued · 1 update",
+    );
+    expect(activity).not.toHaveAttribute("aria-current");
     await user.click(activity);
     expect(screen.getByRole("status")).toHaveTextContent(
       "1 of 1 running · 1 queued",

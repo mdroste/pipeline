@@ -3,19 +3,6 @@
 use super::super::schemas::{object, text};
 use serde_json::{json, Value};
 
-/// The patterns a mark can name, as the prompt lists them.
-pub(crate) const PATTERNS: [&str; 9] = [
-    "Denied alternative",
-    "Stranded caveat",
-    "Staged contrast",
-    "Stand-in word",
-    "Packed label",
-    "Narrated exhibit",
-    "Echo",
-    "Overprecision",
-    "Hidden author",
-];
-
 /// What a version does, as the prompt names it.
 pub(crate) const KINDS: [&str; 5] = ["cut", "trim", "say it", "join", "finish it"];
 
@@ -24,7 +11,8 @@ fn titled(title: &str, mut schema: Value) -> Value {
     schema
 }
 
-pub(crate) fn marks() -> Value {
+/// `patterns` are the ones a mark can name, as the prompt lists them.
+pub(crate) fn marks(patterns: &[&str]) -> Value {
     titled(
         "Marked sentences",
         object(json!({
@@ -32,7 +20,7 @@ pub(crate) fn marks() -> Value {
                 "paragraph": {"type": "string", "minLength": 1, "description": "The paragraph's number, such as P12."},
                 "quote": {"type": "string", "minLength": 1, "description": "The exact sentence, or up to three that make one move."},
                 "words": {"type": "string", "minLength": 1, "description": "The words inside quote that give it away, at most 12."},
-                "pattern": {"type": "string", "enum": PATTERNS},
+                "pattern": {"type": "string", "enum": patterns},
                 "strength": {"type": "string", "enum": ["strong", "likely"]},
                 "why": text(),
                 "says": text()
