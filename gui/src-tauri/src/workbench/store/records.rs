@@ -19,6 +19,9 @@ pub struct Workspace {
     pub missing_root_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// The project this row is a further folder of; absent on a project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -77,6 +80,10 @@ pub struct WorkspaceList {
 #[serde(rename_all = "camelCase")]
 pub struct SessionSnapshot {
     pub workspace: Option<Workspace>,
+    /// The further folder of the project the conversation works in. Absent when
+    /// that is the main one, which is on `workspace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Workspace>,
     pub session: WorkbenchSession,
     pub sequence: i64,
 }
@@ -112,6 +119,10 @@ pub struct TranscriptItem {
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSnapshot {
     pub workspace: Option<Workspace>,
+    /// The further folder of the project the conversation works in. Absent when
+    /// that is the main one, which is on `workspace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Workspace>,
     pub session: WorkbenchSession,
     pub active_binding: Option<SessionBinding>,
     pub turns: Vec<ConversationTurn>,
@@ -244,8 +255,13 @@ pub(super) fn read_workspace_row(row: &Row<'_>) -> rusqlite::Result<Workspace> {
         missing_root_at: row.get(7)?,
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
+        parent_id: row.get(10)?,
     })
 }
+
+/// What `read_workspace_row` reads. A further folder of a deleted project is
+/// deleted with it.
+pub(super) const WORKSPACE_COLUMNS: &str = "id, name, root, root_identity, settings_revision, revision, COALESCE(archived_at, (SELECT p.archived_at FROM workspaces p WHERE p.id = workspaces.parent_id)), missing_root_at, created_at, updated_at, parent_id";
 
 pub(super) fn load_workspace(
     connection: &Connection,
@@ -253,7 +269,7 @@ pub(super) fn load_workspace(
 ) -> WorkbenchResult<Workspace> {
     connection
         .query_row(
-            "SELECT id, name, root, root_identity, settings_revision, revision, archived_at, missing_root_at, created_at, updated_at FROM workspaces WHERE id = ?1",
+            &format!("SELECT {WORKSPACE_COLUMNS} FROM workspaces WHERE id = ?1"),
             [workspace_id],
             read_workspace_row,
         )

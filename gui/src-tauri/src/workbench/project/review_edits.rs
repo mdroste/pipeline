@@ -49,12 +49,12 @@ pub struct AcceptedChange {
     pub together: bool,
 }
 
-/// The places the edits in `ids` change, each with the text around it in the
-/// document the Review read.
+/// The places the accepted edits change, with the text the author chose and the
+/// text around it in the document the Review read.
 pub fn accepted_changes(
     set: &crate::models::EditSet,
     document: Option<&str>,
-    ids: &[String],
+    accepted: &[crate::models::EditChoice],
 ) -> Vec<AcceptedChange> {
     // Positions count only in the text they were taken from.
     let document = document.unwrap_or_default();
@@ -84,7 +84,7 @@ pub fn accepted_changes(
         )
     };
     let mut changes = Vec::new();
-    for edit in set.edits.iter().filter(|edit| ids.contains(&edit.id)) {
+    for edit in set.edits.iter().filter_map(|edit| edit.chosen(accepted)) {
         let first = (edit.page, &edit.original, &edit.replacement, edit.span);
         let more = edit.more.iter().map(|change| {
             (
@@ -365,7 +365,23 @@ pub fn plan(files: &[(String, String)], changes: &[AcceptedChange], tex: bool) -
             let start = corpus.tokens[found.span.start].start;
             let taken = &mut splices[index];
             let mut fresh = Vec::new();
-            for splice in made {
+            for mut splice in made {
+                // Neighboring deletions can both claim the space between them.
+                for (_, other) in taken.iter() {
+                    let shared = splice.range.start.max(other.range.start)
+                        ..splice.range.end.min(other.range.end);
+                    if shared.start >= shared.end
+                        || !(splice.text.is_empty() && other.text.is_empty())
+                        || !file.raw[shared.clone()].trim().is_empty()
+                    {
+                        continue;
+                    }
+                    if other.range.start <= splice.range.start {
+                        splice.range.start = shared.end;
+                    } else {
+                        splice.range.end = shared.start;
+                    }
+                }
                 let clash = |other: &Splice| {
                     splice.range.start < other.range.end && other.range.start < splice.range.end
                         || splice.range == other.range

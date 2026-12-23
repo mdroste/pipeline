@@ -18,6 +18,7 @@ pub(crate) mod exhibits;
 mod folder;
 mod folder_snapshot;
 mod latex;
+mod latex_files;
 mod main_tex;
 mod pdf;
 mod rendering;
@@ -47,6 +48,7 @@ pub(crate) use latex::{
     bibliography_targets, latex_without_comments, stage_selected_source, tex_file_name,
     TEX_GRAPHICS_PATTERN,
 };
+pub(crate) use latex_files::latex_files;
 pub(crate) use main_tex::{find_main_tex, select_main_tex, MainTexSearch};
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{

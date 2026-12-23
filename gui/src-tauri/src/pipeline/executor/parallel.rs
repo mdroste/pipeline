@@ -95,6 +95,7 @@ pub(super) async fn run_parallel_wave(
         write_dir: write_dir.map(str::to_string),
         context_cache_enabled,
         shared_context_pool: shared_context_pool.clone(),
+        readers: super::parallel_prepare::count_readers(steps),
     });
     let mut tasks: JoinSet<ParallelTaskResult> = JoinSet::new();
     let mut immediate_results: Vec<((usize, String), StepOutput)> = Vec::new();

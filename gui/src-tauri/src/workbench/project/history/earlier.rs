@@ -183,7 +183,9 @@ fn earlier_bytes(root: &Path, path: &str, copy: &mut EarlierCopy) -> Option<Vec<
 /// is a table the paper shows.
 pub fn earlier(store: &Store, workspace_id: &str, path: &str) -> WorkbenchResult<EarlierCopy> {
     valid_id(workspace_id)?;
-    let mut copy = earlier_at(&root(store, workspace_id)?, path)?;
+    let (folder, inside) = super::super::folders::locate(store, workspace_id, path)?;
+    let mut copy = earlier_at(&root(store, &folder)?, &inside)?;
+    copy.path = path.replace('\\', "/");
     copy.readings = map::earlier_tables(store, workspace_id, &copy.path);
     Ok(copy)
 }

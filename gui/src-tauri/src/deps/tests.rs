@@ -936,3 +936,29 @@ async fn claude_auth_rechecks_reused_native_executable_after_billing_changes() {
         assert_eq!(result.is_ok(), accepted, "{result:?}");
     }
 }
+
+#[test]
+fn a_workflow_of_pipeline_checks_needs_no_connection() {
+    let settings = crate::settings::Settings {
+        preferred_provider: "claude".into(),
+        usage_limit_fallback_agent: "codex".into(),
+        auto_revision_reconciliation: true,
+        pdf_extractor: "pdftotext".into(),
+        ..Default::default()
+    };
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.steps = vec![crate::pipeline_config::StepConfig {
+        id: "package".into(),
+        kind: crate::pipeline_config::StepKind::Analyzer,
+        phase: crate::pipeline_config::Phase::Sequential,
+        ..Default::default()
+    }];
+    let paper = Some("/papers/draft.pdf");
+    assert!(required_providers(&settings, Some(&config), false, paper, None).is_empty());
+    assert!(run_providers(&settings, &config, false, paper, None).is_empty());
+
+    // Asking for a comparison, or reading the PDF with a model, still does.
+    assert!(required_providers(&settings, Some(&config), true, paper, None).contains("claude"));
+    config.extraction.method = "llm".into();
+    assert!(required_providers(&settings, Some(&config), false, paper, None).contains("claude"));
+}

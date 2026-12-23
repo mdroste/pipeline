@@ -44,18 +44,20 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
         step_ids: Vec::new(),
         step_labels: Vec::new(),
     }];
-    plan.push(ExecutionPlanStage {
-        id: "orienting".to_string(),
-        kind: "orienting".to_string(),
-        label: if crate::auto_review::uses_auto_review_contract(config) {
-            "Choosing reviewers"
-        } else {
-            "Identifying content"
-        }
-        .to_string(),
-        step_ids: Vec::new(),
-        step_labels: Vec::new(),
-    });
+    if config.calls_model() {
+        plan.push(ExecutionPlanStage {
+            id: "orienting".to_string(),
+            kind: "orienting".to_string(),
+            label: if crate::auto_review::uses_auto_review_contract(config) {
+                "Choosing reviewers"
+            } else {
+                "Identifying content"
+            }
+            .to_string(),
+            step_ids: Vec::new(),
+            step_labels: Vec::new(),
+        });
+    }
 
     let enabled: Vec<&StepConfig> = config.steps.iter().filter(|step| step.enabled).collect();
     let dependencies = resolve_dependencies(&enabled);

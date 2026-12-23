@@ -1,6 +1,7 @@
 // The file workspace is mounted on demand. Private chats can browse their
 // working folder. In projects the list comes from assistant messages, so a
 // large shared folder is never scanned to find a conversation's files.
+import { pathIn } from "../lib/projectFolders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -198,11 +199,13 @@ export default function ConversationArtifacts({
   const projectId =
     !snapshot.session.overrides?.projectCheckpointId &&
     root &&
-    root === snapshot.workspace?.root
-      ? snapshot.workspace.id
+    root === (snapshot.folder ?? snapshot.workspace)?.root
+      ? (snapshot.workspace?.id ?? null)
       : null;
-  const openInFiles = (location: FileLocation) => {
+  const openInFiles = (file: FileLocation) => {
     if (!projectId) return;
+    const folder = snapshot.folder && { ...snapshot.folder, main: false };
+    const location = { ...file, path: pathIn(folder, file.path) };
     sessionStorage.setItem(
       `pipeline.openFile.${projectId}`,
       JSON.stringify(location),

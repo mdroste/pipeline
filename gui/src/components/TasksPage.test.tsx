@@ -34,7 +34,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const run: TaskRun = {
   id: "test-run",
   revision: 0,
-  name: "Workspace follow-up",
+  name: "Follow-up",
   state: "draft",
   reason: null,
   createdAt: 10,
@@ -106,7 +106,7 @@ it("still lists automations when the saved run has been removed", async () => {
   });
   render(<TasksPage initialTaskId="removed" />);
   expect(
-    await screen.findByRole("button", { name: /Workspace follow-up/ }),
+    await screen.findByRole("button", { name: /Follow-up/ }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   const asked = () =>

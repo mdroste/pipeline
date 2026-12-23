@@ -633,6 +633,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_waits_for_a_sync_pass_and_an_automation_does_not() {
+        use super::super::{hold_turns, submission::admit_message, Busy, TurnScope};
+        let _turn = exclusive_turn_state().await;
+        let control = Default::default();
+        let pass = hold_turns(TurnScope::App).unwrap();
+        let wait = Duration::from_millis(60);
+        let refused = admit_message("waiting", wait, &control).await;
+        assert_eq!(
+            serde_json::to_value(refused.err().unwrap()).unwrap()["code"],
+            "turn_busy",
+            "a pass that never ends still answers"
+        );
+        let (admitted, ()) = tokio::join!(
+            admit_message("waiting", Duration::from_secs(5), &control),
+            async {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                drop(pass);
+            }
+        );
+        let admitted = admitted.unwrap();
+        // The conversation's own turn is refused without waiting.
+        let started = std::time::Instant::now();
+        assert!(admit_message("waiting", Duration::from_secs(5), &control)
+            .await
+            .is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(admitted);
+        let _pass = hold_turns(TurnScope::App).unwrap();
+        assert_eq!(admit_turn("waiting").err(), Some(Busy::Maintenance));
+    }
+
+    #[tokio::test]
     async fn a_send_to_a_busy_conversation_is_refused_at_once_and_changes_nothing() {
         let _turn = exclusive_turn_state().await;
         let store = disposable_workspace();

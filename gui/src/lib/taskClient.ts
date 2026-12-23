@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { allowAutomations } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -14,6 +15,8 @@ import type {
   Json,
   Trigger,
   Schedule,
+  ScheduleEdit,
+  AfterFailure,
   SessionChoice,
   TaskProposal,
 } from "./taskTypes";
@@ -83,10 +86,21 @@ export const taskClient = {
     inputs: Record<string, Json>,
     trigger: Trigger,
     operationId: string,
+    /** Only a trigger that repeats keeps it. */
+    afterFailure: AfterFailure = "wait",
   ) =>
-    invoke<TaskRun>("task_prepare", {
-      request: { chain, sessionId, inputs, trigger, operationId },
-    }),
+    allowAutomations().then(() =>
+      invoke<TaskRun>("task_prepare", {
+        request: {
+          chain,
+          sessionId,
+          inputs,
+          trigger,
+          operationId,
+          ...(afterFailure === "wait" ? {} : { afterFailure }),
+        },
+      }),
+    ),
   control: (
     run: TaskRun,
     action: string,
@@ -112,6 +126,7 @@ export const taskClient = {
     enabled: boolean,
     trigger: Trigger | null = null,
     refresh = false,
+    edit?: ScheduleEdit,
   ) =>
     invoke<Schedule>("task_update_schedule", {
       id: schedule.id,
@@ -119,7 +134,21 @@ export const taskClient = {
       enabled,
       trigger,
       refresh,
+      ...(edit ? { edit } : {}),
     }),
+  /** Starts a run now; the schedule's own times stay. */
+  runSchedule: (schedule: Pick<Schedule, "id" | "revision">) =>
+    allowAutomations().then(() =>
+      invoke<TaskRun>("task_run_schedule", {
+        id: schedule.id,
+        revision: schedule.revision,
+      }),
+    ),
+  /** A schedule's runs, newest first, 20 at a time. */
+  scheduleRuns: (id: string, offset = 0) =>
+    invoke<TaskSummary[]>("task_schedule_runs", { id, offset }).then(
+      withPlainReasons,
+    ),
   deleteSchedule: (schedule: Schedule) =>
     invoke<void>("task_delete_schedule", {
       id: schedule.id,

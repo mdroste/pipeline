@@ -121,6 +121,28 @@ export function useSettingsDraft(
     }
   };
 
+  // Until someone chooses a default, Pipeline works it out from the ChatGPT
+  // account. The new value counts as saved, so it is never written back.
+  const followDefault = async () => {
+    if (settingsRef.current?.default_model_chosen) return;
+    try {
+      const { preferred_provider } = (await settingsClient.load()).settings;
+      const before = acknowledged.current;
+      const current = settingsRef.current;
+      if (!before || !current || current.default_model_chosen) return;
+      const saved = { ...before, preferred_provider };
+      const next = { ...current, preferred_provider };
+      acknowledged.current = saved;
+      const snapshot = JSON.stringify(saved);
+      if (JSON.stringify(next) === snapshot)
+        latestQueuedSnapshotRef.current = snapshot;
+      setSavedSettingsSnapshot(snapshot);
+      setSettings(next);
+    } catch {
+      // The page keeps the default it had; the next load corrects it.
+    }
+  };
+
   // A stored key that no longer decrypts blocks every run and cannot be
   // cleared by saving an empty field; discarding it is an explicit action.
   const discardStoredKey = async (provider: string) => {
@@ -240,6 +262,7 @@ export function useSettingsDraft(
     warnings,
     undecryptableKeys,
     discardStoredKey,
+    followDefault,
     pendingCredentials,
     retrySave,
     retryLoad: load,

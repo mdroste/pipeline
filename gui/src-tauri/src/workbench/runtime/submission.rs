@@ -1,19 +1,44 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
 use super::codex::ensure_event_bridge;
 use super::{
-    admit_turn, announce_active_turn, begin_turn_setup, bind_turn_project, clear_sent_draft,
-    close_active_connection, conversation_available, finish_turn_setup, run_store, with_turn, Busy,
-    RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnOrigin,
+    admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
+    clear_sent_draft, close_active_connection, conversation_available, finish_turn_setup,
+    run_store, with_turn, Busy, RuntimeCommandError, SendTurnRequest, SendTurnResult,
+    TurnAdmission, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
 use crate::workbench::store::{UpdateSessionRequest, WorkbenchError};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long a message waits for Dropbox sync, or other storage maintenance,
+/// that began before it was sent. A pass normally takes well under a second.
+const MAINTENANCE_WAIT: Duration = Duration::from_secs(10);
 
 /// Whether this conversation could take an automation's turn now. No other
 /// conversation's turn counts.
 pub(crate) fn task_turn_available(session_id: &str) -> bool {
     conversation_available(session_id)
+}
+
+/// Readies a conversation for an automation that must change a file in its
+/// folder. It has to allow edits already. One that reviews them in a working
+/// copy gets its copy here, as its next message would give it.
+pub(crate) async fn prepare_edits(session_id: &str) -> Result<(), String> {
+    let _permit = admit_turn(session_id)
+        .map_err(|_| "This conversation is busy. Try again when it has finished.")?;
+    let session = session_id.to_owned();
+    run_store(move |store| {
+        if crate::workbench::research::resolve_harness(&store, &session)?.mode != "edit" {
+            return Err(WorkbenchError::invalid(
+                "This automation revises a file in the conversation's folder. Turn on Allow edits in that conversation, or choose another conversation.",
+            ));
+        }
+        crate::workbench::project::conversation_copy::prepare(&store, &session)
+    })
+    .await
+    .map_err(|error| error.message)
 }
 
 /// The refusal for a conversation that cannot take a turn right now.
@@ -49,6 +74,26 @@ fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
     }
 }
 
+/// Admits a researcher's message, letting a pass that already holds the store
+/// finish first: sync runs by itself, so it must not turn a message away.
+/// Everything else that keeps the conversation busy refuses it at once.
+pub(super) async fn admit_message(
+    session_id: &str,
+    wait: Duration,
+    control: &crate::workbench::submission::Control,
+) -> Result<TurnAdmission, RuntimeCommandError> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match admit_turn(session_id) {
+            Err(Busy::Maintenance) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                control.check()?;
+            }
+            admitted => return admitted.map_err(|busy| refused(false, busy)),
+        }
+    }
+}
+
 /// Records the project an admitted turn works in, before anything is written,
 /// so a change to that project's files waits for it. A change already in
 /// progress there refuses the send the way a busy conversation does. Turns in
@@ -58,9 +103,12 @@ async fn bind_project(
     automated: bool,
 ) -> Result<(), RuntimeCommandError> {
     let session = request.session_id.clone();
-    let saved = run_store(move |store| Ok(store.session_snapshot(&session)?.session))
+    let (saved, folder) = run_store(move |store| {
+        let snapshot = store.session_snapshot(&session)?;
+        Ok((snapshot.session, snapshot.folder))
+    })
         .await
-        .and_then(|saved| {
+        .and_then(|(saved, folder)| {
             if let Some(primary) = &request.expected_primary {
                 if saved.revision != primary.revision {
                     return Err(WorkbenchError::conflict(
@@ -69,7 +117,7 @@ async fn bind_project(
                 }
                 request.check_primary(&saved.overrides)?;
             }
-            Ok(saved)
+            Ok((saved, folder))
         })
         .map_err(|error| {
             let mut error = RuntimeCommandError::from(error);
@@ -77,7 +125,12 @@ async fn bind_project(
             error
         })?;
     bind_turn_project(&request.session_id, saved.workspace_id.as_deref())
-        .map_err(|busy| refused(automated, busy))
+        .map_err(|busy| refused(automated, busy))?;
+    if let Some(folder) = folder {
+        bind_turn_folder(&request.session_id, &folder.id)
+            .map_err(|busy| refused(automated, busy))?;
+    }
+    Ok(())
 }
 
 /// `app` is required to reach a runtime. Without it the checks and preparation
@@ -111,10 +164,25 @@ pub(crate) async fn submit_turn(
     } else {
         TurnOrigin::of(automated, control.0.is_some())
     };
+    // Only an Automation's turn waits for a model-call slot, and it waits before
+    // admission so its conversation stays free meanwhile. A message someone
+    // sends, or queued to follow one, always goes out.
+    let model_call = match origin {
+        TurnOrigin::Automation => Some(
+            control
+                .preflight(async { Ok(crate::model_calls::take(1).await) })
+                .await?,
+        ),
+        TurnOrigin::Composer | TurnOrigin::FollowUp => None,
+    };
     // Admission writes nothing, so a refused send leaves its draft and its
     // conversation exactly as they were. Only this conversation's own turn can
     // refuse it: every other conversation runs beside it.
-    let permit = admit_turn(&request.session_id).map_err(|busy| refused(automated, busy))?;
+    let permit = if automated {
+        admit_turn(&request.session_id).map_err(|busy| refused(true, busy))?
+    } else {
+        admit_message(&request.session_id, MAINTENANCE_WAIT, &control).await?
+    };
     bind_project(&request, automated).await?;
     if let Some(binding) = task_binding {
         // Nothing has been written yet, so a stale binding is a definite non-send.
@@ -129,7 +197,8 @@ pub(crate) async fn submit_turn(
     let announcer = app.clone();
     begin_turn_setup(owner_session.clone(), origin, permit);
     with_turn(&owner_session, |state| {
-        state.second = request.second.is_some()
+        state.second = request.second.is_some();
+        state.model_call = model_call;
     });
     if let Some(app) = &announcer {
         announce_active_turn(app, None);
@@ -180,9 +249,13 @@ pub(crate) async fn submit_turn(
         let (second_submission, second_text) =
             (request.client_submission_id.clone(), request.text.clone());
         let (binding, runtime_root, prepared, runtime, second, locked) = run_store(move |store| {
-            if let Some(ws) = store.session_snapshot(&session_id)?.session.workspace_id {
+            let folder = store
+                .session_snapshot(&session_id)?
+                .working_folder()
+                .cloned();
+            if let Some(folder) = &folder {
                 crate::workbench::research::jobs::ensure_project_idle(
-                    &ws,
+                    &folder.id,
                     "starting a new response",
                 )?;
             }
@@ -209,9 +282,10 @@ pub(crate) async fn submit_turn(
                     None => store.session_snapshot(&session_id)?.session.overrides,
                 },
                 second,
-                match store.session_snapshot(&session_id)?.session.workspace_id {
-                    Some(ws) => {
-                        !crate::workbench::project::agent_locks::list(&store, &ws)?.is_empty()
+                match folder {
+                    Some(folder) => {
+                        !crate::workbench::project::agent_locks::list(&store, &folder.id)?
+                            .is_empty()
                     }
                     None => false,
                 },
@@ -485,13 +559,7 @@ pub(crate) async fn open_thread(
 ) -> Result<crate::workbench::codex::ThreadConnection, RuntimeCommandError> {
     let effective = &prepared.effective;
     let permission_profile = effective.permission_profile.as_str();
-    let config = || {
-        Some(effective.capabilities.codex_config(
-            effective.web_search,
-            effective.command_network,
-            permission_profile,
-        ))
-    };
+    let config = || Some(effective.codex_config());
     if let Some(binding) = binding.filter(|_| transferred_history.is_none()) {
         let resumed = supervisor
             .resume_thread(

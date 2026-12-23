@@ -1,5 +1,6 @@
-// The Deslopify report: each accepted edit as a card with the passage's changes
-// marked, a reason, and Accept or Skip. It draws the structured edit list, so
+// The Deslopify report. Marked sentences are `MarkCard`s with versions to pick
+// from. Reviews from before those show each accepted edit as a card with the
+// passage's changes marked, a reason, and Accept or Skip. It draws the structured edit list, so
 // the text it copies is the exact replacement, and it shares the report
 // reader's header, contents, find bar and reading settings.
 import {
@@ -31,6 +32,8 @@ import useFindingNotes from "../report-workspace/useFindingNotes";
 import { InlineMathText } from "./CompactMarkdown";
 import FindBar from "./FindBar";
 import FindingHeader from "./FindingHeader";
+import MarkCard from "./MarkCard";
+import MarkOverview, { type MarkFilter } from "./MarkOverview";
 import {
   ReaderSettingsContext,
   useReaderSettingsState,
@@ -48,6 +51,7 @@ export type OpenPassage = (
 
 const NO_FINDINGS = new Map<string, never>();
 const QUESTIONS = "questions";
+const REPEATS = "repeats";
 
 /** A place in the document, as a link when Sources can show it. */
 function Place({
@@ -289,10 +293,12 @@ function EditCard({
 }
 
 function Repeats({
+  id,
   set,
   onOpen,
   linkTo,
 }: {
+  id: string;
   set: EditSet;
   onOpen?: OpenPassage;
   /** The edit with this ID, by number and anchor. */
@@ -300,7 +306,11 @@ function Repeats({
 }) {
   if (!set.repeats?.length) return null;
   return (
-    <section className="reader-priorities" aria-label="Repeated sentences">
+    <section
+      id={id}
+      className="reader-priorities"
+      aria-label="Repeated sentences"
+    >
       <div className="reader-priorities-title">Repeated sentences</div>
       <ul>
         {set.repeats.map((row) => {
@@ -376,18 +386,30 @@ export default function EditsReader({
   const [active, setActive] = useState<string | null>(null);
 
   const notes = useFindingNotes(runId);
-  const { annotations, setVerdicts, error } = notes;
+  const { annotations, setVerdicts, setChoice, error } = notes;
   const verdictOf = (id: string): EditVerdict => {
     const status = annotations[id]?.status;
     return status === "accept" || status === "reject" ? status : "";
   };
   const { edits } = set;
   const verdicts = edits.map((edit) => verdictOf(edit.id));
-  const decidedCount = verdicts.filter(Boolean).length;
+  // Only reviews that mark sentences offer versions of them.
+  const marks = !!set.sections;
+  const [filter, setFilter] = useState<MarkFilter>(() =>
+    marks && edits.some((edit) => !edit.optional) ? "strong" : "all",
+  );
+  const shown = useMemo(
+    () => edits.map((edit) => filter === "all" || !edit.optional),
+    [edits, filter],
+  );
+  const shownCount = shown.filter(Boolean).length;
+  const decidedCount = verdicts.filter(
+    (verdict, index) => verdict && shown[index],
+  ).length;
 
   // Find wraps matches in the page React drew, so a card that changes after a
   // search is mounted afresh rather than compared with the marked page.
-  const signature = verdicts.join();
+  const signature = `${filter}:${verdicts.join()}`;
   const find = useFindBar(contentRef, signature);
   const [mount, setMount] = useState({
     signature,
@@ -408,14 +430,32 @@ export default function EditsReader({
 
   const contents = useMemo<ReportNavigationEntry[]>(
     () => [
-      ...edits.map((edit, index) => ({
-        kind: "issue" as const,
-        level: 0 as const,
-        number: String(index + 1),
-        text: editName(edit),
-        id: String(index + 1),
-        start: -1,
-      })),
+      ...edits.flatMap((edit, index) =>
+        shown[index]
+          ? [
+              {
+                kind: "issue" as const,
+                level: 0 as const,
+                number: String(index + 1),
+                text: editName(edit),
+                id: String(index + 1),
+                start: -1,
+              },
+            ]
+          : [],
+      ),
+      ...(marks && set.repeats?.length
+        ? [
+            {
+              kind: "heading" as const,
+              level: 2,
+              text: "Repeated sentences",
+              id: REPEATS,
+              hasProse: true,
+              start: -1,
+            },
+          ]
+        : []),
       ...(set.questions?.length
         ? [
             {
@@ -429,7 +469,7 @@ export default function EditsReader({
           ]
         : []),
     ],
-    [edits, set.questions],
+    [edits, shown, marks, set.repeats, set.questions],
   );
   const decided = new Map(
     verdicts.flatMap((verdict, index) =>
@@ -440,8 +480,19 @@ export default function EditsReader({
   const numbers = new Map(edits.map((edit, index) => [edit.id, index + 1]));
   const linkTo = (id: string) => {
     const number = numbers.get(id);
-    return number ? { number, href: `#${prefix}${number}` } : undefined;
+    return number && shown[number - 1]
+      ? { number, href: `#${prefix}${number}` }
+      : undefined;
   };
+
+  const repeats = (
+    <Repeats
+      id={`${prefix}${REPEATS}`}
+      set={set}
+      onOpen={onOpen}
+      linkTo={linkTo}
+    />
+  );
 
   return (
     <div
@@ -489,9 +540,7 @@ export default function EditsReader({
         setContentsOpen={setContentsOpen}
         heading="Edits"
         summary={
-          decidedCount
-            ? `${decidedCount} of ${edits.length} decided`
-            : undefined
+          decidedCount ? `${decidedCount} of ${shownCount} decided` : undefined
         }
         decided={decided}
       />
@@ -504,7 +553,7 @@ export default function EditsReader({
             Math.min(96, viewport.clientHeight / 4);
           let current = `${prefix}1`;
           for (const header of viewport.querySelectorAll<HTMLElement>(
-            `.reader-finding, #${prefix}${QUESTIONS}`,
+            `.reader-finding, #${prefix}${QUESTIONS}${marks ? `, #${prefix}${REPEATS}` : ""}`,
           )) {
             if (header.getBoundingClientRect().top > top) break;
             current = header.id;
@@ -550,13 +599,43 @@ export default function EditsReader({
               {error.message}
             </Notice>
           )}
-          <Repeats set={set} onOpen={onOpen} linkTo={linkTo} />
+          {!marks && repeats}
           {edits.length === 0 && (
             <p className="text-ink-muted">
-              The editors read the document and found no edits worth making.
+              {marks
+                ? "No sentence sounded like a language model wrote it."
+                : "The editors read the document and found no edits worth making."}
             </p>
           )}
-          {edits.map((edit, index) => (
+          {marks && (
+            <MarkOverview set={set} filter={filter} onFilter={setFilter} />
+          )}
+          {marks &&
+            edits.map(
+              (edit, index) =>
+                shown[index] && (
+                  <MarkCard
+                    key={edit.id}
+                    edit={edit}
+                    number={index + 1}
+                    id={`${prefix}${index + 1}`}
+                    choice={annotations[edit.id]}
+                    ready={notes.loaded}
+                    onOpen={
+                      onOpen &&
+                      (() =>
+                        onOpen(
+                          { page: edit.page, quote: edit.original },
+                          index + 1,
+                        ))
+                    }
+                    onDecide={(choice) => setChoice(edit.id, choice)}
+                  />
+                ),
+            )}
+          {/* The marks come first; these are for once they are decided. */}
+          {marks && repeats}
+          {(marks ? [] : edits).map((edit, index) => (
             <EditCard
               key={edit.id}
               edit={edit}

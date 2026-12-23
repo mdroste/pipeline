@@ -270,6 +270,7 @@ fn core_export_includes_the_canonical_findings_product() {
             validation_dispositions: Vec::new(),
             named: Vec::new(),
             edits: None,
+            pangram: None,
         },
         quality: Default::default(),
         referee_reports: Vec::new(),

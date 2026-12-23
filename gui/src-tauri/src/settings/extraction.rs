@@ -4,8 +4,10 @@ use super::types::Settings;
 
 /// Resolve the global automatic PDF policy without introducing a fallback
 /// between extractors. The chosen method remains authoritative for the run.
+/// "local" is the same policy for a workflow that must not send the PDF to a
+/// model: the Full Parser if it is installed, otherwise the text layer.
 pub(crate) fn resolve_pdf_extractor(configured: &str) -> &str {
-    if configured == "auto" {
+    if matches!(configured, "auto" | "local") {
         resolve_pdf_extractor_for_paddle_availability(
             configured,
             crate::engines::paddle_full_parser_status().is_ok(),
@@ -19,14 +21,11 @@ pub(super) fn resolve_pdf_extractor_for_paddle_availability(
     configured: &str,
     paddle_installed: bool,
 ) -> &str {
-    if configured == "auto" {
-        if paddle_installed {
-            "paddleocr-vl-full"
-        } else {
-            "llm"
-        }
-    } else {
-        configured
+    match configured {
+        "auto" | "local" if paddle_installed => "paddleocr-vl-full",
+        "auto" => "llm",
+        "local" => "pdftotext",
+        other => other,
     }
 }
 

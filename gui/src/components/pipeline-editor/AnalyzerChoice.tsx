@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import Checkbox from "../../ui/Checkbox";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
-import { listAnalyzers, type AnalyzerInfo } from "../../lib/analyzers";
+import {
+  listAnalyzers,
+  standsAlone,
+  type AnalyzerInfo,
+} from "../../lib/analyzers";
 import ReportIssueLink from "../ReportIssueLink";
 
 export interface AnalyzerSelection {
@@ -48,7 +52,7 @@ export default function AnalyzerChoice({
     let stale = false;
     listAnalyzers()
       .then((items) => {
-        if (!stale) setAnalyzers(items);
+        if (!stale) setAnalyzers(items.filter(({ id }) => !standsAlone(id)));
       })
       .catch((caught) => {
         if (!stale)

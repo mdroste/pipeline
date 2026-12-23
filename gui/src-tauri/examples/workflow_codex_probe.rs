@@ -1,4 +1,8 @@
 fn main() {
+    // Codex reads the ChatGPT access token from whichever program started it.
+    if pipeline_gui_lib::print_chatgpt_token_if_requested() {
+        return;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

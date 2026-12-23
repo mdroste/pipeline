@@ -386,8 +386,33 @@
   border-bottom: 1px solid var(--ui-border);
   padding: var(--ui-space-4) 0;
 }
-.task-schedule .task-actions {
+.task-schedule .task-section-heading .task-actions {
   flex: none;
+}
+.task-schedule-editor,
+.task-past-runs {
+  margin-top: var(--ui-space-3);
+}
+.task-past-runs ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task-past-runs li {
+  border-top: 1px solid var(--ui-border);
+}
+.task-past-runs li > button {
+  display: grid;
+  grid-template-columns: 9rem 7rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--ui-space-3);
+  width: 100%;
+  padding: var(--ui-space-2) 0;
+  font-size: var(--ui-text-label);
+  text-align: left;
+}
+.task-past-runs li > button:hover {
+  background: var(--ui-hover);
 }
 .workspace-task-cards {
   display: flex;

@@ -18,6 +18,8 @@ export interface Workspace {
   missingRootAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** The project this is a further folder of; absent on a project. */
+  parentId?: string;
 }
 
 export interface WorkbenchSession {
@@ -64,6 +66,8 @@ export interface SessionList {
 
 export interface SessionSnapshot {
   workspace: Workspace | null;
+  /** The further folder the conversation works in, if not the main one. */
+  folder?: Workspace;
   session: WorkbenchSession;
   sequence: number;
 }

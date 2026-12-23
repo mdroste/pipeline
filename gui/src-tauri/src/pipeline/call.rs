@@ -44,6 +44,7 @@ pub struct Request<'a> {
     pub effort: &'a str,
     pub settings: &'a crate::settings::Settings,
     pub shared_context: Option<Arc<crate::pipeline::context_cache::PreparedContext>>,
+    pub correction: Option<super::correction::Correction>,
 }
 
 /// Fully owned input to one provider call. Keeping all data owned makes the
@@ -71,8 +72,11 @@ pub struct OwnedRequest {
     pub model_resolved: bool,
     pub settings: Arc<crate::settings::Settings>,
     pub shared_context: Option<Arc<crate::pipeline::context_cache::PreparedContext>>,
+    pub correction: Option<super::correction::Correction>,
     pub pdf_attachment: Option<std::path::PathBuf>,
     pub max_output_tokens: Option<u32>,
+    /// The caller already holds this call's slot (`crate::model_calls`).
+    pub slot_held: bool,
 }
 
 impl OwnedRequest {
@@ -108,8 +112,10 @@ impl OwnedRequest {
             model_resolved: false,
             settings: Arc::new(crate::settings::load()),
             shared_context: None,
+            correction: None,
             pdf_attachment: None,
             max_output_tokens: None,
+            slot_held: false,
         }
     }
 }
@@ -138,8 +144,10 @@ impl From<Request<'_>> for OwnedRequest {
             model_resolved: true,
             settings: Arc::new(request.settings.clone()),
             shared_context: request.shared_context,
+            correction: request.correction,
             pdf_attachment: None,
             max_output_tokens: None,
+            slot_held: false,
         }
     }
 }
@@ -496,6 +504,30 @@ fn announce_usage_fallback(
     Ok(())
 }
 
+/// Waits for one of the app's model-call slots. The wait comes before the
+/// call's own time limit starts, and a cancelled review leaves the line.
+async fn wait_for_slot(
+    request: &OwnedRequest,
+) -> std::result::Result<Option<crate::model_calls::Slots>, String> {
+    if request.slot_held {
+        return Ok(None);
+    }
+    if let Some(slot) = crate::model_calls::try_take() {
+        return Ok(Some(slot));
+    }
+    super::logging::emit(
+        &request.app,
+        format!(
+            "{}: waiting for another model call to finish (Pipeline makes up to {} at once)",
+            request.log_label,
+            crate::model_calls::LIMIT
+        ),
+    );
+    crate::cancellation::await_or_cancel(crate::model_calls::take(1), Some(&request.pass_key))
+        .await
+        .map(Some)
+}
+
 async fn execute_inner(request: OwnedRequest) -> Result {
     let mut primary_overrides = LlmOverrides::from_step_strings(
         request.command_model.as_deref().unwrap_or(""),
@@ -510,10 +542,24 @@ async fn execute_inner(request: OwnedRequest) -> Result {
     primary_overrides.write_dir = request.write_dir.as_deref();
     primary_overrides.settings = Some(request.settings.as_ref());
     primary_overrides.shared_context = request.shared_context.clone();
+    primary_overrides.correction = request.correction.clone();
 
-    let total_started = Instant::now();
     let pass_key = request.pass_key.clone();
     super::logging::with_pass(pass_key, async {
+        // Held through a backup provider's call too: only one runs at a time.
+        let _slot = match wait_for_slot(&request).await {
+            Ok(slot) => slot,
+            Err(error) => {
+                return Result {
+                    output: Err(error),
+                    usage: Default::default(),
+                    duration_secs: 0,
+                    reported_model: None,
+                    usage_limit_fallback: None,
+                }
+            }
+        };
+        let total_started = Instant::now();
         let primary_provider = request
             .agent
             .as_deref()
@@ -647,6 +693,9 @@ async fn execute_inner(request: OwnedRequest) -> Result {
         fallback_overrides.model_display = Some(&resolution.resolved_model);
         fallback_overrides.model_policy = Some(&model_policy);
         fallback_overrides.model_resolved = true;
+        // The next attempt starts with the primary again, so the fallback
+        // neither continues a conversation nor leaves one open.
+        fallback_overrides.correction = None;
         fallback_overrides.effort = (!effort.trim().is_empty()).then_some(effort.as_str());
 
         let elapsed = total_started.elapsed().as_secs();
@@ -881,6 +930,7 @@ mod tests {
             effort: "",
             settings: &settings,
             shared_context: None,
+            correction: None,
         });
         let size = std::mem::size_of_val(&future);
         assert!(

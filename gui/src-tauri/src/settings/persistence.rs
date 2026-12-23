@@ -124,6 +124,7 @@ pub(super) fn load_with_warnings_inner() -> (Settings, Vec<String>, Vec<String>)
         }
     }
 
+    settings.follow_chatgpt(crate::agent_runtime::codex::chatgpt::plan_ready);
     (settings, warnings, undecryptable)
 }
 
@@ -155,6 +156,14 @@ pub fn load_persisted() -> Settings {
 /// mutate state with defaults. Unlike the UI recovery loader, this never
 /// quarantines or substitutes around a malformed/decryption-failed file.
 pub fn load_persisted_required() -> Result<Settings, String> {
+    let mut settings = load_as_saved()?;
+    settings.follow_chatgpt(crate::agent_runtime::codex::chatgpt::plan_ready);
+    Ok(settings)
+}
+
+/// What the file says, without the default worked out for someone who hasn't
+/// chosen one. A caller that writes the whole record back starts here.
+pub(crate) fn load_as_saved() -> Result<Settings, String> {
     let path = settings_path()?;
     if !path.exists() {
         return Ok(Settings::default());
@@ -271,6 +280,13 @@ pub(super) fn apply_edits(
         .map_err(|_| "Invalid settings. Reload Settings and try again.")?;
     if updated.local_base_url != current.local_base_url && updated.local_api_key == STORED_SECRET {
         updated.local_api_key.clear();
+    }
+    // Until someone chooses a default, the provider Settings shows is worked
+    // out at each load (`follow_chatgpt`) and isn't theirs to keep.
+    if !updated.default_model_chosen {
+        updated
+            .preferred_provider
+            .clone_from(&current.preferred_provider);
     }
     Ok(updated)
 }

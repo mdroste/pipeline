@@ -1,5 +1,6 @@
 /** Subscription allowances belong to accounts. Review counts use only
  * reported tokens from saved runs and are never estimates of plan spend. */
+import { openChatgptUsage } from "../../lib/chatgptNotes";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
 import { router } from "../../lib/router";
@@ -53,7 +54,7 @@ export default function Usage({
   accountRevision: number;
 }) {
   const gpt = useSource("gpt", accountRevision, () =>
-    runtimeClient.rateLimits(),
+    runtimeClient.accountState(),
   );
   const claude = useSource("claude", accountRevision, () =>
     runtimeClient.claudeRateLimits(),
@@ -67,34 +68,8 @@ export default function Usage({
     (total, r) => total + r.input_tokens + r.output_tokens,
     0,
   );
-  const windows =
-    gpt.data?.buckets.flatMap((b, i) =>
-      [b.primary, b.secondary]
-        .map((w, j) => {
-          if (!w) return null;
-          const mins = w.windowDurationMins;
-          const duration =
-            mins === 10080
-              ? "Weekly"
-              : mins && mins % 60 === 0
-                ? mins / 60 + " hr"
-                : mins
-                  ? mins + " min"
-                  : null;
-          return (
-            <Meter
-              key={i + "-" + j}
-              label={["ChatGPT", b.limitName, duration]
-                .filter(Boolean)
-                .join(" · ")}
-              left={w.remainingPercent}
-              reset={w.resetsAt}
-              observed={gpt.data?.observedAt}
-            />
-          );
-        })
-        .filter(Boolean),
-    ) ?? [];
+  // OpenAI shows a plan's usage in ChatGPT and tells connected apps nothing.
+  const onChatgpt = gpt.data?.status === "chatgpt";
   const limits = claude.data?.windows?.length
     ? claude.data.windows
     : claude.data
@@ -102,7 +77,13 @@ export default function Usage({
       : [];
   return (
     <>
-      {windows}
+      {onChatgpt && (
+        <Row
+          title="ChatGPT plan"
+          meta="See usage in ChatGPT"
+          onClick={openChatgptUsage}
+        />
+      )}
       {limits.map((l, i) =>
         l.usedPercent !== null &&
         !l.isUsingOverage &&
@@ -132,20 +113,13 @@ export default function Usage({
           </p>
         ),
       )}
-      {(!windows.length || !limits.length) && (
+      {!limits.length && (
         <Row
-          title={
-            gpt.pending || claude.pending
-              ? "Checking allowances…"
-              : "Models & usage"
-          }
+          title={claude.pending ? "Checking allowances…" : "Models"}
           meta={
-            [
-              !windows.length ? "ChatGPT" : null,
-              !limits.length ? "Claude" : null,
-            ]
-              .filter(Boolean)
-              .join(" and ") + " · No allowance reported"
+            onChatgpt || gpt.pending
+              ? "Claude · No allowance reported"
+              : "ChatGPT and Claude · No allowance reported"
           }
           onClick={() =>
             void router.navigate({ page: "settings", section: "providers" })

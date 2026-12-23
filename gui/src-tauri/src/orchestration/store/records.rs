@@ -101,8 +101,25 @@ pub struct Schedule {
     /// What an event schedule's next run answers, while it waits to start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_event: Option<crate::orchestration::triggers::PendingEvent>,
+    #[serde(default, skip_serializing_if = "AfterFailure::is_wait")]
+    pub after_failure: AfterFailure,
 }
-/// The unfinished run a schedule waits for, shown beside it on the Scheduled tab.
+/// What a schedule does when its last run needs attention.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterFailure {
+    /// Holds the next run until the researcher settles the last one.
+    #[default]
+    Wait,
+    /// Ends the last run as failed and starts the next one.
+    Continue,
+}
+impl AfterFailure {
+    pub fn is_wait(&self) -> bool {
+        *self == Self::Wait
+    }
+}
+/// The unfinished run a schedule waits for, shown beside it on Schedules.
 #[derive(Debug, Clone, Serialize)]
 pub struct BlockingRun {
     pub id: String,
@@ -114,6 +131,15 @@ pub struct ScheduleView {
     #[serde(flatten)]
     pub schedule: Schedule,
     pub blocking_run: Option<BlockingRun>,
+    pub last_run: Option<LastRun>,
+}
+/// A schedule's newest run, whatever became of it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastRun {
+    pub id: String,
+    pub state: String,
+    pub updated_at: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

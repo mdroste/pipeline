@@ -7,9 +7,9 @@ fn invalid(message: impl Into<String>) -> String {
     message.into()
 }
 use reqwest::Url;
-mod search;
+mod papers;
 mod text;
-pub(crate) use search::search;
+pub(crate) use papers::{papers, results};
 use serde_json::{json, Value};
 use std::{net::IpAddr, time::Duration};
 
@@ -53,6 +53,10 @@ pub(crate) fn url(value: &str) -> WebResult<Url> {
         return Err(invalid("Web tools accept public HTTP/HTTPS URLs on ports 80 and 443, without embedded credentials"));
     }
     Ok(url)
+}
+
+fn http_error(status: u16) -> String {
+    format!("Website returned HTTP {status}")
 }
 
 pub(crate) struct Download {
@@ -111,10 +115,7 @@ async fn download_inner(value: &str, maximum: usize) -> WebResult<Download> {
             continue;
         }
         if !response.status().is_success() {
-            return Err(invalid(format!(
-                "Website returned HTTP {}",
-                response.status().as_u16()
-            )));
+            return Err(http_error(response.status().as_u16()));
         }
         if response
             .content_length()

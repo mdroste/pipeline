@@ -444,7 +444,9 @@ export default function WorkspaceConversationView({
     const checkpointId = snapshot.session.overrides?.projectCheckpointId;
     return {
       path: "conversation.md",
-      root: checkpointId ? undefined : (snapshot.workspace?.root ?? undefined),
+      root: checkpointId
+        ? undefined
+        : ((snapshot.folder ?? snapshot.workspace)?.root ?? undefined),
       open: onOpenFile ?? (() => {}),
       openAbsolute: onOpenFile ?? (() => {}),
       image: async (path: string) => {
@@ -460,6 +462,7 @@ export default function WorkspaceConversationView({
   }, [
     snapshot?.session.id,
     snapshot?.workspace?.root,
+    snapshot?.folder?.root,
     snapshot?.session.overrides?.projectCheckpointId,
     onOpenFile,
   ]);

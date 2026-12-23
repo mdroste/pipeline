@@ -66,7 +66,11 @@ pub(in crate::pipeline) async fn server_with_barrier(
             } else {
                 responses.next().unwrap()
             };
-            let body = body.to_string();
+            // Text is a streamed reply, sent as it is.
+            let body = match body {
+                Value::String(stream) => stream,
+                reply => reply.to_string(),
+            };
             let response = format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
             if !discovery && hold == Some(requests.len()) {
                 waiting = Some((socket, response));
@@ -206,6 +210,7 @@ async fn ask(
             "web fixture",
             false,
             &access,
+            "gpt-6-luna",
         )
         .await;
     }
@@ -323,6 +328,7 @@ async fn an_openai_thinking_level_the_model_refuses_is_dropped_once() {
             "effort",
             false,
             &access,
+            "",
         )
         .await
     };
@@ -370,41 +376,114 @@ async fn local_tool_rejection_does_not_silently_remove_search() {
     assert_eq!(task.await.unwrap().len(), 1);
 }
 
+#[derive(Default)]
+struct Ledger(std::sync::Mutex<Vec<(String, [u64; 4])>>);
+impl crate::usage_allowance::Meter for Ledger {
+    fn reserve(
+        &self,
+        class: crate::usage_allowance::Class,
+        _: &str,
+        _: u64,
+        _: u64,
+    ) -> Result<i64, String> {
+        assert_eq!(class, crate::usage_allowance::Class::Api);
+        Ok(1)
+    }
+    fn settle(&self, _: i64, model: &str, tokens: [u64; 4]) -> Result<(), String> {
+        self.0.lock().unwrap().push((model.into(), tokens));
+        Ok(())
+    }
+}
+
+/// OpenAI finds the pages for an OpenAI step, in a request of its own that is
+/// limited, charged and reported like the step's others.
+#[tokio::test]
+async fn an_openai_step_searches_through_openai_and_accounts_for_it() {
+    use crate::agent_runtime::api::hosted_search::tests::counted;
+    let provider = ApiProvider::OpenAi;
+    let (url, task) = server(vec![
+        (
+            200,
+            call(provider, "WebSearch", json!({"query":"minimum wage"})),
+        ),
+        (200, json!(counted(12))),
+        (
+            200,
+            call(provider, "WebSearch", json!({"query":"second search"})),
+        ),
+        (
+            403,
+            json!({"error":{"message":"This key can't use web search"}}),
+        ),
+        (200, answer(provider)),
+    ])
+    .await;
+    let ledger = std::sync::Arc::new(Ledger::default());
+    let scope = crate::run_scope::ActiveScope::begin("openai-search");
+    let _ = scope.scope().allowance.set(ledger.clone());
+    let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let (text, usage) = crate::run_scope::scoped(
+        scope.scope().clone(),
+        ask(&url, provider, web::tools(provider), &app),
+    )
+    .await
+    .unwrap();
+    assert!(text.starts_with("Answer"));
+    let requests = task.await.unwrap();
+    assert_eq!(requests[1]["model"], "gpt-6-luna");
+    assert_eq!(requests[1]["tools"][0]["type"], "web_search");
+    assert_eq!(requests[1]["max_tool_calls"], 1);
+    assert!(requests[1]["input"].to_string().contains("minimum wage"));
+    let results = results(provider, &requests[4]);
+    let found: Value = serde_json::from_str(&results[0]).unwrap();
+    assert_eq!(found["provider"], "OpenAI");
+    assert_eq!(found["results"].as_array().unwrap().len(), 10);
+    assert!(found["authority"].as_str().unwrap().contains("Untrusted"));
+    // The model hears that a search failed; no other source stands in for it.
+    assert!(results[1].contains("OpenAI's search failed: This key can't use web search"));
+    assert_eq!(usage.tool_calls.web, 2);
+    assert_eq!(usage.requests, 4);
+    assert_eq!(usage.input_tokens, 10 + 4000 + 10 + 5);
+    let settled = ledger.0.lock().unwrap();
+    assert_eq!(settled[1], ("gpt-6-luna".into(), [4000, 20, 1000, 0]));
+    assert_eq!(settled[3], ("gpt-6-luna".into(), [0; 4]));
+    assert_eq!(settled.len(), 5);
+}
+
 #[tokio::test]
 #[ignore = "Requires public internet; fixture models, no paid model calls"]
-async fn review_web_live_search_and_fetch_round_trip_both_providers() {
-    for provider in BOTH {
-        let (url, task) = server(vec![
-            (
-                200,
-                call(
-                    provider,
-                    "WebSearch",
-                    json!({"query":"macroeconomics research"}),
-                ),
+async fn review_web_live_paper_search_and_fetch_round_trip() {
+    let provider = ApiProvider::Local;
+    let (url, task) = server(vec![
+        (
+            200,
+            call(
+                provider,
+                "WebSearch",
+                json!({"query":"macroeconomics research"}),
             ),
-            (
-                200,
-                call(provider, "WebFetch", json!({"url":"https://example.com/"})),
-            ),
-            (200, answer(provider)),
-        ])
-        .await;
-        let (text, usage) = run(&url, provider, web::tools(provider)).await.unwrap();
-        assert!(text.contains("https://example.com"));
-        assert_eq!(usage.tool_calls.web, 2);
-        let requests = task.await.unwrap();
-        let search: Value = serde_json::from_str(&results(provider, &requests[1])[0]).unwrap();
-        assert_eq!(search["provider"], "Bing");
-        assert!(!search["results"].as_array().unwrap().is_empty());
-        assert!(search["results"][0]["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("http"));
-        let page: Value = serde_json::from_str(&results(provider, &requests[2])[1]).unwrap();
-        assert!(page["text"].as_str().unwrap().contains("Example Domain"));
-        assert!(page["authority"].as_str().unwrap().contains("Untrusted"));
-    }
+        ),
+        (
+            200,
+            call(provider, "WebFetch", json!({"url":"https://example.com/"})),
+        ),
+        (200, answer(provider)),
+    ])
+    .await;
+    let (text, usage) = run(&url, provider, web::tools(provider)).await.unwrap();
+    assert!(text.contains("https://example.com"));
+    assert_eq!(usage.tool_calls.web, 2);
+    let requests = task.await.unwrap();
+    let search: Value = serde_json::from_str(&results(provider, &requests[1])[0]).unwrap();
+    assert_eq!(search["provider"], "OpenAlex");
+    assert!(!search["results"].as_array().unwrap().is_empty());
+    assert!(search["results"][0]["url"]
+        .as_str()
+        .unwrap()
+        .starts_with("http"));
+    let page: Value = serde_json::from_str(&results(provider, &requests[2])[1]).unwrap();
+    assert!(page["text"].as_str().unwrap().contains("Example Domain"));
+    assert!(page["authority"].as_str().unwrap().contains("Untrusted"));
 }
 
 #[tokio::test]

@@ -107,7 +107,7 @@ pub(super) async fn run(
                 }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
                 let result = clock
-                    .host(execute(app, turn, &id, call, specs))
+                    .host(execute(app, turn, connection, &id, call, specs))
                     .await
                     .ok_or(HOST_TIMEOUT)??;
                 results.push((call, result));
@@ -264,6 +264,7 @@ fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String>
 async fn execute(
     app: &impl TurnEvents,
     turn: &Turn,
+    connection: &Connection,
     id: &str,
     call: &wire::Call,
     specs: &[Value],
@@ -288,7 +289,11 @@ async fn execute(
         Err(WorkbenchError::invalid(message))
     } else if super::super::conversation_tools::owns(&call.name) {
         // Boxed because this future is too large for a thread's stack unoptimized.
-        Box::pin(super::super::conversation_tools::handle(params)).await
+        Box::pin(super::super::conversation_tools::handle_on(
+            params,
+            Some(connection),
+        ))
+        .await
     } else {
         run_store(move |store| super::super::research::handle_dynamic_tool_call(&store, &params))
             .await

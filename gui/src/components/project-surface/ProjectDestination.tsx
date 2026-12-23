@@ -38,6 +38,13 @@ import { renameProject } from "../projectActions";
 import ProjectChanges from "./ProjectChanges";
 import ProjectFileWorkspace from "./ProjectFileWorkspace";
 import ProjectDocuments from "./ProjectDocuments";
+import FolderScope, { FolderBar } from "./FolderScope";
+import {
+  folderClient,
+  pathIn,
+  splitFolderPath,
+  type ProjectFolder,
+} from "../../lib/projectFolders";
 import ProjectPage from "./ProjectPage";
 import ProjectExhibits from "./map/ProjectExhibits";
 import ProjectChecksPage from "./map/ProjectChecksPage";
@@ -58,6 +65,19 @@ const panelTab = {
   review: "release",
   exchange: "release",
 } as const;
+
+const listed = new WeakMap<object, string[]>();
+/** Kept per reading: the file tree re-lists the folder when this changes. */
+function listedPaths(data: SurfaceApi["data"]) {
+  const inventory = data.inventory;
+  if (!inventory) return NO_PATHS;
+  const known = listed.get(inventory);
+  if (known) return known;
+  const paths = inventory.body.files.filter((f) => f.hash).map((f) => f.path);
+  listed.set(inventory, paths);
+  return paths;
+}
+const NO_PATHS: string[] = [];
 
 interface Props extends Pick<
   WorkspaceProjectSurfaceProps,
@@ -91,6 +111,8 @@ interface Props extends Pick<
   attachFolder: () => Promise<void>;
   importPaper: (folder?: boolean) => Promise<void>;
   addVersion: () => Promise<void>;
+  /** The project's folders, the main one first. */
+  folders: ProjectFolder[];
 }
 
 export default function ProjectDestination({
@@ -122,6 +144,7 @@ export default function ProjectDestination({
   snapshot,
   onSnapshot,
   tab,
+  folders,
 }: Props) {
   const { workspaceId, data, workspace, run, reportError, setTab } = api;
   // A request counter, as for responses, so opening the same edit again
@@ -130,6 +153,35 @@ export default function ProjectDestination({
     id?: string;
     request: number;
   }>({ request: 0 });
+  // Files and Changes show one of the project's folders at a time.
+  const [folderId, setFolderId] = useState<string | null>(null);
+  const folder =
+    folders.find((item) => item.id === folderId && !item.main) ?? null;
+  const openedFile = useMemo(() => {
+    // A path in another folder waits until the folders are known.
+    if (!fileLocation || (fileLocation.path.startsWith("@") && !folders.length))
+      return { folder: null, location: null };
+    const { folder, path } = splitFolderPath(fileLocation.path, folders);
+    return { folder, location: { ...fileLocation, path } };
+  }, [fileLocation, folders]);
+  useEffect(() => {
+    if (openedFile.location) setFolderId(openedFile.folder?.id ?? null);
+  }, [openedFile]);
+  // A link to an edit opens the folder the edit was made in.
+  const editTarget = checkpointTarget.id;
+  useEffect(() => {
+    if (!editTarget || folders.length < 2) return;
+    let live = true;
+    void folderClient
+      .ofEdit(workspaceId, editTarget)
+      .then((id) => {
+        if (live && id) setFolderId(id === workspaceId ? null : id);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [workspaceId, editTarget, checkpointTarget.request, folders.length]);
   const { route, revision } = useRouteSnapshot();
   const linkedEdit =
     route.page === "workspace" &&
@@ -162,34 +214,37 @@ export default function ProjectDestination({
     request: number;
   }>({ request: 0 });
   // The map views read the folder again only when the project's data changed.
-  const mapStamp = useMemo(() => projectMapStamp(data), [data]);
+  const mapStamp = useMemo(
+    () => projectMapStamp(data, folders),
+    [data, folders],
+  );
   const askSource = async (
     passage: FilePassage & { checkpointId?: string | null },
     prompt?: string,
   ) => {
     const { path, hash, checkpointId, ...selection } = passage;
     const context = await captureSourceContext(workspaceId, {
-      path,
+      path: pathIn(folder, path),
       expectedHash: hash,
       checkpointId: checkpointId ?? null,
       selection,
     });
     await onConversation(
       prompt ??
-        `Please help with the selected passage in ${path}. ${researchDraftInstruction}`,
+        `Please help with the selected passage in ${pathIn(folder, path)}. ${researchDraftInstruction}`,
       undefined,
       context,
     );
   };
   const askFile = async (path: string) => {
     const context = await captureSourceContext(workspaceId, {
-      path,
+      path: pathIn(folder, path),
       expectedHash: null,
       checkpointId: null,
       selection: null,
     });
     await onConversation(
-      `Please help with ${path}. ${researchDraftInstruction}`,
+      `Please help with ${pathIn(folder, path)}. ${researchDraftInstruction}`,
       undefined,
       context,
     );
@@ -393,6 +448,66 @@ export default function ProjectDestination({
         />
       </Suspense>
     );
+  const reviewEdit = (id: string) => {
+    onChanged();
+    openTarget({
+      kind: "tab",
+      tab: "edits",
+      label: "Assistant edits",
+      targetId: id,
+    });
+  };
+  const files = (scoped: SurfaceApi, changed: () => void) => (
+    <ProjectFileWorkspace
+      onReviewCopy={reviewEdit}
+      key={scoped.workspaceId}
+      workspace={scoped.workspace}
+      snapshot={snapshot?.session.workspaceId === workspaceId ? snapshot : null}
+      active={!object && tab === "files"}
+      onSnapshot={onSnapshot}
+      onError={scoped.reportError}
+      onChanged={changed}
+      workspaceId={scoped.workspaceId}
+      paths={
+        scoped.workspaceId === workspaceId
+          ? filePaths
+          : listedPaths(scoped.data)
+      }
+      initial={
+        (openedFile.folder?.id ?? workspaceId) === scoped.workspaceId
+          ? openedFile.location
+          : null
+      }
+      onNavigate={(location) => {
+        if (tab !== "files") return;
+        const path = pathIn(folder, location.path);
+        rememberWork(workspaceId, {
+          id: `file:${path}`,
+          title: location.path.split("/").at(-1) ?? location.path,
+          tab: "files",
+          location: { ...location, path },
+        });
+      }}
+      onSaved={changed}
+      onAsk={(passage, prompt) =>
+        void askSource(passage, prompt).catch(reportError)
+      }
+      onAskFile={(path) => void askFile(path).catch(reportError)}
+    />
+  );
+  const changes = (scoped: SurfaceApi, changed: () => void) => (
+    <ProjectChanges
+      key={scoped.workspaceId}
+      api={scoped}
+      tab={tab}
+      active={!object && (tab === "edits" || tab === "version-control")}
+      selectedCheckpointId={checkpointTarget.id}
+      selectedCheckpointRequest={checkpointTarget.request}
+      onConversation={onConversation}
+      onAttachFolder={() => void attachFolder()}
+      onFilesChanged={changed}
+    />
+  );
   return (
     <fieldset disabled={busy} className="contents">
       <ProjectAsk
@@ -636,62 +751,45 @@ export default function ProjectDestination({
             onChanged={onChanged}
             onImportPaper={(folder) => void importPaper(folder)}
             onAttachFolder={() => void attachFolder()}
+            folders={folders}
+            onShowFolder={setFolderId}
           />
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "files"}>
-        <ProjectFileWorkspace
-          onReviewCopy={(id) => {
-            onChanged();
-            openTarget({
-              kind: "tab",
-              tab: "edits",
-              label: "Assistant edits",
-              targetId: id,
-            });
-          }}
-          key={workspaceId}
-          workspace={workspace}
-          snapshot={
-            snapshot?.session.workspaceId === workspaceId ? snapshot : null
-          }
-          active={!object && tab === "files"}
-          onSnapshot={onSnapshot}
-          onError={reportError}
-          onChanged={onChanged}
-          workspaceId={workspaceId}
-          paths={filePaths}
-          initial={fileLocation}
-          onNavigate={(location) => {
-            if (tab === "files")
-              rememberWork(workspaceId, {
-                id: `file:${location.path}`,
-                title: location.path.split("/").at(-1) ?? location.path,
-                tab: "files",
-                location,
-              });
-          }}
-          onSaved={onChanged}
-          onAsk={(passage, prompt) =>
-            void askSource(passage, prompt).catch(reportError)
-          }
-          onAskFile={(path) => void askFile(path).catch(reportError)}
-        />
+        {tab === "files" && (
+          <FolderBar
+            folders={folders}
+            current={folder}
+            onChange={setFolderId}
+          />
+        )}
+        {folder ? (
+          <FolderScope key={folder.id} folder={folder} project={api}>
+            {(scoped, changed) => files(scoped, changed)}
+          </FolderScope>
+        ) : (
+          files(api, onChanged)
+        )}
       </RetainedWorkspaceView>
       <RetainedWorkspaceView
         active={!object && (tab === "edits" || tab === "version-control")}
       >
-        <ProjectChanges
-          key={workspaceId}
-          api={api}
-          tab={tab}
-          active={!object && (tab === "edits" || tab === "version-control")}
-          selectedCheckpointId={checkpointTarget.id}
-          selectedCheckpointRequest={checkpointTarget.request}
-          onConversation={onConversation}
-          onAttachFolder={() => void attachFolder()}
-          onFilesChanged={onChanged}
-        />
+        {(tab === "edits" || tab === "version-control") && (
+          <FolderBar
+            folders={folders}
+            current={folder}
+            edits={tab === "edits"}
+            onChange={setFolderId}
+          />
+        )}
+        {folder ? (
+          <FolderScope key={folder.id} folder={folder} project={api}>
+            {(scoped, changed) => changes(scoped, changed)}
+          </FolderScope>
+        ) : (
+          changes(api, onChanged)
+        )}
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "documents"}>
         <ProjectDocuments

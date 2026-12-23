@@ -62,3 +62,55 @@ async fn paging_a_large_pdf_charges_page_images_and_stages_the_file_once() {
     assert!(budget.read_bytes < 8 * MAX_PDF_PAGE_IMAGE_BYTES);
     assert_eq!(budget.staged_pdfs.len(), 1);
 }
+
+/// The width a JPEG states in its start-of-frame segment.
+fn jpeg_width(bytes: &[u8]) -> u32 {
+    let mut at = 2;
+    while at + 9 < bytes.len() {
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if matches!(bytes[at + 1], 0xC0..=0xC2) {
+            return u32::from(u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]));
+        }
+        at += 2 + length;
+    }
+    panic!("not a JPEG");
+}
+
+/// Reviewers open dozens of pages, so a page arrives at the size of a run's
+/// own page images unless its print is too small to read there.
+#[tokio::test]
+async fn a_page_arrives_small_unless_the_large_one_is_asked_for() {
+    if std::process::Command::new("pdftoppm")
+        .arg("-v")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("paper.pdf");
+    std::fs::write(&path, padded_pdf(0)).unwrap();
+    let access = ToolAccess::new(&[&root.path().to_string_lossy()], None);
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let mut budget = ToolBudget::default();
+    let mut widths = Vec::new();
+    for large in [false, true] {
+        let input =
+            serde_json::json!({"file_path": path.to_string_lossy(), "page": 1, "large": large});
+        match execute_native_tool(&bus, "ReadPdfPage", &input, &mut budget, &access).await {
+            ToolResult::ImageBatch { metadata, images } => {
+                assert!(metadata.contains("\"has_next\":false"), "{metadata}");
+                widths.push(jpeg_width(&STANDARD.decode(&images[0].data).unwrap()));
+            }
+            _ => panic!("the page was not returned"),
+        }
+    }
+    assert_eq!(widths[0], 1_020, "letter paper at 120 dots an inch");
+    assert!(widths[1] > 1_800, "{widths:?}");
+
+    let past = serde_json::json!({"file_path": path.to_string_lossy(), "page": 2});
+    match execute_native_tool(&bus, "ReadPdfPage", &past, &mut budget, &access).await {
+        ToolResult::Error(error) => assert!(error.contains("not available"), "{error}"),
+        _ => panic!("a page past the end was returned"),
+    }
+}

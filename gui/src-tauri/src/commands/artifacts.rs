@@ -94,6 +94,44 @@ pub async fn get_run_report(run_id: String) -> Result<PipelineReport, String> {
     run_artifact_read(move || load_run_report(&run_id)).await
 }
 
+/// A finished review's findings and the researcher's notes on them, copied for
+/// a conversation in the same project. It says nothing of how the review ran.
+pub(crate) struct ReviewedFinding {
+    pub finding: crate::models::Finding,
+    /// Accepted, rejected or done, from the versions that asked.
+    pub decision: Option<String>,
+    pub note: Option<String>,
+}
+
+pub(crate) fn reviewed_findings(run_id: &str) -> Result<Vec<ReviewedFinding>, String> {
+    let report = load_run_report(run_id)?;
+    let Some(set) = crate::findings::canonical_findings(&report) else {
+        return Ok(Vec::new());
+    };
+    let notes: serde_json::Value =
+        serde_json::from_str(&crate::runs::read_annotations(run_id)?).unwrap_or_default();
+    let said = |finding: &str, field: &str| {
+        notes[finding][field]
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    Ok(set
+        .findings
+        .into_iter()
+        .map(|finding| ReviewedFinding {
+            decision: said(&finding.id, "status").map(|status| match status.as_str() {
+                "accept" => "accepted".into(),
+                "reject" => "rejected".into(),
+                _ => status,
+            }),
+            note: said(&finding.id, "note"),
+            finding,
+        })
+        .collect())
+}
+
 /// A finished run's edits, for a feature outside Reviews that uses them.
 pub(crate) struct ReviewedEdits {
     pub edits: crate::models::EditSet,

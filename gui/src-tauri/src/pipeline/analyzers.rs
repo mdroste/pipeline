@@ -3,7 +3,8 @@
 //! model text.
 //!
 //! - `quotes` verifies quoted evidence after every Review.
-//! - `prose` scans a document for the prose editors while it is planned.
+//! - `prose` reads a document's prose: its paragraphs, its repeats, and the
+//!   signs of model-written text. `editorial::v3` runs the steps built on it.
 //! - `references`, `replication`, and `paper_code` run as analyzer workflow
 //!   steps, listed in `registry`.
 
@@ -45,6 +46,8 @@ pub struct AnalyzerContext<'a> {
     /// The most items a step that runs once per item of this step's product
     /// may run.
     pub fan_out_limit: Option<usize>,
+    /// The review's ID, or empty outside one.
+    pub run: &'a str,
 }
 
 fn read_bounded(path: &str, max: u64) -> Option<Vec<u8>> {
@@ -110,6 +113,39 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
             .map_err(|error| format!("Paper and Code Check stopped: {error}"))?
         }
         registry::PAPER_CODE_REPORT => paper_code::run_report(context.upstream),
+        registry::PROSE_FIND
+        | registry::PROSE_MARKS
+        | registry::PROSE_VERSIONS
+        | registry::PROSE_REPORT => {
+            let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES as u64;
+            let source = read_bounded(context.paper_text_path, limit)
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .ok_or("The document’s readable text isn’t available")?;
+            let upstream = context.upstream.to_vec();
+            let limit = context.fan_out_limit;
+            crate::run_scope::spawn_blocking(move || {
+                crate::pipeline::editorial::v3::run(info.id, &source, &upstream, limit)
+            })
+            .await
+            .map_err(|error| format!("Deslopify stopped: {error}"))?
+        }
+        registry::PANGRAM_CHECK => {
+            let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES as u64;
+            let source = read_bounded(context.paper_text_path, limit)
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .ok_or("The document’s readable text isn’t available")?;
+            // How the document was read decides how its text is laid out.
+            let method = read_bounded(
+                context.document_bundle_path,
+                crate::document_bundle::MAX_DOCUMENT_BUNDLE_BYTES as u64,
+            )
+            .and_then(|bytes| {
+                serde_json::from_slice::<crate::document_bundle::DocumentBundle>(&bytes).ok()
+            })
+            .map(|bundle| bundle.extraction.method)
+            .unwrap_or_default();
+            crate::pangram::run_check(&spec.options, &source, &method, context.run).await
+        }
         other => Err(format!("Analyzer '{other}' has no implementation")),
     }
 }

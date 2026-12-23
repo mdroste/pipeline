@@ -25,10 +25,13 @@ pub(crate) async fn codex_account_state(
 pub(crate) async fn codex_login_start(
     app: tauri::AppHandle,
 ) -> Result<crate::workbench::codex::LoginStart, crate::workbench::codex::RequestError> {
-    crate::agent_runtime::codex::chatgpt::begin_browser_login(app)
-        .await
-        .map(|(_, login)| login)
-        .map_err(crate::workbench::codex::RequestError::unavailable)
+    crate::agent_runtime::codex::chatgpt::begin_browser_login(
+        app,
+        crate::agent_runtime::codex::chatgpt::Choice::Last,
+    )
+    .await
+    .map(|(_, login)| login)
+    .map_err(crate::workbench::codex::RequestError::unavailable)
 }
 
 pub(crate) async fn codex_login_cancel(
@@ -65,14 +68,5 @@ pub(crate) async fn codex_validate_model_selection(
         .connect()
         .await?
         .validate_model_selection(&model, effort.as_deref())
-        .await
-}
-
-pub(crate) async fn codex_rate_limits(
-) -> Result<crate::workbench::codex::RateLimits, crate::workbench::codex::RequestError> {
-    crate::workbench::codex::supervisor_manager()
-        .connect()
-        .await?
-        .rate_limits()
         .await
 }

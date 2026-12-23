@@ -652,8 +652,9 @@ mod tests {
             // any Review and read no run state.
             ("pipeline/codex_server/connection.rs", 6),
             // Interrupting a dropped turn, or deleting the thread of a settled
-            // call that was cut short, outlives its run; neither reads a scope.
-            ("pipeline/codex_server/invocation.rs", 2),
+            // call that was cut short or left open for a correction that never
+            // came, outlives its run; none of them reads a scope.
+            ("pipeline/codex_server/attempt.rs", 3),
             // Shared History scans outlive callers and read no per-run state.
             ("runs/history_reads.rs", 2),
         ];

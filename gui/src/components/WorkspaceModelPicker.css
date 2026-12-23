@@ -103,6 +103,13 @@
   font-size: var(--ui-text-meta);
   color: var(--ui-muted);
 }
+.workspace-model-plan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-2-5);
+}
 .workspace-model-account[open] {
   padding-bottom: var(--ui-space-3);
 }

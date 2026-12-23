@@ -23,7 +23,7 @@ fn newer_servers_must_echo_the_security_contract() {
         thread_id: "thread-1".to_string(),
         provider_session_id: "session-1".to_string(),
         model: "gpt-test".to_string(),
-        model_provider: "openai".to_string(),
+        model_provider: crate::agent_runtime::codex::chatgpt::provider::PROVIDER.to_string(),
         cwd: root.clone(),
         instruction_sources: Vec::new(),
         runtime_workspace_roots: expected_roots.clone(),
@@ -108,14 +108,17 @@ fn thread_lifecycle_uses_qualified_methods_and_exact_safe_defaults() {
                 let result = match expected {
                     "thread/start" => {
                         assert_eq!(request["params"]["baseInstructions"], "You are an economics research partner.");
-                        assert_eq!(request["params"]["modelProvider"], "openai");
+                        assert_eq!(
+                            request["params"]["modelProvider"],
+                            crate::agent_runtime::codex::chatgpt::provider::PROVIDER
+                        );
                         assert_eq!(request["params"]["allowProviderModelFallback"], false);
                         assert_eq!(request["params"]["approvalPolicy"], "untrusted");
                         assert_eq!(request["params"]["dynamicTools"][0]["type"], "function");
                         assert_eq!(request["params"]["dynamicTools"][0]["name"], "fixture_read");
                         json!({
                             "thread":{"id":"thread-1","sessionId":"provider-session-1"},
-                            "model":"gpt-test","modelProvider":"openai",
+                            "model":"gpt-test","modelProvider":crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
                             "activePermissionProfile":{"id":"pipeline-workbench"},
                             "approvalPolicy":"untrusted","approvalsReviewer":"user",
                             "cwd":workspace_for_server,
@@ -126,7 +129,7 @@ fn thread_lifecycle_uses_qualified_methods_and_exact_safe_defaults() {
                     "turn/start" => json!({"turn":{"id":"turn-1"}}),
                     "thread/resume" => json!({
                         "thread":{"id":"thread-1","sessionId":"provider-session-1"},
-                        "model":"gpt-test","modelProvider":"openai",
+                        "model":"gpt-test","modelProvider":crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
                         "activePermissionProfile":{"id":"pipeline-workbench"},
                         "approvalPolicy":"untrusted","approvalsReviewer":"user",
                         "cwd":workspace_for_server,
@@ -275,7 +278,7 @@ async fn answer_resume(
 fn resumed_at(cwd: &Value, roots: &Value) -> Value {
     json!({
         "thread":{"id":"thread-1","sessionId":"provider-session-1"},
-        "model":"gpt-test","modelProvider":"openai",
+        "model":"gpt-test","modelProvider":crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
         "activePermissionProfile":{"id":"pipeline-workbench"},
         "approvalPolicy":"untrusted","approvalsReviewer":"user",
         "cwd":cwd,
@@ -440,7 +443,7 @@ async fn side_turn_server(
         let result = if expected == "thread/start" {
             json!({
                 "thread":{"id":"thread-side","sessionId":"provider-side"},
-                "model":"gpt-mini","modelProvider":"openai",
+                "model":"gpt-mini","modelProvider":crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
                 "activePermissionProfile":{"id":"workbench-inspect"},
                 "approvalPolicy":"never","approvalsReviewer":"user",
                 "cwd":workspace,
@@ -592,7 +595,7 @@ fn side_turns_decline_server_requests_and_stop() {
 }
 
 #[test]
-fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
+fn account_and_catalog_use_the_pinned_protocol_contract() {
     runtime().block_on(async {
         let temporary = tempfile::tempdir().unwrap();
         let (client_io, server_io) = tokio::io::duplex(64 * 1024);
@@ -602,12 +605,8 @@ fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
         let server = tokio::spawn(async move {
             for (index, expected) in [
                 "account/read",
-                "account/login/start",
-                "account/login/cancel",
-                "account/logout",
                 "model/list",
                 "model/list",
-                "account/rateLimits/read",
             ]
             .into_iter()
             .enumerate()
@@ -625,21 +624,6 @@ fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
                         })
                     }
                     1 => {
-                        assert_eq!(request["params"]["type"], "chatgpt");
-                        assert_eq!(request["params"]["appBrand"], "chatgpt");
-                        assert_eq!(request["params"]["useHostedLoginSuccessPage"], true);
-                        assert!(request["params"].get("apiKey").is_none());
-                        json!({"type":"chatgpt","loginId":"login-1","authUrl":"https://auth.openai.test/login"})
-                    }
-                    2 => {
-                        assert_eq!(request["params"], json!({"loginId":"login-1"}));
-                        json!({"status":"canceled"})
-                    }
-                    3 => {
-                        assert!(request["params"].is_null());
-                        json!({})
-                    }
-                    4 => {
                         assert_eq!(request["params"]["cursor"], Value::Null);
                         assert_eq!(request["params"]["includeHidden"], false);
                         assert_eq!(request["params"]["limit"], MODEL_PAGE_SIZE);
@@ -648,22 +632,9 @@ fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
                             "nextCursor":"page-2"
                         })
                     }
-                    5 => {
+                    2 => {
                         assert_eq!(request["params"]["cursor"], "page-2");
                         json!({"data":[model_fixture("model-b", false)],"nextCursor":null})
-                    }
-                    6 => {
-                        assert!(request["params"].is_null());
-                        json!({
-                            "rateLimits": {"primary":{"usedPercent":91}},
-                            "rateLimitsByLimitId": {
-                                "codex": {
-                                    "limitName":"Codex",
-                                    "planType":"plus",
-                                    "primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1234}
-                                }
-                            }
-                        })
                     }
                     _ => unreachable!(),
                 };
@@ -690,10 +661,6 @@ fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
         let account = supervisor.account_state(false).await.unwrap();
         assert_eq!(account.status, AccountStatus::Chatgpt);
         assert_eq!(account.plan_type.as_deref(), Some("plus"));
-        let login = supervisor.login_start().await.unwrap();
-        assert_eq!(login.login_id, "login-1");
-        assert!(supervisor.login_cancel(&login.login_id).await.unwrap());
-        supervisor.logout().await.unwrap();
         let catalog = supervisor.model_catalog().await.unwrap();
         assert_eq!(catalog.models.len(), 2);
         assert_eq!(catalog.models[1].model, "model-b");
@@ -707,14 +674,6 @@ fn account_login_catalog_and_quota_use_the_pinned_protocol_contract() {
         let unavailable = catalog.validate_exact("model-missing", None).unwrap_err();
         assert_eq!(unavailable.code, "invalid_input");
         assert!(catalog.validate_exact("model-a", Some("high")).is_err());
-        let limits = supervisor.rate_limits().await.unwrap();
-        assert_eq!(limits.source, RateLimitSource::PerBucket);
-        assert_eq!(limits.buckets[0].limit_id.as_deref(), Some("codex"));
-        assert_eq!(limits.buckets[0].primary.as_ref().unwrap().used_percent, 42);
-        assert_eq!(
-            limits.buckets[0].primary.as_ref().unwrap().remaining_percent,
-            58
-        );
         server.await.unwrap();
     });
 }

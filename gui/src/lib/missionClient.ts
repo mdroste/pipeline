@@ -1,5 +1,6 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
+import { allowAutomations } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -207,9 +208,11 @@ export const missionClient = {
     sessionId: string,
     operationId: string,
   ) =>
-    invoke<Mission>("mission_prepare", {
-      request: { definition, sessionId, operationId },
-    }),
+    allowAutomations().then(() =>
+      invoke<Mission>("mission_prepare", {
+        request: { definition, sessionId, operationId },
+      }),
+    ),
   choices: (sessionId: string) =>
     invoke<MissionChoices>("mission_choices", { sessionId }),
   list: (offset = 0, workspaceId: string | null = null, lookahead = false) =>

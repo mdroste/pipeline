@@ -43,7 +43,10 @@ mod schedules;
 mod signals;
 pub use automations::{AutomationFilters, AutomationSummary};
 pub use notices::OwedNotice;
-pub use records::{BlockingRun, Event, Schedule, ScheduleView, Scope, Summary, TaskRun};
+pub(super) use receipts::retry_event;
+pub use records::{
+    AfterFailure, BlockingRun, Event, LastRun, Schedule, ScheduleView, Scope, Summary, TaskRun,
+};
 pub(crate) use runs::insert_run;
 
 #[derive(Debug, Clone)]

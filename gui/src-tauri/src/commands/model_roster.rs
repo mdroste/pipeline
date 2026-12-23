@@ -149,35 +149,37 @@ pub fn model_roster(
         });
     }
 
-    let orientation = settings.orientation_agent().to_string();
-    let model = effective(
-        settings,
-        &orientation,
-        settings.orientation_model_selection(&orientation),
-    );
-    let inherited_effort = settings.orientation_effort(&orientation);
-    let effort =
-        if crate::pipeline::orient::uses_manuscript_index(config.orientation_schema.as_ref()) {
-            settings.paper_orientation_effort(&orientation)
-        } else {
-            inherited_effort.clone()
-        };
-    let faster_orientation = effort != inherited_effort;
-    push(RosterEntry {
-        stage: "orientation",
-        label: "Document bundle preparation".into(),
-        step_ids: Vec::new(),
-        step_labels: Vec::new(),
-        transport: transport(&orientation),
-        source: baseline.source(&orientation, &model, &inherited_effort, false),
-        provider: orientation,
-        model,
-        effort,
-        note: faster_orientation.then(|| {
-            "Paper Review uses Medium thinking for document bundle preparation when supported."
-                .into()
-        }),
-    });
+    if config.calls_model() {
+        let orientation = settings.orientation_agent().to_string();
+        let model = effective(
+            settings,
+            &orientation,
+            settings.orientation_model_selection(&orientation),
+        );
+        let inherited_effort = settings.orientation_effort(&orientation);
+        let effort =
+            if crate::pipeline::orient::uses_manuscript_index(config.orientation_schema.as_ref()) {
+                settings.paper_orientation_effort(&orientation)
+            } else {
+                inherited_effort.clone()
+            };
+        let faster_orientation = effort != inherited_effort;
+        push(RosterEntry {
+            stage: "orientation",
+            label: "Document bundle preparation".into(),
+            step_ids: Vec::new(),
+            step_labels: Vec::new(),
+            transport: transport(&orientation),
+            source: baseline.source(&orientation, &model, &inherited_effort, false),
+            provider: orientation,
+            model,
+            effort,
+            note: faster_orientation.then(|| {
+                "Paper Review uses Medium thinking for document bundle preparation when supported."
+                    .into()
+            }),
+        });
+    }
 
     let step_entry = |step: &StepConfig, provider: &str| {
         let parallel = step.phase == Phase::Parallel;
@@ -276,7 +278,7 @@ pub fn model_roster(
         }
     }
 
-    if diff || settings.auto_revision_reconciliation {
+    if diff || (settings.auto_revision_reconciliation && config.calls_model()) {
         let model = settings.model_selection(preferred);
         let effort = settings.model_effort(preferred).to_string();
         push(RosterEntry {

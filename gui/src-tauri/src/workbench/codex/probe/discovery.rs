@@ -74,7 +74,8 @@ pub(super) async fn verify(
         })
         .map_err(|e| e.to_string())?;
         let mut request = json!({"method":"thread/start","id":id,"params":params});
-        request["params"]["modelProvider"] = json!("openai");
+        request["params"]["modelProvider"] =
+            json!(crate::agent_runtime::codex::chatgpt::provider::PROVIDER);
         request["params"]["allowProviderModelFallback"] = json!(false);
         send(stdin, &request).await?;
         let started = response_for(reader, &id).await?;

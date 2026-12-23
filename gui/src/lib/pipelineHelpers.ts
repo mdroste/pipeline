@@ -266,6 +266,35 @@ function pointerResolvesInSchema(pointer: string, schema: unknown): boolean {
   return true;
 }
 
+/** The text scan the host adds to a planner's notes once the model has
+ *  answered (`analyzers::prose::Scan` in Rust, added by `attach_scan`). */
+const PROSE_SCAN_SCHEMA = {
+  type: "object",
+  properties: {
+    present: { type: "array", items: { type: "string" } },
+    parts: { type: "array" },
+    leads: { type: "array" },
+  },
+};
+
+/** The notes a run condition reads: what the model returns, plus anything the
+ *  host adds. The saved format declares only the model's share. */
+function surveyNotesSchema(
+  schema: Record<string, unknown>,
+): Record<string, unknown> {
+  const properties = schema.properties;
+  if (
+    schema["x-pipeline-editorial-stage"] !== "brief-v2" ||
+    !properties ||
+    typeof properties !== "object"
+  )
+    return schema;
+  return {
+    ...schema,
+    properties: { ...properties, prose_scan: PROSE_SCAN_SCHEMA },
+  };
+}
+
 export function lintCrossStepReferences(
   config: PipelineConfig,
 ): WorkflowLintWarning[] {
@@ -342,7 +371,10 @@ export function lintCrossStepReferences(
     }
     if (condition?.kind === "survey_path" && config.orientation_schema) {
       if (
-        !pointerResolvesInSchema(condition.pointer, config.orientation_schema)
+        !pointerResolvesInSchema(
+          condition.pointer,
+          surveyNotesSchema(config.orientation_schema),
+        )
       ) {
         warnings.push({
           stepId: step.id,

@@ -520,6 +520,7 @@ export default function ProjectEdits(props: Props) {
     if (props.selectedCheckpointId) setSelectedId(props.selectedCheckpointId);
   }, [props.selectedCheckpointId, props.selectedCheckpointRequest]);
   const [creating, setCreating] = useState(false);
+  const further = Boolean(props.workspace?.parentId);
   const selected =
     data.changes.find((c) => c.id === selectedId) ?? data.changes[0];
   const paths = useMemo(
@@ -571,7 +572,7 @@ export default function ProjectEdits(props: Props) {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      {selected && (
+      {selected && !further && (
         <div className="flex items-center justify-end gap-3">
           <Button
             aria-expanded={creating}
@@ -588,14 +589,20 @@ export default function ProjectEdits(props: Props) {
         act={act}
         recovery
       />
-      <div hidden={Boolean(selected) && !creating}>
+      {/* An edit started by hand is for an action item, which the project keeps.
+          In a further folder, the conversations that work there make them. */}
+      <div hidden={further || (Boolean(selected) && !creating)}>
         <StartEdit api={props} />
       </div>
       <Card title="Edits">
         {!selected && (
           <EmptyState
             title="No edits yet."
-            description="Start one above. The assistant’s proposed changes appear here for review."
+            description={
+              further
+                ? "A conversation edits this folder when you choose it below the message box."
+                : "Start one above. The assistant’s proposed changes appear here for review."
+            }
           />
         )}
         {selected && (

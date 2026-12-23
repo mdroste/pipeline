@@ -19,6 +19,7 @@ pub(in crate::pipeline_config) fn validate_profile_data(
         return Err("Every workflow must build an orientation map".to_string());
     }
     validate_profile_steps(&profile.steps)?;
+    crate::pangram::validate_steps(&profile.steps)?;
     crate::auto_review::validate_profile_contract_identity(
         &profile.steps,
         profile.orientation_schema.as_ref(),
@@ -72,7 +73,7 @@ pub(in crate::pipeline_config) fn validate_profile_data(
 
     if !matches!(
         profile.extraction.method.as_str(),
-        "" | "auto" | "llm" | "paddleocr-vl-full" | "pdftotext"
+        "" | "auto" | "local" | "llm" | "paddleocr-vl-full" | "pdftotext"
     ) {
         return Err(format!(
             "Invalid profile extraction method '{}'",

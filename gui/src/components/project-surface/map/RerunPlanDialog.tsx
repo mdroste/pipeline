@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import "./ProjectTools.css";
 import type { FileLocation } from "../../../lib/fileLinks";
 import { projectClient } from "../../../lib/projectClient";
+import { folderClient, splitFolderPath } from "../../../lib/projectFolders";
 import type { HostExecutionPreview } from "../../../lib/projectTypes";
 import { exhibitList } from "../../../lib/project-map/catchup";
 import { isBehind } from "../../../lib/project-map/derive";
@@ -34,6 +35,8 @@ interface Step {
   script: string;
   reason: string;
   lastSeconds: number | null;
+  /** The project, or the further folder the script is in. */
+  owner: string;
   profile: ExecutionProfile | null;
   preview: HostExecutionPreview | null;
   state: StepState;
@@ -92,21 +95,36 @@ export default function RerunPlanDialog({
     setSteps([]);
     setError(null);
     void Promise.all([
-      executionClient.listExecutionProfiles(workspaceId),
+      folderClient.list(workspaceId).catch(() => []),
       executionClient.listExecutions(workspaceId),
     ])
-      .then(async ([profiles, executions]) => {
+      .then(async ([folders, executions]) => {
         const next = rerunPlan(source, executions);
+        // A script's run settings are kept with the folder it is in.
+        const settings = new Map<
+          string,
+          ReturnType<typeof executionClient.listExecutionProfiles>
+        >();
         const found = await Promise.all(
           (next?.steps ?? []).map(async (step) => {
-            const profile = profileFor(profiles, step.script);
+            const { folder, path } = splitFolderPath(step.script, folders);
+            const owner = folder?.id ?? workspaceId;
+            if (!settings.has(owner))
+              settings.set(owner, executionClient.listExecutionProfiles(owner));
+            const profile = profileFor(await settings.get(owner)!, path);
             const preview = profile
               ? await projectClient
                   .previewExecution(profile.id)
                   .catch(() => null)
               : null;
             if (preview) rememberApproval(preview);
-            return { ...step, profile, preview, state: "waiting" as const };
+            return {
+              ...step,
+              owner,
+              profile,
+              preview,
+              state: "waiting" as const,
+            };
           }),
         );
         if (!live) return;
@@ -176,7 +194,7 @@ export default function RerunPlanDialog({
         let outcome = started.outcome;
         while (!ENDED.has(outcome)) {
           await pause(POLL_MS);
-          const runs = await executionClient.listExecutions(workspaceId);
+          const runs = await executionClient.listExecutions(step.owner);
           outcome =
             runs.find((item) => item.id === started.id)?.outcome ?? outcome;
         }

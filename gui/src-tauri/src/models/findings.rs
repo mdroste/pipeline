@@ -155,7 +155,7 @@ pub struct ValidationDisposition {
     pub after_hash: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct RunProducts {
     #[serde(default)]
     pub schema_version: u32,
@@ -171,6 +171,9 @@ pub struct RunProducts {
     /// The accepted edits of a prose-editing review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edits: Option<super::EditSet>,
+    /// Pangram's labels, from a Pangram Check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pangram: Option<super::PangramReport>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

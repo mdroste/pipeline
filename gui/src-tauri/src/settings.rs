@@ -22,7 +22,7 @@ pub use persistence::{
     heal_active_profile, load_persisted, load_persisted_required, replace_active_profile_if, save,
     set_active_profile,
 };
-pub(crate) use persistence::{save_edits, STORED_SECRET};
+pub(crate) use persistence::{load_as_saved, save_edits, STORED_SECRET};
 pub use recovery::{
     discard_undecryptable_secret, load_with_diagnostics, load_with_warnings, LoadDiagnostics,
 };

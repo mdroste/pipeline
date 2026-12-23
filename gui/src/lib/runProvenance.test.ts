@@ -149,6 +149,28 @@ describe("run provenance", () => {
     );
   });
 
+  it("says no model ran when Pipeline checks did all the work", () => {
+    const checks = report();
+    checks.step_outputs = [
+      {
+        ...checks.step_outputs[0],
+        agent: "pipeline",
+        provider: "pipeline",
+        model: "replication_static@1",
+        calls: [],
+      },
+    ];
+    expect(buildRunProvenance({ report: checks }).model_summary).toBe(
+      "No model",
+    );
+    checks.step_outputs = [
+      { ...checks.step_outputs[0], agent: "", provider: "", model: "" },
+    ];
+    expect(buildRunProvenance({ report: checks }).model_summary).not.toBe(
+      "No model",
+    );
+  });
+
   it("calls the manifest's creation time the start of the run", () => {
     const { started } = buildRunProvenance({
       report: report(),

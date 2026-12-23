@@ -2,6 +2,7 @@ import type { AppRoute } from "./router";
 import type { ProjectHome } from "./projectTypes";
 import type { Workspace } from "./workbench/sessionTypes";
 import type { Issue } from "./issues";
+import { pathIn, type ProjectFolder } from "./projectFolders";
 import type { PaperRevision } from "./workbench/researchTypes";
 
 export interface DocumentSearchSource {
@@ -66,17 +67,35 @@ export function projectSearchEntries(
         text: note.body,
         route: { ...base, destination: "memory", noteId: note.id },
       })),
-    ...(home.inventory?.body.files ?? [])
-      .filter((file) => file.status !== "missing")
-      .map((file) => ({
-        id: `file:${project.id}:${file.path}`,
+    ...folderFileEntries(project, null, home),
+  ];
+}
+
+/** The files of one of the project's folders; null is the main one. */
+export function folderFileEntries(
+  project: Workspace,
+  folder: Pick<ProjectFolder, "main" | "name"> | null,
+  home: ProjectHome,
+): ResearchSearchEntry[] {
+  return (home.inventory?.body.files ?? [])
+    .filter((file) => file.status !== "missing")
+    .map((file) => {
+      const path = pathIn(folder, file.path);
+      return {
+        id: `file:${project.id}:${path}`,
         group: "Files" as const,
         label: file.path.split(/[\\/]/).pop() || file.path,
-        hint: `${project.name} · File list ${home.inventory!.body.capturedAt}`,
-        text: file.path,
-        route: { ...base, destination: "files", file: file.path },
-      })),
-  ];
+        hint: `${folder ? `${project.name} / ${folder.name}` : project.name} · File list ${home.inventory!.body.capturedAt}`,
+        text: path,
+        route: {
+          page: "workspace" as const,
+          projectId: project.id,
+          surface: "project" as const,
+          destination: "files" as const,
+          file: path,
+        },
+      };
+    });
 }
 
 export function findingSearchEntries(

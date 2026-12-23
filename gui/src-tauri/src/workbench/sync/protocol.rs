@@ -7,13 +7,17 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 /// Format 2 adds paper types, source folders, and left-out file placeholders.
-pub const FORMAT: u32 = 2;
-/// Revisions written by Pipeline 1.7.0, still read but never written.
-const LEGACY_FORMAT: u32 = 1;
+/// Format 3 adds `ACTIVITY_DATE`. Older revisions are read but never written.
+pub const FORMAT: u32 = 3;
+const OLDEST_FORMAT: u32 = 1;
+/// When a record last changed where it was edited. It travels with a record so
+/// the other computers sort it by that date, but it isn't content: a later date
+/// alone is neither a change to send nor a conflict.
+pub const ACTIVITY_DATE: &str = "updated_at";
 pub const MAX_RECORD_BYTES: usize = 8 * 1024 * 1024;
 /// Author of merge revisions. Every device builds the same merge of the same
 /// heads, so merges converge instead of merging each other's merges.
-const MERGE_DEVICE: &str = "merge";
+pub const MERGE_DEVICE: &str = "merge";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -84,8 +88,9 @@ impl Version {
         version.validate()?;
         Ok(version)
     }
-    /// The merge of heads that all hold the same value: same id on every device.
-    pub fn merge(heads: &[Version]) -> WorkbenchResult<Self> {
+    /// The merge of `heads` into `value`: same id on every device that merges
+    /// the same heads, as `merge::combine` gives each the same value.
+    pub fn merge(heads: &[Version], value: Value) -> WorkbenchResult<Self> {
         let first = heads
             .first()
             .ok_or_else(|| WorkbenchError::invalid("Nothing to merge."))?;
@@ -102,7 +107,7 @@ impl Version {
                 .map(|v| v.created_at.clone())
                 .max()
                 .unwrap_or_default(),
-            value: canonical(first.value.clone()),
+            value: canonical(value),
         };
         version.parents.sort();
         version.parents.dedup();
@@ -116,7 +121,7 @@ impl Version {
         Ok(digest(&serde_json::to_vec(&canonical(value)).map_err(err)?))
     }
     pub fn validate(&self) -> WorkbenchResult<()> {
-        if self.format != FORMAT && self.format != LEGACY_FORMAT {
+        if !(OLDEST_FORMAT..=FORMAT).contains(&self.format) {
             return Err(WorkbenchError::invalid("This sync folder uses a newer or unsupported format. Update Pipeline on both computers."));
         }
         if !identifier(&self.entity_id)
@@ -139,13 +144,18 @@ impl Version {
 
 pub type Entity = (String, String);
 
-/// Fingerprint of a record value, the same on every device.
+/// Fingerprint of a record's content, the same on every device.
 pub fn value_hash(value: &Value) -> String {
-    digest(&serde_json::to_vec(&canonical(value.clone())).unwrap_or_default())
+    let mut value = canonical(value.clone());
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove(ACTIVITY_DATE);
+    }
+    digest(&serde_json::to_vec(&value).unwrap_or_default())
 }
-/// `value_hash` of a value from its compact `serde_json::to_vec` bytes. The
-/// same: objects are `BTreeMap`s (no `preserve_order`), so `canonical` changes
-/// nothing; `canonical_is_the_identity` guards that.
+/// `value_hash` of a value from its compact `serde_json::to_vec` bytes, taken
+/// without its activity date. The same: objects are `BTreeMap`s (no
+/// `preserve_order`), so `canonical` changes nothing;
+/// `canonical_is_the_identity` guards that.
 pub fn value_hash_of_encoded(encoded: &[u8]) -> String {
     digest(encoded)
 }
@@ -207,6 +217,39 @@ pub fn heads(versions: &[Meta]) -> WorkbenchResult<BTreeMap<Entity, Vec<Meta>>> 
         value.sort_by(|a, b| a.id.cmp(&b.id));
     }
     Ok(result)
+}
+
+/// The latest revisions that every one of `heads` was edited from, or `None`
+/// when this computer has forgotten too much of their history to know.
+pub fn common_ancestors(heads: &[String], versions: &HashMap<&str, &Meta>) -> Option<Vec<String>> {
+    let above = |ids: &[String]| {
+        let mut found = BTreeSet::new();
+        let mut pending = ids.to_vec();
+        while let Some(id) = pending.pop() {
+            for parent in versions
+                .get(id.as_str())
+                .into_iter()
+                .flat_map(|v| &v.parents)
+            {
+                if found.insert(parent.clone()) {
+                    pending.push(parent.clone());
+                }
+            }
+        }
+        found
+    };
+    let shared = heads
+        .iter()
+        .map(|head| above(std::slice::from_ref(head)))
+        .reduce(|a, b| a.intersection(&b).cloned().collect())
+        .unwrap_or_default();
+    let known = |ids: &BTreeSet<String>| ids.iter().all(|id| versions.contains_key(id.as_str()));
+    if shared.is_empty() && !known(&above(heads)) {
+        return None;
+    }
+    let older = above(&shared.iter().cloned().collect::<Vec<_>>());
+    let latest = shared.difference(&older).cloned().collect();
+    known(&latest).then(|| latest.into_iter().collect())
 }
 
 /// Whether every ancestor of `id` has arrived. An ancestor this computer has

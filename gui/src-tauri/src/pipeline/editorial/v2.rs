@@ -1,13 +1,15 @@
-//! The editorial contract since 1.8.3. Each editor has one part of the
+//! The editorial contract of 1.8.3, still run by workflows copied from it. Each
+//! editor has one part of the
 //! document and the scan's leads for it. The host names edits, finds their
 //! passages, merges the editors' lists, and settles overlaps, so no model
 //! call does bookkeeping and a slip in it never repeats one. A separate call
 //! then accepts or rejects each change against its passage.
 
 mod context;
-mod merge;
+pub(super) mod merge;
 pub(crate) mod schemas;
 
+pub(super) use context::numbers;
 pub(crate) use context::Context;
 pub(super) use merge::{merge, Merged};
 
@@ -212,6 +214,7 @@ pub(super) fn build(
                         }
                     })
                     .collect(),
+                ..Default::default()
             })
         })
         .collect();
@@ -274,6 +277,7 @@ pub(super) fn build(
         edits,
         repeats,
         questions,
+        sections: Vec::new(),
         brief: EditBrief {
             audience: text_at(brief, "/document/audience"),
             style: text_at(brief, "/style_target"),

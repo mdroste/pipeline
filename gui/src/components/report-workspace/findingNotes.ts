@@ -6,7 +6,7 @@
 // unacknowledged snapshot and serialize writes across successive table mounts.
 import type { Issue } from "../../lib/issues";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
-import type { EditSet } from "../../lib/reviewTypes";
+import type { EditChoice, EditSet } from "../../lib/reviewTypes";
 import {
   evidenceCitation,
   type ArtifactLabels,
@@ -16,6 +16,10 @@ export type Verdict = "accept" | "reject" | "done" | "";
 export interface Annotation {
   status: Verdict;
   note: string;
+  /** The version chosen for an accepted edit that offers several. */
+  version?: string;
+  /** The author's own wording for an accepted edit. */
+  text?: string;
 }
 export type Annotations = Record<string, Annotation>;
 
@@ -107,13 +111,25 @@ export function parseNotes(text: string): Annotations {
   return loaded;
 }
 
-/** The IDs of a report's edits with each decision, a moment-old one included. */
+/** A report's accepted edits with the text chosen for each, and the undecided
+ *  ones that suggest something, a moment-old decision included. */
 export async function editDecisions(runId: string, set: EditSet) {
   const notes = parseNotes((await readNotes(runId)).text);
   const having = (status: Verdict) =>
     set.edits
       .filter((edit) => (notes[edit.id]?.status ?? "") === status)
-      .map((edit) => edit.id);
+      .filter(
+        (edit) =>
+          !edit.versions || edit.versions.length > 0 || notes[edit.id]?.text,
+      )
+      .map((edit): EditChoice => {
+        const { version, text } = notes[edit.id] ?? {};
+        return {
+          edit: edit.id,
+          ...(version ? { version } : {}),
+          ...(text ? { text } : {}),
+        };
+      });
   return { accepted: having("accept"), undecided: having("") };
 }
 

@@ -148,6 +148,16 @@ function isLocalCheck(step: StepOutput): boolean {
   );
 }
 
+/** Whether Pipeline's own checks did all the work. */
+function calledNoModel(report: PipelineReport): boolean {
+  const ran = (report.step_outputs ?? []).filter((step) => !step.skipped);
+  return (
+    ran.length > 0 &&
+    ran.every(isLocalCheck) &&
+    (report.stage_usage ?? []).every((stage) => !stage.calls?.length)
+  );
+}
+
 function usageIdentity(
   step: StepOutput,
   call?: StepCallRecord,
@@ -434,7 +444,12 @@ export function buildRunProvenance({
     totals,
     usage_matches_total: sameUsage(attributedTotals, totals),
     provider_summary: providers.join(", ") || "Default",
-    model_summary: models.join(", ") || "Not recorded",
+    // Pangram read the text, so its version stands where a model's name does.
+    model_summary:
+      (report.products?.pangram &&
+        `Pangram ${report.products.pangram.version}`.trim()) ||
+      models.join(", ") ||
+      (calledNoModel(report) ? "No model" : "Not recorded"),
   };
 }
 

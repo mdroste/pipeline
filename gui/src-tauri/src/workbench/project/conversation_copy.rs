@@ -3,6 +3,7 @@
 //! and automation scopes are never redirected. Acceptance/undo remain in tasks.
 //! A settled copy is reclaimed here, when the next turn moves off it, rather
 //! than at acceptance: until then the conversation can undo back onto it.
+use super::super::store;
 use super::*;
 
 pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
@@ -10,7 +11,13 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
         return Ok(());
     }
     let snapshot = store.session_snapshot(session_id)?;
-    let Some(workspace) = snapshot.workspace.filter(|w| w.root.is_some()) else {
+    // Settings are the project's; files are those of the folder it works in.
+    let project = snapshot.workspace.as_ref().map(|w| w.id.clone());
+    let Some(workspace) = snapshot
+        .working_folder()
+        .filter(|w| w.root.is_some())
+        .cloned()
+    else {
         return Ok(());
     };
     let mut session = snapshot.session;
@@ -18,7 +25,7 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     let mut file_mode = "review".to_owned();
     for values in [
         research::load_config(store, None)?.body,
-        research::load_config(store, Some(&workspace.id))?.body,
+        research::load_config(store, project.as_deref())?.body,
         session.overrides.clone(),
     ] {
         if let Some(value) = values["mode"].as_str() {
@@ -138,6 +145,102 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 
+/// Moves a conversation to another of its project's folders. `None` is the main
+/// one. Unreviewed changes stay with the folder they were made in, so they are
+/// settled first; a copy with none is given back.
+pub(crate) fn work_in(
+    store: &Store,
+    session_id: &str,
+    folder_id: Option<&str>,
+) -> WorkbenchResult<store::SessionSnapshot> {
+    let snapshot = store.session_snapshot(session_id)?;
+    let project = snapshot
+        .workspace
+        .as_ref()
+        .ok_or_else(|| WorkbenchError::invalid("Move this conversation to a project first"))?;
+    let folder = store
+        .project_folders(&project.id)?
+        .into_iter()
+        .find(|folder| folder_id.map_or(folder.main, |id| folder.id == id))
+        .ok_or_else(|| WorkbenchError::invalid("This folder is not in the project"))?;
+    if folder.root.is_none() {
+        return Err(WorkbenchError::invalid(
+            "Choose where this folder is on this computer first",
+        ));
+    }
+    let current = snapshot.working_folder().cloned();
+    if current.as_ref().is_some_and(|w| w.id == folder.id) {
+        return Ok(snapshot);
+    }
+    let mut session = snapshot.session;
+    let copy = session.overrides["projectCheckpointId"]
+        .as_str()
+        .map(str::to_owned);
+    if let (Some(copy), Some(current)) = (&copy, &current) {
+        if session.overrides["automaticWorkingCopy"].as_bool() != Some(true) {
+            return Err(WorkbenchError::invalid(
+                "This conversation works on one edit and stays in its folder. Start a new conversation to work in another folder.",
+            ));
+        }
+        settle_unchanged_copy(store, &current.id, copy)?;
+    }
+    let overrides = session
+        .overrides
+        .as_object_mut()
+        .ok_or_else(|| WorkbenchError::invalid("Invalid conversation settings"))?;
+    for key in [
+        "projectCheckpointId",
+        "automaticWorkingCopy",
+        store::SESSION_FOLDER,
+    ] {
+        overrides.remove(key);
+    }
+    if !folder.main {
+        overrides.insert(store::SESSION_FOLDER.into(), json!(folder.id));
+    }
+    store.update_session(store::UpdateSessionRequest {
+        session_id: session.id.clone(),
+        expected_revision: session.revision,
+        operation_id: id("conversation-folder")?,
+        overrides: Some(session.overrides.clone()),
+        title: None,
+        draft: None,
+        archived: None,
+        preset_id: None,
+        paper_id: None,
+        clear_paper: None,
+    })?;
+    if let (Some(copy), Some(current)) = (copy, current) {
+        // Only disk space is at stake now.
+        let _ = tasks::reclaim_replaced_copy(store, &current.id, &copy);
+    }
+    store.session_snapshot(session_id)
+}
+
+/// Closes an automatic copy nobody has changed, or refuses.
+pub(super) fn settle_unchanged_copy(store: &Store, ws: &str, copy: &str) -> WorkbenchResult<()> {
+    let saved: Checkpoint = decode(&record(store, ws, copy, "checkpoint")?)?;
+    if !["isolated", "review"].contains(&saved.state.as_str()) {
+        return Ok(());
+    }
+    {
+        let _guard = lock_waiting(store, ws)?;
+        let captured: Checkpoint = decode(&tasks::capture_changes(store, ws, copy)?)?;
+        let hashes = |files: &BTreeMap<String, FileEntry>| {
+            files
+                .iter()
+                .map(|(path, file)| (path.clone(), file.hash.clone()))
+                .collect::<Vec<_>>()
+        };
+        if hashes(&captured.base) != hashes(&captured.proposed) {
+            return Err(WorkbenchError::conflict(
+                "Accept or discard this conversation's changes before it works in another folder.",
+            ));
+        }
+    }
+    tasks::reject(store, ws, copy).map(|_| ())
+}
+
 /// Close automatic tasks whose edit settled or whose copy failed. Older tasks
 /// lack the automatic flag. Only a conversation still bound to its automatic
 /// copy proves ownership in that case. A manual task can have any title.
@@ -152,9 +255,9 @@ fn close_settled_conversation_tasks(store: &Store, ws: &str) {
                    AND (json_extract(t.body_json,'$.automatic')=1 OR (
                        json_type(t.body_json,'$.automatic') IS NULL AND t.id IN (
                            SELECT json_extract(c.body_json,'$.taskId') FROM sessions s
-                           JOIN project_records c ON c.workspace_id=s.workspace_id
+                           JOIN project_records c ON c.workspace_id=?1
                              AND c.id=json_extract(s.overrides_json,'$.projectCheckpointId')
-                           WHERE s.workspace_id=?1 AND c.kind='checkpoint'
+                           WHERE s.workspace_id=(SELECT COALESCE(parent_id,id) FROM workspaces WHERE id=?1) AND c.kind='checkpoint'
                              AND json_extract(s.overrides_json,'$.automaticWorkingCopy')=1
                        )
                    ))

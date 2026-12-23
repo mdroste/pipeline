@@ -395,6 +395,7 @@ fn empty_published_findings_render_as_a_human_result_not_raw_json() {
         validation_dispositions: Vec::new(),
         named: Vec::new(),
         edits: None,
+        pangram: None,
     };
 
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
@@ -432,6 +433,7 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
         validation_dispositions: Vec::new(),
         named: Vec::new(),
         edits: None,
+        pangram: None,
     };
 
     let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());

@@ -47,7 +47,8 @@ pub struct Settings {
 
     /// Set once a researcher picks a default. `preferred_provider` always has
     /// a value, so without this a never-chosen Claude would move new
-    /// conversations off ChatGPT.
+    /// conversations off ChatGPT. Until then reviews follow the ChatGPT plan
+    /// when it's ready (`Settings::follow_chatgpt`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub default_model_chosen: bool,
 
@@ -113,7 +114,8 @@ pub struct Settings {
     #[serde(default)]
     pub usage_limit_fallback_effort_overrides: std::collections::HashMap<String, String>,
 
-    /// Max concurrent referee passes (1-20).
+    /// Model calls one review makes at once (1-`MAX_WORKERS`). All reviews and
+    /// Automations together stay within `crate::model_calls::LIMIT`.
     #[serde(default = "default_workers")]
     pub max_workers: u32,
 
@@ -435,8 +437,11 @@ pub(super) fn default_provider() -> String {
     "claude".to_string()
 }
 
+/// The most model calls one review can be set to make at once.
+pub(super) const MAX_WORKERS: u32 = crate::model_calls::LIMIT;
+
 fn default_workers() -> u32 {
-    16
+    MAX_WORKERS
 }
 
 fn default_timeout() -> u64 {

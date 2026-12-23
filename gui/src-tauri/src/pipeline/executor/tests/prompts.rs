@@ -253,8 +253,8 @@ fn shared_context_note_names_only_selected_material() {
     assert!(prompt.contains("other artifacts listed"));
 }
 
-/// The full shared text is complete, so the model must not reread it. Only
-/// the compact review view sends readers to the original.
+/// Both views hold the complete text, so the model must not reread it. Only
+/// the compact view needs the original, to look up its visual keys.
 #[test]
 fn shared_context_note_follows_the_full_or_compact_view() {
     let note = |compact| append_shared_context_note("Task".into(), true, false, compact).unwrap();
@@ -275,8 +275,29 @@ fn shared_context_note_follows_the_full_or_compact_view() {
         .unwrap();
     assert!(compact.compact());
     let reader = note(compact.compact());
-    assert!(reader.contains("visual key lookups"));
+    assert!(reader.contains("text is complete"));
+    assert!(reader.contains("only for visual key lookups"));
     assert!(!reader.contains("Do not read"));
+
+    // Each view describes itself: only the research excerpts leave text out.
+    let long = format!(
+        "<!-- PAGE 1 -->\n# Introduction\n{}\n",
+        "The compact paper text. ".repeat(4_000)
+    );
+    std::fs::write(&paper, long).unwrap();
+    let pool = crate::pipeline::context_cache::PreparedContextPool::default();
+    let view = |research| {
+        pool.compact_review(paper.to_str().unwrap(), &serde_json::Value::Null, research)
+            .unwrap()
+    };
+    assert!(view(false)
+        .content()
+        .contains("complete text of the document"));
+    assert!(!view(false).content().contains("omitted passages"));
+    assert!(view(true).content().contains("omitted passages"));
+    assert!(!view(true)
+        .content()
+        .contains("complete text of the document"));
 }
 
 #[test]

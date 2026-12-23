@@ -33,9 +33,22 @@ fn text(path: &Path) -> Result<String, String> {
         .ok_or_else(|| "The command folder must have a valid Unicode path.".into())
 }
 
+/// A command that reads no folder but its own.
+#[cfg(test)]
 pub(super) fn request(
     root: &Path,
     writable: bool,
+    scratch: &Path,
+    command: &str,
+    proxy: Option<&proxy::Proxy>,
+) -> Result<ContainerRequest, String> {
+    request_reading(root, writable, &[], scratch, command, proxy)
+}
+
+pub(super) fn request_reading(
+    root: &Path,
+    writable: bool,
+    readable: &[PathBuf],
     scratch: &Path,
     command: &str,
     proxy: Option<&proxy::Proxy>,
@@ -53,6 +66,18 @@ pub(super) fn request(
         fs.readwrite_paths.push(text(&root)?);
     } else {
         fs.readonly_paths.push(text(&root)?);
+    }
+    // The project's other folders. Their private paths stay as closed as the
+    // working folder's.
+    for folder in readable {
+        let folder = folder.canonicalize().map_err(|e| e.to_string())?;
+        fs.readonly_paths.push(text(&folder)?);
+        for path in protected_paths(&folder) {
+            let path = text(&protected_path(path)?)?;
+            if !fs.denied_paths.contains(&path) {
+                fs.denied_paths.push(path);
+            }
+        }
     }
     // Only system-wide tools are exposed. User profiles, caches, credentials,
     // other projects and mounted data are not implicit read grants.

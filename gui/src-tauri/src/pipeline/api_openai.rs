@@ -240,6 +240,7 @@ async fn warm_shared_context(
             &warm_label,
             true,
             access,
+            "",
         )
         .await
         {
@@ -371,8 +372,22 @@ pub async fn call_openai_api(
         .await?;
     }
 
+    let search_model = if allowed_tools.contains(&"WebSearch") {
+        crate::model_catalog::openai_side_model(settings).await
+    } else {
+        String::new()
+    };
     let (text, mut usage) = responses_tool_loop(
-        app, client, &url, api_key, request, clock, label, false, &access,
+        app,
+        client,
+        &url,
+        api_key,
+        request,
+        clock,
+        label,
+        false,
+        &access,
+        &search_model,
     )
     .await?;
     usage.merge(warm_usage);
@@ -655,7 +670,7 @@ pub(crate) mod tests {
                 "the warm-up was refused"
             );
             responses_tool_loop(
-                &app, client, &url, &key, request, clock, "live", false, &access,
+                &app, client, &url, &key, request, clock, "live", false, &access, "",
             )
             .await
             .unwrap()

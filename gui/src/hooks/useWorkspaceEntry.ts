@@ -4,6 +4,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { projectOf } from "../lib/projectFolders";
 import { appEvents } from "../lib/appEvents";
 
 /** External navigation requests reveal the requested pane without submitting work. */
@@ -35,7 +36,7 @@ export default function useWorkspaceEntry({
   // it hidden behind a chat that fills the page.
   const revealProject = useCallback(
     (detail: { workspaceId: string }) => {
-      if (detail.workspaceId !== workspaceId) return;
+      if (projectOf(detail.workspaceId) !== workspaceId) return;
       setSurface("project");
       setProjectRequest((request) => request + 1);
     },

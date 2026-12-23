@@ -2,6 +2,10 @@
 //! A pass reports records that couldn't sync in `Status::pending` and routine
 //! catching up during a large sync in `Status::progress`; only the first asks
 //! for the researcher's attention.
+//!
+//! `gui/src/hooks/useDropboxSync.ts` decides when a pass runs, and
+//! `commands::sync_before_exit` runs the last one. `merge` combines changes to
+//! different fields of one record; `devices` tells how current each computer is.
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -9,9 +13,15 @@ use serde_json::Value;
 use std::path::Path;
 
 mod blobs;
+mod devices;
+#[cfg(test)]
+mod devices_tests;
 mod engine;
 mod history;
 mod identity;
+mod merge;
+#[cfg(test)]
+mod merge_tests;
 mod protocol;
 mod records;
 #[cfg(test)]
@@ -20,7 +30,7 @@ mod reliability_tests;
 mod tests;
 mod transcripts;
 mod transport;
-pub use engine::{cycle, ResolveRequest};
+pub use engine::{cycle, last_pass, ResolveRequest};
 
 fn err(error: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Dropbox sync", error)
@@ -100,6 +110,8 @@ pub struct Status {
     pub conflicts: Vec<Conflict>,
     pub conflict_count: usize,
     pub devices: Vec<DeviceLayout>,
+    /// How current each other computer is.
+    pub computers: Vec<devices::Computer>,
     /// Records that couldn't sync or are waiting on something from Dropbox.
     pub pending: Vec<String>,
     /// Routine catching up after a pass: work left for the next passes of a
@@ -111,6 +123,10 @@ pub struct Status {
 }
 pub fn config(connection: &Connection) -> WorkbenchResult<Option<Config>> {
     connection.query_row("SELECT folder,device_id,device_name,enabled,last_sync_at FROM sync_config WHERE singleton=1",[],|r|Ok(Config{folder:r.get(0)?,device_id:r.get(1)?,device_name:r.get(2)?,enabled:r.get(3)?,last_sync_at:r.get(4)?})).optional().map_err(err)
+}
+/// Whether sync is set up on this computer and not paused.
+pub fn enabled(store: &Store) -> WorkbenchResult<bool> {
+    Ok(config(&store.connection()?)?.is_some_and(|config| config.enabled))
 }
 pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<Status> {
     let name = request.device_name.trim();

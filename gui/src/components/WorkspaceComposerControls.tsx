@@ -14,8 +14,10 @@ import Tooltip from "../ui/Tooltip";
 import Select from "../ui/Select";
 import WorkspaceModelList from "./WorkspaceModelList";
 import "./WorkspaceModelPicker.css";
+import Button from "../ui/Button";
 import Skeleton from "../ui/Skeleton";
 import { Icon } from "../ui/icons";
+import { openChatgptUsage } from "../lib/chatgptNotes";
 import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { dateLabel, dateTimeLabel } from "../lib/time";
 import AccessControl, {
@@ -33,37 +35,22 @@ import type {
   ClaudeRateLimit,
   WorkspaceAccountState,
   WorkspaceModel,
-  WorkspaceRateLimits,
 } from "../lib/workbench/runtimeTypes";
 
-export interface AccountSummary {
-  account: WorkspaceAccountState | null;
-  limits: WorkspaceRateLimits | null;
-}
-
-/** Read on demand when the picker opens; either part may be unavailable. */
-export async function loadAccountSummary(): Promise<AccountSummary> {
-  const [account, limits] = await Promise.all([
-    runtimeClient.accountState().catch(() => null),
-    runtimeClient.rateLimits().catch(() => null),
-  ]);
-  return { account, limits };
-}
+/** Read on demand when the picker opens; null when it can't be read. */
+export const loadAccount = (): Promise<WorkspaceAccountState | null> =>
+  runtimeClient.accountState().catch(() => null);
 
 /** Returns saved account-scoped observations, including reports from earlier app sessions. */
 export function loadClaudeUsage(): Promise<ClaudeRateLimit | null> {
   return runtimeClient.claudeRateLimits().catch(() => null);
 }
 
-const accountLine = (account: WorkspaceAccountState | null) => {
-  if (!account) return null;
+const accountLine = (account: WorkspaceAccountState) => {
   if (account.status === "signedOut") return "Not signed in to ChatGPT";
   if (account.status === "unsupported")
-    return "This ChatGPT account type is not supported";
-  const plan = account.planType
-    ? account.planType.charAt(0).toUpperCase() + account.planType.slice(1)
-    : null;
-  return [account.email ?? "Signed in", plan].filter(Boolean).join(" · ");
+    return "Pipeline can't use your ChatGPT plan yet";
+  return "Using ChatGPT plan";
 };
 
 const clockTime = (at: Date) =>
@@ -75,39 +62,6 @@ const resetsText = (resetsAt: number | null) => {
   const at = new Date(resetsAt < 1e12 ? resetsAt * 1000 : resetsAt);
   const soon = at.getTime() - Date.now() < 24 * 60 * 60 * 1000;
   return ` · resets ${soon ? clockTime(at) : dateLabel(at)}`;
-};
-
-export const usageLine = (
-  limits: WorkspaceRateLimits | null,
-  now = Date.now(),
-) => {
-  if (!limits) return null;
-  const lines = limits.buckets.flatMap((bucket) =>
-    [bucket.primary, bucket.secondary].flatMap((window) => {
-      if (!window) return [];
-      const minutes = window.windowDurationMins;
-      const label =
-        minutes === 10080
-          ? "weekly"
-          : minutes && minutes % 60 === 0
-            ? `${minutes / 60}-hour`
-            : minutes
-              ? `${minutes}-minute`
-              : "usage";
-      const prefix = bucket.limitName ? `${bucket.limitName}: ` : "";
-      const reset = window.resetsAt
-        ? window.resetsAt < 1e12
-          ? window.resetsAt * 1000
-          : window.resetsAt
-        : null;
-      if (reset && reset <= now)
-        return [`${prefix}${label} usage needs updating`];
-      return [
-        `${prefix}${Math.round(window.remainingPercent)}% of your ${label} limit left${resetsText(window.resetsAt)}`,
-      ];
-    }),
-  );
-  return lines.length ? lines.join(" · ") : null;
 };
 
 const CLAUDE_WINDOWS: Record<string, string> = {
@@ -156,7 +110,7 @@ interface Props {
   effort: string;
   disabled: boolean;
   onChange: (model: string, effort: string) => void;
-  loadAccount?: () => Promise<AccountSummary>;
+  loadAccount?: () => Promise<WorkspaceAccountState | null>;
   loadClaudeUsage?: () => Promise<ClaudeRateLimit | null>;
   runtime?: ConversationProvider;
   onRuntimeChange?: (runtime: ConversationProvider) => void;
@@ -191,24 +145,17 @@ type ControlProps = Omit<Props, "layout">;
 function useAccountDetails(
   open: boolean,
   runtime: ConversationProvider,
-  loadAccount?: () => Promise<AccountSummary>,
+  loadAccount?: () => Promise<WorkspaceAccountState | null>,
   loadClaudeUsage?: () => Promise<ClaudeRateLimit | null>,
 ) {
-  const [summary, setSummary] = useState<AccountSummary | null>(null);
-  const [summaryState, setSummaryState] = useState<"idle" | "loading" | "done">(
-    "idle",
-  );
+  const [account, setAccount] = useState<WorkspaceAccountState | null>(null);
   useEffect(() => {
     if (!open || !loadAccount || runtime !== "codex") return;
     let live = true;
-    setSummaryState((state) => (state === "done" ? state : "loading"));
     void loadAccount()
+      .catch(() => null)
       .then((value) => {
-        if (live) setSummary(value);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setSummaryState("done");
+        if (live) setAccount(value);
       });
     return () => {
       live = false;
@@ -230,22 +177,20 @@ function useAccountDetails(
       live = false;
     };
   }, [open, loadClaudeUsage, runtime]);
-  return { summary, summaryState, claudeUsage };
+  return { account, claudeUsage };
 }
 
 function AccountDetails({
   runtime,
   loadAccount,
   loadClaudeUsage,
-  details: { summary, summaryState, claudeUsage },
+  details: { account, claudeUsage },
 }: {
   runtime: ConversationProvider;
-  loadAccount?: () => Promise<AccountSummary>;
+  loadAccount?: () => Promise<WorkspaceAccountState | null>;
   loadClaudeUsage?: () => Promise<ClaudeRateLimit | null>;
   details: ReturnType<typeof useAccountDetails>;
 }) {
-  const account = accountLine(summary?.account ?? null);
-  const usage = usageLine(summary?.limits ?? null);
   return (
     <>
       {runtime === "claude" && loadClaudeUsage && (
@@ -281,34 +226,16 @@ function AccountDetails({
           )}
         </details>
       )}
-      {runtime === "codex" &&
-        loadAccount &&
-        (summaryState === "loading" || account || usage) && (
-          <details className="workspace-model-account">
-            <summary>
-              Account &amp; usage
-              <Icon name="chevron-down" className="h-3.5 w-3.5" />
-            </summary>
-            {summaryState === "loading" && !summary ? (
-              <Skeleton label="Loading account" lines={1} className="mt-2" />
-            ) : (
-              <>
-                {account && <div className="mt-0.5 truncate">{account}</div>}
-                {usage && (
-                  <div className="mt-0.5 text-ui-meta text-ink-muted">
-                    {usage}
-                  </div>
-                )}
-                {summary?.limits?.observedAt && (
-                  <div className="text-ui-meta text-ink-muted">
-                    Reported {dateTimeLabel(summary.limits.observedAt)}
-                    {summary.limits.cached ? "; refresh unavailable." : "."}
-                  </div>
-                )}
-              </>
-            )}
-          </details>
-        )}
+      {runtime === "codex" && loadAccount && account && (
+        <div className="workspace-model-account workspace-model-plan">
+          <span>{accountLine(account)}</span>
+          {account.status === "chatgpt" && (
+            <Button variant="link" size="sm" onClick={openChatgptUsage}>
+              Manage usage
+            </Button>
+          )}
+        </div>
+      )}
     </>
   );
 }

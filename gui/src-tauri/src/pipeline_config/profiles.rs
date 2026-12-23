@@ -488,7 +488,7 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
             // The backup's settings over this computer's. A bearer token is
             // scoped to its endpoint: carrying a local token across an imported
             // server URL can disclose it to a different host on the next request.
-            let current = crate::settings::load_persisted_required()?;
+            let current = crate::settings::load_as_saved()?;
             let mut restored = restored_settings(&current, &imported_settings, &raw["settings"])?;
             if current.local_base_url != restored.local_base_url {
                 restored.local_api_key.clear();

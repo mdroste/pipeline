@@ -29,11 +29,13 @@ export interface ProjectReviewLink {
   revisionId?: string;
 }
 
+/** `roots` are the project's folders; one is enough for a project with one. */
 export function reviewsForProject(
   runs: RunSummary[],
-  root: string | null,
+  roots: string | null | readonly string[],
   links: ProjectReviewLink[],
 ) {
+  const folders = typeof roots === "string" ? [roots] : (roots ?? []);
   const byId = new Map(links.map((link) => [link.id, link]));
   const paths = new Set(
     links.flatMap((link) =>
@@ -54,7 +56,10 @@ export function reviewsForProject(
       return true;
     const path = comparablePath(run.input_path);
     if (!path) return false;
-    if (paths.has(path) || (root && underRoot(run.input_path, root)))
+    if (
+      paths.has(path) ||
+      folders.some((folder) => underRoot(run.input_path, folder))
+    )
       return true;
     // Before the run stored a handoff id, the immutable staging layout named
     // both the handoff and the content-addressed blob. Its root can relocate.

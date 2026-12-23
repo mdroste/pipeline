@@ -130,6 +130,8 @@ mod event_schedules;
 mod interpreter;
 mod receipts;
 mod recovery;
+mod retries;
+mod revisions;
 mod schedules;
 mod snapshots;
 mod turns;

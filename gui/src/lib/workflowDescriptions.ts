@@ -21,8 +21,14 @@ const BUILTINS: Record<
   },
   declaude: {
     category: "Writing",
-    outcome: "Edits for clearer, more natural writing.",
+    outcome:
+      "Sentences that sound like AI wrote them, with versions to choose from.",
     inputs: "Draft document",
+  },
+  "pangram-check": {
+    category: "Writing",
+    outcome: "Which passages Pangram labels as AI, on your Pangram account.",
+    inputs: "Paper or LaTeX source",
   },
 };
 export function workflowDescription(profile: ProfileSummary) {

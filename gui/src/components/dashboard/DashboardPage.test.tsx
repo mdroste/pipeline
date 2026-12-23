@@ -138,18 +138,8 @@ beforeEach(() => {
       case "workbench_project_mutate":
         if (args.request.action === "updateTask") items = [];
         return task;
-      case "workbench_codex_rate_limits":
-        return {
-          buckets: [
-            {
-              primary: {
-                remainingPercent: 68,
-                windowDurationMins: 300,
-                resetsAt: null,
-              },
-            },
-          ],
-        };
+      case "workbench_codex_account_state":
+        return { status: "chatgpt", email: null, planType: null };
       case "workbench_claude_rate_limits":
         return null;
       case "list_runs":
@@ -310,7 +300,7 @@ it("shares commit entries across projects and distinguishes account allowance fr
   await waitFor(() =>
     expect(screen.getByText(/Prices, Credit · Lisa/)).toBeVisible(),
   );
-  expect(screen.getByText("68% left")).toBeVisible();
+  expect(screen.getByText("See usage in ChatGPT")).toBeVisible();
   expect(screen.getByText((1000).toLocaleString() + " tokens")).toBeVisible();
   await user.click(button(/Update Table 3/));
   await user.click(button(/main.tex/));
@@ -539,7 +529,7 @@ it("moves focus into the layout editor and back to Customize", async () => {
 it("refreshes on return at most once a minute and reads allowances at most every five minutes", async () => {
   const { user } = await mount();
   await user.click(screen.getByRole("tab", { name: "Activity" }));
-  expect(await screen.findByText("68% left")).toBeVisible();
+  expect(await screen.findByText("See usage in ChatGPT")).toBeVisible();
   const count = (command: string) =>
     invoke.mock.calls.filter((c) => c[0] === command).length;
   const reads = () => ({
@@ -584,7 +574,7 @@ it("refreshes on return at most once a minute and reads allowances at most every
 it("refreshes once for a burst of conversation events", async () => {
   const { user } = await mount();
   await user.click(screen.getByRole("tab", { name: "Activity" }));
-  expect(await screen.findByText("68% left")).toBeVisible();
+  expect(await screen.findByText("See usage in ChatGPT")).toBeVisible();
   const reads = () => invoke.mock.calls.filter((c) => c[0] === "list_runs");
   await waitFor(() => expect(reads().length).toBeGreaterThan(0));
   const before = reads().length;

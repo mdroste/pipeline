@@ -59,6 +59,10 @@ struct Head {
     cleanup: Option<Value>,
     thread_id: Option<Value>,
     native_thread_deleted: Option<Value>,
+    /// The later attempt that continued this one's thread and now owns it.
+    native_thread_kept_by: Option<Value>,
+    /// Never on disk, and gone with the process that ran it.
+    native_thread_ephemeral: Option<Value>,
 }
 
 fn text(value: &Option<Value>) -> Option<&str> {
@@ -156,7 +160,10 @@ fn scan(directory: &Path, prune: bool) -> Result<Startup, String> {
         let record = read_head(&entry.path())?;
         if settled(&record) {
             if let Some(thread) = text(&record.thread_id) {
-                if record.native_thread_deleted != Some(Value::Bool(true)) {
+                if record.native_thread_deleted != Some(Value::Bool(true))
+                    && record.native_thread_kept_by.is_none()
+                    && record.native_thread_ephemeral != Some(Value::Bool(true))
+                {
                     stale_threads.push(StaleThread {
                         receipt: entry.path(),
                         thread_id: thread.to_string(),
@@ -349,6 +356,8 @@ mod tests {
         let deleted = format!("{:032x}", 2);
         let waiting = format!("{:032x}", 3);
         let no_thread = format!("{:032x}", 4);
+        let handed_over = format!("{:032x}", 5);
+        let unsaved = format!("{:032x}", 6);
         write(
             &settled,
             json!({"id":settled,"state":"completed","thread_id":"t-settled"}),
@@ -362,6 +371,15 @@ mod tests {
             json!({"id":waiting,"state":"accepted","thread_id":"t-waiting"}),
         );
         write(&no_thread, json!({"id":no_thread,"state":"not_submitted"}));
+        write(
+            &unsaved,
+            json!({"id":unsaved,"state":"completed","thread_id":"t-unsaved","native_thread_ephemeral":true}),
+        );
+        // Its thread was continued by the call that is still unresolved.
+        write(
+            &handed_over,
+            json!({"id":handed_over,"state":"completed","thread_id":"t-waiting","native_thread_kept_by":waiting}),
+        );
 
         let startup = startup(directory.path()).unwrap();
 

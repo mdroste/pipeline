@@ -33,10 +33,14 @@ pub(crate) struct ActiveTurnState {
     pub(crate) account_lease: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
     /// Other processes must leave this native turn open until it ends.
     pub(crate) session_lease: Option<crate::workbench::submission::SessionLease>,
+    /// An Automation's turn counts toward the app's limit until it ends.
+    pub(crate) model_call: Option<crate::model_calls::Slots>,
     pub(crate) owner: Option<TurnOwner>,
     /// The conversation's second model is answering, not its own.
     pub(crate) second: bool,
     pub(crate) project: TurnProject,
+    /// The project's further folder the turn works in, if not the main one.
+    pub(crate) folder: Option<String>,
     /// Admission order. It tells one admission of a conversation from the next,
     /// and it is the order the renderer lists running turns in.
     pub(crate) admitted: u64,
@@ -61,7 +65,10 @@ impl ActiveTurnState {
     fn in_project(&self, workspace_id: &str) -> bool {
         match &self.project {
             TurnProject::Unresolved => true,
-            TurnProject::Known(project) => project.as_deref() == Some(workspace_id),
+            TurnProject::Known(project) => {
+                project.as_deref() == Some(workspace_id)
+                    || self.folder.as_deref() == Some(workspace_id)
+            }
         }
     }
 }
@@ -229,6 +236,20 @@ pub(crate) fn bind_turn_project(session_id: &str, workspace_id: Option<&str>) ->
     }
     if let Some(state) = turns.get_mut(session_id) {
         state.project = TurnProject::Known(workspace_id.map(str::to_owned));
+    }
+    Ok(())
+}
+
+/// Records the further folder an admitted turn works in, so a change to that
+/// folder's files, such as a pull, waits for the turn. Refused as
+/// `bind_turn_project` is.
+pub(crate) fn bind_turn_folder(session_id: &str, folder_id: &str) -> Result<(), Busy> {
+    let mut turns = turns();
+    if turns.project_holds.contains(folder_id) {
+        return Err(Busy::Hold);
+    }
+    if let Some(state) = turns.get_mut(session_id) {
+        state.folder = Some(folder_id.to_owned());
     }
     Ok(())
 }

@@ -17,18 +17,17 @@ pub(super) enum Check {
 impl Check {
     pub fn accept(&self, text: String) -> Result<String, String> {
         match self {
-            Self::Comments(inputs) => {
-                crate::findings::paper::check_comments(inputs, &text)?;
-                Ok(text)
-            }
-            Self::Focused(inputs, records) => {
-                let expanded = records.expand(&text)?;
-                crate::findings::paper::check_comments(inputs, &expanded)?;
-                Ok(expanded)
-            }
+            Self::Comments(inputs) => credited(inputs, text),
+            Self::Focused(inputs, records) => credited(inputs, records.expand(&text)?),
             Self::Ranking(candidates) => candidates.apply(&text),
         }
     }
+}
+
+fn credited(inputs: &[crate::findings::paper::Input], text: String) -> Result<String, String> {
+    let text = crate::findings::paper::credit_reviewers(inputs, text)?;
+    crate::findings::paper::check_comments(inputs, &text)?;
+    Ok(text)
 }
 
 pub(super) struct Candidates {

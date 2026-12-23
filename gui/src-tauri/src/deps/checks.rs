@@ -340,8 +340,13 @@ pub(super) fn required_providers(
     let extraction_uses_preferred = pdf_extraction_may_run(config, input_path, extra_inputs)
         && effective_pdf_extractor(settings, config) == "llm";
 
-    required.insert(settings.orientation_agent().to_string());
-    if settings.auto_revision_reconciliation || diff || extraction_uses_preferred {
+    // A workflow of Pipeline checks makes no overview and no automatic
+    // comparison with the previous review, so it needs no connection.
+    let calls_model = config.calls_model();
+    if calls_model {
+        required.insert(settings.orientation_agent().to_string());
+    }
+    if (calls_model && settings.auto_revision_reconciliation) || diff || extraction_uses_preferred {
         required.insert(preferred.clone());
     }
 
@@ -390,7 +395,11 @@ pub fn run_providers(
 ) -> Vec<String> {
     const DISPLAY_ORDER: [&str; 4] = ["claude", "codex", "antigravity", "local"];
     let mut required = required_providers(settings, Some(config), diff, input_path, extra_inputs);
-    if let Some(fallback) = settings.usage_limit_fallback_agent() {
+    // A backup only ever takes over a call another provider was making.
+    if let Some(fallback) = settings
+        .usage_limit_fallback_agent()
+        .filter(|_| !required.is_empty())
+    {
         required.insert(fallback.to_string());
     }
     let mut providers = required.into_iter().collect::<Vec<_>>();

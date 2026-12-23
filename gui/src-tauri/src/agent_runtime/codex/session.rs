@@ -119,6 +119,34 @@ async fn codex_version(resolved: &ResolvedCommand) -> Result<DetectedCodexVersio
     .map_err(|e| e.to_string())?
 }
 
+/// The installed Codex version, or what to do when it can't be used. Pages ask
+/// often, so a working answer stands for a while.
+pub(crate) async fn installed_version() -> Result<String, String> {
+    static KNOWN: std::sync::Mutex<Option<(std::time::Instant, String)>> =
+        std::sync::Mutex::new(None);
+    let known = || KNOWN.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((_, version)) = known()
+        .as_ref()
+        .filter(|(read, _)| read.elapsed() < Duration::from_secs(60))
+    {
+        return Ok(version.clone());
+    }
+    let resolved = tokio::task::spawn_blocking(|| crate::deps::resolve_command("codex"))
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or("Install the Codex command-line tool to use ChatGPT.")?;
+    let found = codex_version(&resolved).await?;
+    if !found.meets_minimum {
+        return Err(too_old(&found.version));
+    }
+    *known() = Some((std::time::Instant::now(), found.version.clone()));
+    Ok(found.version)
+}
+
+fn too_old(version: &str) -> String {
+    format!("Codex {version} is too old; install {MINIMUM_CODEX_VERSION} or newer")
+}
+
 pub(crate) struct NativeSession {
     pub client: AppServerClient,
     pub version: String,
@@ -142,10 +170,7 @@ impl NativeSession {
     ) -> Result<Self, String> {
         let version = codex_version(resolved).await?;
         if !version.meets_minimum {
-            return Err(format!(
-                "Codex {} is too old; install {MINIMUM_CODEX_VERSION} or newer",
-                version.version
-            ));
+            return Err(too_old(&version.version));
         }
         let command = prepare_isolated_command(resolved, home, cwd)?;
         let (process, pipes) = OwnedProcess::spawn(command)?;

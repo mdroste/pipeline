@@ -1166,6 +1166,188 @@
       "title": "Checked edits",
       "type": "object",
       "x-pipeline-editorial-stage": "verified-v2"
+    },
+    "declaude_find": {
+      "properties": {
+        "marks": {
+          "description": "A ceiling, not a target. No marks is a valid answer.",
+          "items": {
+            "properties": {
+              "paragraph": {
+                "description": "The paragraph's number, such as P12.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "pattern": {
+                "enum": [
+                  "Denied alternative",
+                  "Stranded caveat",
+                  "Staged contrast",
+                  "Stand-in word",
+                  "Packed label",
+                  "Narrated exhibit",
+                  "Echo",
+                  "Overprecision",
+                  "Hidden author"
+                ],
+                "type": "string"
+              },
+              "quote": {
+                "description": "The exact sentence, or up to three that make one move.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "says": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "strength": {
+                "enum": [
+                  "strong",
+                  "likely"
+                ],
+                "type": "string"
+              },
+              "why": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "words": {
+                "description": "The words inside quote that give it away, at most 12.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "paragraph",
+              "pattern",
+              "quote",
+              "says",
+              "strength",
+              "why",
+              "words"
+            ],
+            "type": "object"
+          },
+          "maxItems": 80,
+          "type": "array"
+        }
+      },
+      "required": [
+        "marks"
+      ],
+      "title": "Marked sentences",
+      "type": "object"
+    },
+    "declaude_rewrite": {
+      "properties": {
+        "marks": {
+          "description": "One entry for every marked sentence.",
+          "items": {
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "question": {
+                "description": "A question only the author can answer; otherwise empty.",
+                "type": "string"
+              },
+              "versions": {
+                "description": "The one you would choose first.",
+                "items": {
+                  "properties": {
+                    "also_replaces": {
+                      "description": "The neighboring sentence a join also replaces; otherwise empty.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "cut",
+                        "trim",
+                        "say it",
+                        "join",
+                        "finish it"
+                      ],
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "The document's words that supply a finished caveat; otherwise empty.",
+                      "type": "string"
+                    },
+                    "text": {
+                      "description": "The new text, or empty for a cut.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "also_replaces",
+                    "kind",
+                    "source",
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "question",
+              "versions"
+            ],
+            "type": "object"
+          },
+          "maxItems": 40,
+          "type": "array"
+        }
+      },
+      "required": [
+        "marks"
+      ],
+      "title": "New versions",
+      "type": "object"
+    },
+    "declaude_meaning": {
+      "properties": {
+        "decisions": {
+          "description": "One decision for every version.",
+          "items": {
+            "properties": {
+              "decision": {
+                "enum": [
+                  "accept",
+                  "reject"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "description": "What a rejected version loses or changes; empty when accepted.",
+                "type": "string"
+              },
+              "version": {
+                "description": "The version's ID, such as M7.2.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision",
+              "reason",
+              "version"
+            ],
+            "type": "object"
+          },
+          "maxItems": 120,
+          "type": "array"
+        }
+      },
+      "required": [
+        "decisions"
+      ],
+      "title": "Checked versions",
+      "type": "object"
     }
   },
   "accepted": [

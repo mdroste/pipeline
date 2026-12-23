@@ -7,6 +7,7 @@ import {
   parseNotes,
   pendingDecisions,
   readNotes,
+  type Annotation,
   type Annotations,
   type DecisionBase,
   type Verdict,
@@ -132,7 +133,7 @@ export default function useFindingNotes(runId: string | null) {
       if (runId) dirtyRunRef.current = runId;
       setAnnotations((prev) => ({
         ...prev,
-        [id]: { status: prev[id]?.status ?? "", note },
+        [id]: { ...prev[id], status: prev[id]?.status ?? "", note },
       }));
     },
     [runId],
@@ -149,6 +150,19 @@ export default function useFindingNotes(runId: string | null) {
           next[id] = { status, note: prev[id]?.note ?? "" };
         return next;
       });
+    },
+    [runId],
+  );
+
+  /** Record what the author put in one edit's place. */
+  const setChoice = useCallback(
+    (id: string, choice: Omit<Annotation, "note">) => {
+      if (runId && loadedRunRef.current !== runId) return;
+      if (runId) dirtyRunRef.current = runId;
+      setAnnotations((prev) => ({
+        ...prev,
+        [id]: { ...choice, note: prev[id]?.note ?? "" },
+      }));
     },
     [runId],
   );
@@ -177,6 +191,7 @@ export default function useFindingNotes(runId: string | null) {
     setError,
     setNote,
     setVerdicts,
+    setChoice,
     retry,
     discardAndReload,
     /** Whether the notes shown belong to this run, for a confirm dialog. */

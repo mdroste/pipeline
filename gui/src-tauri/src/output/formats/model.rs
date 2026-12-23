@@ -2,7 +2,7 @@
 
 use super::text::{markdown_to_plain, one_line, truncate_chars};
 use crate::models::{
-    DocumentEdit, EditSet, FindingEvidence, FindingSet, PipelineReport, ReportQuality,
+    DocumentEdit, EditChoice, EditSet, FindingEvidence, FindingSet, PipelineReport, ReportQuality,
 };
 use std::sync::LazyLock;
 
@@ -239,10 +239,10 @@ impl ReportExport {
         }
     }
 
-    /// The same Review with the edits in `ids` in place of findings, one for
+    /// The same Review with the accepted edits in place of findings, one for
     /// each place an edit changes, numbered as the edits are on screen.
-    pub fn with_edits(&self, set: &EditSet, ids: &[String]) -> Self {
-        let places = |(index, edit): (usize, &DocumentEdit)| {
+    pub fn with_edits(&self, set: &EditSet, accepted: &[EditChoice]) -> Self {
+        let places = |(index, edit): (usize, DocumentEdit)| {
             let title = [&edit.title, &edit.kind, &edit.location]
                 .into_iter()
                 .find(|text| !text.is_empty())
@@ -275,7 +275,7 @@ impl ReportExport {
                 .edits
                 .iter()
                 .enumerate()
-                .filter(|(_, edit)| ids.contains(&edit.id))
+                .filter_map(|(index, edit)| Some((index, edit.chosen(accepted)?)))
                 .flat_map(places)
                 .collect(),
             ..self.clone()

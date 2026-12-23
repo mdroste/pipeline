@@ -197,7 +197,8 @@ fn turn_error(stored: &str) -> Option<String> {
         Some("usageLimitExceeded") => {
             Some("The ChatGPT usage limit was reached. Retry after it resets.")
         }
-        Some("unauthorized") => {
+        // Ours says whether to sign in again or that the account can't be used.
+        Some("unauthorized") if !crate::agent_runtime::codex::turn_error::explained(&value) => {
             Some("ChatGPT sign-in needs attention. Reconnect in Settings, then retry.")
         }
         _ => None,
@@ -207,6 +208,27 @@ fn turn_error(stored: &str) -> Option<String> {
         .or_else(|| value["message"].as_str())?
         .trim();
     (!message.is_empty()).then(|| super::search::prefix(message, TURN_ERROR_LIMIT).to_string())
+}
+/// The name Codex gives a failure: a word, or an object with details under it.
+fn turn_error_code(stored: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(stored).ok()?;
+    let code = &value["codexErrorInfo"];
+    code.as_str()
+        .or_else(|| code.as_object()?.keys().next().map(String::as_str))
+        .map(|code| super::search::prefix(code, 100).to_owned())
+}
+/// Whether a turn ended with nothing but text: no tool, command, file change
+/// or anything this doesn't recognize. Sending its message again can then
+/// repeat nothing. False when the turn isn't in this conversation.
+pub fn turn_only_spoke(store: &Store, session: &str, turn: &str) -> WorkbenchResult<bool> {
+    store.connection()?.query_row(
+        "SELECT EXISTS(SELECT 1 FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE b.session_id=?1 AND t.provider_turn_id=?2)
+         AND NOT EXISTS(SELECT 1 FROM transcript_items i JOIN turns t ON t.id=i.turn_id JOIN session_bindings b ON b.id=t.binding_id
+             WHERE b.session_id=?1 AND t.provider_turn_id=?2
+             AND lower(i.item_kind) NOT IN ('usermessage','user_message','agentmessage','agent_message','reasoning','apiusage','error'))",
+        params![session, turn],
+        |row| row.get(0),
+    ).map_err(error)
 }
 /// The newest turn in the conversation when it belongs to one of these task
 /// operations: its cursor, and whether it has ended. A step checks the turn
@@ -262,6 +284,9 @@ fn read_outcome(
     let mut value = json!({"state":state,"threadId":thread,"turnId":turn,"text":reply.text,"finalText":reply.final_text,"answer":answer,"cursor":format!("{id}:{}", state),"truncated":older || reply.truncated});
     if reply.too_long {
         value["replyTooLong"] = json!(true);
+    }
+    if let Some(code) = failure.as_deref().and_then(turn_error_code) {
+        value["errorCode"] = json!(code);
     }
     if let Some(failure) = failure.as_deref().and_then(turn_error) {
         value["error"] = json!(failure);
@@ -447,7 +472,7 @@ pub fn occurrence_session(
         || current.runtime_root != source.runtime_root
     {
         return Err(WorkbenchError::conflict(
-            "This schedule's project, folder or conversation permissions changed. Choose Use current conversation settings on the Scheduled tab, or prepare a new schedule.",
+            "This schedule's project, folder or conversation permissions changed. Choose Use current conversation settings in Schedules, or prepare a new schedule.",
         ));
     }
     let create_op = format!("task-occurrence-{operation}");

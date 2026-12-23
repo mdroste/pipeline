@@ -19,6 +19,7 @@ pub mod citations;
 pub mod connections;
 pub(crate) mod events;
 pub mod folder_map;
+pub(crate) mod folders;
 mod git_process;
 pub mod github;
 pub mod history;
@@ -46,7 +47,7 @@ use inventory::inventory_at;
 use inventory::{
     capture_inventory_at, check_for_changes, ignored, listing_at, refresh, scan_limited,
 };
-pub(crate) use inventory::{materialize_research_files, task_capture};
+pub(crate) use inventory::{left_out_of_captures, materialize_research_files, task_capture};
 pub use inventory::{FileEntry, Inventory};
 pub use records::{
     anchor_read, record, records, records_up_to, records_with_values, ProjectRecord,
@@ -105,6 +106,8 @@ mod acceptance_tests;
 mod assistant_files_tests;
 #[cfg(test)]
 mod concurrent_edit_tests;
+#[cfg(test)]
+mod folders_tests;
 #[cfg(test)]
 mod home_identity_tests;
 #[cfg(test)]

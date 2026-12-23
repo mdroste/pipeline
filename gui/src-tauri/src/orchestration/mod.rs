@@ -5,7 +5,8 @@
 //! and advances only after an action's response is journaled. An interrupted
 //! action is marked uncertain and never replayed. Conversations and Reviews are
 //! reached only through `adapters`, which pin profiles at preparation and resolve
-//! Review credentials at dispatch. At most four leaf actions run at once, with
+//! Review credentials at dispatch. A failure that provably did nothing is tried
+//! again on its own (`coordinator/retries.rs`). At most four leaf actions run at once, with
 //! one Review run and one step in each conversation.
 pub(crate) mod adapters;
 mod allowance;
@@ -26,6 +27,8 @@ pub mod project_events;
 mod recovery;
 #[path = "coordinator/retention.rs"]
 mod retention;
+#[path = "coordinator/retries.rs"]
+mod retries;
 #[path = "coordinator/scheduler.rs"]
 mod scheduler;
 pub mod state;

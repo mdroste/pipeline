@@ -1,6 +1,6 @@
 //! Ordered settings validation and native argument/endpoint restrictions.
 
-use super::types::{ModelSelection, Settings};
+use super::types::{ModelSelection, Settings, MAX_WORKERS};
 
 /// Validate a string that will be passed as a CLI argument value.
 /// Rejects values that look like flags or contain control characters.
@@ -65,8 +65,10 @@ impl Settings {
         if unique_parallel.len() != self.default_parallel_agents.len() {
             return Err("Default Parallel agents cannot contain duplicates".into());
         }
-        if !(1..=20).contains(&self.max_workers) {
-            return Err("Maximum workers must be between 1 and 20".to_string());
+        if !(1..=MAX_WORKERS).contains(&self.max_workers) {
+            return Err(format!(
+                "Maximum workers must be between 1 and {MAX_WORKERS}"
+            ));
         }
         if !(60..=7200).contains(&self.step_timeout_secs) {
             return Err("Step timeout must be between 60 and 7200 seconds".to_string());

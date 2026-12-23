@@ -51,8 +51,9 @@ pub(crate) fn write_runtime_config(codex_home: &Path, launcher: &Path) -> Result
     let path = codex_home.join("config.toml");
     let pending = codex_home.join("config.toml.pending");
     let launcher_permissions = launcher_read_grants(launcher)?;
+    let (provider, provider_tables) = crate::agent_runtime::codex::chatgpt::provider_config()?;
     let mut config = format!(
-        "{}cli_auth_credentials_store = \"ephemeral\"\n\
+        "{}{provider}cli_auth_credentials_store = \"ephemeral\"\n\
          default_permissions = \"workbench-inspect\"\n\
          \n\
          [permissions.workbench-inspect]\n\
@@ -101,6 +102,7 @@ pub(crate) fn write_runtime_config(codex_home: &Path, launcher: &Path) -> Result
     for (profile, access) in [("discovery-inspect", "read"), ("discovery-edit", "write")] {
         config.push_str(&format!("\n[permissions.{profile}]\ndescription = \"Bounded research automation\"\n[permissions.{profile}.filesystem]\n\":minimal\" = \"read\"\n{launcher_permissions}[permissions.{profile}.filesystem.\":workspace_roots\"]\n\".\" = \"{access}\"\n[permissions.{profile}.network]\nenabled = false\n"));
     }
+    config.push_str(&provider_tables);
     // Each conversation starts its own App Server on this home, so launches can
     // overlap. They take turns here, and a config that already says this is
     // left alone: replacing a file another App Server has open can fail.

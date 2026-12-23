@@ -25,6 +25,7 @@ fn published_contracts() -> Value {
     let grant = super::super::builtins::grant_review_profile();
     let declaude = super::super::declaude::declaude_profile();
     let first = super::super::declaude::first_declaude_profile();
+    let second = super::super::declaude::second_declaude_profile();
     json!({
         "findings": crate::findings::output_schema(),
         "grant_synthesis": schema_of(&grant, "grant_synthesis"),
@@ -32,8 +33,11 @@ fn published_contracts() -> Value {
         "declaude_referee": schema_of(&first, "declaude_referee_1"),
         "declaude_editor": schema_of(&first, "declaude_editor"),
         "declaude_report": schema_of(&first, "declaude_report"),
-        "declaude_edits": schema_of(&declaude, "declaude_edit_opening"),
-        "declaude_check": schema_of(&declaude, "declaude_check"),
+        "declaude_edits": schema_of(&second, "declaude_edit_opening"),
+        "declaude_check": schema_of(&second, "declaude_check"),
+        "declaude_find": schema_of(&declaude, "declaude_find"),
+        "declaude_rewrite": schema_of(&declaude, "declaude_rewrite"),
+        "declaude_meaning": schema_of(&declaude, "declaude_meaning"),
     })
 }
 

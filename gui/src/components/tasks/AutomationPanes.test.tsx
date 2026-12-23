@@ -32,7 +32,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const run: TaskRun = {
   id: "test-run",
   revision: 0,
-  name: "Workspace follow-up",
+  name: "Follow-up",
   state: "draft",
   reason: null,
   createdAt: 10,
@@ -118,7 +118,7 @@ it("asks before Stop, names the automation, and stops only when confirmed", asyn
     expect(mocks.confirmDialog).toHaveBeenCalledWith(
       expect.stringContaining("can't be resumed"),
       expect.objectContaining({
-        title: "Stop Workspace follow-up?",
+        title: "Stop Follow-up?",
         confirmLabel: "Stop automation",
         destructive: true,
       }),

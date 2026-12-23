@@ -222,6 +222,14 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/045_turn_model.sql"),
         "Failed to record the model of conversation turns",
     ),
+    (
+        include_str!("../migrations/046_sync_devices.sql"),
+        "Failed to record which computer sent each synced change",
+    ),
+    (
+        include_str!("../migrations/047_project_folders.sql"),
+        "Failed to let projects have several folders",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

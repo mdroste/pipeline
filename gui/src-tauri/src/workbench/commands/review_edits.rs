@@ -11,7 +11,7 @@ use crate::workbench::project::review_edits::{accepted_changes, review_edit_plan
 pub async fn workbench_review_edit_plan(
     workspace_id: String,
     run_id: String,
-    accepted: Vec<String>,
+    accepted: Vec<crate::models::EditChoice>,
     root: Option<String>,
 ) -> WorkbenchResult<EditPlan> {
     let review = crate::commands::reviewed_edits(run_id)

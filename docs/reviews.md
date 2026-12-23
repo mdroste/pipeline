@@ -150,7 +150,8 @@ even when they do not fit in one index file.
 | Paper Review | Assesses the argument, presentation, and contribution. Adds subject and method specialists, checks their comments against the paper, and ranks the findings |
 | Slide Review | Assesses a deck's argument, figures, readability, and slide order. Comments cite slide numbers |
 | Grant Proposal Review | Assesses aims, feasibility, readability for the panel, and consistency, then combines the comments |
-| Deslopify | Finds passages that sound like a language model wrote them, and suggests replacements in your document's own voice |
+| Deslopify | Marks sentences that sound like a language model wrote them, and offers versions to choose from |
+| Pangram Check | Shows which passages [Pangram](https://www.pangram.com) labels as AI-generated or AI-assisted. Uses your own Pangram account and credits |
 
 The **Workflow gallery** also has **Revision Response Check**, **Literature Positioning
 Scan**, **Thesis Chapter Review**, **Rubric-Based Review**, **Reference
@@ -219,72 +220,69 @@ with Code** step, up to 100.
 
 ### Editing prose with Deslopify
 
-Deslopify looks for passages that sound like a language model wrote them, and
-suggests replacements in your document's own voice. It isn't a general
-copyeditor: a sentence that is only long, formal, or wordy stays as it is.
+Deslopify marks sentences that sound like a language model wrote them, and
+offers other ways to put each one. It isn't a copyeditor. It leaves a sentence
+that is only long, dull, hard to follow, or repeated on another page.
 
-1. Pipeline reads the document and notes its audience and style. It also
-   searches the text for sentences used twice, sentences with two or more signs
-   of this kind of writing, and signs your document uses more than published
-   papers do. The search runs on your computer, without a model.
-2. Up to three editors work at the same time. One has the abstract,
-   introduction, and conclusion. One has the body. One has the exhibits and
-   appendices. A short document has one editor. Each reads the whole document,
-   then goes through its own part a paragraph at a time.
-3. A checker compares each change with the original and rejects any that
-   alters a claim or a number or drops a limit readers need.
+1. Pipeline divides your document into parts of about 2,500 words, with its
+   footnotes and the notes under tables and figures. One reader takes each part
+   and marks sentences. It must copy the words that give a sentence away.
+   Pipeline drops a mark when your document doesn't have those words.
+2. A writer offers up to three versions of each marked sentence. Pipeline drops
+   a version that loses a number, a citation, a cross-reference, a footnote, or
+   a formula.
+3. A checker compares each remaining version with your sentence and rejects one
+   that changes what it says.
 
-Each edit is labeled with the pattern that matters most:
+Each mark is labeled with a pattern:
 
 | Pattern | What it means | Example |
 |---|---|---|
-| Repetition | Says a claim or result again | The same sentence in the abstract and the conclusion |
 | Denied alternative | Rejects something nobody claimed | “Tenure captures experience, not a separate return to loyalty.” |
-| Unasked defense | Answers an objection nobody raised | “These figures are descriptive and play no role in what follows.” |
-| Announcement | Says something is coming or matters | “Three features deserve emphasis.” |
-| Commentary on the text | Describes the text instead of making the point | “This clarifies the sense in which prices are rigid.” |
-| Abstract jargon | Names a part or a mechanism instead of the thing | “The enrollment margin governs the response.” |
-| Packed sentence | Has to be unpacked to be understood | “Cohort-specific exposure-weighted peer composition is the regressor.” |
-| Staged rhythm | Cuts sentences for effect | “Their design varies prices. Mine varies information.” |
+| Stranded caveat | States a limit or a distinction and never says what it changes | “Enrollment also reflects demographics, migration, and grade retention.” |
+| Staged contrast | Sets short sentences against each other for effect | “Their design varies prices. Mine varies information.” |
+| Stand-in word | Names a part or a mechanism instead of the thing | “The enrollment margin governs the response.” |
+| Packed label | Stacks nouns into a name you have to unpack | “Cohort-specific exposure-weighted peer composition is the regressor.” |
+| Narrated exhibit | Says what a figure is doing instead of what it shows | “The coefficients mirror this pattern.” |
+| Echo | Says the sentence before it again | “Prices rose. This increase shows that prices went up.” |
 | Overprecision | Stresses an exactness nobody doubts | “This is exactly the elasticity itself.” |
-| Inflation | Uses praise or a stock phrase in place of a fact | “This underscores the pivotal role of schools.” |
-| Shifting name | Gives something a second name | “Pass-through” on one page, “transmission rate” on the next |
 | Hidden author | Has an abstraction do what the author did | “The analysis proceeds by comparing states.” |
-| Drafting note | Leaves a plan or note in the text | “This suggests a balance test.” |
 
-People write all of these too. An edit marked **Optional** has only a slight
-sign.
+People write all of these too. A **strong** mark would stop someone who reads a
+lot of model prose. A **likely** one would make them hesitate.
 
-The report opens on **Edits**. Each edit shows the passage with its changes
-marked, or the original and the suggestion when most of it changes, and a short
-reason. Select its page to see the passage in **Sources**. **Copy new text**
-copies the replacement exactly.
+The report opens on **Edits**. A table counts the marks in each section. Below
+it, choose **Strong** or **All**. Each mark shows your sentence with the words
+that give it away, a short reason, and its versions:
 
-Choose **Accept** or **Skip** for each edit. Pipeline saves your choices with
-the review. When the same problem occurs in several places, one edit
-shows them all and one choice covers them. Accepting doesn't change your
+| Version | What it does |
+|---|---|
+| **Cut** | Deletes the sentence |
+| **Trim** | Takes out the words that give it away |
+| **Say it** | Says who does what, or gives the number |
+| **Join** | Folds what is worth keeping into the sentence beside it |
+| **Finish it** | Says what a caveat changes, when your document says so elsewhere |
+
+Choose **Use** next to a version, **Write my own**, or **Keep mine**. **Change**
+takes a decision back. Some marks ask a question only you can answer, and some
+have no version good enough to offer. Select the page to see the sentence in
+**Sources**. Pipeline saves your choices with the review. They don't change your
 document. When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
 
-- **Repeated sentences**, above the edits, lists sentences and passages your
-  document repeats word for word, the pages they are on, and the edit that
-  changes a copy. Pipeline finds these without
-  a model. It leaves out figure and table notes, which often repeat on purpose.
-- **Questions for you**, below the edits, lists passages the editors couldn't
-  change without knowing what you meant.
-- **Details** shows the audience and style the editors worked toward, what they
-  read, and their caveats. If an editor didn't finish its part, the header says
-  what was left out.
+- **Repeated sentences**, below the marks, lists sentences and passages your
+  document repeats word for word and the pages they are on. Pipeline finds
+  these without a model. It leaves out figure and table notes, which often
+  repeat on purpose.
+- **Details** shows what was read and what was left out. If a part wasn't read,
+  the header says so.
 
-Exports list the same edits, repeated sentences, and questions. An edit in a
-review from an earlier version has no title and is named by its page. Exports
-of those reviews keep their original layout.
+The marks, versions, and checks are AI judgments, so read each version before
+you use it. Check sentences from a PDF against the original, because reading a
+PDF can introduce errors. Deslopify assesses how a sentence reads, not whether AI
+wrote it.
 
-Pipeline checks that each passage matches your document's readable text and
-that edits don't overlap. Check passages from a PDF
-against the original, because reading a PDF can introduce errors.
-
-The checker's decisions are AI judgments, so read each suggestion before you
-accept it. Deslopify assesses writing style, not whether AI wrote the document.
+Deslopify reviews from earlier versions open as they did, with one suggestion
+for each edit and **Accept** or **Skip**.
 
 When you choose a PDF for Deslopify and its LaTeX file is in the same folder,
 **New review** offers a button to use that file instead. LaTeX has none of the
@@ -322,11 +320,11 @@ haven't accepted any.
 When you have style notes or papers marked as style examples in
 [About you](settings.md#about-you), **New review** shows **Match my writing**
 below **Additional instructions** for Deslopify. It's on unless you turn it off
-for that review. The editors and the checker then receive your style notes and up to
-three passages from your marked papers, and suggest replacement text in your
-voice. Your Additional instructions come first.
-They don't receive your background, and they're told never to edit, quote, or
-cite your papers.
+for that review. The step that writes new versions then receives your style
+notes and up to three passages from your marked papers, and writes in your
+voice. Without them it follows the sentences in your document that weren't
+marked. Your Additional instructions come first. It doesn't receive your
+background, and it's told never to edit, quote, or cite your papers.
 
 **Details** on **New review** says when editors will match your writing. Each run keeps a
 copy of what it sent under **Sources → Files**, and Resume and Regenerate
@@ -335,6 +333,54 @@ send your writing. Other workflows don't use it.
 
 Use the supported document inputs above. Export website pages to PDF; the CLI
 also accepts text and Markdown snapshots.
+
+### Check a paper with Pangram
+
+**Pangram Check** sends the prose of a paper to Pangram, a paid AI detector,
+and marks the passages it labels. It uses no model, and it needs your own
+Pangram API key.
+
+1. Under **New review**, choose the paper, then choose **Pangram Check** under
+   **Workflow**. LaTeX and Word give Pangram cleaner text than a PDF.
+2. The first time, choose **Connect Pangram to start** and paste your API key.
+   Pangram has to accept the key before Pipeline saves it. To change or remove
+   it later, open **Settings → Reviews → Pangram**.
+3. Under **Text to check**, choose the main text, or the main text and
+   appendices.
+4. Check the price at the bottom, then choose **Start review**.
+
+The price is Pangram's list price for the words Pipeline counted. It comes out
+of your Pangram API credits, which are separate from the scans on Pangram's
+website. Your limit under **Settings → Reviews → Review limits** applies too. For
+a scanned PDF, the price is the most it can be. If the paper turns out to have
+many more words than the price covered, Pipeline stops before it sends
+anything.
+
+Pipeline sends the paragraphs and footnotes. It leaves out tables, figures, equations,
+headings, references, and everything before the abstract or introduction, such as
+the title page. To read exactly what goes, open **Details** and then
+**Text to send**. A PDF is read on your computer, never by a model.
+
+The report is the paper itself:
+
+- **AI-generated** passages are shaded, and **AI-assisted** passages are
+  underlined. Select either name above the text to hide its marks.
+- **Contents** shows both shares for each section, and lists the parts that
+  weren't checked.
+- The arrows go from one labeled passage to the next. Select a passage to see
+  how confident Pangram is, and to open its page.
+
+The labels are Pangram's, and they don't prove who wrote a passage. Pangram
+counts help with grammar and wording as AI-assisted. Its labels can change when
+it updates its model, so the report names the version that read your paper.
+
+If you stop the review or close Pipeline after the text is sent, choose
+**Resume**. Pipeline collects the result without sending the text again. If you
+checked the same file before and it hasn't changed, **New review** offers that
+result first.
+
+Pangram Check takes one document at a time. It doesn't run in automations,
+batches, or the CLI, because each check spends your credits.
 
 ### How Paper Review picks reviewers
 
@@ -536,6 +582,12 @@ and the checkers. In a custom workflow, the specialists inherit search access
 from the first enabled parallel model step. Check the **Specialists** row
 to see whether they have that tool.
 
+**Settings → Reviews → Model calls at once** sets how many calls one review
+makes at a time, up to eight. Pipeline never makes more than eight at once
+across all reviews and automations, so a step may wait for another call to
+finish. Waiting doesn't count toward a step's time limit. Messages you send in
+a conversation never wait.
+
 You can queue reviews. **Settings → Reviews → Reviews at once** sets how many
 run at once: two by default, four at most. **Activity** at the bottom of the
 sidebar lists running and queued reviews. Stopping one review leaves the others
@@ -558,14 +610,15 @@ estimate comes from the document's length and the planned steps. A reviewer
 that reads the document or searches the web sends the document again with
 each request, so a long paper can use tens of millions of input tokens. Most
 of that input repeats earlier requests and counts as cached, which API
-providers bill at a lower rate. Retries, how much each reviewer reads, and
+providers bill at a lower rate. With a ChatGPT plan, reviewers that start from
+the same document load it once and share that copy. Retries, how much each reviewer reads, and
 the specialists Paper Review picks change the actual use. The estimate uses
 each agent's selected model, including the model that combines results. Each
 repeated item includes its own combine call when several agents review it.
 
 Paper Review aims for 14 comments per group, with up to eight groups.
 Each group can consult the whole paper and gets its own validation read
-allowance. Your worker limit determines how many groups can run at once.
+allowance. **Model calls at once** determines how many groups can run together.
 More groups can mean more calls and repeated reads. The final ranking step
 uses the checked findings and the overview.
 
@@ -626,7 +679,9 @@ that can use tools. Ask the step to cite the pages it uses. If the provider
 refuses search for the chosen model, the step stops rather than running
 without it.
 
-OpenAI API and local/custom servers use Bing search and public page reads.
+With a ChatGPT plan, OpenAI searches the web, and searches count toward your
+plan's limits. With an OpenAI API key, OpenAI also searches, for about one cent a
+search. Local and custom servers search papers through OpenAlex, not the whole web.
 Queries can include terms from your paper, even when the model runs locally.
 See [review search](connections.md#web-search-in-reviews) for model requirements
 and limits.
@@ -846,7 +901,12 @@ Check** template.
 | Paper and code report | Writes the coverage table and the checked findings | None |
 
 The templates pair each check with a model step that explains the problems
-found. If Crossref can't find a reference, it may be a book, report, or
+found. If you turn off or delete a workflow's model steps, so that only checks
+are left, its reviews call no model and you don't need one connected. **New
+review** then leaves out **Model** and **Additional instructions**. Reading a
+PDF with **Model extraction** still uses your model.
+
+If Crossref can't find a reference, it may be a book, report, or
 dataset that Crossref doesn't list, or its details may be wrong. If the
 reference check can't find a bibliography, or can't read all of one, it says
 so in a low-priority finding and doesn't report citation keys as undefined.

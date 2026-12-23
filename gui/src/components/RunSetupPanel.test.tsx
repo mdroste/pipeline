@@ -1,12 +1,17 @@
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import RunSetupPanel from "./RunSetupPanel";
 import {
   ReviewSetupEnvironment,
   type ReviewSetupEnvironmentValue,
 } from "./reviewSetupEnvironment";
-import type { PrimaryInputSelection } from "../lib/workflowTypes";
+import { ReviewSetupReads } from "./reviewSetupReads";
+import type {
+  PipelineConfig,
+  PrimaryInputSelection,
+  ProfileSummary,
+} from "../lib/workflowTypes";
 import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
 import type { PreparedLaunch } from "../lib/appRunPreparation";
 
@@ -151,6 +156,42 @@ function renderPanel(props: Partial<Parameters<typeof RunSetupPanel>[0]> = {}) {
 }
 
 describe("RunSetupPanel", () => {
+  it("hides the instructions when no model reads them, but never text already typed", async () => {
+    const step = {
+      id: "package",
+      label: "Package",
+      kind: "analyzer",
+      enabled: true,
+      phase: "sequential",
+      context: { include: [] },
+    };
+    const config = { steps: [step] } as unknown as PipelineConfig;
+    const reads = {
+      config: () => Promise.resolve(config),
+      workflow: () =>
+        Promise.resolve([config, [], "checks"] as [
+          PipelineConfig,
+          ProfileSummary[],
+          string,
+        ]),
+    };
+    const shown = (authorNote: string) => (
+      <ReviewSetupReads.Provider value={reads}>
+        {panel({ authorNote })}
+      </ReviewSetupReads.Provider>
+    );
+    const { rerender } = render(shown(""));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("textbox", { name: /Additional instructions/ }),
+      ).toBeNull(),
+    );
+    rerender(shown("Focus on the README."));
+    expect(
+      screen.getByRole("textbox", { name: /Additional instructions/ }),
+    ).toHaveValue("Focus on the README.");
+  });
+
   it("points at the first missing required file and keeps optional files out of the way", () => {
     const inputs = {
       inputSlots: [

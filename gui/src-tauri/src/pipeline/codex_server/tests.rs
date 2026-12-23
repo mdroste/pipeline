@@ -130,7 +130,7 @@ async fn scenario(mode: &'static str) {
                     } else {
                         "readOnly"
                     };
-                    json!({"thread":{"id":"thread-1"},"model":"fixture","modelProvider":"openai","cwd":cwd,"runtimeWorkspaceRoots":[],"instructionSources":[],"activePermissionProfile":{"id":PROFILE},"approvalPolicy":"never","approvalsReviewer":"user","sandbox":{"type":sandbox}})
+                    json!({"thread":{"id":"thread-1"},"model":"fixture","modelProvider":crate::agent_runtime::codex::chatgpt::provider::PROVIDER,"cwd":cwd,"runtimeWorkspaceRoots":[],"instructionSources":[],"activePermissionProfile":{"id":PROFILE},"approvalPolicy":"never","approvalsReviewer":"user","sandbox":{"type":sandbox}})
                 }
                 "turn/start" => {
                     starts += 1;

@@ -9,11 +9,10 @@ const MAX_HISTORY_BYTES: usize = 128 * 1024;
 
 /// Only a matching native binding carries its own history. Every successor,
 /// including one after a restore or project move, needs the app's transcript.
+/// So does a thread Codex can no longer reopen.
 fn resumable_codex(binding: &SessionBinding, fingerprint: &str) -> bool {
-    !matches!(
-        binding.runtime_namespace.as_str(),
-        super::claude::NAMESPACE | super::api::NAMESPACE
-    ) && binding.harness_fingerprint.as_deref() == Some(fingerprint)
+    super::codex::reopens(&binding.runtime_namespace)
+        && binding.harness_fingerprint.as_deref() == Some(fingerprint)
 }
 
 /// `None` resumes the provider thread; `Some` seeds a fresh thread.

@@ -145,6 +145,8 @@ pub async fn run(
     if !(1..=crate::orchestration::discovery::model::MAX_IDEA_AGENTS).contains(&count) {
         return Err("Invalid idea subagent count".into());
     }
+    // The lead waits while its subagents work, so the team counts as them.
+    let _calls = crate::model_calls::take(count.into()).await;
     let _permit = runtime::research_team_permit(
         binding.session_id.clone(),
         binding.workspace_id.clone(),

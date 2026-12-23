@@ -55,7 +55,7 @@ pub(in crate::workbench::project) fn reclaim_replaced_copy(
     let bound: bool = store
         .connection()?
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=?1 AND json_extract(overrides_json,'$.projectCheckpointId')=?2)",
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE workspace_id=(SELECT COALESCE(parent_id,id) FROM workspaces WHERE id=?1) AND json_extract(overrides_json,'$.projectCheckpointId')=?2)",
             params![ws, checkpoint_id],
             |r| r.get(0),
         )
@@ -527,9 +527,15 @@ pub fn task_session(
             "This task copy is no longer editable",
         ));
     }
+    // A conversation belongs to the project, whichever folder it works in.
+    let folder = store.workspace(ws)?;
+    let mut overrides = json!({"mode":"edit","projectCheckpointId":checkpoint_id});
+    if folder.parent_id.is_some() {
+        overrides[store::SESSION_FOLDER] = json!(folder.id);
+    }
     let session = store
         .create_session(store::CreateSessionRequest {
-            workspace_id: Some(ws.into()),
+            workspace_id: Some(folder.parent_id.unwrap_or(folder.id)),
             title: format!(
                 "Task: {}",
                 c.instruction.chars().take(80).collect::<String>()
@@ -544,7 +550,7 @@ pub fn task_session(
             operation_id: id("bind")?,
             title: None,
             draft: Some(c.instruction),
-            overrides: Some(json!({"mode":"edit","projectCheckpointId":checkpoint_id})),
+            overrides: Some(overrides),
             archived: None,
             preset_id: Some("writing".into()),
             paper_id: None,

@@ -38,6 +38,7 @@ import {
   ProvidersSection,
 } from "./settings/ProviderSettings";
 import { ExtractionSection } from "./settings/PdfExtractionSettings";
+import PangramSettings from "./settings/PangramSettings";
 import { RunRetention } from "./settings/HistorySettings";
 import {
   AppearanceSettings,
@@ -511,9 +512,10 @@ export default function SettingsPage({
                     <ProvidersSection
                       settings={settings}
                       setSettings={setSettings}
-                      onCodexAccountChange={() =>
-                        void loadCatalog("codex", settings, true)
-                      }
+                      onCodexAccountChange={() => {
+                        void loadCatalog("codex", settings, true);
+                        void draft.followDefault();
+                      }}
                       onCodexStatusChange={onSystemChange}
                       catalogs={catalogs}
                       catalogLoading={catalogLoading}
@@ -574,6 +576,9 @@ export default function SettingsPage({
                         knownControls={parserControls}
                       />
                       <ReviewSaveFeedback />
+                    </SettingsCard>
+                    <SettingsCard id="pangram-account">
+                      <PangramSettings />
                     </SettingsCard>
                     <SettingsCard id="review-comparison">
                       <SectionHeader title="Revision comparison" />

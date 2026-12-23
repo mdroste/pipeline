@@ -201,6 +201,13 @@ impl RunState {
         }
     }
 }
+/// The review whose files are written under `write_dir`, `<run>/artifacts`.
+fn run_id(write_dir: Option<&str>) -> &str {
+    write_dir
+        .and_then(|dir| std::path::Path::new(dir).parent()?.file_name()?.to_str())
+        .unwrap_or_default()
+}
+
 pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionResult, String> {
     let ExecutionRequest {
         app,
@@ -319,6 +326,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         crossref_api: &crossref_api,
         extra_input_sources,
         steps: &config.steps,
+        run: run_id(write_dir),
     };
 
     while !state.remaining.is_empty() {
@@ -978,6 +986,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         }
     }
 
+    shared_context_pool.release().await;
     Ok(ExecutionResult {
         outputs: Arc::unwrap_or_clone(state.all_outputs),
         failed_steps: state.failed_steps,

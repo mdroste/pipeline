@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AddStepDialog from "./AddStepDialog";
+import AnalyzerChoice from "./AnalyzerChoice";
 import AnalyzerStepPanel from "./AnalyzerStepPanel";
 import RunPreview from "../RunPreview";
 import { analyzerStep, type AnalyzerInfo } from "../../lib/analyzers";
@@ -30,6 +31,16 @@ const packageCheck: AnalyzerInfo = {
   networkPayload: "",
 };
 
+const pangramCheck: AnalyzerInfo = {
+  id: "pangram_check",
+  version: 1,
+  label: "Pangram Check",
+  description: "Shows which passages Pangram labels.",
+  reads: ["Extracted document"],
+  networkServices: ["Pangram"],
+  networkPayload: "The paragraphs.",
+};
+
 function config(steps: PipelineConfig["steps"]): PipelineConfig {
   return {
     use_orientation: true,
@@ -46,7 +57,8 @@ function config(steps: PipelineConfig["steps"]): PipelineConfig {
 beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => {
-    if (command === "list_analyzers") return [referenceCheck, packageCheck];
+    if (command === "list_analyzers")
+      return [referenceCheck, packageCheck, pangramCheck];
     throw new Error(`unexpected ${command}`);
   });
 });
@@ -75,6 +87,32 @@ describe("Pipeline checks in the designer", () => {
         analyzer: { info: referenceCheck, network: true },
       }),
     );
+  });
+
+  it("describes a Pangram Check without offering it as a step", async () => {
+    const step = analyzerStep(pangramCheck, "check", true);
+    const { unmount } = render(
+      <AnalyzerStepPanel
+        step={step}
+        config={config([step])}
+        onUpdate={vi.fn()}
+        onPhaseChange={vi.fn()}
+        onOutputRoleChange={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByText("Shows which passages Pangram labels."),
+    ).toBeInTheDocument();
+    // It always contacts Pangram, so there is nothing to switch.
+    expect(screen.queryByText(/Runs on this computer/)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Pangram/ })).toBeNull();
+    unmount();
+
+    render(<AnalyzerChoice value={null} onChange={vi.fn()} />);
+    expect(
+      await screen.findByRole("radio", { name: /Reference check/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Pangram/ })).toBeNull();
   });
 
   it("builds analyzer steps without a prompt, provider, or model", () => {

@@ -1,6 +1,7 @@
 //! All conversation providers use the Studio's scoped handles and edit journal.
 //! `project_read` answers a Stata or Parquet file with its dictionary, so no
 //! provider receives a data file's rows through this tool.
+use super::super::store;
 use super::*;
 
 /// How a taken path is reported to a person. An assistant is told what to do next.
@@ -8,8 +9,8 @@ const EXISTS: &str = "Already exists: ";
 
 pub(crate) fn catalog(edit: bool) -> Vec<Value> {
     let mut tools = vec![
-        json!({"name":"project_files","description":"List up to 200 files in this conversation's project or working copy.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
-        json!({"name":"project_read","description":"Read a project text file up to 256 KiB and return its hash for a subsequent edit. A Stata (.dta) or Parquet (.parquet) data file of any size returns its dictionary instead: variables, labels, types and the row count, with no rows.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}),
+        json!({"name":"project_files","description":"List up to 200 files in this conversation's project or working copy. A project can have several folders: the reply names the others in otherFolders. Pass one as folder, for example @Code, to list it.","inputSchema":{"type":"object","properties":{"folder":{"type":"string"}},"additionalProperties":false}}),
+        json!({"name":"project_read","description":"Read a project text file up to 256 KiB and return its hash for a subsequent edit. A file in another folder of the project is named by its folder, as in @Code/analysis/main.do. A Stata (.dta) or Parquet (.parquet) data file of any size returns its dictionary instead: variables, labels, types and the row count, with no rows.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}}),
     ];
     if edit {
         tools.push(json!({"name":"project_edit","description":"Replace an existing text file using its exact previously read hash. Changes are recoverable and never overwrite a concurrent edit.","inputSchema":{"type":"object","properties":{"path":{"type":"string"},"expectedHash":{"type":"string"},"content":{"type":"string"}},"required":["path","expectedHash","content"],"additionalProperties":false}}));
@@ -42,11 +43,11 @@ pub(crate) fn call_as(
     operation_id: &str,
 ) -> WorkbenchResult<Value> {
     let snapshot = store.session_snapshot(session_id)?;
-    let ws = snapshot
-        .session
-        .workspace_id
-        .as_deref()
+    let folder = snapshot
+        .working_folder()
         .ok_or_else(|| WorkbenchError::invalid("Select a project first"))?;
+    let ws = folder.id.as_str();
+    let others = store.readable_folders(&snapshot)?;
     let checkpoint = snapshot
         .session
         .overrides
@@ -64,6 +65,19 @@ pub(crate) fn call_as(
             // A listing reads no file: project_read gives the hash an edit needs.
             // The project itself leaves out what its settings exclude, as its
             // working copies already do.
+            if let Some(named) = input["folder"].as_str().filter(|name| !name.is_empty()) {
+                let named = format!("@{}/", named.trim_start_matches('@').trim_end_matches('/'));
+                let ((folder, root), _) = store::split_folder_path(&named, &others, named_folder)
+                    .ok_or_else(|| {
+                    WorkbenchError::invalid(format!(
+                        "This project has no other folder called {}",
+                        named.trim_end_matches('/')
+                    ))
+                })?;
+                let settings: ProjectHomeSettings = decode(&home_record(store, &folder.id)?)?;
+                let inventory = listing_at(root, &settings.ignored_paths, true)?;
+                return Ok(listed_files(&inventory, &format!("@{}/", folder.name)));
+            }
             let (root, owner) = store.runtime_file_scope(session_id)?;
             let inventory = match owner {
                 crate::workbench::store::RuntimeFileOwner::Project {
@@ -76,19 +90,23 @@ pub(crate) fn call_as(
                 }
                 _ => listing_at(&root, &[], false)?,
             };
-            let truncated = scan_limited(&inventory) || inventory.files.len() > 200;
-            let files: Vec<Value> = inventory
-                .files
-                .iter()
-                .take(200)
-                .map(|f| json!({"path":f.path,"size":f.size,"status":f.status}))
-                .collect();
-            Ok(json!({"files":files,"truncated":truncated,"warnings":inventory.warnings}))
+            let mut listed = listed_files(&inventory, "");
+            if !others.is_empty() {
+                listed["otherFolders"] = others
+                    .iter()
+                    .map(|(folder, _)| json!(format!("@{}", folder.name)))
+                    .collect();
+            }
+            Ok(listed)
         }
         "project_read" => {
-            let path = argument("path")?;
+            let requested = argument("path")?;
+            let (root, path) = match store::split_folder_path(requested, &others, named_folder) {
+                Some(((_, root), path)) => (root, path),
+                None => (&root, requested),
+            };
             files::relative(path)?;
-            let safe = files::SafeRoot::open(&root)?;
+            let safe = files::SafeRoot::open(root)?;
             // A data file answers with what it declares, never its rows, and
             // is not read whole: it may be far larger than any text limit.
             if crate::workbench::data::is_data_file(path) {
@@ -100,7 +118,7 @@ pub(crate) fn call_as(
                     error
                 })?;
                 return Ok(json!({
-                    "path":path,"kind":"data_dictionary","format":codebook.format,
+                    "path":requested,"kind":"data_dictionary","format":codebook.format,
                     "rows":codebook.rows,"variables":codebook.variables,
                     "sizeBytes":codebook.size,"text":codebook.text,
                     "scope":"Dictionary only: what the file declares about its variables. No rows were read, and this tool cannot return any."
@@ -116,7 +134,7 @@ pub(crate) fn call_as(
                     "Use the paper tools or attach this file for non-text content",
                 )
             })?;
-            Ok(json!({"path":path,"hash":digest,"text":text}))
+            Ok(json!({"path":requested,"hash":digest,"text":text}))
         }
         "project_edit" | "project_create" | "project_artifact" => {
             let edit = match turn {
@@ -127,6 +145,14 @@ pub(crate) fn call_as(
                 return Err(WorkbenchError::invalid(
                     "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
                 ));
+            }
+            if let Some(((other, _), _)) =
+                store::split_folder_path(argument("path")?, &others, named_folder)
+            {
+                return Err(WorkbenchError::invalid(format!(
+                    "This conversation can read @{} but not change it. Ask the researcher to choose that folder under Works in, below the message box, or to start a conversation there.",
+                    other.name
+                )));
             }
             let _write_lease = super::agent_locks::admit(store, ws, &root, argument("path")?)?;
             if super::super::discovery::role_policy(store, session_id)?.is_some() {
@@ -188,6 +214,25 @@ pub(crate) fn call_as(
     }
 }
 
+fn named_folder(folder: &(store::ProjectFolder, PathBuf)) -> &str {
+    &folder.0.name
+}
+
+/// Up to 200 files as the assistant names them.
+fn listed_files(inventory: &Inventory, prefix: &str) -> Value {
+    let files: Vec<Value> = inventory
+        .files
+        .iter()
+        .take(200)
+        .map(|f| json!({"path":format!("{prefix}{}", f.path),"size":f.size,"status":f.status}))
+        .collect();
+    json!({
+        "files":files,
+        "truncated":scan_limited(inventory) || inventory.files.len() > 200,
+        "warnings":inventory.warnings
+    })
+}
+
 /// Called only inside studio_mutate's durable operation and project lock.
 pub(super) fn create_file(
     store: &Store,
@@ -219,7 +264,7 @@ pub(super) fn create_file(
 pub(crate) fn capture_session(store: &Store, session: &str) -> WorkbenchResult<()> {
     let snapshot = store.session_snapshot(session)?;
     if let (Some(ws), Some(cp)) = (
-        snapshot.session.workspace_id.as_deref(),
+        snapshot.working_folder().map(|folder| folder.id.as_str()),
         snapshot.session.overrides["projectCheckpointId"].as_str(),
     ) {
         // A background scan holds the lock only briefly; wait for it rather

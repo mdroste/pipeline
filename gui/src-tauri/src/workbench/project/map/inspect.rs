@@ -300,6 +300,38 @@ pub(crate) struct Inputs {
     /// Ask Git whether the clone is shallow, so the reader can say why
     /// older changes have no commit time.
     pub ask_shallow: bool,
+    /// The project's other folders. Their files are read with the main
+    /// folder's, under `@Name/`, so a table kept with the paper is tied to the
+    /// script that writes it from the folder of the code.
+    pub linked: Vec<Linked>,
+}
+
+/// One of the project's other folders.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Linked {
+    pub name: String,
+    pub root: PathBuf,
+    /// Paths left out of its listing.
+    pub ignored: Vec<String>,
+}
+
+/// A folder whose files are in the reading, and how their paths begin.
+struct Place {
+    prefix: String,
+    root: PathBuf,
+    safe: files::SafeRoot,
+    ignored: Vec<String>,
+    /// Its listing stopped at the limits.
+    cut: bool,
+}
+
+/// The place a path of the reading is in, and the path there.
+fn place<'a, 'b>(places: &'a [Place], path: &'b str) -> (&'a Place, &'b str) {
+    // The main folder comes first and has no prefix.
+    places[1..]
+        .iter()
+        .find_map(|place| Some((place, path.strip_prefix(place.prefix.as_str())?)))
+        .unwrap_or((&places[0], path))
 }
 
 /// What Git said, when a state needed its commit times.
@@ -336,6 +368,7 @@ pub struct Prepared {
     main: Option<String>,
     expected_pdf: Option<String>,
     kept: Kept,
+    linked: Vec<Linked>,
 }
 
 /// What a reading found, with the tables it read. Keeping those for the next
@@ -400,7 +433,30 @@ pub fn prepare(store: &Store, workspace_id: &str) -> WorkbenchResult<Prepared> {
         main,
         expected_pdf,
         kept: kept(store, workspace_id),
+        linked: linked(store, workspace_id)?,
     })
+}
+
+/// The project's other folders that are on this computer. One that is missing
+/// is left out, as its files are.
+fn linked(store: &Store, workspace_id: &str) -> WorkbenchResult<Vec<Linked>> {
+    let mut linked = Vec::new();
+    for folder in store.project_folders(workspace_id)? {
+        if folder.main || folder.root.is_none() {
+            continue;
+        }
+        if let Ok(root) = root(store, &folder.id) {
+            let settings = home_record(store, &folder.id)
+                .ok()
+                .and_then(|record| decode::<ProjectHomeSettings>(&record).ok());
+            linked.push(Linked {
+                name: folder.name,
+                root,
+                ignored: settings.map(|s| s.ignored_paths).unwrap_or_default(),
+            });
+        }
+    }
+    Ok(linked)
 }
 
 /// One reading of a folder. A request for the same project, with the same
@@ -554,6 +610,7 @@ fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
         dismissed: prepared.kept.dismissed.clone(),
         ignored: prepared.ignored.clone(),
         ask_shallow: false,
+        linked: prepared.linked.clone(),
     };
     let FolderRead { view, grids, .. } = read_listing(root, &listing, inputs)?;
     Ok(Reading {
@@ -578,11 +635,18 @@ pub(crate) fn read_listing(
         dismissed,
         ignored,
         ask_shallow,
+        linked,
     } = inputs;
     // The listing stops at its limits, and a large data folder can use them up
     // before the listing reaches the code or the outputs.
-    let cut = inventory::scan_limited(listing);
-    let source: Vec<SourceFile> = listing
+    let mut places = vec![Place {
+        prefix: String::new(),
+        root: root.to_path_buf(),
+        safe: files::SafeRoot::open(root)?,
+        ignored,
+        cut: inventory::scan_limited(listing),
+    }];
+    let mut source: Vec<SourceFile> = listing
         .files
         .iter()
         .map(|file| SourceFile {
@@ -590,23 +654,52 @@ pub(crate) fn read_listing(
             size: file.size,
         })
         .collect();
+    let main_files = source.len();
+    for folder in linked {
+        // A folder that can't be read now leaves the others as they are.
+        let Ok(listed) = inventory::listing_at(&folder.root, &folder.ignored, true) else {
+            continue;
+        };
+        let Ok(safe) = files::SafeRoot::open(&folder.root) else {
+            continue;
+        };
+        let prefix = format!("@{}/", folder.name);
+        source.extend(listed.files.iter().map(|file| SourceFile {
+            path: format!("{prefix}{}", file.path),
+            size: file.size,
+        }));
+        places.push(Place {
+            prefix,
+            root: folder.root,
+            safe,
+            ignored: folder.ignored,
+            cut: inventory::scan_limited(&listed),
+        });
+    }
+    let cut = places.iter().any(|place| place.cut);
+    let modified_ms = |path: &str| {
+        let (place, path) = place(&places, path);
+        modified_ms(&place.root, path)
+    };
     let sizes: HashMap<&str, u64> = source
         .iter()
         .map(|file| (file.path.as_str(), file.size))
         .collect();
-    let safe = files::SafeRoot::open(root)?;
     // A file a cut listing left out is not missing until the disk says so.
     let on_disk = |path: &str| {
-        if !cut || inventory::ignored(path, &ignored) {
+        let (place, path) = place(&places, path);
+        if !place.cut || inventory::ignored(path, &place.ignored) {
             return false;
         }
-        let stat = safe.stat(path).ok().flatten();
+        let stat = place.safe.stat(path).ok().flatten();
         stat.is_some_and(|stat| stat.kind != files::EntryKind::Folder)
     };
     let bytes = |path: &str, most: usize| -> Option<Vec<u8>> {
         if sizes.get(path).is_some_and(|size| *size > most as u64) {
             return None;
         }
+        let (place, path) = place(&places, path);
+        let safe = &place.safe;
         let (file, stat) = safe.open_read(path).ok()??;
         if stat.kind != files::EntryKind::File
             || stat.size > most as u64
@@ -643,7 +736,7 @@ pub(crate) fn read_listing(
         .filter(|file| paths::extension(&file.path) == "docx")
         .take(MAX_WORD_TIMES)
         .filter_map(|file| {
-            let file_ms = modified_ms(root, &file.path)?;
+            let file_ms = modified_ms(&file.path)?;
             let changed = Changed {
                 file_ms,
                 commit_ms: None,
@@ -654,6 +747,7 @@ pub(crate) fn read_listing(
     let mut context = Context {
         root: main,
         separate_paper: None,
+        several_folders: places.len() > 1,
         aux_folders: expected_pdf
             .as_deref()
             .map(|pdf| paths::folder(pdf).to_owned())
@@ -663,14 +757,30 @@ pub(crate) fn read_listing(
         earlier_tables: tables.into_iter().collect(),
         dismissed,
     };
+    // The main folder's paper is the project's, wherever a likelier one is.
+    if places.len() > 1 && context.root.is_none() {
+        let own = Folder {
+            files: &source[..main_files],
+            read: &read,
+        };
+        context.root = super::papers::likeliest(&own, &context);
+    }
     // Git is read while the folder is parsed: nearly every paper's exhibits or
     // scripts need its commit times, and the two take about as long. It is
     // joined below even when no state needs it, so no Git process outlives
     // the reading.
-    let git_root = root.to_path_buf();
-    let reading_git = std::thread::spawn(move || history(&git_root, ask_shallow));
+    let reading_git: Vec<_> = places
+        .iter()
+        .map(|place| {
+            let root = place.root.clone();
+            std::thread::spawn(move || history(&root, ask_shallow))
+        })
+        .collect();
     let (mut map, grids) = super::read_outputs(&folder, Some(&raw), &context, selected_only);
-    let history = reading_git.join().ok().flatten();
+    let histories: Vec<Option<History>> = reading_git
+        .into_iter()
+        .map(|reading| reading.join().ok().flatten())
+        .collect();
     if cut {
         past_the_cut(&mut map, &on_disk);
     }
@@ -690,16 +800,19 @@ pub(crate) fn read_listing(
     let timed = super::timed_paths(&map);
     let mut git = GitTimes::NotAsked;
     if !timed.is_empty() {
-        git = history
+        git = histories[0]
             .as_ref()
             .map_or(GitTimes::Unread, |history| GitTimes::Read {
                 shallow: history.shallow,
             });
         for path in timed {
-            if let Some(file_ms) = modified_ms(root, &path) {
-                let commit_ms = history
-                    .as_ref()
-                    .and_then(|history| history.times.get(&path).copied());
+            if let Some(file_ms) = modified_ms(&path) {
+                let (place, inside) = place(&places, &path);
+                let commit_ms = places
+                    .iter()
+                    .zip(&histories)
+                    .find(|(other, _)| other.prefix == place.prefix)
+                    .and_then(|(_, history)| history.as_ref()?.times.get(inside).copied());
                 context.changed.insert(path, Changed { file_ms, commit_ms });
             }
         }
@@ -714,14 +827,14 @@ pub(crate) fn read_listing(
                     .at
                     .as_deref()
                     .and_then(iso_ms)
-                    .or_else(|| modified_ms(root, &pdf)),
+                    .or_else(|| modified_ms(&pdf)),
                 pdf,
                 pages: saved.pages,
                 by: saved.by,
                 ..Built::default()
             };
         }
-        let built_ms = modified_ms(root, &pdf);
+        let built_ms = modified_ms(&pdf);
         let log = pdf.strip_suffix(".pdf").map(|stem| format!("{stem}.log"));
         let pages = log
             .and_then(|log| bytes(&log, MAX_LOG_BYTES))
@@ -736,7 +849,7 @@ pub(crate) fn read_listing(
         );
         let newest = built_ms.and_then(|built| {
             sources
-                .filter_map(|path| Some((modified_ms(root, path)?, path)))
+                .filter_map(|path| Some((modified_ms(path)?, path)))
                 .filter(|(changed, _)| *changed > built.saturating_add(SLACK_MS))
                 .max()
         });

@@ -3,6 +3,7 @@
 // as the backend plan. Run progress numbers its rows the same way.
 
 import { computeWaves } from "./pipelineHelpers";
+import { callsModel } from "./callsModel";
 import { adaptiveAgentCountLabel, type AdaptiveAgentRange } from "./autoReview";
 import { PROVIDER_LABELS, type Provider } from "./providers";
 import type { MergeConfig, StepConfig } from "./workflowTypes";
@@ -186,17 +187,22 @@ export function buildOverview({
               ? "Collect review inputs"
               : "Text, tables, and layout",
         ),
-        adaptiveReview
-          ? systemNode(
-              "orientation",
-              "Choose reviewers",
-              "Map the paper, choose specialists",
-            )
-          : systemNode(
-              "orientation",
-              "Identify content",
-              "Shared map of the paper",
-            ),
+        // A workflow of Pipeline checks makes no overview.
+        ...(callsModel({ steps })
+          ? [
+              adaptiveReview
+                ? systemNode(
+                    "orientation",
+                    "Choose reviewers",
+                    "Map the paper, choose specialists",
+                  )
+                : systemNode(
+                    "orientation",
+                    "Identify content",
+                    "Shared map of the paper",
+                  ),
+            ]
+          : []),
       ],
     },
   ];

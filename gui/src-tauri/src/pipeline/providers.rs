@@ -258,15 +258,24 @@ pub async fn call_llm(
         } else {
             (model.clone(), "requested")
         };
-        let prompt_chars = prompt.chars().count();
-        let prompt_preview = event_text_preview(prompt);
-        let system_prompt_chars = system_prompt
+        // A correction continues a conversation that already holds the prompt,
+        // instructions and shared context, so only its notice is sent.
+        let notice = overrides
+            .correction
+            .as_ref()
+            .and_then(|correction| correction.waiting_notice());
+        let sent = notice.unwrap_or(prompt);
+        let system_prompt_sent = system_prompt.filter(|_| notice.is_none());
+        let prompt_chars = sent.chars().count();
+        let prompt_preview = event_text_preview(sent);
+        let system_prompt_chars = system_prompt_sent
             .map(|value| value.chars().count())
             .unwrap_or(0);
-        let system_prompt_preview = system_prompt.map(event_text_preview);
+        let system_prompt_preview = system_prompt_sent.map(event_text_preview);
         let shared_context = overrides
             .shared_context
             .as_ref()
+            .filter(|_| notice.is_none())
             .map(|context| context.content());
         let shared_context_chars = shared_context
             .map(|value| value.chars().count())

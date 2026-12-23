@@ -12,6 +12,10 @@ export interface AnalyzerInfo {
   networkPayload: string;
 }
 
+/** A Pangram Check has to be the only step of its workflow, so the designer
+ *  shows it but doesn't offer it as a step to add. */
+export const standsAlone = (id?: string) => id === "pangram_check";
+
 /** What one analyzer step reads and sends, from the run preview. */
 export interface HostCheck {
   stepId: string;

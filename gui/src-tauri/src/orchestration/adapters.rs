@@ -19,7 +19,9 @@ pub use execute::execute;
 pub(super) use execute::settle_turn;
 use execute::{bounded_output, MAX_ACTION_OUTPUT};
 pub(super) use prepare::flatten;
-pub use prepare::{available, prepare, repin_checks, task_binding};
+pub use prepare::{
+    available, prepare, refuse_repeated_edits, repin_checks, saves_changed_file, task_binding,
+};
 pub use preview::output_preview;
 pub(super) use preview::{failure_message, oversized_reply, terminal_failure};
 #[cfg(test)]
@@ -27,7 +29,9 @@ pub(crate) use review::release_adopted;
 pub(crate) use review::{journaled_review, normalize_review};
 pub use review::{reconcile_abandoned_reviews, reconcile_adopted_reviews, recover_review};
 pub(super) use snapshots::export_file;
-pub use snapshots::{artifact_path, capture, snapshot, SnapshotFailure};
+pub use snapshots::{
+    artifact_path, capture, review_input, save_version, snapshot, SnapshotFailure,
+};
 
 pub fn atomic_json(path: &Path, value: &Value) -> Result<()> {
     super::durable::publish(path, &serde_json::to_vec(value).map_err(err)?)

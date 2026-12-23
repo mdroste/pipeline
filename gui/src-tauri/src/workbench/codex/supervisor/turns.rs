@@ -320,7 +320,12 @@ fn next_cursor(page: &Value) -> Option<String> {
 
 fn page_turns(mut page: Value) -> Result<Vec<Value>, RequestError> {
     match page.get_mut("data").map(Value::take) {
-        Some(Value::Array(turns)) => Ok(turns),
+        Some(Value::Array(mut turns)) => {
+            turns
+                .iter_mut()
+                .for_each(crate::agent_runtime::codex::turn_error::name);
+            Ok(turns)
+        }
         _ => Err(RequestError::unavailable(
             "thread/turns/list response omitted its data array",
         )),

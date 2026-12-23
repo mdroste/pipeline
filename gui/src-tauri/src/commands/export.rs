@@ -75,7 +75,7 @@ pub async fn save_report_docx(
 pub async fn save_report_docx_comments(
     app: AppHandle,
     run_id: String,
-    edits: Option<Vec<String>>,
+    edits: Option<Vec<crate::models::EditChoice>>,
 ) -> Result<Option<ReportFormatExport>, String> {
     save_report_format(app, run_id, ReportFormat::DocxComments, edits).await
 }
@@ -86,7 +86,7 @@ pub async fn save_report_docx_comments(
 pub async fn save_report_annotated_pdf(
     app: AppHandle,
     run_id: String,
-    edits: Option<Vec<String>>,
+    edits: Option<Vec<crate::models::EditChoice>>,
 ) -> Result<Option<ReportFormatExport>, String> {
     save_report_format(app, run_id, ReportFormat::AnnotatedPdf, edits).await
 }

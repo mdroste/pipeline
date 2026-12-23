@@ -708,7 +708,7 @@ pub use choice::{
 use discovery::cli_catalog;
 pub(crate) use discovery::rpc_exchange;
 pub(crate) use pricing::{list_price, ListPrice};
-pub(crate) use resolution::bundled_model;
+pub(crate) use resolution::{bundled_model, fastest_openai, openai_side_model};
 pub use resolution::{discover, discover_connection, resolve};
 
 #[cfg(test)]

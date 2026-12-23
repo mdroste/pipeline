@@ -77,10 +77,7 @@ impl AppServerSupervisor {
             submitted: false,
             home: Some(home),
         };
-        account
-            .attach(&side.native.client)
-            .await
-            .map_err(RequestError::unavailable)?;
+        account.attach(&side.native.client).await;
         side.account = Some(account.clone());
         side.projection_enabled = false;
         Ok((side, guard))

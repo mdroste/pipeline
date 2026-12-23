@@ -301,8 +301,10 @@ describe("automations and activity", () => {
       />,
     );
     const expected = [
+      "Run now",
+      "Past runs",
       "Pause",
-      "Edit timing",
+      "Edit",
       "Use current conversation settings",
       "Delete schedule…",
     ];

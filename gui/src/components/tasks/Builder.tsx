@@ -9,18 +9,20 @@ import {
   clearAutomationDraft,
   useAutomationDraft,
 } from "../../lib/automationDraft";
-import { AllowanceField } from "./Budget";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { useEffect, useRef, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
-import { template } from "../../lib/taskTemplates";
+import { isLatex, template } from "../../lib/taskTemplates";
 import {
+  type AfterFailure,
   type Chain,
   type Json,
   type SessionChoice,
   type TaskRun,
   type Trigger,
 } from "../../lib/taskTypes";
+import AfterFailureField from "./AfterFailure";
+import LimitFields from "./LimitFields";
 import { NumberField } from "./NumberField";
 import OutlineEditor from "./OutlineEditor";
 import { Timing } from "./Timing";
@@ -61,7 +63,11 @@ type Draft = {
   name: string;
   inputs: string;
   trigger: Trigger;
+  /** Absent in drafts saved before the choice existed. */
+  afterFailure?: AfterFailure;
 };
+const repeats = (trigger: Trigger) =>
+  trigger.kind !== "now" && trigger.kind !== "once";
 
 /** Named inputs are a JSON object of values the steps refer to by name. */
 function namedInputsValid(text: string) {
@@ -157,6 +163,9 @@ export default function Builder({
   const [trigger, setTrigger] = useState<Trigger>(
     recovered?.trigger ?? { kind: "now" },
   );
+  const [afterFailure, setAfterFailure] = useState<AfterFailure>(
+    recovered?.afterFailure ?? "wait",
+  );
   const [saved, setSaved] = useState<{ id: string; chain: Chain }[]>([]);
   const [inputs, setInputs] = useState(recovered?.inputs ?? "{}");
   const [busy, setBusy] = useState(false);
@@ -211,6 +220,7 @@ export default function Builder({
       name,
       inputs,
       trigger,
+      afterFailure,
       session,
       operation: operation.current,
       selectedTemplate,
@@ -261,6 +271,7 @@ export default function Builder({
         name,
         inputs,
         trigger,
+        afterFailure,
       }),
     );
     const nextKind = savedChain ? "blank" : (key as TemplateKind);
@@ -290,6 +301,7 @@ export default function Builder({
     setName(draft.name);
     setInputs(draft.inputs);
     setTrigger(draft.trigger);
+    setAfterFailure(draft.afterFailure ?? "wait");
     setSelectedTemplate(key);
     setError("");
     setNotice("Your edits stay with each template while this builder is open.");
@@ -385,7 +397,13 @@ export default function Builder({
       return;
     }
     // Everything preparation reads; a change needs a new draft.
-    const setup = JSON.stringify({ chain, session, inputs, trigger });
+    const setup = JSON.stringify({
+      chain,
+      session,
+      inputs,
+      trigger,
+      afterFailure,
+    });
     if (prepared?.operation === operation.current) {
       if (prepared.setup === setup) {
         setReviewing(true);
@@ -407,6 +425,7 @@ export default function Builder({
         parsed as Record<string, Json>,
         trigger,
         preparedFor,
+        repeats(trigger) ? afterFailure : "wait",
       );
       // The prepared draft now holds the setup, as Ready to start.
       clearAutomationDraft(draftKey);
@@ -453,6 +472,7 @@ export default function Builder({
     ? TEMPLATE_TITLES.blank
     : TEMPLATE_TITLES[selectedTemplate as TemplateKind];
   const customSteps = !pristine || kind === "blank";
+  const place = sessions.find((s) => s.id === session) ?? null;
   if (reviewing && prepared)
     return (
       <ReviewScreen
@@ -643,8 +663,9 @@ export default function Builder({
                       onValidChange={setPathValid}
                     />
                     <p className="task-muted">
-                      Leave blank to draft from your idea. Revisions from this
-                      template are saved as Markdown.
+                      {isLatex(path)
+                        ? "The assistant edits the paper's files where the conversation works. You accept its changes in Assistant edits."
+                        : "Revisions are saved as Markdown, except that a LaTeX paper stays in LaTeX."}
                     </p>
                   </details>
                 </>
@@ -669,6 +690,7 @@ export default function Builder({
               chain={chain}
               onChange={setChain}
               profiles={profiles}
+              place={place}
             />
           </details>
         </BuilderSection>
@@ -680,50 +702,23 @@ export default function Builder({
               setEdited(true);
               setTrigger(next);
             }}
-            workspaceId={sessions.find((s) => s.id === session)?.workspaceId}
+            workspaceId={place?.workspaceId}
           />
+          {repeats(trigger) && (
+            <AfterFailureField
+              value={afterFailure}
+              onChange={(next) => {
+                setEdited(true);
+                setAfterFailure(next);
+              }}
+            />
+          )}
         </BuilderSection>
         <BuilderSection title="Limits">
-          {/* Same ranges as validate() in orchestration/definition.rs. */}
-          <div className="automation-step-row">
-            <label className="task-field">
-              Maximum assistant steps
-              <NumberField
-                min={1}
-                max={1024}
-                value={chain.limits.maxActions}
-                onChange={(maxActions) =>
-                  setChain({
-                    ...chain,
-                    limits: { ...chain.limits, maxActions },
-                  })
-                }
-              />
-            </label>
-            <AllowanceField
-              cents={chain.limits.maxApiCostCents}
-              onChange={(maxApiCostCents) =>
-                setChain({
-                  ...chain,
-                  limits: { ...chain.limits, maxApiCostCents },
-                })
-              }
-            />
-            <label className="task-field">
-              Deadline (hours)
-              <NumberField
-                min={1}
-                max={8760}
-                value={chain.limits.deadlineHours}
-                onChange={(deadlineHours) =>
-                  setChain({
-                    ...chain,
-                    limits: { ...chain.limits, deadlineHours },
-                  })
-                }
-              />
-            </label>
-          </div>
+          <LimitFields
+            limits={chain.limits}
+            onChange={(limits) => setChain({ ...chain, limits })}
+          />
         </BuilderSection>
         <details className="automation-advanced task-advanced">
           <summary>

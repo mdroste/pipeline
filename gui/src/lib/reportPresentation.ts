@@ -363,12 +363,17 @@ export function stripLeadingReportHeading(markdown: string): string {
  * need and a response that was asked for twice change nothing about the edits;
  * Details counts skipped steps on their own row.
  */
-export function editLimitations(notes: readonly string[]): string[] {
+export function editLimitations(
+  notes: readonly string[],
+  marks = false,
+): string[] {
   return notes.filter(
     (note) =>
       !/^(?:Conditionally skipped steps:|Provider responses required )/.test(
         note,
-      ),
+      ) &&
+      // Planning decides nothing about which sentences are marked.
+      !(marks && /used excerpts to plan the review/.test(note)),
   );
 }
 

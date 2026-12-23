@@ -7,5 +7,11 @@ fn main() {
     #[cfg(feature = "cli-launcher")]
     launcher::main();
     #[cfg(not(feature = "cli-launcher"))]
-    pipeline_gui_lib::cli::run(std::env::args().skip(1).collect());
+    {
+        // Codex reads the ChatGPT access token from whichever program started it.
+        if pipeline_gui_lib::print_chatgpt_token_if_requested() {
+            return;
+        }
+        pipeline_gui_lib::cli::run(std::env::args().skip(1).collect());
+    }
 }

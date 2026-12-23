@@ -179,6 +179,13 @@ mod tests {
         f
     }
 
+    fn accept(edit: &str) -> [crate::models::EditChoice; 1] {
+        [crate::models::EditChoice {
+            edit: edit.into(),
+            ..Default::default()
+        }]
+    }
+
     fn changes(original: &str, replacement: &str) -> Vec<AcceptedChange> {
         let document = format!("<!-- PAGE 1 -->\n{original} After it.");
         let set = EditSet {
@@ -197,7 +204,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        accepted_changes(&set, Some(&document), &["opening-1".into()])
+        accepted_changes(&set, Some(&document), &accept("opening-1"))
     }
 
     #[test]
@@ -318,7 +325,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let made = accepted_changes(&set, Some(document), &["e".into()]);
+        let made = accepted_changes(&set, Some(document), &accept("e"));
         assert_eq!(made.len(), 2);
         assert_eq!(
             (made[1].place, made[1].copies, made[1].together),

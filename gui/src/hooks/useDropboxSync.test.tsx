@@ -12,10 +12,19 @@ const mocks = vi.hoisted(() => ({
   sync: vi.fn(),
   flush: vi.fn(),
   emit: vi.fn(),
+  listen: vi.fn(),
 }));
 vi.mock("../lib/dropboxSyncClient", () => ({ dropboxSyncClient: mocks }));
 vi.mock("../lib/flushDrafts", () => ({ flushDrafts: mocks.flush }));
 vi.mock("../lib/appEvents", () => ({ appEvents: { emit: mocks.emit } }));
+vi.mock("../lib/workbench/events", () => ({
+  listenConversationEvents: mocks.listen,
+}));
+const visible = (value: "visible" | "hidden") =>
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value,
+  });
 const enabled = {
   config: {
     folder: "/Dropbox/Pipeline Sync",
@@ -39,6 +48,8 @@ describe("Dropbox synchronization coordinator", () => {
     localStorage.clear();
     mocks.status.mockResolvedValue(enabled);
     mocks.sync.mockResolvedValue(enabled);
+    mocks.listen.mockResolvedValue(() => {});
+    visible("visible");
     await refreshDropboxSync();
   });
   afterEach(() => {
@@ -89,38 +100,96 @@ describe("Dropbox synchronization coordinator", () => {
     expect(result.current.error).toContain("incomplete");
   });
 
-  it("skips background work while typing or paused and retries on focus when idle", async () => {
+  it("syncs soon after Pipeline opens, with the message box focused", async () => {
     vi.useFakeTimers();
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: "visible",
-    });
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    box.focus();
+    renderHook(useDropboxSyncBackground);
+    expect(mocks.sync).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.sync).toHaveBeenCalledTimes(2);
+    box.remove();
+  });
+
+  it("waits for a pause in typing and stops while paused", async () => {
+    vi.useFakeTimers();
     renderHook(useDropboxSyncBackground);
     const input = document.createElement("input");
     document.body.append(input);
-    input.focus();
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    for (let second = 0; second < 40; second++) {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+    }
     expect(mocks.sync).not.toHaveBeenCalled();
-    input.remove();
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-    });
+    await act(() => vi.advanceTimersByTimeAsync(4_100));
     expect(mocks.sync).toHaveBeenCalledOnce();
+    input.remove();
     mocks.status.mockResolvedValue({
       ...enabled,
       config: { ...enabled.config, enabled: false },
     });
     await act(() => refreshDropboxSync());
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+  });
+
+  it("sends a response that ends while the window is hidden, retrying one it had to put off", async () => {
+    vi.useFakeTimers();
+    renderHook(useDropboxSyncBackground);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    visible("hidden");
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    const report = mocks.listen.mock.calls[0][0];
+    report({ payload: { kind: "agentMessageDelta" } });
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(mocks.sync).toHaveBeenCalledOnce();
+    mocks.sync.mockRejectedValueOnce({
+      code: "storage_conflict",
+      message:
+        "Stop or finish the running responses before changing private storage",
+    });
+    report({ payload: { kind: "turnCompleted" } });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(mocks.sync).toHaveBeenCalledTimes(2);
     await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.sync).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.sync).toHaveBeenCalledTimes(3);
+  });
+
+  it("syncs when the window is hidden and finishes a large sync while it stays hidden", async () => {
+    vi.useFakeTimers();
+    renderHook(useDropboxSyncBackground);
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    window.dispatchEvent(new Event("input"));
+    visible("hidden");
+    mocks.sync.mockResolvedValueOnce({ ...enabled, progress: ["More"] });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(mocks.sync).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.sync).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts once a busy store answers", async () => {
+    vi.resetModules();
+    const fresh = await import("./useDropboxSync");
+    vi.useFakeTimers();
+    mocks.status.mockRejectedValueOnce(new Error("busy"));
+    renderHook(fresh.useDropboxSyncBackground);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(mocks.sync).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
     expect(mocks.sync).toHaveBeenCalledOnce();
   });
 
   it("waits for an open dialog but not for one kept hidden in the page", async () => {
     vi.useFakeTimers();
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: "visible",
-    });
     renderHook(useDropboxSyncBackground);
     const panel = document.createElement("div");
     panel.setAttribute("role", "dialog");

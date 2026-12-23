@@ -90,6 +90,9 @@ const MISSION_WAITING_FOR_CHANGE = "Waiting for a tracked project change";
 /** The `<source>:notice` payload. Missions add what a wait is for. */
 export interface AutomationNoticePayload {
   id: string;
+  /** What the researcher called it. A discovery is known by its prompt, which
+   * notices never show, so it has none. */
+  name?: string | null;
   state: string;
   reason?: string | null;
   revision?: number;
@@ -132,6 +135,7 @@ export function automationNotice(
         ? "attention"
         : null;
   if (!kind) return null;
+  const name = source === "discovery" ? "" : (value.name ?? "").trim();
   return {
     id: `${source}:${value.id}:${value.state}:${value.revision ?? value.reason ?? ""}`,
     uniqueEvent: value.revision != null,
@@ -143,7 +147,14 @@ export function automationNotice(
             route: { page: "tasks" as const, taskId: value.id },
           },
         }
-      : {}),
+      : source === "missions"
+        ? {
+            action: {
+              label: "Open automation",
+              route: { page: "tasks" as const, investigationId: value.id },
+            },
+          }
+        : {}),
     kind,
     title:
       kind === "completion"
@@ -151,9 +162,18 @@ export function automationNotice(
         : kind === "failure"
           ? "Automation failed"
           : "Automation needs attention",
-    body: "Open Automations to inspect the result or next action.",
+    body: name
+      ? `${name}: ${
+          kind === "completion"
+            ? "open it to read the result."
+            : "open it to see what to do next."
+        }`
+      : NOTICE_BODY,
+    // The desktop can show a notice to anyone near the screen.
+    desktopBody: NOTICE_BODY,
   };
 }
+const NOTICE_BODY = "Open Automations to inspect the result or next action.";
 
 let audioContext: AudioContext | null = null;
 export async function playNotificationSound() {

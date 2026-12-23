@@ -111,24 +111,51 @@ pub(crate) async fn call(
         .to_owned();
     let session = session.to_owned();
     let allow_writes = access.shell_write;
-    let (cwd, writable, _write_lease) = super::runtime::run_store(move |store| {
+    let (cwd, writable, readable, _write_lease) = super::runtime::run_store(move |store| {
         let cwd = store.runtime_root(&session)?;
-        let ws = store.session_snapshot(&session)?.session.workspace_id;
-        let (writable, lease) = match ws.filter(|_| allow_writes) {
-            Some(ws) => super::project::agent_locks::shell_access(&store, &ws)?,
+        let snapshot = store.session_snapshot(&session)?;
+        let folder = snapshot.working_folder();
+        let (writable, lease) = match folder.filter(|_| allow_writes) {
+            Some(folder) => super::project::agent_locks::shell_access(&store, &folder.id)?,
             None => (allow_writes, None),
         };
-        Ok((cwd, writable, lease))
+        // The project's other folders are read, never written.
+        let readable = store
+            .readable_folders(&snapshot)?
+            .into_iter()
+            .map(|(_, root)| root)
+            .collect::<Vec<_>>();
+        Ok((cwd, writable, readable, lease))
     })
     .await?;
-    run(&cwd, writable, &access.command_domains, network, &command)
-        .await
-        .map_err(WorkbenchError::invalid)
+    run_reading(
+        &cwd,
+        writable,
+        &readable,
+        &access.command_domains,
+        network,
+        &command,
+    )
+    .await
+    .map_err(WorkbenchError::invalid)
 }
 
+/// A command that reads no folder but its own.
+#[cfg(test)]
 async fn run(
     cwd: &Path,
     writable: bool,
+    domains: &[String],
+    network: bool,
+    command: &str,
+) -> Result<Value, String> {
+    run_reading(cwd, writable, &[], domains, network, command).await
+}
+
+async fn run_reading(
+    cwd: &Path,
+    writable: bool,
+    readable: &[std::path::PathBuf],
     domains: &[String],
     network: bool,
     command: &str,
@@ -146,7 +173,14 @@ async fn run(
         .prefix("pipeline-command-")
         .tempdir()
         .map_err(|e| e.to_string())?;
-    let request = policy::request(cwd, writable, scratch.path(), command, proxy.as_ref())?;
+    let request = policy::request_reading(
+        cwd,
+        writable,
+        readable,
+        scratch.path(),
+        command,
+        proxy.as_ref(),
+    )?;
     #[cfg(windows)]
     {
         // Never mutate host ACLs or accept the SDK's less isolated compatibility

@@ -144,6 +144,9 @@ pub(crate) fn read(store: &Store, session: &str, submission: &str) -> WorkbenchR
                     | "workbench_research_object_v1"
                     | "workbench_project_context",
                 ) => "Inspect research records",
+                Some("workbench_recall_search" | "workbench_recall_read") => {
+                    "Look back at the project"
+                }
                 Some("workbench_dataset_rows_v1") => "Inspect data rows",
                 Some("workbench_paper_page") => "Inspect paper page",
                 Some("web_search") => "Search the web",

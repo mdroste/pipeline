@@ -701,3 +701,35 @@ fn narrowed_transcript_queries_return_the_same_rows() {
     .unwrap();
     verify(false);
 }
+
+#[test]
+fn a_projects_further_folder_arrives_without_its_place_and_can_be_set_up_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "Office");
+    let b = Device::new(folder.path(), "Laptop");
+    seed(&a);
+    a.sql("INSERT INTO workspaces(id,name,root,root_identity,parent_id,created_at,updated_at) VALUES('code','Code','/office/code','office','project','2026-12-01','2026-12-01');");
+    a.run();
+    assert_eq!(b.run().conflict_count, 0);
+    let there = b.store.project_folders("project").unwrap();
+    assert_eq!(
+        there
+            .iter()
+            .map(|f| (f.name.as_str(), f.root.is_none()))
+            .collect::<Vec<_>>(),
+        [("Main folder", true), ("Code", true)]
+    );
+    assert_eq!(b.store.list_workspaces(true).unwrap().workspaces.len(), 1);
+    // Its name syncs back; where each computer keeps it does not.
+    b.sql("UPDATE workspaces SET name='Analysis',root='/laptop/code',root_identity='laptop' WHERE id='code'");
+    b.run();
+    a.run();
+    let here = &a.store.project_folders("project").unwrap()[1];
+    assert_eq!(
+        (here.name.as_str(), here.root.as_deref()),
+        ("Analysis", Some("/office/code"))
+    );
+    // A library synced before projects had folders has nothing to send again.
+    a.sql("UPDATE sync_applied SET value_json=json_remove(value_json,'$.parent_id'),value_hash=NULL WHERE kind='workspaces' AND entity_id='project'");
+    assert_eq!(a.run().published, 0);
+}

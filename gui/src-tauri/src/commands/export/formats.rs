@@ -329,16 +329,16 @@ pub(super) fn document_stem(input_name: &str) -> String {
     }
 }
 
-/// `edits` names the edits to put on the manuscript, for a Review that has
+/// `edits` has the accepted edits to put on the manuscript, for a Review that has
 /// edits rather than findings.
 fn generate(
     run: &LoadedRun,
     format: ReportFormat,
-    edits: Option<&[String]>,
+    edits: Option<&[crate::models::EditChoice]>,
 ) -> Result<Generated, String> {
     let marked = match (&run.report.products.edits, edits) {
-        (Some(set), Some(ids)) => {
-            let marked = run.export.with_edits(set, ids);
+        (Some(set), Some(accepted)) => {
+            let marked = run.export.with_edits(set, accepted);
             if marked.findings.is_empty() {
                 return Err("Accept the edits you want on the copy first".into());
             }
@@ -509,7 +509,7 @@ pub(super) async fn save_report_format(
     app: AppHandle,
     run_id: String,
     format: ReportFormat,
-    edits: Option<Vec<String>>,
+    edits: Option<Vec<crate::models::EditChoice>>,
 ) -> Result<Option<ReportFormatExport>, String> {
     let generated = tokio::task::spawn_blocking(move || {
         // Keep compaction and retention off the run while it is read.

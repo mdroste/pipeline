@@ -1,3 +1,4 @@
+import { folderRoots } from "../lib/projectFolders";
 import { useProjectEnvironment } from "../lib/projectEnvironment";
 import { useEffect, useRef, useState } from "react";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
@@ -190,15 +191,16 @@ export default function useProjectSignals({
       "Linked review collections across this project",
       async () => {
         // Reports and links load even when the collections cannot be read.
-        const [allRuns, collections, reviewLinks] = await Promise.all([
+        const [allRuns, collections, reviewLinks, roots] = await Promise.all([
           reviewHistoryClient.list(),
           reviewCollectionClient.list().catch((error) => ({
             projects: [],
             warnings: [workbenchErrorMessage(error)],
           })),
           listProjectReviewLinks(workspaceId),
+          folderRoots(workspaceId, root),
         ]);
-        const runs = reviewsForProject(allRuns, root, reviewLinks);
+        const runs = reviewsForProject(allRuns, roots, reviewLinks);
         const groups = await revisionGroups({
           workspaceId,
           projectName: nameRef.current,

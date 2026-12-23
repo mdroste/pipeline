@@ -71,12 +71,12 @@ describe("connection rows", () => {
       ]),
       dependenciesLoading: false,
       account: null,
-      accountError: "codex not found",
+      accountError: "Another Pipeline process is using ChatGPT.",
       settings: makeSettings(),
     });
     // Nothing is set up: rows that only offer an action have no status.
     expect(rows.map((row) => row.state)).toEqual(["problem", null, null, null]);
-    expect(rows[0].detail).toMatch(/^Couldn't check the ChatGPT account/);
+    expect(rows[0].detail).toBe("Another Pipeline process is using ChatGPT.");
     expect(rows[1].detail).toMatch(/^Install Claude Code/);
     expect(connectionSummary(rows)).toMatch(/examples need no connection/);
     expect(readyConnections(rows)).toEqual([]);
@@ -170,7 +170,7 @@ describe("connection rows", () => {
     });
     expect(chatgpt(account(false, "chatgpt"))).toMatchObject({
       state: "connected",
-      detail: "Signed in as you@example.edu (plus).",
+      detail: "Signed in as you@example.edu.",
     });
   });
 });

@@ -166,7 +166,7 @@ pub(crate) async fn submit(
             .unwrap_or(false)
     };
     let second = request.second.clone();
-    let (prompt, root) = run_store(move |store| {
+    let (prompt, root, readable) = run_store(move |store| {
         let root = if shell {
             Some(store.runtime_root(&session)?)
         } else {
@@ -175,6 +175,7 @@ pub(crate) async fn submit(
         Ok((
             protocol::prompt(&store, &session, &text, second.as_ref())?,
             root,
+            store.readable_folders(&store.session_snapshot(&session)?)?,
         ))
     })
     .await?;
@@ -203,6 +204,14 @@ pub(crate) async fn submit(
         );
         if approval_root.is_some() {
             sandbox["autoAllowBashIfSandboxed"] = json!(false);
+        }
+        // The project's other folders are read, never written.
+        if let Some(read) = sandbox["filesystem"]["allowRead"].as_array_mut() {
+            read.extend(
+                readable
+                    .iter()
+                    .map(|(_, folder)| json!(folder.to_string_lossy())),
+            );
         }
         sandbox
     });

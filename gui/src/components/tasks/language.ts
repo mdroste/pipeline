@@ -70,6 +70,14 @@ export function stepsBefore(chain: Chain, targetId: string): Step[] {
   return found ? out : out;
 }
 
+/** Every step of an automation, nested ones included, in reading order. */
+export function flattenSteps(steps: Step[]): Step[] {
+  return steps.flatMap((step) => [
+    step,
+    ...childLists(step).flatMap(flattenSteps),
+  ]);
+}
+
 export function childLists(step: Step): Step[][] {
   switch (step.kind) {
     case "if":
@@ -181,7 +189,9 @@ export function describeStep(
         profileName?.(step.profileId) ?? step.profileId
       }`;
     case "check":
-      return `Run the check ${profileName?.(step.profileId) ?? step.profileId}`;
+      return step.profileId
+        ? "Run this command and record whether it passed"
+        : "Choose a check";
     case "capturedCheck":
       return `Run captured check ${step.planId}`;
     case "literatureLookup":

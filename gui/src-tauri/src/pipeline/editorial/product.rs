@@ -105,7 +105,7 @@ pub(super) fn build(records: &Records) -> EditSet {
                     })
                     .collect(),
                 span: span.map(|span| (span.start, span.end)),
-                more: Vec::new(),
+                ..Default::default()
             })
         })
         .collect();
@@ -155,6 +155,7 @@ pub(super) fn build(records: &Records) -> EditSet {
             .map(crate::pipeline::analyzers::prose::repeated_sentences)
             .unwrap_or_default(),
         questions,
+        sections: Vec::new(),
         brief: EditBrief {
             audience: text_at(brief, "/document/audience"),
             style: text_at(brief, "/style_target"),
@@ -176,6 +177,11 @@ pub fn from_outputs(
     brief: &Value,
     document: impl FnOnce() -> Option<String>,
 ) -> Option<EditSet> {
+    let mut document = Some(document);
+    if let Some(set) = super::v3::from_outputs(outputs, brief, || document.take()?()) {
+        return Some(set);
+    }
+    let document = document?;
     if outputs
         .iter()
         .any(|output| output.raw_text.contains(super::VERIFIED_V2))

@@ -11,6 +11,7 @@ import {
 import { useId } from "react";
 import Button from "../ui/Button";
 import { notify } from "./DialogService";
+import type { EditChoice } from "../lib/reviewTypes";
 import type { SavedExport } from "./ExportResultCard";
 
 type ReviewedFileKind = "docx" | "pdf";
@@ -40,7 +41,7 @@ export function manuscriptFormat(
 /** The edits an export puts on the manuscript: the accepted ones or, before
  *  any is accepted, those not skipped. */
 export interface MarkedEdits {
-  ids: string[];
+  choices: EditChoice[];
   accepted: boolean;
 }
 
@@ -51,7 +52,7 @@ const MARKED: Partial<Record<ReportFormat, string>> = {
 
 /** What the manuscript copy will carry, such as "Your 12 accepted edits…". */
 function markedDescription(format: ReportFormat, edits: MarkedEdits) {
-  const count = edits.ids.length;
+  const count = edits.choices.length;
   const noun = `edit${count === 1 ? "" : "s"}`;
   return `${edits.accepted ? `Your ${count} accepted ${noun}` : `${count} suggested ${noun}`}, ${MARKED[format]}.`;
 }
@@ -177,7 +178,7 @@ export default function ReportFormatItems({
     try {
       const result = await reportExportClient.saveFormat(format, {
         runId,
-        ...(edits ? { edits: edits.ids } : {}),
+        ...(edits ? { edits: edits.choices } : {}),
       });
       if (result) {
         const summary = placementSummary(
@@ -207,7 +208,7 @@ export default function ReportFormatItems({
           description={
             edits ? markedDescription(format, edits) : ITEMS[format].description
           }
-          disabled={busy || edits?.ids.length === 0}
+          disabled={busy || edits?.choices.length === 0}
           onSelect={() => void save(format)}
         />
       ))}

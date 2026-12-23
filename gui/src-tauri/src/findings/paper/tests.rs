@@ -44,6 +44,73 @@ fn every_independent_pass_needs_a_disposition_even_when_comments_overlap() {
 }
 
 #[test]
+fn miscredited_findings_follow_the_comment_decisions_instead_of_being_rejected() {
+    let outputs = ["specialist/codex", "specialist/claude", "core"]
+        .map(|name| output(name, json!({"findings":[{"title":"Issue"}]})));
+    let reviewers = HashSet::from(["specialist".into(), "core".into()]);
+    let inputs = inputs(outputs.iter(), &reviewers).unwrap();
+    let answer = |credits: [Value; 2], links: Value| {
+        let mut value = json!({"schema_version":2,"findings":[finding("isolated",1,"core"),finding("joint",2,"core")],
+            "comment_dispositions":links});
+        for (finding, credit) in value["findings"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(credits)
+        {
+            finding["reviewer_ids"] = credit;
+        }
+        canonicalize(&schema(false), &value.to_string()).unwrap()
+    };
+    let links = json!([
+        link("specialist/codex", "isolated"),
+        link("specialist/claude", "joint"),
+        link("core", "joint")
+    ]);
+    // One credit is missing and one names a reviewer who said nothing of it.
+    let wrong = answer(
+        [json!(["core", "specialist/codex"]), json!(["core"])],
+        links.clone(),
+    );
+    assert!(check_comments(&inputs, &wrong).is_err());
+    let fixed = credit_reviewers(&inputs, wrong).unwrap();
+    assert_eq!(check_comments(&inputs, &fixed).unwrap().len(), 3);
+    let value: Value = serde_json::from_str(&fixed).unwrap();
+    assert_eq!(
+        value["findings"][0]["reviewer_ids"],
+        json!(["specialist/codex"])
+    );
+    assert_eq!(
+        value["findings"][1]["reviewer_ids"],
+        json!(["specialist/claude", "core"])
+    );
+
+    // A correct answer is returned byte for byte, whatever its order.
+    let right = answer(
+        [
+            json!(["specialist/codex"]),
+            json!(["core", "specialist/claude"]),
+        ],
+        links,
+    );
+    assert_eq!(credit_reviewers(&inputs, right.clone()).unwrap(), right);
+
+    // A finding no comment supports still fails: there is no one to credit.
+    let unsupported = answer(
+        [json!(["core"]), json!(["core"])],
+        json!([
+            link("specialist/codex", "joint"),
+            link("specialist/claude", "joint"),
+            link("core", "joint")
+        ]),
+    );
+    let checked = credit_reviewers(&inputs, unsupported).unwrap();
+    assert!(check_comments(&inputs, &checked)
+        .unwrap_err()
+        .contains("isolated"));
+}
+
+#[test]
 fn topics_annotate_survivors_without_reordering_or_requiring_consensus() {
     let mut config = crate::pipeline_config::workflow_template().unwrap().config;
     config.steps = crate::auto_review::legacy_paper_steps();

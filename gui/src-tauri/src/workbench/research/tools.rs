@@ -1,7 +1,7 @@
 //! Tools owned by the Workspace research service.
 
 use super::*;
-use crate::workbench::{data, project, search, tasks};
+use crate::workbench::{data, project, recall, search, tasks};
 
 pub(super) fn provider_identifier(label: &str, value: &str) -> WorkbenchResult<()> {
     if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {
@@ -284,6 +284,18 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                 )?)
                 .map_err(|e| WorkbenchError::storage("Research object", e))?)
             }
+            "workbench_recall_search" => recall::search(
+                store,
+                &workspace_id,
+                &session_id,
+                required_argument(&arguments, "query")?,
+            ),
+            "workbench_recall_read" => recall::read(
+                store,
+                &workspace_id,
+                &session_id,
+                required_argument(&arguments, "id")?,
+            ),
             "workbench_project_context" => {
                 Ok(json!({"context":project::project_context(store,&workspace_id)?}))
             }

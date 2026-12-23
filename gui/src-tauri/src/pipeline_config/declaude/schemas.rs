@@ -1,5 +1,5 @@
-//! Portable, bounded editorial records. The current brief comes first; the rest
-//! is the first contract's. Referees are unique scalar IDs rather
+//! Portable, bounded editorial records. The current workflow's comes first, then
+//! the second's; the rest is the first contract's. Referees are unique scalar IDs rather
 //! than objects: JSON Schema can then enforce uniqueness without trusting the
 //! model to keep differently worded assignments from duplicating a specialty.
 
@@ -13,7 +13,22 @@ fn texts(max: usize) -> Value {
     json!({"type": "array", "maxItems": max, "items": text()})
 }
 
-/// The planner's notes for the editors.
+/// What the planner records. The steps that follow judge sentences, so they are
+/// not told how the document ought to read.
+pub(super) fn document_schema() -> Value {
+    let mut schema = brief_schema();
+    schema
+        .as_object_mut()
+        .unwrap()
+        .remove(crate::pipeline::editorial::STAGE_KEY);
+    schema["title"] = json!("Deslopify document notes");
+    schema["required"] = json!(["document", "extraction_quality_notes"]);
+    let properties = schema["properties"].as_object_mut().unwrap();
+    properties.retain(|name, _| name == "document" || name == "extraction_quality_notes");
+    schema
+}
+
+/// The second workflow's notes for its editors.
 pub(super) fn brief_schema() -> Value {
     json!({
         "type": "object",

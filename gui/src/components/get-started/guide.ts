@@ -122,17 +122,17 @@ function chatgptRow({
       return {
         ...row,
         state,
-        detail: accountError
-          ? "Couldn't check the ChatGPT account. Install the Codex command-line tool, then choose Retry."
-          : (account?.error ??
-            "Pipeline can't use this kind of ChatGPT account. Sign in with a ChatGPT plan."),
+        detail:
+          accountError ??
+          account?.error ??
+          "Pipeline can't use your ChatGPT plan yet. Turn on plan use to continue.",
       };
     case "connected": {
-      const { email, planType } = account!.account;
+      const { email } = account!.account;
       return {
         ...row,
         state,
-        detail: `Signed in${email ? ` as ${email}` : ""}${planType ? ` (${planType})` : ""}.`,
+        detail: `Signed in${email ? ` as ${email}` : ""}.`,
       };
     }
     default:
@@ -142,7 +142,16 @@ function chatgptRow({
             state,
             detail: "Finish signing in to ChatGPT in your browser.",
           }
-        : { ...row, state: null };
+        : {
+            ...row,
+            state: null,
+            ...(account?.signInAgain
+              ? {
+                  detail:
+                    "Pipeline connects to ChatGPT in a new way. Sign in again to keep using it.",
+                }
+              : {}),
+          };
   }
 }
 

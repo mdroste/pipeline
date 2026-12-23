@@ -108,6 +108,59 @@ fn request<'a>(
         shared_context: None,
     }
 }
+/// A rejected answer is corrected where it was written, and the last attempt
+/// leaves nothing open for a correction that can't follow.
+#[tokio::test]
+async fn a_rejected_answer_asks_the_next_attempt_for_a_correction() {
+    use std::sync::Mutex;
+    let settings = crate::settings::Settings {
+        max_retries: 1,
+        ..Default::default()
+    };
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let caller: Box<StepCaller> = Box::new(move |req| {
+        let correction = req.correction.clone().unwrap();
+        let attempt = {
+            let mut log = log.lock().unwrap();
+            log.push((req.prompt.to_string(), correction.keep, correction.notice));
+            log.len()
+        };
+        Box::pin(async move {
+            crate::pipeline::call::Result {
+                output: Ok(if attempt == 1 {
+                    "not the requested object".into()
+                } else {
+                    r#"{"content":"Corrected report"}"#.into()
+                }),
+                usage: Default::default(),
+                duration_secs: 0,
+                reported_model: None,
+                usage_limit_fallback: None,
+            }
+        })
+    });
+    let run = crate::run_scope::ActiveScope::begin("correction-request");
+    let result = crate::run_scope::scoped(
+        run.scope().clone(),
+        execute_metered_step_call_using(request(&app, &settings, None), &*caller),
+    )
+    .await;
+    let Ok(result) = result else {
+        panic!("the corrected answer was not accepted")
+    };
+    assert_eq!(result.text, "Corrected report");
+    assert_eq!(result.attempt_count, 2);
+    let seen = seen.lock().unwrap();
+    let [(_, true, None), (prompt, false, Some(notice))] = &seen[..] else {
+        panic!("unexpected attempts: {seen:?}")
+    };
+    assert!(notice.contains("invalid terminal structured output"));
+    // A provider that starts over still gets the whole task.
+    assert!(prompt.starts_with("test") && prompt.contains("RETRY NOTICE"));
+}
+
 #[tokio::test]
 async fn required_capture_errors_are_not_converted_to_nonpersistent_success() {
     let t = tempfile::tempdir().unwrap();

@@ -52,7 +52,7 @@ pub fn digest(store: &Store, days: u32) -> WorkbenchResult<Value> {
     let since = (chrono::Utc::now() - chrono::Duration::days(days.into())).to_rfc3339();
     let connection = store.connection()?;
     let projects: Vec<(String, String)> = connection
-        .prepare("SELECT id, name FROM workspaces WHERE archived_at IS NULL ORDER BY updated_at DESC, id LIMIT ?1")
+        .prepare("SELECT id, name FROM workspaces WHERE archived_at IS NULL AND parent_id IS NULL ORDER BY updated_at DESC, id LIMIT ?1")
         .map_err(err)?
         .query_map([MAX_PROJECTS as i64], |row| Ok((row.get(0)?, row.get(1)?)))
         .map_err(err)?

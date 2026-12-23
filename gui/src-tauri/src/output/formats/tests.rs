@@ -20,7 +20,7 @@ fn evidence(quote: &str, page: Option<u32>, status: &str) -> ExportEvidence {
 /// A Review whose accepted edits change two places, one of them deleted, and
 /// skip a third.
 fn edited() -> ReportExport {
-    use crate::models::{DocumentEdit, EditChange, EditSet};
+    use crate::models::{DocumentEdit, EditChange, EditChoice, EditSet};
     let edit = |id: &str, original: &str, replacement: &str| DocumentEdit {
         id: id.into(),
         title: "Pads the result".into(),
@@ -49,7 +49,13 @@ fn edited() -> ReportExport {
         ],
         ..Default::default()
     };
-    ReportExport::default().with_edits(&set, &["a".into(), "lost".into()])
+    ReportExport::default().with_edits(
+        &set,
+        &["a", "lost"].map(|edit| EditChoice {
+            edit: edit.into(),
+            ..Default::default()
+        }),
+    )
 }
 
 fn finding(

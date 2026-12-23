@@ -1,5 +1,9 @@
 //! Analyzer steps in the portable workflow format.
-use crate::pipeline_config::{parse_workflow_document_strict, StepKind};
+use super::step_dep;
+use crate::pipeline_config::{
+    parse_workflow_document_strict, workflow_template, ArtifactSelector, Phase, PipelineConfig,
+    RunCondition, StepConfig, StepKind,
+};
 
 fn workflow(check: serde_json::Value) -> String {
     serde_json::json!({
@@ -105,4 +109,46 @@ fn analyzer_steps_need_no_provider() {
     );
     assert!(config.steps[0].agents.is_empty());
     assert!(!config.steps[1].agents.is_empty());
+}
+
+#[test]
+fn only_a_workflow_of_pipeline_checks_calls_no_model() {
+    let check = StepConfig {
+        id: "package".into(),
+        kind: StepKind::Analyzer,
+        phase: Phase::Sequential,
+        ..Default::default()
+    };
+    let config = |steps: Vec<StepConfig>| -> PipelineConfig {
+        let mut config = workflow_template().unwrap().config;
+        config.steps = steps;
+        config
+    };
+    assert!(!config(vec![check.clone()]).calls_model());
+
+    // A step that is turned off makes no call.
+    let mut off = step_dep("review", &[]);
+    off.enabled = false;
+    assert!(!config(vec![check.clone(), off.clone()]).calls_model());
+    off.enabled = true;
+    assert!(config(vec![check.clone(), off]).calls_model());
+
+    // A check that waits on the overview, or reads it, needs one made.
+    let guarded = StepConfig {
+        run_if: Some(RunCondition::SurveyPath {
+            pointer: "/paper".into(),
+            equals: None,
+            exists: Some(true),
+            contains: None,
+        }),
+        ..check.clone()
+    };
+    assert!(config(vec![guarded]).calls_model());
+    let mut reads = check;
+    reads.context.include = vec![ArtifactSelector::Survey];
+    assert!(config(vec![reads]).calls_model());
+
+    // An empty workflow is refused elsewhere; it isn't mistaken for one that
+    // needs no model.
+    assert!(config(Vec::new()).calls_model());
 }

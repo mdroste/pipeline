@@ -4,18 +4,23 @@
 //! model's. A lead is a reason to look, never a finding.
 //!
 //! - `text` finds the prose, its sentences, and the pages they are on.
+//! - `latex` blanks what isn't prose in a LaTeX file, for `text` to read.
 //! - `parts` divides the document into the opening, body, and back matter.
 //! - `repeats` finds sentences repeated word for word.
 //! - `signs` finds the constructions that model-written prose overuses.
 //! - `leads` gathers every lead and gives each to one part's editor.
+//! - `passages` numbers the paragraphs for readers that mark sentences.
 
+pub(crate) mod latex;
 mod leads;
 mod parts;
+pub(crate) mod passages;
 mod repeats;
 mod signs;
 mod text;
 
 pub(crate) use repeats::find as repeated_sentences;
+pub(crate) use signs::{added_slip, count as signs_in};
 pub(crate) use text::{page_at, page_mark_length};
 
 use serde::{Deserialize, Serialize};
@@ -90,5 +95,7 @@ pub fn scan(source: &str) -> Scan {
     }
 }
 
+#[cfg(test)]
+mod latex_tests;
 #[cfg(test)]
 mod tests;

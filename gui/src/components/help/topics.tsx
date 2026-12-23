@@ -50,7 +50,13 @@ export const BUILTIN_REVIEWS = [
     id: "declaude",
     name: "Deslopify",
     description:
-      "Finds passages that sound like a language model wrote them, and suggests replacements in your document's own voice.",
+      "Marks sentences that sound like a language model wrote them, and offers versions to choose from.",
+  },
+  {
+    id: "pangram-check",
+    name: "Pangram Check",
+    description:
+      "Shows which passages Pangram labels as AI. It uses your own Pangram account and credits.",
   },
 ];
 
@@ -90,7 +96,7 @@ function SetupBody() {
             description: (
               <>
                 Install the Codex command-line tool, then choose{" "}
-                <Label>Sign in to ChatGPT</Label>.
+                <Label>Continue with ChatGPT</Label>.
               </>
             ),
           },
@@ -629,7 +635,7 @@ function PrivacyBody() {
           {
             name: "Web search",
             description:
-              "Queries go to your provider’s search tool or to Bing. They can include terms from your paper, even when the model runs on your computer.",
+              "Queries go to your provider’s search tool or to OpenAlex, an index of papers. They can include terms from your paper, even when the model runs on your computer.",
           },
         ]}
       />

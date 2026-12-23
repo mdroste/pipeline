@@ -814,6 +814,17 @@ fn external_staging_destination(
     Err("A referenced LaTeX source escaped the project root".to_string())
 }
 
+/// Where a staged file came from: the inverse of the two mappings above.
+pub(super) fn staged_original(relative: &Path, project_root: &Path) -> Option<PathBuf> {
+    let Ok(external) = relative.strip_prefix("_external") else {
+        return Some(project_root.join(relative));
+    };
+    let mut parts = external.components();
+    let level = parts.next()?.as_os_str().to_str()?.strip_prefix("up")?;
+    let ancestor = project_root.ancestors().nth(level.parse().ok()?)?;
+    Some(ancestor.join(parts.as_path()))
+}
+
 /// `Path::parent` of a bare file name is `Some("")`, which canonicalizes to
 /// "Failed to resolve : No such file or directory"; treat it as the cwd.
 pub(super) fn parent_or_current_dir(selected: &Path) -> &Path {

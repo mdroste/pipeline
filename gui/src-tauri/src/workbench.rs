@@ -15,6 +15,7 @@ pub(crate) mod discovery;
 pub(crate) mod history;
 pub(crate) mod missions;
 pub mod project;
+mod recall;
 pub mod release;
 pub mod research;
 pub(crate) mod second;

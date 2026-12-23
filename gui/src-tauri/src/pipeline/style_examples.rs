@@ -18,11 +18,14 @@ const HEADER: &str = "STYLE EXAMPLES FROM THE AUTHOR";
 /// Comfortably above what [`render`] produces: notes, three passages, framing.
 const MAX_BLOCK_BYTES: usize = 64 * 1024;
 
-/// Declaude's model steps: its editors and its checker. Their IDs are fixed,
-/// and copies of Declaude keep them, while installed copies of its prompts
-/// predate this feature. Its text scan sends nothing to a model.
+/// Deslopify's steps that write or judge text in the author's voice. Their IDs
+/// are fixed, and copies of Deslopify keep them, while installed copies of its
+/// prompts predate this feature. The step that finds sentences and the one that
+/// checks meaning judge the document as it is, so they get no examples.
 fn editorial(step: &crate::pipeline_config::StepConfig) -> bool {
-    step.kind.is_model() && step.id.starts_with("declaude_")
+    step.kind.is_model()
+        && step.id.starts_with("declaude_")
+        && !["declaude_find", "declaude_meaning"].contains(&step.id.as_str())
 }
 
 /// Whether this workflow has steps that use style examples.

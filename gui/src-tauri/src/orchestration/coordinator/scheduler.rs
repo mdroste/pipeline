@@ -3,7 +3,7 @@ use super::adapters::execute;
 use super::definition::Action;
 use super::state::{Advance, Receipt};
 use super::store::{err, now, Result};
-use super::{adapters, discovery, missions, state, store, Coordinator};
+use super::{adapters, discovery, missions, retries, state, store, Coordinator};
 use serde_json::json;
 use std::sync::{atomic::Ordering, Arc};
 use tauri::Emitter;
@@ -184,6 +184,11 @@ impl Coordinator {
             self.save(&mut run, "deadline", &reason).await?;
             return Ok(());
         }
+        let again = run.progress.due_retries(now());
+        if !again.is_empty() {
+            let event = store::retry_event("Trying again after a failed attempt", again)?;
+            self.save(&mut run, "retry", &event).await?;
+        }
         // Saved with whatever this tick records next.
         let deadline_moved = run.start_planned_deadline(now());
         if run.deadline_at <= now() {
@@ -241,7 +246,7 @@ impl Coordinator {
                     .receipts
                     .values()
                     .filter_map(|r| {
-                        if matches!(r.state.as_str(), "timer" | "input") {
+                        if matches!(r.state.as_str(), "timer" | "input" | retries::RETRYING) {
                             r.wake_at
                         } else {
                             None
@@ -250,14 +255,16 @@ impl Coordinator {
                     .min();
                 run.due_at = run.progress.next_wake(run.due_at);
                 if !running {
-                    run.reason = Some(
-                        run.progress
-                            .receipts
-                            .values()
-                            .find(|r| r.state == "input" || r.state == "timer")
-                            .map(|r| r.label.clone())
-                            .unwrap_or_else(|| "Waiting for a child action".into()),
-                    );
+                    let waits = run.progress.receipts.values();
+                    let label = waits
+                        .clone()
+                        .find(|r| r.state == "input" || r.state == "timer")
+                        .map(|r| r.label.clone());
+                    // A step waiting to try again has already said why and when.
+                    if label.is_some() || !waits.clone().any(|r| r.state == retries::RETRYING) {
+                        run.reason =
+                            Some(label.unwrap_or_else(|| "Waiting for a child action".into()));
+                    }
                 }
                 if changed
                     || previous_state != run.state
@@ -398,7 +405,9 @@ impl Coordinator {
                         .progress
                         .receipts
                         .values()
-                        .filter(|r| matches!(r.state.as_str(), "input" | "timer"))
+                        .filter(|r| {
+                            matches!(r.state.as_str(), "input" | "timer" | retries::RETRYING)
+                        })
                         .filter_map(|r| r.wake_at)
                         .chain(queued_due)
                         .min();
@@ -441,6 +450,9 @@ impl Coordinator {
                                 }
                             };
                             let result = time_limited(timeout, receiver, worker).await;
+                            // Reads the turn and the account, so it runs before
+                            // the coordinator's gate is taken.
+                            let cause = retries::cause(&owned, &pending, &result).await;
                             // Counted before the slot is released, so shutdown
                             // never sees neither while the outcome is unsaved.
                             let _publishing = super::Publishing::start();
@@ -450,7 +462,13 @@ impl Coordinator {
                                 .unwrap_or_else(|e| e.into_inner())
                                 .remove(&key);
                             coordinator
-                                .publish_completion(&owned.id, &pending.address, &operation, result)
+                                .publish_completion(
+                                    &owned.id,
+                                    &pending.address,
+                                    &operation,
+                                    result,
+                                    cause,
+                                )
                                 .await;
                             coordinator.notify();
                         });

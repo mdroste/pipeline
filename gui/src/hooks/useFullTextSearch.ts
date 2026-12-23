@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { researchClient } from "../lib/workbench/researchClient";
 import { workspaceFileAdapter } from "../lib/fileWorkspaceClient";
+import {
+  folderClient,
+  pathIn,
+  type ProjectFolder,
+} from "../lib/projectFolders";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import type {
   DocumentSearchSource,
@@ -154,11 +159,15 @@ export default function useFullTextSearch(
           });
         }
       if (kind !== "Documents")
-        for (const project of projects.filter((p) => p.root))
-          jobs.push(async () => {
+        for (const project of projects.filter((p) => p.root)) {
+          const search = async (folder: ProjectFolder | null) => {
+            if (!current) return;
+            const place = folder
+              ? `${project.name} / ${folder.name}`
+              : project.name;
             try {
               const found = await workspaceFileAdapter({
-                workspaceId: project.id,
+                workspaceId: folder?.id ?? project.id,
               }).search!(phrase);
               if (!current) return;
               next.files += found.searchedFiles;
@@ -166,22 +175,22 @@ export default function useFullTextSearch(
               const unread = found.skippedFiles - found.onlineOnlyFiles;
               if (unread > 0)
                 next.notices.push(
-                  `${project.name}: ${unread} file entries could not be searched (size, encoding, or access).`,
+                  `${place}: ${unread} file entries could not be searched (size, encoding, or access).`,
                 );
               if (found.onlineOnlyFiles)
                 next.notices.push(
-                  `${project.name}: ${found.onlineOnlyFiles} online-only ${found.onlineOnlyFiles === 1 ? "file was" : "files were"} not searched; make ${found.onlineOnlyFiles === 1 ? "it" : "them"} available offline to include ${found.onlineOnlyFiles === 1 ? "it" : "them"}.`,
+                  `${place}: ${found.onlineOnlyFiles} online-only ${found.onlineOnlyFiles === 1 ? "file was" : "files were"} not searched; make ${found.onlineOnlyFiles === 1 ? "it" : "them"} available offline to include ${found.onlineOnlyFiles === 1 ? "it" : "them"}.`,
                 );
               if (found.truncated)
                 next.notices.push(
-                  `${project.name}: file search reached its time or result limit. Narrow the phrase or search inside Files.`,
+                  `${place}: file search reached its time or result limit. Narrow the phrase or search inside Files.`,
                 );
               for (const hit of found.matches)
                 next.entries.push({
-                  id: `file-text:${project.id}:${hit.path}:${hit.line}`,
+                  id: `file-text:${folder?.id ?? project.id}:${hit.path}:${hit.line}`,
                   group: "Files",
                   label: hit.path.split(/[\\/]/).pop() || hit.path,
-                  hint: `${project.name} · Current file · ${hit.path}:${hit.line}`,
+                  hint: `${place} · Current file · ${hit.path}:${hit.line}`,
                   text: hit.text,
                   matchedQuery: phrase.toLocaleLowerCase(),
                   route: {
@@ -189,18 +198,25 @@ export default function useFullTextSearch(
                     projectId: project.id,
                     surface: "project",
                     destination: "files",
-                    file: hit.path,
+                    file: pathIn(folder, hit.path),
                     fileLine: hit.line,
                   },
                 });
             } catch {
               if (current)
                 next.notices.push(
-                  `${project.name}: file text search unavailable. Check that the project folder is accessible, then retry.`,
+                  `${place}: file text search unavailable. Check that the project folder is accessible, then retry.`,
                 );
             }
             publish();
+          };
+          jobs.push(async () => {
+            await search(null);
+            const folders = await folderClient.list(project.id).catch(() => []);
+            for (const folder of folders)
+              if (!folder.main && folder.root) await search(folder);
           });
+        }
       publish();
       void Promise.all(
         jobs.map((job) => readWhenAvailable(job, () => current)),

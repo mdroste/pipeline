@@ -47,7 +47,11 @@ running, those that need you first. Choose one to open its details.
 Selecting a row opens its details in the same order for every type: status
 and reason, then **Results**, then **Start**, **Pause**, **Resume**, **Stop**,
 **Open conversation**, and **Delete…**. **Results** lists what the automation
-produced, with **Open**, **Save as…**, or **Show in project**. **Technical
+produced, such as a reply, a file, or a review, with **Open**, **Save as…**, or
+**Show in project**. **Run again** repeats a finished follow-up, review cycle,
+or custom automation. If its schedule still exists, that starts another run of
+the schedule. Otherwise the automation waits under **Ready to start** for you
+to check. **Technical
 details** at the bottom holds identifiers and **Copy diagnostic** for a support
 request.
 
@@ -70,8 +74,8 @@ an investigation, so save what you need first.
 
 Assistant steps use the conversation's
 provider, saved model, thinking level, tools, and file permissions. This
-applies to subscription, API, and local connections. A step can choose another
-model; in that case, set its thinking level for that model.
+applies to subscription, API, and local connections. To give one step another
+model, open the step and choose its **Model**, then its **Thinking**.
 
 A ChatGPT step uses the approvals that go with the conversation's **Access**,
 except that **Automatic review** runs as **Work freely**. A Claude Code step
@@ -106,9 +110,15 @@ doesn't count against it, so check any flagged quotes in the final report. The
 final paper is always the last version reviewed. **Save as…** under
 **Results** saves it.
 
+A LaTeX paper stays in LaTeX. Choose its main `.tex` file, and the assistant
+edits it and the files it includes. Each review reads the whole paper. The
+conversation needs **Allow edits**. If it keeps edits in a working copy, accept
+or discard them in **Assistant edits**; such a revision can't repeat on a
+schedule. **Save as…** saves the reviewed files as a ZIP.
+
 If a revision leaves the paper unchanged, the automation asks for your
-attention. The revision step can include the manuscript text only up to
-about 20,000 words. For a longer paper, open **Steps** under **What** and
+attention. For papers other than LaTeX, a revision can include the text only
+up to about 20,000 words. For a longer one, open **Steps** under **What** and
 have the step revise the file in the conversation's folder instead.
 
 ## Set a schedule
@@ -120,11 +130,25 @@ day on chosen weekdays and time zone. The form says how it repeats, such as
 times. Each schedule in **Schedules** shows the same sentence and its
 project. **When something happens** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
-[Start when something happens](#start-when-something-happens). To change a
-schedule later, use **Pause** or **Edit timing** in
-**Schedules**. **Delete schedule** stops future runs. Past runs stay in
-**History**, and a run in progress keeps going. Right-click a schedule for
-the same choices.
+[Start when something happens](#start-when-something-happens).
+
+In **Schedules**, each schedule has these choices. Right-click it for the same
+ones:
+
+- **Run now** starts a run without changing the schedule's own times.
+- **Pause** holds future runs.
+- **Edit** changes its name, steps, timing, and limits. The workflows and
+  checks it already used stay as you approved them. A run in progress keeps
+  its old steps.
+- **Last run** shows how the newest run ended. Click it for past runs.
+- **Delete schedule** stops future runs. Past runs stay in **History**, and a
+  run in progress keeps going.
+
+**If a run fails** decides what happens when a run needs your attention. **Wait
+for me** holds the next run until you retry or stop the failed one. **Start the
+next run anyway** ends the failed run at the next scheduled time, and it moves
+to **History** as **Failed**.
+
 
 - A time skipped by the spring daylight-saving change doesn't run. A time
   that occurs twice in autumn runs once, the first time.
@@ -179,7 +203,8 @@ each file once.
 
 In **Schedules**, the schedule says what it waits for, such as
 **After each build in Port Harlan**. While an event waits to start a run, it
-shows when the run starts and what happened. **Pause**, **Edit timing**, and
+shows when the run starts and what happened. **Run now** starts a run with the
+waiting event, or with a note that you started it. **Pause**, **Edit**, and
 **Delete schedule** work as for any schedule. Pausing, or changing what the
 schedule waits for, drops an event that hasn't started a run yet.
 
@@ -201,7 +226,21 @@ keeps a **Later** automation's date and time. **Stop** cancels the current
 work, including setup before a message is sent. Pipeline asks first, because
 a stopped automation can't be resumed. Saved results stay available.
 
-When a step fails or the automation reaches its deadline, the automation asks
+### When a step fails
+
+Pipeline tries some failed steps again by itself, up to three times. The step
+shows **Trying again** with the time, and **Try now** skips the wait. These
+attempts don't count toward **Maximum assistant steps**. This happens when:
+
+- A search for papers fails, such as when arXiv doesn't respond. Pipeline
+  waits one minute, then five, then 30.
+- The assistant couldn't be reached or was too busy, and hadn't used a tool or
+  changed a file yet. The waits are the same.
+- You reached your ChatGPT or Claude usage limit before the assistant did
+  anything. Pipeline waits until Claude's limit resets. ChatGPT doesn't say when
+  its limits reset, so Pipeline tries after one hour, then two, then two more.
+
+When any other step fails, or the automation reaches its deadline, it asks
 for your attention and stops its other steps that are still running, such as
 the other **Side by side** branches. The notice gives that first reason, and
 **Retry unfinished actions** runs the stopped steps again.
@@ -438,8 +477,8 @@ and limits**.
 | Step | `kind` | What it does |
 | --- | --- | --- |
 | Ask the assistant | `workspace` | Sends a message to the conversation |
-| Run a review | `review` | Runs a saved review on a saved file |
-| Save a version | `snapshot` | Saves text, a file, or a folder as a fixed copy |
+| Run a review | `review` | Runs a saved workflow on a file, a folder, or a saved version. A folder with a LaTeX paper is read as that paper |
+| Save a version | `snapshot` | Saves text, a file, or a folder as a fixed copy. A LaTeX paper is saved with the files it includes |
 | Run a check | `check` | Runs a tested command from **Project settings → Commands** |
 | Run a saved analysis plan | `capturedCheck` | Runs an approved plan from **Saved analysis plans** (JSON only) |
 | Look up literature | `literatureLookup` | Searches Crossref; needs project literature search on |

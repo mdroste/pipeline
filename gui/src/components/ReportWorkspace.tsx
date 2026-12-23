@@ -79,6 +79,7 @@ const ArtifactExplorer = lazy(loadArtifactExplorer);
 const IssuesTable = lazy(() => import("./IssuesTable"));
 const ReportViewer = lazy(() => import("./ReportViewer"));
 const EditsReader = lazy(() => import("./report-viewer/EditsReader"));
+const PangramReader = lazy(() => import("./report-viewer/PangramReader"));
 const RunLogPanel = lazy(() => import("./report-workspace/RunLogPanel"));
 
 interface Props {
@@ -272,6 +273,7 @@ export default function ReportWorkspace({
     openEvidence,
   ]);
   const edits = report?.products?.edits;
+  const pangram = report?.products?.pangram;
   // Without page images, the passage opens in the document's readable text.
   const openEdit = useCallback<OpenPassage>(
     (passage, edit) =>
@@ -281,7 +283,9 @@ export default function ReportWorkspace({
       ),
     [openPassage, pagesUnavailable],
   );
-  const readerSettings = useReaderSettingsState(!!review || !!edits);
+  const readerSettings = useReaderSettingsState(
+    !!review || !!edits || !!pangram,
+  );
   const paperTitle =
     report && isPaperOrientation(report.orientation)
       ? (report.orientation.metadata?.title ?? "")
@@ -365,10 +369,15 @@ export default function ReportWorkspace({
       ),
       ...(edits
         ? [
-            ...(edits.brief.not_read ?? []).map(
-              (section) => `The editors did not read ${section}.`,
+            ...(edits.brief.not_read ?? []).map((section) =>
+              edits.sections
+                ? `${section} weren’t read.`
+                : `The editors did not read ${section}.`,
             ),
-            ...editLimitations(report?.quality?.limitations ?? []),
+            ...editLimitations(
+              report?.quality?.limitations ?? [],
+              !!edits.sections,
+            ),
           ]
         : (report?.quality?.limitations ?? [])),
       ...(report?.quality?.coverage_notes ?? []),
@@ -449,7 +458,8 @@ export default function ReportWorkspace({
 
   // Find and the reading settings sit in the tab row, so they appear only
   // while a report is on screen to apply them to.
-  const readableReport = !!edits || (!reportProblem && !!markdown.trim());
+  const readableReport =
+    !!edits || !!pangram || (!reportProblem && !!markdown.trim());
   // The Sources tab, or the compact pane beside the findings.
   const sourcesView = (
     request: ArtifactSelectionRequest | null,
@@ -545,6 +555,14 @@ export default function ReportWorkspace({
               key={runId}
               set={edits}
               runId={runId ?? null}
+              onOpen={canOpenEvidence ? openEdit : undefined}
+            />
+          </ReaderSettingsContext.Provider>
+        ) : pangram ? (
+          <ReaderSettingsContext.Provider value={readerSettings}>
+            <PangramReader
+              key={runId}
+              report={pangram}
               onOpen={canOpenEvidence ? openEdit : undefined}
             />
           </ReaderSettingsContext.Provider>

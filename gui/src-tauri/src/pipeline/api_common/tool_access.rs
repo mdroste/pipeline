@@ -6,6 +6,9 @@
 pub struct ToolAccess {
     read_roots: Vec<std::path::PathBuf>,
     pub(super) read_limit: Option<usize>,
+    /// The most text one result may carry, for a runtime that would cut a
+    /// longer one short without saying where to continue.
+    pub(super) text_result_limit: Option<usize>,
     pub(super) write_root: Option<std::path::PathBuf>,
 }
 
@@ -25,6 +28,11 @@ impl ToolAccess {
         self
     }
 
+    pub(crate) fn with_text_result_limit(mut self, bytes: usize) -> Self {
+        self.text_result_limit = Some(bytes);
+        self
+    }
+
     pub fn new(read_roots: &[&str], write_root: Option<&str>) -> Self {
         let write_root = write_root
             .filter(|root| !root.trim().is_empty())
@@ -40,6 +48,7 @@ impl ToolAccess {
         Self {
             read_roots: readable,
             read_limit: None,
+            text_result_limit: None,
             write_root,
         }
     }

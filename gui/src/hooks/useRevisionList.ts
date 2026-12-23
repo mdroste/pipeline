@@ -2,6 +2,7 @@
 // A route alone is never sufficient to associate a report with a project.
 // Every open copy of the list applies a saved decision at once, and a copy
 // kept hidden beside the Editor reloads when it is shown again.
+import { folderRoots } from "../lib/projectFolders";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
@@ -117,7 +118,10 @@ export default function useRevisionList({
         name = project.name;
       }
       const links = projectId ? await listProjectReviewLinks(projectId) : [];
-      const runs = reviewsForProject(all, folder ?? null, links);
+      const roots = projectId
+        ? await folderRoots(projectId, folder ?? null)
+        : (folder ?? null);
+      const runs = reviewsForProject(all, roots, links);
       if (stale || (reportId && !runs.some((run) => run.run_id === reportId)))
         return;
       const history = new Set(all.map((run) => run.run_id));

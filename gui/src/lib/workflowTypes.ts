@@ -127,7 +127,7 @@ export interface PrimaryInputSelection {
 
 /** Per-profile extraction configuration. Parser tuning lives in global Settings. */
 export interface ExtractionConfig {
-  /** "" | "auto" | "llm" | "paddleocr-vl-full" | "pdftotext". */
+  /** "" | "auto" | "local" | "llm" | "paddleocr-vl-full" | "pdftotext". */
   method: string;
   /** "" or "document" | "folder" | "none". Empty = document. */
   input_mode?: string;

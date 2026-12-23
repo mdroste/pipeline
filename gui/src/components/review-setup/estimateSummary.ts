@@ -66,6 +66,7 @@ export function estimateHeadline(
   roster?: RosterEntry[],
   { perDocument = false }: { perDocument?: boolean } = {},
 ): string {
+  if (estimate.callsHigh === 0) return "No model calls";
   const calls = `About ${range(estimate.callsLow, estimate.callsHigh)} model ${
     estimate.callsHigh === 1 ? "call" : "calls"
   }${perDocument ? " per document" : ""}`;

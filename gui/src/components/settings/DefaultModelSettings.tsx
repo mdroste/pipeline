@@ -152,9 +152,11 @@ export default function DefaultModelSettings({
       </div>
       {!chosen ? (
         <p className="settings-row-description mt-2">
-          Until you choose, reviews use{" "}
-          {PROVIDER_LABELS[provider as Provider] ?? provider} and new
-          conversations start on ChatGPT.
+          {provider === "codex"
+            ? "Until you choose, reviews and new conversations use ChatGPT."
+            : `Until you choose, reviews use ${
+                PROVIDER_LABELS[provider as Provider] ?? provider
+              } and new conversations start on ChatGPT.`}
         </p>
       ) : (
         !model && (

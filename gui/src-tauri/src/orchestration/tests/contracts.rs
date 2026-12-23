@@ -205,7 +205,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
             op
         );
         // Late completion for that attempt cannot publish a second time.
-        m.publish_completion(&run.id, "leaf", &op, Ok(json!("wrong")))
+        m.publish_completion(&run.id, "leaf", &op, Ok(json!("wrong")), None)
             .await;
         assert_eq!(
             m.store.get(&run.id).unwrap().progress.outputs["leaf"],
@@ -488,6 +488,7 @@ async fn a_late_journal_is_inspectable_but_needs_an_explicit_decision_to_advance
         "snapshot",
         &op,
         Err(scheduler::TIME_LIMIT_REACHED.into()),
+        None,
     )
     .await;
     let timed = m.store.get(&run.id).unwrap();

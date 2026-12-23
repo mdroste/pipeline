@@ -184,6 +184,11 @@ pub(super) fn artifact_item_suffix(index: usize) -> String {
     format!("item_{:03}", index + 1)
 }
 
+/// A list element's own text for `{item}`. Without it, a step gets the
+/// element as JSON, where a document's quotation marks and backslashes are
+/// escaped and can't be quoted back exactly.
+pub(crate) const ITEM_TEXT_KEY: &str = "x-pipeline-item-text";
+
 /// Expand an artifact fan-out into one unit per upstream array element.
 pub(super) fn build_artifact_units(
     step: &StepConfig,
@@ -210,9 +215,10 @@ pub(super) fn build_artifact_units(
             .map(str::trim)
             .filter(|id| !id.is_empty());
         let display = element_id.map_or_else(|| format!("item {}", index + 1), str::to_string);
-        let item_text = match element {
+        let own_text = element.get(ITEM_TEXT_KEY).unwrap_or(element);
+        let item_text = match own_text {
             serde_json::Value::String(text) => text.clone(),
-            other => serde_json::to_string_pretty(other).map_err(|error| {
+            _ => serde_json::to_string_pretty(element).map_err(|error| {
                 format!("Fan-out element {index} cannot be serialized: {error}")
             })?,
         };

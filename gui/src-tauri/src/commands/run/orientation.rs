@@ -9,7 +9,22 @@ pub(super) struct OrientedDocument {
     pub(super) orientation_sampling: orient::OrientationSample,
     /// The planning stage's duration and model calls.
     pub(super) usage: Option<crate::models::StageUsage>,
-    pub(super) _orient_tmp: tempfile::NamedTempFile,
+    /// Absent when the run makes no overview.
+    pub(super) _orient_tmp: Option<tempfile::NamedTempFile>,
+}
+
+impl OrientedDocument {
+    /// A workflow of Pipeline checks reads the document itself. It gets an
+    /// empty overview and no path to one.
+    fn not_made(text: &str) -> Self {
+        Self {
+            orientation: serde_json::json!({}),
+            orientation_path: String::new(),
+            orientation_sampling: orient::OrientationSample::not_made(text),
+            usage: None,
+            _orient_tmp: None,
+        }
+    }
 }
 
 /// The planning stage's name in progress and usage summaries.
@@ -35,7 +50,10 @@ pub(super) async fn prepare_orientation(
     author_note: Option<&str>,
     supporting_inputs: &[orient::SupportingInput],
 ) -> Result<OrientedDocument, String> {
-    // Every workflow builds a document overview before its steps run.
+    if !config.calls_model() {
+        return Ok(OrientedDocument::not_made(&extraction.text));
+    }
+    // Every model step works from the document overview, so it comes first.
     let orientation_label = stage_label(config);
     app.emit_event(
         "pipeline:stage",
@@ -139,7 +157,7 @@ pub(super) async fn prepare_orientation(
         }),
     )
     .ok();
-    let _orient_tmp = orient_file; // hold tempfile alive through step execution
+    let _orient_tmp = Some(orient_file); // hold tempfile alive through step execution
 
     Ok(OrientedDocument {
         orientation,

@@ -275,7 +275,7 @@ impl Context {
 
 /// The numbers in `text` with their signs, each once. A dash inside a range is
 /// not a sign.
-pub(super) fn numbers(text: &str) -> Vec<String> {
+pub(in super::super) fn numbers(text: &str) -> Vec<String> {
     static NUMBER: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r"(?:(?:^|[\s(\[$])[-−])?\d(?:[\d.,]*\d)?").expect("valid number pattern")
     });

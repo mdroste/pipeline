@@ -55,7 +55,8 @@ fn stop_error(
     }
 }
 
-/// Run the tool-use loop for OpenAI. Returns (text, usage).
+/// Run the tool-use loop for OpenAI. Returns (text, usage). `search_model` runs
+/// the web searches of a step that may search.
 #[allow(clippy::too_many_arguments)]
 pub async fn responses_tool_loop(
     app: &crate::emit::EventBus,
@@ -67,6 +68,7 @@ pub async fn responses_tool_loop(
     label: &str,
     accept_output_cap: bool,
     access: &ToolAccess,
+    search_model: &str,
 ) -> Result<(String, Usage), String> {
     let mut usage = UsageReceipt {
         app,
@@ -196,6 +198,12 @@ pub async fn responses_tool_loop(
                         access,
                         clock,
                         tool_rounds,
+                        finder: web::Finder::OpenAi {
+                            client,
+                            url,
+                            key: api_key,
+                            model: search_model,
+                        },
                     },
                     &call.name,
                     &call.arguments,
@@ -206,6 +214,7 @@ pub async fn responses_tool_loop(
             } else {
                 ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
             };
+            usage.merge(web_budget.take_spent());
             request.input.push(responses_tool_output(&call.id, result));
         }
         tool_rounds += 1;

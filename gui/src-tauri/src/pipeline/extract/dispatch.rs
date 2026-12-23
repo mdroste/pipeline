@@ -94,6 +94,13 @@ pub async fn extract(
         };
 
         if let Some(pdf) = pdf_path {
+            // The whole document shares one deadline, so its calls' slots are
+            // taken before it starts: waiting for other calls costs no time.
+            let _slots = crate::cancellation::await_or_cancel(
+                crate::model_calls::take(LLM_EXTRACTION_CONCURRENCY as u32),
+                None,
+            )
+            .await?;
             let deadline = tokio::time::Instant::now()
                 + std::time::Duration::from_secs(settings.pdf_extraction_timeout_secs);
             return tokio::time::timeout_at(deadline, extract_llm(app, &pdf, deadline))

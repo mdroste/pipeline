@@ -45,28 +45,6 @@ export interface WorkspaceModelCatalog {
   models: WorkspaceModel[];
 }
 
-export interface RateLimitWindow {
-  usedPercent: number;
-  remainingPercent: number;
-  windowDurationMins: number | null;
-  resetsAt: number | null;
-}
-
-export interface RateLimitBucket {
-  limitId: string | null;
-  limitName: string | null;
-  planType: string | null;
-  primary: RateLimitWindow | null;
-  secondary: RateLimitWindow | null;
-}
-
-export interface WorkspaceRateLimits {
-  observedAt?: number;
-  cached?: boolean;
-  source: "perBucket" | "legacy";
-  buckets: RateLimitBucket[];
-}
-
 /** Account-scoped observations reported by Claude Code; never a live balance. */
 export interface ClaudeRateLimit {
   windows?: ClaudeRateLimit[];

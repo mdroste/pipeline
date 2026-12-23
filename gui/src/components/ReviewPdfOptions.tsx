@@ -27,7 +27,8 @@ const METHODS: { id: string; label: string; description: string }[] = [
 /** The run's overrides without its own PDF choice, so the workflow's default shows through. */
 function withoutPdfMethod(value: RunModelOverrides | null) {
   if (!value) return null;
-  const { extraction_method: _ignored, ...rest } = value;
+  // A Pangram price says nothing about how the PDF is read.
+  const { extraction_method: _ignored, pangram: _pangram, ...rest } = value;
   return !rest.review && !rest.agents.length && !rest.merge_agent ? null : rest;
 }
 
@@ -37,8 +38,11 @@ export default function ReviewPdfOptions({
   onChange,
   disabled,
   refreshKey,
+  localOnly = false,
 }: {
   path: string;
+  /** The workflow reads PDFs on this computer, never with a model. */
+  localOnly?: boolean;
   value: RunModelOverrides | null;
   onChange: (value: RunModelOverrides | null) => void;
   disabled: boolean;
@@ -102,7 +106,9 @@ export default function ReviewPdfOptions({
           disabled={disabled}
           align="end"
           className="w-full"
-          options={METHODS.map((method) => ({
+          options={METHODS.filter(
+            (method) => !localOnly || method.id !== "llm",
+          ).map((method) => ({
             value: method.id,
             label: method.label,
             description: method.description,

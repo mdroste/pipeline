@@ -1045,12 +1045,11 @@ fn shared_web_access_does_not_grant_shell_network_or_main_project_writes() {
     let effective = super::super::research::resolve_harness(&f.store, &f.session).unwrap();
     assert!(effective.web_search);
     assert!(!effective.command_network && !effective.capabilities.shell_write);
-    for name in ["project_create", "web_search", "web_fetch", "web_download"] {
-        assert!(effective
-            .dynamic_tools
-            .iter()
-            .any(|spec| spec["name"] == name));
+    let offered = |name: &str| effective.dynamic_tools.iter().any(|t| t["name"] == name);
+    for name in ["project_create", "web_fetch", "web_download"] {
+        assert!(offered(name), "{name}");
     }
+    assert!(!offered("web_search"), "Claude Code has its own search");
     let args = protocol::arguments(&effective, None, None, Some(&f.root), Mode::Sandbox);
     assert_eq!(
         args[args.iter().position(|v| v == "--tools").unwrap() + 1],
@@ -1061,12 +1060,10 @@ fn shared_web_access_does_not_grant_shell_network_or_main_project_writes() {
             ["allowedDomains"],
         json!([])
     );
-    let codex = effective.capabilities.codex_config(
-        effective.web_search,
-        effective.command_network,
-        &effective.permission_profile,
-    );
-    assert_eq!(codex["web_search"], "live");
+    let codex = effective
+        .capabilities
+        .codex_config(effective.command_network, &effective.permission_profile);
+    assert_eq!(codex["web_search"], "disabled", "Pipeline's tool searches");
     assert!(codex.get("features.network_proxy").is_none());
     assert_eq!(effective.permission_profile, "workbench-inspect");
 }

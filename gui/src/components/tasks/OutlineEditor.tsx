@@ -23,6 +23,7 @@ import {
 } from "./language";
 import { BindingPicker, ConditionEditor } from "./ConditionEditor";
 import { NumberField } from "./NumberField";
+import { CheckField, ModelFields, type StepPlace } from "./StepChoices";
 
 const ADD_GROUPS: [string, Step["kind"][]][] = [
   [
@@ -50,6 +51,7 @@ export interface ProfileChoice {
 interface Shared {
   chain: Chain;
   profiles: ProfileChoice[];
+  place: StepPlace | null;
   expanded: Set<string>;
   toggle: (id: string, open?: boolean) => void;
 }
@@ -128,16 +130,27 @@ function StepEditor({
         />
       </label>
       {step.kind === "workspace" && (
-        <label className="task-field">
-          Prompt
-          <textarea
-            className="ui-input"
-            rows={3}
-            value={step.prompt}
-            onChange={(event) => set({ prompt: event.target.value })}
-            placeholder="What should the assistant do? Reference earlier results with the pickers below or {{output:stepId#/pointer}}."
+        <>
+          <label className="task-field">
+            Prompt
+            <textarea
+              className="ui-input"
+              rows={3}
+              value={step.prompt}
+              onChange={(event) => set({ prompt: event.target.value })}
+              placeholder="What should the assistant do? Refer to an earlier step's result with {{output:stepId#/pointer}}."
+            />
+          </label>
+          <ModelFields
+            place={shared.place}
+            model={step.model ?? ""}
+            effort={step.effort ?? ""}
+            onChange={(choice) => {
+              const { model: _model, effort: _effort, ...rest } = step;
+              onChange({ ...rest, ...choice });
+            }}
           />
-        </label>
+        </>
       )}
       {step.kind === "review" && (
         <>
@@ -196,14 +209,19 @@ function StepEditor({
         />
       )}
       {step.kind === "check" && (
-        <label className="task-field">
-          Check id
-          <input
-            className="ui-input"
-            value={step.profileId}
-            onChange={(event) => set({ profileId: event.target.value })}
-          />
-        </label>
+        <CheckField
+          place={shared.place}
+          value={step.profileId}
+          onChange={(profileId, name) =>
+            set({
+              profileId,
+              // The step takes the check's name until it is given its own.
+              ...(step.label === STEP_KIND_LABELS.check
+                ? { label: `Run ${name}` }
+                : {}),
+            })
+          }
+        />
       )}
       {step.kind === "capturedCheck" && (
         <label className="task-field">
@@ -610,15 +628,19 @@ export default function OutlineEditor({
   chain,
   onChange,
   profiles,
+  place = null,
 }: {
   chain: Chain;
   onChange: (chain: Chain) => void;
   profiles: ProfileChoice[];
+  /** The chosen conversation's project and connection. */
+  place?: StepPlace | null;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const shared: Shared = {
     chain,
     profiles,
+    place,
     expanded,
     toggle: (id, open) =>
       setExpanded((current) => {

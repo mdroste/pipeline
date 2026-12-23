@@ -4,9 +4,10 @@ import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { useEffect, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
-import { type Schedule, type Trigger } from "../../lib/taskTypes";
+import { type Schedule } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
-import { Timing } from "./Timing";
+import PastRuns from "./PastRuns";
+import ScheduleEditor from "./ScheduleEditor";
 import { describeTrigger, scheduledTime } from "./schedulePresentation";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
@@ -15,8 +16,10 @@ function ScheduleMenuItems({
   schedule,
   busy,
   onOpenPrevious,
+  onRunNow,
+  onPastRuns,
   onToggle,
-  onEditTiming,
+  onEdit,
   onUseConversation,
   onDelete,
 }: {
@@ -24,9 +27,11 @@ function ScheduleMenuItems({
   busy: boolean;
   /** Shown while the schedule waits for its previous run. */
   onOpenPrevious?: () => void;
+  onRunNow: () => void;
+  onPastRuns: () => void;
   onToggle: () => void;
-  /** Absent while the timing is open for editing. */
-  onEditTiming?: () => void;
+  /** Absent while the schedule is open for editing. */
+  onEdit?: () => void;
   onUseConversation: () => void;
   onDelete: () => void;
 }) {
@@ -37,14 +42,21 @@ function ScheduleMenuItems({
           onOpenPrevious && (
             <MenuItem onSelect={onOpenPrevious}>Open previous run</MenuItem>
           ),
+          <MenuItem
+            disabled={busy || !!schedule.blockingRun}
+            onSelect={onRunNow}
+          >
+            Run now
+          </MenuItem>,
+          <MenuItem onSelect={onPastRuns}>Past runs</MenuItem>,
         ],
         [
           <MenuItem disabled={busy} onSelect={onToggle}>
             {schedule.enabled ? "Pause" : "Resume"}
           </MenuItem>,
-          onEditTiming && (
-            <MenuItem disabled={busy} onSelect={onEditTiming}>
-              Edit timing
+          onEdit && (
+            <MenuItem disabled={busy} onSelect={onEdit}>
+              Edit
             </MenuItem>
           ),
           schedule.scope.sessionId && (
@@ -79,17 +91,12 @@ export default function ScheduleCard({
   onOpenRun?: (id: string) => void | Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [trigger, setTrigger] = useState(schedule.trigger);
+  const [showRuns, setShowRuns] = useState(false);
   const [busy, setBusy] = useState(false);
-  async function update(
-    enabled: boolean,
-    value: Trigger | null = null,
-    refresh = false,
-  ) {
+  async function act(action: () => Promise<unknown>) {
     setBusy(true);
     try {
-      await taskClient.updateSchedule(schedule, enabled, value, refresh);
-      setEditing(false);
+      await action();
       onUpdated();
     } catch (e) {
       onError(String(e));
@@ -97,6 +104,9 @@ export default function ScheduleCard({
       setBusy(false);
     }
   }
+  const update = (enabled: boolean, refresh = false) =>
+    act(() => taskClient.updateSchedule(schedule, enabled, null, refresh));
+  const runNow = () => void act(() => taskClient.runSchedule(schedule));
   async function remove() {
     const confirmed = await confirmDialog(
       "No further runs will start. Past runs stay in History, and a run in progress keeps going.",
@@ -107,16 +117,7 @@ export default function ScheduleCard({
         destructive: true,
       },
     );
-    if (!confirmed) return;
-    setBusy(true);
-    try {
-      await taskClient.deleteSchedule(schedule);
-      onUpdated();
-    } catch (e) {
-      onError(String(e));
-    } finally {
-      setBusy(false);
-    }
+    if (confirmed) await act(() => taskClient.deleteSchedule(schedule));
   }
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -149,27 +150,22 @@ export default function ScheduleCard({
     (schedule.nextDueAt ?? 0) * 1000 <= clock
       ? schedule.blockingRun
       : null;
-  const openPrevious =
-    held && onOpenRun
-      ? () => {
-          void Promise.resolve(onOpenRun(held.id)).catch((e) =>
-            onError(String(e)),
-          );
-        }
-      : undefined;
-  const editTiming = () => {
-    setTrigger(schedule.trigger);
-    setEditing(true);
+  const openRun = (id: string) => {
+    void Promise.resolve(onOpenRun?.(id)).catch((e) => onError(String(e)));
   };
+  const openPrevious = held && onOpenRun ? () => openRun(held.id) : undefined;
+  const last = schedule.lastRun;
   const menu = useContextMenu<Schedule>();
   const items = (
     <ScheduleMenuItems
       schedule={schedule}
       busy={busy}
       onOpenPrevious={openPrevious}
+      onRunNow={runNow}
+      onPastRuns={() => setShowRuns(true)}
       onToggle={() => void update(!schedule.enabled)}
-      onEditTiming={editing ? undefined : editTiming}
-      onUseConversation={() => void update(schedule.enabled, null, true)}
+      onEdit={editing ? undefined : () => setEditing(true)}
+      onUseConversation={() => void update(schedule.enabled, true)}
       onDelete={() => void remove()}
     />
   );
@@ -205,6 +201,16 @@ export default function ScheduleCard({
                       : `Next run ${nextTime}`}
               </p>
             )}
+            {last && (
+              <button
+                type="button"
+                className="ui-button ui-button--link ui-button--sm"
+                aria-expanded={showRuns}
+                onClick={() => setShowRuns(!showRuns)}
+              >
+                Last run {taskTime(last.updatedAt)} · {stateLabel(last.state)}
+              </button>
+            )}
           </div>
           <div className="task-actions">
             {openPrevious && (
@@ -213,6 +219,15 @@ export default function ScheduleCard({
                 onClick={openPrevious}
               >
                 Open previous run
+              </button>
+            )}
+            {!schedule.blockingRun && (
+              <button
+                className="ui-button ui-button--sm"
+                disabled={busy}
+                onClick={runNow}
+              >
+                Run now
               </button>
             )}
             <button
@@ -226,9 +241,9 @@ export default function ScheduleCard({
               <button
                 className="ui-button ui-button--sm"
                 disabled={busy}
-                onClick={editTiming}
+                onClick={() => setEditing(true)}
               >
-                Edit timing
+                Edit
               </button>
             )}
             <WorkspaceMenu label={`Actions for ${schedule.name}`}>
@@ -236,34 +251,22 @@ export default function ScheduleCard({
             </WorkspaceMenu>
           </div>
         </div>
+        {showRuns && (
+          <PastRuns
+            scheduleId={schedule.id}
+            revision={`${last?.id}:${last?.state}`}
+            onOpen={openRun}
+          />
+        )}
         {editing && (
-          <>
-            <Timing
-              recurringOnly
-              value={trigger}
-              onChange={setTrigger}
-              workspaceId={schedule.scope.workspaceId}
-            />
-            <button
-              className="ui-button ui-button--primary"
-              disabled={
-                busy || trigger.kind === "now" || trigger.kind === "once"
-              }
-              onClick={() => void update(schedule.enabled, trigger)}
-            >
-              Save schedule
-            </button>
-            <button
-              className="ui-button"
-              disabled={busy}
-              onClick={() => {
-                setTrigger(schedule.trigger);
-                setEditing(false);
-              }}
-            >
-              Cancel
-            </button>
-          </>
+          <ScheduleEditor
+            schedule={schedule}
+            onSaved={() => {
+              setEditing(false);
+              onUpdated();
+            }}
+            onClose={() => setEditing(false)}
+          />
         )}
       </article>
       <ContextMenu menu={menu} label={`Actions for ${schedule.name}`}>

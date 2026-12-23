@@ -40,6 +40,9 @@ pub struct LlmOverrides<'a> {
     /// Run-local paper/orientation prefix. Direct APIs place it before the
     /// task-specific prompt; supported CLIs fork a warmed base session.
     pub shared_context: Option<std::sync::Arc<crate::pipeline::context_cache::PreparedContext>>,
+    /// Lets a provider correct a rejected answer where it was written. One
+    /// that can't continue a conversation ignores this and uses the prompt.
+    pub correction: Option<crate::pipeline::correction::Correction>,
 }
 
 impl<'a> LlmOverrides<'a> {

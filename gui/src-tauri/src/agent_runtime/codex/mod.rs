@@ -6,6 +6,7 @@ pub(crate) mod invocation;
 pub(crate) mod process;
 #[cfg(test)]
 pub(crate) mod simulator;
+pub(crate) mod thread_events;
 pub(crate) mod transport;
 pub(crate) mod wire;
 pub use account::*;
@@ -15,3 +16,4 @@ pub use transport::{
 pub use wire::{InitializeResult, NormalizedEvent};
 pub(crate) mod session;
 mod tool_reply;
+pub(crate) mod turn_error;

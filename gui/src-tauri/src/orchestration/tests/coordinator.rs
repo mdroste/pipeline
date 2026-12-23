@@ -639,6 +639,7 @@ async fn retention_leaves_managed_actions_schedules_and_a_seen_result_run() {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        after_failure: Default::default(),
     };
     m.store.save_schedule(schedule, None).unwrap();
     m.tick().await.unwrap();

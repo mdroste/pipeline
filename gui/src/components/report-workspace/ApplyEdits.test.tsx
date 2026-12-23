@@ -85,7 +85,7 @@ it("plans the accepted edits for the project that holds the paper", async () => 
   expect(invoke).toHaveBeenCalledWith("workbench_review_edit_plan", {
     workspaceId: "p2",
     runId: `run-${run}`,
-    accepted: ["a", "b"],
+    accepted: [{ edit: "a" }, { edit: "b" }],
     root: null,
   });
   // What is left says why, by the number the report gives the edit.

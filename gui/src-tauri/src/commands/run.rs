@@ -76,6 +76,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     if !crate::auto_review::uses_auto_review_contract(&config) {
         crate::pipeline_config::validate_runtime_config(&config)?;
     }
+    crate::pangram::require_approval(&config)?;
     let input_interpretation = resolved_input_interpretation(
         &config.extraction.input_mode,
         paper_path,
@@ -619,11 +620,14 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         .chain(orientation_usage)
         .collect();
 
-    let diff_text = if diff || settings.auto_revision_reconciliation {
-        revision_diff(app, &input_identity, &mut report).await
-    } else {
-        None
-    };
+    // Comparing with the previous review calls a model, so a workflow of
+    // Pipeline checks does it only when asked.
+    let diff_text =
+        if diff || (settings.auto_revision_reconciliation && execution_config.calls_model()) {
+            revision_diff(app, &input_identity, &mut report).await
+        } else {
+            None
+        };
     let elapsed = pipeline_start.elapsed();
     let markdown = output::render_markdown(&report, diff_text.as_deref(), elapsed, &settings);
 

@@ -86,7 +86,7 @@ pub(super) fn validate_thread_contract(
     approval: ApprovalSettings,
     expected_model: Option<&str>,
 ) -> Result<(), RequestError> {
-    if connection.model_provider != "openai" {
+    if connection.model_provider != crate::agent_runtime::codex::chatgpt::provider::PROVIDER {
         return Err(RequestError::unavailable(
             "Codex App Server did not honor Workspace's OpenAI-only provider boundary",
         ));

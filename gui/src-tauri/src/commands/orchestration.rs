@@ -36,6 +36,11 @@ impl Drop for OwnerGuard {
 }
 pub fn pin(profile_id: &str) -> Result<PinnedReview, String> {
     let snapshot = load_run_snapshot_for_profile(Some(profile_id))?;
+    if crate::pangram::uses_pangram(&snapshot.config) {
+        // It spends the researcher's credits and sends their text, so somebody
+        // has to see the price each time.
+        return Err("A Pangram Check can’t run in an automation. Start it from New review.".into());
+    }
     // Secret variables cannot be persisted in a portable task definition.
     // Bind them through the Review owner's saved defaults at dispatch time.
     let mut profile = crate::pipeline_config::ProfileData::from_config(
@@ -164,7 +169,7 @@ fn recovered_value(
 /// current key cannot be sent to the address the Review would use.
 fn local_server_changed(refreshable: bool) -> String {
     let remedy = if refreshable {
-        "Choose Use current conversation settings on the Scheduled tab, then stop this run so the next one can start."
+        "Choose Use current conversation settings in Schedules, then stop this run so the next one can start."
     } else {
         "Set up this automation again to use the current server."
     };

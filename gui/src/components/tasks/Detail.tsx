@@ -9,6 +9,7 @@ import Notice from "../../ui/Notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { taskClient } from "../../lib/taskClient";
+import { replyCorrections, runAgain } from "../../lib/taskRuns";
 import {
   type Receipt,
   type TaskEvent,
@@ -111,12 +112,15 @@ export default function Detail({
   onUpdated,
   onClose,
   onConversation,
+  onRunAgain,
   onDelete,
   background = null,
   onBackgroundSetup,
 }: {
   run: TaskRun;
   onUpdated: (run: TaskRun) => void;
+  /** Receives the new run: started for a schedule, else ready to start. */
+  onRunAgain?: (run: TaskRun) => void;
   onClose: () => void;
   onConversation?: (id: string) => void | Promise<void>;
   onDelete?: () => Promise<void>;
@@ -132,11 +136,7 @@ export default function Detail({
   const [correctedPapers, setCorrectedPapers] = useState<
     Record<string, string>
   >({});
-  const corrections = Object.values(run.progress.receipts).filter(
-    (r) =>
-      ["failed", "unknown"].includes(r.state) &&
-      r.error?.startsWith("The revised artifact is unchanged."),
-  );
+  const corrections = replyCorrections(run);
   const [saved, setSaved] = useState(false);
   const terminal = ["finished", "cancelled", "failed"].includes(run.state);
   useEffect(() => {
@@ -198,12 +198,12 @@ export default function Detail({
       setBusy(false);
     }
   }
-  async function remove() {
-    if (!onDelete) return;
+  async function perform(action?: () => Promise<unknown>) {
+    if (!action) return;
     setBusy(true);
     setError("");
     try {
-      await onDelete();
+      await action();
     } catch (e) {
       setError(String(e));
     } finally {
@@ -229,7 +229,7 @@ export default function Detail({
       </div>
       <p>{run.reason || run.chain.description}</p>
       <Results
-        items={taskResults(run, setError)}
+        items={taskResults(run, setError, onConversation)}
         projectId={run.scope.workspaceId}
       />
       <RecordedUsage id={run.id} revision={run.revision} />
@@ -277,6 +277,16 @@ export default function Detail({
             )}
           </>
         )}
+        {onRunAgain && !run.missionId && terminal && (
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void perform(async () => onRunAgain(await runAgain(run)))
+            }
+          >
+            Run again
+          </Button>
+        )}
         {run.scope.sessionId && onConversation && (
           <Button
             onClick={() => {
@@ -289,7 +299,10 @@ export default function Detail({
           </Button>
         )}
         {onDelete && !run.missionId && terminal && (
-          <DeleteButton disabled={busy} onDelete={() => void remove()} />
+          <DeleteButton
+            disabled={busy}
+            onDelete={() => void perform(onDelete)}
+          />
         )}
       </div>
       {run.missionId && (
@@ -330,12 +343,28 @@ export default function Detail({
                 </div>
                 <Status state={r.state === "timer" ? "waiting" : r.state} />
               </div>
-              {r.error && (
-                <Notice tone="error">
-                  {r.error} <ReportIssueLink />
-                </Notice>
-              )}
-              {r.state === "input" ? (
+              {r.error &&
+                (r.state === "retrying" ? (
+                  <p className="task-muted">{r.error}</p>
+                ) : (
+                  <Notice tone="error">
+                    {r.error} <ReportIssueLink />
+                  </Notice>
+                ))}
+              {r.state === "retrying" ? (
+                <div className="task-actions">
+                  <span className="task-muted">{taskTime(r.wakeAt)}</span>
+                  {!run.missionId && run.state !== "paused" && !terminal && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void control("tryNow")}
+                    >
+                      Try now
+                    </Button>
+                  )}
+                </div>
+              ) : r.state === "input" ? (
                 acceptsInput(run) ? (
                   <InputForm
                     run={run}

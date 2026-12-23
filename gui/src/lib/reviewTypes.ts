@@ -1,3 +1,4 @@
+import type { PangramReport } from "./pangramReport";
 import type { OrientationMap } from "./reviewOrientationTypes";
 import type { NamedProductSpec } from "./workflowTypes";
 import type { ExecutionPlanStage } from "./pipelineHelpers";
@@ -216,6 +217,33 @@ export interface DocumentEdit {
   span?: [number, number];
   /** The other places the same problem occurs, changed with this one. */
   more?: EditChange[];
+  /** The words in `original` that give it away. */
+  words?: string[];
+  /** What the author can put in its place, the first choice first. Absent in
+   *  reviews that suggest one replacement; empty when none was good enough. */
+  versions?: EditVersion[];
+  /** What only the author can settle about the sentence. */
+  question?: string;
+}
+
+/** One way to put a marked sentence. */
+export interface EditVersion {
+  /** Its number among the versions written, which a saved choice names. */
+  id: string;
+  /** "cut", "trim", "say it", "join", or "finish it". */
+  kind: string;
+  /** Absent when it deletes the sentence. */
+  text?: string;
+  /** The passage it replaces when that is more than the marked sentence. */
+  original?: string;
+}
+
+/** What the author put in place of one accepted edit. */
+export interface EditChoice {
+  edit: string;
+  version?: string;
+  /** The author's own wording, in place of any version. */
+  text?: string;
 }
 
 /** A further place an edit changes. */
@@ -249,6 +277,8 @@ export interface EditSet {
     original: string;
     question: string;
   }[];
+  /** Marks in each main section, for reviews that mark sentences. */
+  sections?: { name: string; strong: number; likely: number }[];
   brief: {
     audience?: string;
     style?: string;
@@ -266,6 +296,8 @@ export interface RunProducts {
   validation_dispositions?: ValidationDisposition[];
   named?: NamedRunProduct[];
   edits?: EditSet | null;
+  /** Pangram's labels, from a Pangram Check. */
+  pangram?: PangramReport | null;
 }
 
 export interface NamedRunProduct extends Omit<

@@ -78,7 +78,8 @@ arrive.
   available. Otherwise it shows the past week.
 - **Commits** shows local history. Select a commit to see changed paths.
   Choosing a file opens the current copy. Use **Changes** for version control.
-- **Usage** shows account limits and reported token totals from saved reviews.
+- **Usage** shows Claude's reported limits, a link to your usage in ChatGPT, and
+  reported token totals from saved reviews.
   These figures cover all projects even when the view shows one paper.
 
 ### More sections
@@ -143,6 +144,8 @@ already have a source, choose **Add source**. Pick the method that fits your sou
 - **OpenAlex** needs a free API key from your OpenAlex account. Enter your ORCID
   or name, choose **Find author**, then your author record for **Citations**.
   Choose **Paper searches only** to use the key for **New papers** alone.
+  [Paper searches in conversations and reviews](connections.md#web-search-in-reviews)
+  use the key either way.
 - **Google Calendar** uses a [Google Desktop app](https://developers.google.com/workspace/calendar/api/quickstart/python#authorize_credentials_for_a_desktop_application)
   with the Calendar API enabled. Enter its client ID and the client secret
   if provided. Choose **Sign in with Google**, allow read access in your
@@ -242,6 +245,35 @@ by project name, research brief, or folder. Choose a project to open its
 **Go to…**. **Pin** keeps it at the top on this computer. **Unpin** returns it
 to the recent list. An interrupted edit that needs recovery also appears on
 the row.
+
+### Use several folders
+
+A project can keep its paper, code, and data in different folders, such as an
+Overleaf copy, a GitHub repository, and a data folder. Open **Project settings**
+and choose **Add folder…** under **Folders**. A project can have up to eight.
+A folder can belong to one project, and one folder of a project can't be inside
+another.
+
+The folder you created the project with is its main folder. Documents, builds,
+action items, the Journal, and automations use it, so make it the paper's
+folder. In the others you can browse and edit files, run scripts, review the
+assistant's edits, and commit, push, and pull. Choose the folder at the top of
+**Files** or **Changes**. **Settings** beside a folder's name in **Project
+settings** holds its file locks, the paths to leave out, and its version
+control connection.
+
+Each conversation changes files in one folder and reads the others. Choose the
+folder under **Works in**, below the message box. Accept or discard the
+conversation's changes before you move it to another folder. A path that starts
+with `@` and a folder's name, such as `@code/do/tables.do`, is in that folder.
+
+Pipeline reads all the folders together. **Tables & figures** ties a table beside
+the paper to the script in the code folder that writes it, and **Reviews** lists
+reviews of files in any of them. The main folder's paper is the project's paper.
+If the main folder has none, Pipeline looks in the others.
+
+To take a folder out, choose **⋯ → Remove from project…**. Its files stay where
+they are, and its edit history returns if you add it again under the same name.
 
 ### Rename or delete a project
 
@@ -504,7 +536,7 @@ levels available for the selected model.
 
 The conversation remembers your choice. Switching providers keeps recent
 history available to the next provider. For ChatGPT, the model selector also
-shows the signed-in account and remaining usage. See [Models](connections.md)
+links to your usage in ChatGPT. See [Models](connections.md)
 for sign-in, keys, local servers, and command setup.
 
 **Access**, beside it, sets what the assistant may do in this conversation:
@@ -592,6 +624,18 @@ Sources appear as chips above the message. Choose a chip to set its role:
 **Referee report**, **Result**, or **Supporting material**. A conversation
 holds up to 12 sources, with one main paper. To see everything the assistant
 receives, choose **What the assistant sees** in the conversation menu.
+
+### Look back at earlier work
+
+In a project, the assistant can search the project's other conversations and the
+findings of its saved reviews, with your notes on them. Ask in your own words,
+such as "What did we decide about clustering?" The assistant looks when a
+question refers to earlier work, and you can tell it to. It says which
+conversation or review an answer came from.
+
+It never sees another project's conversations, archived conversations, or
+conversations outside a project. What was said before is not a decision. Save
+decisions you want every conversation to follow as [notes](#notes).
 
 ### Set assistant instructions
 

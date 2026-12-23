@@ -65,6 +65,30 @@ pub struct EffectiveHarness {
     /// of access reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_checkpoint_id: Option<String>,
+    /// The project's other folders, which commands may read and never write.
+    /// The instructions name them, so the fingerprint already covers them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readable_folders: Vec<String>,
+}
+
+impl EffectiveHarness {
+    /// Codex's settings for this conversation's thread. They are merged into
+    /// the profile its config defines, which gives read access to the working
+    /// folder alone, so each other folder is added by name.
+    pub fn codex_config(&self) -> serde_json::Value {
+        let mut config = self
+            .capabilities
+            .codex_config(self.command_network, &self.permission_profile);
+        if !self.readable_folders.is_empty() {
+            config[format!("permissions.{}.filesystem", self.permission_profile)] = self
+                .readable_folders
+                .iter()
+                .map(|folder| (folder.clone(), serde_json::json!("read")))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+        config
+    }
 }
 
 fn default_file_mode() -> String {

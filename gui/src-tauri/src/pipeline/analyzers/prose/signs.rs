@@ -164,3 +164,29 @@ pub(super) fn find(sentence: &str) -> Vec<usize> {
         .map(|(index, _)| index)
         .collect()
 }
+
+/// How many signs `sentence` has.
+pub(crate) fn count(sentence: &str) -> usize {
+    find(sentence).len()
+}
+
+/// The constructions a rewrite most often slips in. The other signs are too
+/// common in good replacements to hold against one.
+const SLIPS: [&str; 6] = [
+    "“X, not Y”",
+    "“rather than”",
+    "a semicolon joining sentences",
+    "“reading” for an interpretation",
+    "a stock phrase",
+    "a trailing comment",
+];
+
+/// A slip that `new` has and `original` doesn't.
+pub(crate) fn added_slip(original: &str, new: &str) -> Option<&'static str> {
+    let before = find(original);
+    find(new)
+        .into_iter()
+        .filter(|index| !before.contains(index))
+        .map(|index| SIGNS[index].name)
+        .find(|name| SLIPS.contains(name))
+}

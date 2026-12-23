@@ -4,12 +4,16 @@
 //! structured edit list (`product`), which `render` also writes as Markdown.
 //! An exact text match is not a claim that PDF extraction or meaning is correct.
 //! Unmarked legacy workflows retain their original behavior.
+//!
+//! `v3` is the current workflow, whose steps are ordinary ones. The stages below
+//! belong to the two before it, which copied workflows still run.
 
 mod context;
 pub mod product;
 mod render;
 pub(crate) mod schemas;
 pub(crate) mod v2;
+pub(crate) mod v3;
 mod validate;
 
 use context::Context;

@@ -16,17 +16,17 @@ pub(super) async fn verify(
     )
     .map_err(|e| e.to_string())?;
     let instructions = instructions.canonicalize().map_err(|e| e.to_string())?;
-    for (web, network, profile) in [
-        (true, false, "workbench-inspect"),
-        (false, true, "workbench-inspect-network"),
-        (true, true, "workbench-edit-network"),
+    for (network, profile) in [
+        (false, "workbench-inspect"),
+        (true, "workbench-inspect-network"),
+        (true, "workbench-edit-network"),
     ] {
         let policy = crate::workbench::capabilities::ConversationCapabilities {
             command_domains: vec!["example.org".into()],
             shell_write: profile.contains("edit"),
             private_folder: false,
         };
-        let config = policy.codex_config(web, network, profile);
+        let config = policy.codex_config(network, profile);
         let id = json!(format!("capabilities-{profile}-start"));
         let mut request = thread_start_request(id.clone(), root);
         request["params"]["permissions"] = json!(profile);

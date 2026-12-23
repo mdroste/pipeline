@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { appEvents } from "../../lib/appEvents";
 import { editName } from "../../lib/editPresentation";
 import { underRoot } from "../../lib/project-overview/projectPaths";
-import type { EditSet } from "../../lib/reviewTypes";
+import type { EditChoice, EditSet } from "../../lib/reviewTypes";
 import { router } from "../../lib/router";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
 import {
@@ -60,7 +60,7 @@ function ApplyDialog({
   onClose,
 }: Props & { onClose: () => void }) {
   const [start, setStart] = useState<{
-    accepted: string[];
+    accepted: EditChoice[];
     projects: Workspace[];
   } | null>(null);
   const [project, setProject] = useState("");

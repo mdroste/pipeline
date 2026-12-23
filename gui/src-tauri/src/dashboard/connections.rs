@@ -418,6 +418,13 @@ pub(super) fn first_of(provider: &str) -> Result<Option<String>, String> {
         .map(|s| s.connection.id))
 }
 
+/// The key of a connected OpenAlex source, which paper searches use too. `None`
+/// without one, or when it can't be read: OpenAlex also answers without a key.
+pub(crate) async fn openalex_key() -> Option<String> {
+    let id = first_of("OpenAlex").ok()??;
+    Some(authorized(&id).await.ok()?.access)
+}
+
 // A GitHub refresh consumes the previous refresh token. Serialize renewals
 // and update every connection using that grant, including session copies.
 static RENEW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

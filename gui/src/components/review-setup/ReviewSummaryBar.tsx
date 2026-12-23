@@ -1,4 +1,5 @@
 import type { ReviewLaunchSummary } from "../../hooks/app/useReviewLaunch";
+import type { ReactNode } from "react";
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
 import {
@@ -26,6 +27,11 @@ interface Props {
   onStart: () => void;
   onDetails: () => void;
   onPrivacy: () => void;
+  /** The price and where the text goes, for a workflow that uses a paid
+   *  service instead of a model. */
+  service?: { headline: string | null; details: string[] };
+  /** A line above the reason, such as an earlier result to open. */
+  notice?: ReactNode;
 }
 
 /** New review's sticky summary: what this review will use, with Details and
@@ -44,6 +50,8 @@ export default function ReviewSummaryBar({
   onStart,
   onDetails,
   onPrivacy,
+  service,
+  notice,
 }: Props) {
   const prepared = summary?.prepared ?? null;
   const estimate = summary?.estimate ?? null;
@@ -56,40 +64,45 @@ export default function ReviewSummaryBar({
   const slotsFull =
     !!runActivity &&
     runActivity.running + runActivity.queued >= runActivity.limit;
-  const headline = prepared
-    ? prepared.batchDocuments
-      ? batchHeadline(plans)
-      : prepared.plan.usageEstimate
-        ? estimateHeadline(
-            prepared.plan.usageEstimate,
-            prepared.plan.modelRoster,
-          )
-        : "Usage estimate unavailable"
-    : estimate?.status === "blocked"
-      ? "A connection needs attention."
-      : estimate?.status === "failed"
-        ? "Couldn't estimate this review."
-        : estimate?.status === "preparing" || (summary?.estimateKey && !reason)
-          ? "Estimating use…"
-          : batch && !reason
-            ? `${batchCount ? `${batchCount} documents` : "Several documents"}, each reviewed separately`
-            : needsOptions && !reason
-              ? "Asks for review options before it starts"
-              : null;
+  const headline = service
+    ? service.headline
+    : prepared
+      ? prepared.batchDocuments
+        ? batchHeadline(plans)
+        : prepared.plan.usageEstimate
+          ? estimateHeadline(
+              prepared.plan.usageEstimate,
+              prepared.plan.modelRoster,
+            )
+          : "Usage estimate unavailable"
+      : estimate?.status === "blocked"
+        ? "A connection needs attention."
+        : estimate?.status === "failed"
+          ? "Couldn't estimate this review."
+          : estimate?.status === "preparing" ||
+              (summary?.estimateKey && !reason)
+            ? "Estimating use…"
+            : batch && !reason
+              ? `${batchCount ? `${batchCount} documents` : "Several documents"}, each reviewed separately`
+              : needsOptions && !reason
+                ? "Asks for review options before it starts"
+                : null;
   const providers = [...new Set(plans.flatMap((plan) => plan.providers ?? []))];
   const limits = plans.length ? planLimits(plans[0]) : null;
   const models = prepared
     ? modelSummary(plans.flatMap((plan) => plan.modelRoster ?? []))
     : null;
-  const details = prepared
-    ? [
-        models,
-        providers.length
-          ? `Sends the document to ${providerNames(providers)}`
-          : null,
-        limits ? `Limits: ${limits}` : "No limits",
-      ].filter(Boolean)
-    : [];
+  const details = service
+    ? service.details
+    : prepared
+      ? [
+          models,
+          providers.length
+            ? `Sends the document to ${providerNames(providers)}`
+            : null,
+          limits ? `Limits: ${limits}` : "No limits",
+        ].filter(Boolean)
+      : [];
   const reasons = summary?.confirmReasons ?? [];
   const startLabel = busy
     ? prepared
@@ -116,6 +129,7 @@ export default function ReviewSummaryBar({
           {details.length > 0 && (
             <p className="review-summary-meta">{details.join(" · ")}</p>
           )}
+          {notice}
           {reason ? (
             <p
               id="review-start-reason"

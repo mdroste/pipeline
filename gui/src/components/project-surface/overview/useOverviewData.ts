@@ -57,6 +57,7 @@ import type {
   OverviewBlock,
 } from "../../../lib/project-overview/types";
 import useProjectSignals from "../../../hooks/useProjectSignals";
+import useProjectFolders from "../../../hooks/useProjectFolders";
 import useProjectMap from "../../../hooks/useProjectMap";
 import useProjectSince from "../../../hooks/useProjectSince";
 import useWatchedChecks from "../../../hooks/useWatchedChecks";
@@ -98,6 +99,7 @@ export function useOverviewData(props: OverviewProps) {
     active = true,
     transcript = null,
   } = props;
+  const { folders } = useProjectFolders(workspace?.root ? workspaceId : null);
   const thin = isThinProject(data, workspace);
   const own = useMemo(
     () => projectSessions(sessions, workspaceId),
@@ -105,7 +107,10 @@ export function useOverviewData(props: OverviewProps) {
   );
   const sessionIds = useMemo(() => own.map((session) => session.id), [own]);
   // Reload status sources only when the project data changed, not on every read.
-  const mapStamp = useMemo(() => projectMapStamp(data), [data]);
+  const mapStamp = useMemo(
+    () => projectMapStamp(data, folders),
+    [data, folders],
+  );
   const stamp = useMemo(
     () => projectSignalsStamp(data, mapStamp),
     [data, mapStamp],
@@ -228,10 +233,10 @@ export function useOverviewData(props: OverviewProps) {
   const attention = useMemo(
     () =>
       orderAttention(
-        [...changed, ...attentionRows(data, derived)],
+        [...changed, ...attentionRows(data, derived, folders)],
         preferences,
       ),
-    [data, derived, preferences, changed],
+    [data, derived, folders, preferences, changed],
   );
   const due = attention.filter((row) => !deferred(row, preferences));
   const since = useMemo(

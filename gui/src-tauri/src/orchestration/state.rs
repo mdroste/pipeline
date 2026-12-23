@@ -45,6 +45,9 @@ pub struct Progress {
     pub group_deadlines: BTreeMap<String, i64>,
     #[serde(default)]
     pub limit_reached: bool,
+    /// Automatic attempts each step has used, by address.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub retries: BTreeMap<String, u32>,
 }
 fn object() -> Value {
     json!({})

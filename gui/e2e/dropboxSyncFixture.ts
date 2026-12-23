@@ -53,6 +53,24 @@ export function dropboxSyncFixture(active: boolean) {
           },
         ]
       : [],
+    computers: active
+      ? [
+          {
+            deviceId: "desktop",
+            deviceName: "Office desktop",
+            syncedAt: "2026-12-01T19:58:00Z",
+            arriving: 0,
+            outstanding: 2,
+          },
+          {
+            deviceId: "home",
+            deviceName: "Home iMac",
+            syncedAt: "2026-11-30T23:12:00Z",
+            arriving: 4,
+            outstanding: 0,
+          },
+        ]
+      : [],
     pending: [],
     unpublished: 0,
     received: 0,

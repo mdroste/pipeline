@@ -269,6 +269,8 @@ export function createProjectTutorialEnvironment(
         : SAMPLE_PATH) as ProjectEnvironmentValue["choose"],
     navigate,
     openExternal: async () => {},
+    // The sample keeps everything in one folder.
+    folderClient: { list: async () => [] },
     projectClient: {
       home: async () => sample.home,
       setOverviewLayout: async (_workspaceId, layout) => {

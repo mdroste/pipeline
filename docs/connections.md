@@ -29,8 +29,9 @@ a step selects another model.
 In a conversation, open the model picker beside the message field. Choose a
 connection from the dropdown at the top, then select a model. Longer lists
 include **Search models**. Point to a model or use the arrow keys to read its
-description. Choose an effort level from **Thinking**. Expand **Account & usage**
-for ChatGPT account details, or **Claude usage** for Claude's usage reports.
+description. Choose an effort level from **Thinking**. For ChatGPT, **Manage
+usage** opens your usage in ChatGPT. For Claude, expand **Claude usage** for its
+usage reports.
 
 ChatGPT and Claude Code use your subscription. If you're signed out,
 Pipeline asks you to sign in again instead of switching to an API key.
@@ -40,10 +41,24 @@ Pipeline asks you to sign in again instead of switching to an API key.
 In the **Workflow designer**, select a step and turn on **Web search**.
 For a local/custom server, choose a model that can use tools.
 
-For OpenAI API and local/custom servers, Pipeline sends search queries to Bing
-and reads public HTML or text pages. It sends the results, source URLs, and
-page text back to the selected model. No separate search key is needed.
-A local model still needs internet access for these searches.
+With a ChatGPT plan, OpenAI searches the web, and each search counts toward
+your plan's limits. Pipeline then reads the pages a reviewer opens. If a site
+refuses, OpenAI reads the page instead.
+
+With an OpenAI API key, OpenAI also searches the web. It charges your key about
+one cent for each search. Pipeline's cost estimates and cost limits don't include
+this fee.
+
+A local or custom server searches papers through
+[OpenAlex](https://openalex.org), an open index of scholarly work, not the whole
+web. You don't need an account, but everyone on your network shares about 100 free
+searches a day. For about 1,000 a day of your own,
+[connect OpenAlex](projects.md#connect-a-calendar-or-issue-list) with a free key.
+OpenAlex receives the search words, which can include terms from your paper. A
+local model needs internet access for these searches.
+
+For both, Pipeline reads the public HTML or text pages the model opens, and sends
+the results and page text to the model.
 
 Each model call can search eight times and read sixteen pages, with
 1 MB of returned web content in total. Search follows the step's time limit
@@ -53,21 +68,40 @@ website sign-ins are unavailable through these review tools.
 If a provider rejects a request with search enabled, for example because the
 model or your organization doesn't offer web search, the step stops instead of
 running without search. Choose another model or turn off **Web search** for
-that step. The run log shows search errors.
+that step. If one search fails with an OpenAI API key or a local server, the model
+is told and the step continues. Pipeline doesn't try another search service. The
+run log shows search errors.
 Check the cited pages before relying on a review's claims.
 
 ## Connect ChatGPT
 
 1. Install version 0.165.0 or newer of the Codex command-line tool.
 2. Open **Settings → Models → OpenAI**. Under **ChatGPT account**,
-   choose **Sign in to ChatGPT** and finish signing in in your browser.
+   choose **Continue with ChatGPT**. In your browser, sign in and allow Pipeline
+   to use your ChatGPT plan.
 3. For reviews, choose **ChatGPT account** under **Connection** on the same card.
    If OpenAI is your default provider, change **Connection** under **Default model**.
    For a conversation, choose **ChatGPT** in the conversation's model picker.
 
-One sign-in covers both conversations and reviews. **Models & usage** lists
-the models your plan offers and how much of each usage limit is left, such as
-"5-hour limit · 62% left".
+One sign-in covers both conversations and reviews. **Models** lists the models
+your plan offers. **Manage usage** opens ChatGPT's settings, where you can see
+how much of your plan Pipeline has used and set a limit for it. ChatGPT doesn't
+tell Pipeline how much is left or when a limit resets.
+
+Signing in shares your name, email address, and profile picture with Pipeline.
+It doesn't share your ChatGPT conversations.
+
+ChatGPT Go, Plus, Pro, and Business plans can be used in connected apps. An
+administrator can turn this off for a workspace. If your account is refused, use
+another account or an [API key](#add-an-api-key).
+
+If Pipeline says it can't use your plan yet, plan use was left off when you
+signed in. Choose **Turn on plan use** to change that.
+
+The first time you start an automation, Pipeline asks whether automations may
+use your plan while you're away. If you choose **Not now**, automations that need
+ChatGPT stop and ask for your attention. To allow it later, open **More account
+actions** (**⋯**) and choose **Allow automations**.
 
 Pipeline keeps its own ChatGPT sign-in. Signing in with `codex login` in a
 terminal doesn't connect Pipeline, so sign in inside Pipeline even if Codex
@@ -79,18 +113,20 @@ documents you trust.
 
 ### Change or disconnect the account
 
-Open **More account actions** (**⋯**) on the same panel and choose **Change
-account** or **Sign out**. The change applies
-to conversations and reviews together. Wait for running conversations and
-reviews to finish first, because Pipeline can't change the account while it's
-in use.
+Open **More account actions** (**⋯**) on the same panel and choose **Use
+another account** or **Sign out**. Accounts you've used before are listed there
+too. The change applies to conversations and reviews together. Wait for running
+conversations and reviews to finish first, because Pipeline can't change the
+account while it's in use.
+
+You can also disconnect Pipeline in ChatGPT under **Settings → Security and
+login → Sign in with ChatGPT**.
 
 The sign-in stays on this computer. It isn't included in backups or project
 packages, and it doesn't move when you change the research data folder.
 
-If the panel shows **Use Conversations account** and **Use Reviews account**,
-conversations and reviews are signed in to different accounts. Choose one, or
-sign in again.
+If you signed in with Pipeline 1.8.3 or earlier, sign in again. Your conversations
+stay, and the next message in each one starts from Pipeline's saved history.
 
 ### Recover an interrupted review
 
@@ -103,7 +139,9 @@ Models → OpenAI → Reviews**:
   it, and saves a copy. The text isn't added to the interrupted review. If
   ChatGPT finished the call, this also closes the record. If the call is still
   running, check again later. **Show saved record** shows where the record is
-  saved, with **Copy path** and a button that opens its folder.
+  saved, with **Copy path** and a button that opens its folder. Reviewers that
+  share one copy of a document leave nothing to check, so choose **Continue
+  without it** for those.
 - **Continue without it** closes the record so you can run reviews again.
 
 The interrupted call still counts against your plan.
@@ -231,9 +269,13 @@ exclude large data folders in **Project settings**, or choose **Direct edits**.
 Accept or discard an existing copy before switching to direct edits.
 Automations and conversations started from **Assistant edits** keep their chosen file scope.
 
-The shared web search tool sends queries to Bing and returns links and
-snippets. Subscription providers can also use their native search tools. Read
-the original pages before relying on search results.
+In a ChatGPT conversation, OpenAI searches the web, and each search counts
+toward your plan's limits. With an OpenAI API key, OpenAI also searches, and
+charges your key about one cent for each search. Claude Code uses its own search.
+Anthropic API, Gemini API, and local or custom server conversations search papers
+through OpenAlex, not the whole web, as
+[local servers do in reviews](#web-search-in-reviews). Read the original pages
+before relying on search results.
 
 Turning on **Web search** lets the assistant find and read public pages.
 **Internet access for commands** controls command access separately.
@@ -250,10 +292,6 @@ These web tools accept public HTTP and HTTPS addresses on standard ports.
 
 For pages that require signing in or interacting with a website, use your
 browser and bring downloaded material into the project.
-
-The ChatGPT model picker shows both usage windows when available. If refresh
-fails, it shows a saved report for the signed-in account, with its time. Expired
-reports ask for a fresh reading. These reports reflect account-wide use.
 
 ## Claude shell on Windows
 
@@ -279,9 +317,16 @@ Anthropic lets a product run the unmodified Claude Code tool when:
 - the tool and its sign-in methods are left intact; and
 - the product never collects or passes on subscription credentials.
 
-Pipeline runs the published tool and uses Anthropic's own sign-in. Anthropic
-hasn't endorsed Pipeline. See
+Pipeline runs the published tool and uses Anthropic's own sign-in. It accepts a
+Claude subscription or a Console sign-in, and not Claude Code's other sign-in
+methods. Anthropic hasn't endorsed Pipeline. See
 [Anthropic's product-hosting and authentication guidance](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products).
+
+OpenAI lets free, open-source apps that run on your computer use your ChatGPT
+plan through **Sign in with ChatGPT**, once you allow it. Pipeline signs in under
+its own name, uses the plan only for your work in Pipeline, and keeps the sign-in
+on your computer. OpenAI hasn't endorsed Pipeline. See
+[OpenAI's Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
 
 ## Add an API key
 
@@ -379,7 +424,7 @@ Conversations**.
 ## Usage and cost
 
 - **Subscriptions:** use counts against your plan's limits. The model picker
-  shows what's left.
+  shows Claude's usage reports and links to ChatGPT's usage page.
 - **API keys:** the provider charges for each call. A review's preview
   estimates calls, tokens, and list-price cost. See
   [estimated use and limits](reviews.md#estimated-use-and-limits).

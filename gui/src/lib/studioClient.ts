@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectRecord } from "./projectTypes";
+import type { EditChoice } from "./reviewTypes";
 import type { ResearchExecution } from "./workbench/executionTypes";
 import type { ReviewHandoff } from "./workbench/releaseTypes";
 import type {
@@ -108,7 +109,7 @@ export const studioClient = {
   reviewEditPlan: (
     workspaceId: string,
     runId: string,
-    accepted: string[],
+    accepted: EditChoice[],
     root: string | null,
   ) =>
     invoke<ReviewEditPlan>("workbench_review_edit_plan", {

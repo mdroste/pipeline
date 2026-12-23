@@ -82,6 +82,9 @@ pub(super) fn normalize(path: &str) -> Option<String> {
     for part in path.split('/') {
         match part {
             "" | "." => {}
+            // Above another of the project's folders is outside the project,
+            // not the main folder. `@Name` is such a folder only at the top.
+            ".." if parts.len() == 1 && parts[0].starts_with('@') => return None,
             ".." => {
                 parts.pop()?;
             }

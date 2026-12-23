@@ -843,3 +843,36 @@
 .review-step-details {
   padding: var(--ui-space-2) 0 var(--ui-space-1);
 }
+/* Pangram Check: which text to check, under the workflow, and that text. */
+.review-pangram-row {
+  margin-top: var(--ui-space-3);
+  padding-top: var(--ui-space-3);
+  border-top: 1px solid var(--ui-border);
+}
+/* The workflow row above ends with a menu button; this one lines up with it. */
+.review-pangram-row::after {
+  content: "";
+  flex: 0 0 var(--ui-control-height);
+}
+.review-pangram-sent {
+  margin-top: var(--ui-space-2);
+}
+.review-pangram-sent > summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.review-pangram-sent > p {
+  margin-top: var(--ui-space-2);
+}
+.review-pangram-sent > pre {
+  max-height: 20rem;
+  margin-top: var(--ui-space-2);
+  overflow: auto;
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+  font-family: var(--ui-font-sans);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

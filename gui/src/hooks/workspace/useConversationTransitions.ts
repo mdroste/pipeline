@@ -469,7 +469,7 @@ export function useConversationTransitions({
       observeLiveActivity(streamStore, payload, {
         record: matchesThread(payload.threadId) && (!ownerHere || ownsHere),
         sessionId: sessionRef.current,
-        root: selectedSnapshot?.workspace?.root,
+        root: (selectedSnapshot?.folder ?? selectedSnapshot?.workspace)?.root,
       });
 
       if (

@@ -72,6 +72,23 @@ describe("task templates", () => {
       prompt: expect.stringContaining("Preserve the notation"),
     });
   });
+  it("revises a LaTeX paper in its own files", () => {
+    const steps = flatten(
+      template("review", "Keep it short", "auto", 2, "paper/main.tex").steps,
+    );
+    const find = (id: string) => steps.find((step) => step.id === id);
+    const file = { kind: "literal", value: { path: "paper/main.tex" } };
+    for (const id of ["initialPaper", "revisedPaper"])
+      expect(find(id)).toMatchObject({ input: file, filename: "main.tex" });
+    // An edit that never reached the files must not pass for a revision.
+    expect(find("revisedPaper")).toMatchObject({ requireChange: true });
+    const revise = find("revise");
+    if (revise?.kind !== "workspace") throw new Error("Missing revision");
+    expect(revise.prompt).toContain("Keep it short");
+    expect(revise.prompt).toContain("paper/main.tex");
+    expect(revise.prompt).toContain("{{output:review#/report}}");
+    expect(revise.prompt).not.toMatch(/Markdown|paperText/);
+  });
   it("waits for durable input before the follow-up", () => {
     const chain = template("input", "Use the new calibration", "");
     expect(chain.steps.map((s) => s.kind)).toEqual(["input", "workspace"]);
@@ -83,7 +100,7 @@ describe("task templates", () => {
     expect(template("prompt", "Check progress", "").steps).toEqual([
       {
         id: "followup",
-        label: "Continue in Workspace",
+        label: "Continue the conversation",
         kind: "workspace",
         prompt: "Check progress",
       },

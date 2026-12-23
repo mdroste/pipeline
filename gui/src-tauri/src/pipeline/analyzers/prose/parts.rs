@@ -16,14 +16,14 @@ static NUMBERING: LazyLock<regex::Regex> = LazyLock::new(|| {
 });
 
 /// A heading in lower case without its number.
-fn name(heading: &Heading) -> String {
+pub(super) fn name(heading: &Heading) -> String {
     NUMBERING
         .replace(&heading.text, "")
         .trim_matches(|c: char| !c.is_alphanumeric())
         .to_lowercase()
 }
 
-fn is_introduction(heading: &Heading) -> bool {
+pub(super) fn is_introduction(heading: &Heading) -> bool {
     let name = name(heading);
     name.starts_with("introduction") && name.split_whitespace().count() <= 2
 }

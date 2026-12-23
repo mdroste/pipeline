@@ -72,6 +72,17 @@ impl OrientationRecipe {
         quality_notes: &[String],
         supporting: &[orient::SupportingInput],
     ) -> Result<Self, String> {
+        // No overview: the key says so, and doesn't follow the planning model.
+        // Adding a model step later changes it, which makes the overview then.
+        if !config.calls_model() {
+            let plan = serde_json::json!({ "overview": false });
+            return Ok(Self {
+                template: String::new(),
+                schema: None,
+                key: digest(&plan)?,
+                plan,
+            });
+        }
         let template = match orient::resolve_survey_template(&config.orientation_prompt, mode) {
             Some(template) => template,
             None => crate::prompts::load_prompt("orientation").map_err(|e| e.to_string())?,

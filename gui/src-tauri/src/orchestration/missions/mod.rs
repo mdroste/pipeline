@@ -458,6 +458,7 @@ pub(crate) async fn stop_child(coordinator: &Coordinator, id: &str) -> Result<()
                     "cancelled"
                 }
                 .into();
+                run.progress.drop_retries();
                 run.due_at = None;
                 run.reason = Some("Stopped by the owning automation".into());
                 s.write(

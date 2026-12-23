@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { TaskRun } from "../../lib/taskTypes";
 import { connections } from "../../lib/connections";
 import { displayPath } from "../../lib/displayPath";
+import { replyCorrections } from "../../lib/taskRuns";
 
 export default function Recovery({
   run,
@@ -20,9 +21,7 @@ export default function Recovery({
   const unfinished = Object.values(run.progress.receipts).filter((r) =>
     ["unknown", "failed"].includes(r.state),
   );
-  const corrections = unfinished.filter((r) =>
-    r.error?.startsWith("The revised artifact is unchanged."),
-  );
+  const corrections = replyCorrections(run);
   const expired = run.deadlineAt <= Date.now() / 1000;
   return (
     <section className="task-attention" aria-label="Recover automation">

@@ -208,6 +208,14 @@ pub fn publish(path: &Path, bytes: &[u8]) -> WorkbenchResult<()> {
     crate::safety::persist_file(temp, path).map_err(err)?;
     Ok(())
 }
+/// Writes a file only this computer writes, replacing its earlier contents.
+pub(super) fn replace(path: &Path, bytes: &[u8]) -> WorkbenchResult<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(err)?;
+    temp.write_all(bytes).map_err(err)?;
+    temp.as_file().sync_all().map_err(err)?;
+    crate::safety::persist_file(temp, path).map_err(err)?;
+    Ok(())
+}
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]

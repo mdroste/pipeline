@@ -175,6 +175,38 @@ fn a_deleted_sentence_takes_its_space_or_its_line_along() {
 }
 
 #[test]
+fn neighboring_sentences_can_both_go() {
+    let texts = |body: &str| vec![("main.tex".to_string(), body.to_string())];
+    let body = "Schools closed in 2019. Pupils moved to larger ones. Costs also reflect transport. The estimates describe towns.\n\nScores fell.\n";
+    let cut = |sentences: &[&str]| {
+        let changes: Vec<_> = sentences
+            .iter()
+            .enumerate()
+            .map(|(index, sentence)| AcceptedChange {
+                edit: format!("e{index}"),
+                ..change(sentence, "")
+            })
+            .collect();
+        let made = plan(&texts(body), &changes, false);
+        assert!(made.unplaced.is_empty(), "{:?}", made.unplaced);
+        // LaTeX ignores a space left at the end of a line.
+        made.files[0].content.replace(" \n", "\n")
+    };
+    let last = [
+        "Costs also reflect transport.",
+        "The estimates describe towns.",
+    ];
+    let expected =
+        "Schools closed in 2019. Pupils moved to larger ones.\n\nScores fell.\n".to_string();
+    assert_eq!(cut(&last), expected);
+    assert_eq!(cut(&[last[1], last[0]]), expected);
+    assert_eq!(
+        cut(&["Pupils moved to larger ones.", last[0]]),
+        "Schools closed in 2019. The estimates describe towns.\n\nScores fell.\n"
+    );
+}
+
+#[test]
 fn copies_are_told_apart_by_the_text_around_them() {
     let files = vec![
         (

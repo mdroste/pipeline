@@ -21,6 +21,8 @@ export interface AppEventMap {
   "agent-locks-changed": { workspaceId: string; paths: string[] };
   "projects-changed": { updated?: Workspace };
   "project-notes-changed": { workspaceId: string };
+  /** A folder was added to the project, renamed, moved, or removed. */
+  "project-folders-changed": { workspaceId: string };
   /** A Revision list decision or note was saved; every open copy applies it. */
   "revision-list-changed": { ledger: ProjectIssueLedger };
   "project-pins-changed": Record<string, never>;

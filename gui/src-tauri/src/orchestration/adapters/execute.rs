@@ -1,6 +1,7 @@
 //! One cancellation and publication envelope for all action bodies.
 use super::{
-    artifact_path, atomic_json, normalize_review, snapshot, task_binding, terminal_failure,
+    artifact_path, atomic_json, normalize_review, review_input, save_version, task_binding,
+    terminal_failure,
 };
 use crate::orchestration::{
     definition::{Action, Binding},
@@ -218,7 +219,7 @@ async fn execute_inner(
                     artifact_path(&local, &corrected)?;
                     Ok(corrected)
                 } else {
-                    snapshot(&local, &scope, value, &filename)
+                    save_version(&local, &scope, value, &filename)
                 }
             })
             .await
@@ -350,8 +351,25 @@ async fn execute_inner(
             interpretation,
             variables,
         } => {
-            let artifact = resolve(input, &run, &ready)?;
-            let path = artifact_path(&store, &artifact)?;
+            let chosen = resolve(input, &run, &ready)?;
+            let (local, scope, wanted) = (store.clone(), run.scope.clone(), interpretation.clone());
+            let (artifact, path, interpretation) = tokio::task::spawn_blocking(move || {
+                // A file or folder named in the step itself is saved first, so
+                // the Review reads a version that can't change under it.
+                let artifact = match chosen["path"].as_str() {
+                    Some(path) if chosen.get("hash").is_none() => {
+                        let name = std::path::Path::new(path)
+                            .file_name()
+                            .map_or_else(|| "paper".into(), |name| name.to_string_lossy());
+                        save_version(&local, &scope, chosen.clone(), &name)?
+                    }
+                    _ => chosen,
+                };
+                let (path, read_as) = review_input(&local, &artifact, &wanted)?;
+                Ok::<_, String>((artifact, path, read_as))
+            })
+            .await
+            .map_err(err)??;
             atomic_json(
                 &store
                     .root
@@ -371,7 +389,7 @@ async fn execute_inner(
                 operation.clone(),
                 pinned,
                 path,
-                interpretation.clone(),
+                interpretation,
                 variables.clone(),
                 run.schedule_id.is_some() && run.scope.session_id.is_some(),
                 crate::emit::background(&crate::emit::from_app(

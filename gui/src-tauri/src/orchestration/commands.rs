@@ -12,11 +12,20 @@ pub struct PrepareTask {
     pub inputs: Value,
     pub operation_id: String,
     pub trigger: Trigger,
+    /// Kept only for a trigger that repeats.
+    #[serde(default)]
+    pub after_failure: store::AfterFailure,
 }
+/// Draft inputs that belong to the schedule a draft becomes, not to its steps.
+const TRIGGER: &str = "__trigger";
+const AFTER_FAILURE: &str = "__afterFailure";
 #[tauri::command]
 pub async fn task_prepare(app: tauri::AppHandle, request: PrepareTask) -> Result<TaskRun> {
     request.trigger.validate()?;
     let scope = adapters::prepare(&request.chain, request.session_id, &request.inputs).await?;
+    if request.trigger.recurring() {
+        adapters::refuse_repeated_edits(&request.chain, &scope).await?;
+    }
     project_events::check_trigger(&request.trigger, &scope, &request.inputs).await?;
     let m = manager(app).await?;
     let _gate = m.gate.lock().await;
@@ -29,7 +38,10 @@ pub async fn task_prepare(app: tauri::AppHandle, request: PrepareTask) -> Result
             .ok_or("Schedule has no upcoming occurrence")?,
     };
     let mut inputs = request.inputs;
-    inputs["__trigger"] = serde_json::to_value(request.trigger).map_err(err)?;
+    if request.trigger.recurring() && !request.after_failure.is_wait() {
+        inputs[AFTER_FAILURE] = json!(request.after_failure);
+    }
+    inputs[TRIGGER] = serde_json::to_value(request.trigger).map_err(err)?;
     let value = m
         .db(move |s| {
             s.create(
@@ -205,12 +217,16 @@ async fn control_request(
     match action.as_str() {
         "start" if run.state == "draft" => {
             let trigger: Trigger =
-                serde_json::from_value(run.inputs["__trigger"].clone()).map_err(err)?;
+                serde_json::from_value(run.inputs[TRIGGER].clone()).map_err(err)?;
             if trigger.recurring() {
                 let mut copy = run.clone();
+                let after_failure = match copy.inputs.get(AFTER_FAILURE) {
+                    Some(choice) => serde_json::from_value(choice.clone()).map_err(err)?,
+                    None => store::AfterFailure::default(),
+                };
                 run = m
                     .db(move |s| {
-                        s.activate_schedule(&mut copy, trigger)?;
+                        s.activate_schedule(&mut copy, trigger, after_failure)?;
                         Ok(copy)
                     })
                     .await?;
@@ -238,8 +254,16 @@ async fn control_request(
                 "cancelled"
             }
             .into();
+            run.progress.drop_retries();
             run.due_at = None;
             run.reason = Some("Stopped by you".into());
+        }
+        // A step waiting to try again runs at the next tick instead.
+        "tryNow"
+            if matches!(run.state.as_str(), "queued" | "running" | "waiting")
+                && run.progress.hurry_retries(now()) =>
+        {
+            run.due_at = Some(now());
         }
         "resume" if run.state == "paused" => {
             run.state = "queued".into();
@@ -290,7 +314,7 @@ async fn control_request(
             );
         }
         "retry" if run.state == "attention" => {
-            let needs_correction = run.progress.receipts.values().any(unchanged_revision);
+            let needs_correction = !unchanged_replies(&run).is_empty();
             if needs_correction {
                 let papers = corrected_papers
                     .ok_or("Supply the corrected revision before retrying its capture.")?;
@@ -402,6 +426,41 @@ pub async fn task_delete_schedule(app: tauri::AppHandle, id: String, revision: i
     m.notify();
     Ok(())
 }
+/// Starts a run of a schedule now. Its own times stay as they are.
+#[tauri::command]
+pub async fn task_run_schedule(
+    app: tauri::AppHandle,
+    id: String,
+    revision: i64,
+) -> Result<TaskRun> {
+    let m = manager(app).await?;
+    let _gate = m.gate.lock().await;
+    let run = m
+        .db(move |s| s.run_schedule_now(&id, revision, now()))
+        .await?;
+    m.notify();
+    Ok(run)
+}
+/// A schedule's runs, newest first.
+#[tauri::command]
+pub async fn task_schedule_runs(
+    app: tauri::AppHandle,
+    id: String,
+    offset: Option<u32>,
+) -> Result<Vec<Summary>> {
+    manager(app)
+        .await?
+        .db(move |s| s.schedule_runs(&id, offset.unwrap_or(0)))
+        .await
+}
+/// What an edit changes besides timing. Anything left out stays as it is.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct ScheduleEdit {
+    /// New steps, limits and name.
+    pub chain: Option<Chain>,
+    pub after_failure: Option<store::AfterFailure>,
+}
 #[tauri::command]
 pub async fn task_update_schedule(
     app: tauri::AppHandle,
@@ -410,12 +469,18 @@ pub async fn task_update_schedule(
     enabled: bool,
     trigger: Option<Trigger>,
     refresh: Option<bool>,
+    edit: Option<ScheduleEdit>,
 ) -> Result<Schedule> {
     let m = manager(app).await?;
+    let refresh = refresh.unwrap_or(false);
+    let ScheduleEdit {
+        chain,
+        after_failure,
+    } = edit.unwrap_or_default();
     project_events::check_new_timing(&m, &id, trigger.as_ref()).await?;
-    // Preparing a refreshed scope pins Review profiles: do it before taking
-    // the gate. The save below refuses a schedule that changed meanwhile.
-    let refreshed = if refresh.unwrap_or(false) {
+    // Preparing a scope pins Review profiles: do it before taking the gate.
+    // The save below refuses a schedule that changed meanwhile.
+    let scope = if refresh || chain.is_some() {
         let key = id.clone();
         let schedule = m
             .db(move |s| {
@@ -425,7 +490,10 @@ pub async fn task_update_schedule(
                     .ok_or_else(|| "Schedule not found".to_string())
             })
             .await?;
-        Some(refreshed_scope(&schedule).await?)
+        Some(match &chain {
+            Some(chain) => edited_scope(&schedule, chain).await?,
+            None => refreshed_scope(&schedule).await?,
+        })
     } else {
         None
     };
@@ -438,8 +506,15 @@ pub async fn task_update_schedule(
                 .find(|v| v.id == id)
                 .ok_or("Schedule not found")?;
             update_schedule_timing(&mut schedule, enabled, trigger, now())?;
-            if let Some(scope) = refreshed {
+            if let Some(scope) = scope {
                 schedule.scope = scope;
+            }
+            if let Some(chain) = chain {
+                schedule.name = chain.name.clone();
+                schedule.chain = chain;
+            }
+            if let Some(choice) = after_failure {
+                schedule.after_failure = choice;
             }
             s.save_schedule(schedule, Some(revision))
         })
@@ -447,12 +522,26 @@ pub async fn task_update_schedule(
     m.notify();
     Ok(result)
 }
-fn unchanged_revision(receipt: &state::Receipt) -> bool {
-    matches!(receipt.state.as_str(), "unknown" | "failed")
-        && receipt
-            .error
-            .as_deref()
-            .is_some_and(|e| e.starts_with("The revised artifact is unchanged."))
+/// Revisions that came back unchanged and can only be corrected by hand. A file
+/// in the conversation's folder is read again instead, with whatever changed.
+fn unchanged_replies(run: &TaskRun) -> Vec<state::Receipt> {
+    let mut steps = Vec::new();
+    adapters::flatten(&run.chain.steps, &mut steps);
+    run.progress
+        .receipts
+        .values()
+        .filter(|receipt| {
+            matches!(receipt.state.as_str(), "unknown" | "failed")
+                && receipt
+                    .error
+                    .as_deref()
+                    .is_some_and(|e| e.starts_with("The revised artifact is unchanged."))
+                && !steps.iter().any(|step| {
+                    step.id == receipt.step_id && adapters::saves_changed_file(&step.action)
+                })
+        })
+        .cloned()
+        .collect()
 }
 
 pub(super) fn prepare_corrections(
@@ -462,12 +551,7 @@ pub(super) fn prepare_corrections(
 ) -> Result<()> {
     let mut steps = Vec::new();
     adapters::flatten(&run.chain.steps, &mut steps);
-    let affected: Vec<_> = run
-        .progress
-        .receipts
-        .values()
-        .filter(|r| unchanged_revision(r))
-        .collect();
+    let affected = unchanged_replies(run);
     if affected.len() != papers.len() || affected.is_empty() {
         return Err("Supply a corrected paper for each unchanged revision.".into());
     }
@@ -549,6 +633,38 @@ pub(super) async fn refreshed_scope(schedule: &Schedule) -> Result<Scope> {
         );
     }
     Ok(scope)
+}
+/// The scope for a schedule's new steps. Only what they add is pinned from the
+/// conversation as it is now: its permissions and the workflows and checks the
+/// schedule already used stay as they were approved, until the researcher
+/// chooses **Use current conversation settings**.
+pub(super) async fn edited_scope(schedule: &Schedule, chain: &Chain) -> Result<Scope> {
+    let session = schedule.scope.session_id.clone();
+    let prepared = adapters::prepare(chain, session, &schedule.inputs).await?;
+    adapters::refuse_repeated_edits(chain, &prepared).await?;
+    Ok(keep_pins(&schedule.scope, prepared))
+}
+
+pub(super) fn keep_pins(saved: &Scope, prepared: Scope) -> Scope {
+    fn kept<T: Clone>(
+        saved: &std::collections::BTreeMap<String, T>,
+        prepared: std::collections::BTreeMap<String, T>,
+    ) -> std::collections::BTreeMap<String, T> {
+        prepared
+            .into_iter()
+            .map(|(id, pin)| {
+                let pin = saved.get(&id).cloned().unwrap_or(pin);
+                (id, pin)
+            })
+            .collect()
+    }
+    Scope {
+        review_models: kept(&saved.review_models, prepared.review_models),
+        profiles: kept(&saved.profiles, prepared.profiles),
+        checks: kept(&saved.checks, prepared.checks),
+        captured_checks: kept(&saved.captured_checks, prepared.captured_checks),
+        ..saved.clone()
+    }
 }
 #[tauri::command]
 pub fn task_preview_times(trigger: Trigger, after: i64) -> Result<Vec<i64>> {
@@ -633,6 +749,7 @@ pub async fn task_prepare_proposal(
             inputs: proposal["inputs"].clone(),
             trigger: serde_json::from_value(proposal["trigger"].clone()).map_err(err)?,
             operation_id: proposal_id.clone(),
+            after_failure: Default::default(),
         },
     )
     .await?;

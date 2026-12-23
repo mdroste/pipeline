@@ -82,8 +82,12 @@ export default function RunUsageEstimate({
         <p className="font-medium">
           {estimateHeadline(estimate, roster, { perDocument: batchCount > 1 })}
         </p>
-        <p className={SUMMARY_NOTE}>{tokenLine(estimate)}</p>
-        <EstimateCaveats notes={estimateCaveats(estimate)} />
+        {estimate.callsHigh > 0 && (
+          <>
+            <p className={SUMMARY_NOTE}>{tokenLine(estimate)}</p>
+            <EstimateCaveats notes={estimateCaveats(estimate)} />
+          </>
+        )}
         <EstimateWarnings estimate={estimate} />
       </SummaryRow>
       {limits && <SummaryRow label="Limits">{limits}</SummaryRow>}

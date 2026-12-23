@@ -20,11 +20,13 @@ pub mod file_viewer;
 pub mod findings;
 mod http_client;
 mod main_window;
+mod model_calls;
 pub mod model_catalog;
 pub mod models;
 pub mod orchestration;
 pub mod orientation_contract;
 pub mod output;
+mod pangram;
 pub mod pipeline;
 pub mod pipeline_config;
 pub mod process;
@@ -200,6 +202,8 @@ pub fn run() {
             orchestration::commands::task_control,
             orchestration::commands::task_input,
             orchestration::commands::task_schedules,
+            orchestration::commands::task_run_schedule,
+            orchestration::commands::task_schedule_runs,
             orchestration::commands::automation_result,
             orchestration::commands::task_update_schedule,
             orchestration::commands::task_delete_schedule,
@@ -295,6 +299,12 @@ pub fn run() {
             workbench::commands::workbench_register_workspace_root,
             workbench::commands::workbench_clear_workspace_root,
             workbench::commands::workbench_get_workspace,
+            workbench::commands::workbench_project_folders,
+            workbench::commands::workbench_add_project_folder,
+            workbench::commands::workbench_rename_project_folder,
+            workbench::commands::workbench_remove_project_folder,
+            workbench::commands::workbench_set_conversation_folder,
+            workbench::commands::workbench_edit_folder,
             workbench::commands::workbench_workspace_for_folder,
             workbench::commands::workbench_list_workspaces,
             workbench::commands::workbench_update_workspace,
@@ -487,7 +497,6 @@ pub fn run() {
             workbench::claude::transport::workbench_claude_model_catalog,
             workbench::api::config::workbench_api_model_catalog,
             workbench::commands::workbench_codex_validate_model_selection,
-            workbench::commands::workbench_codex_rate_limits,
             workbench::claude::usage::workbench_claude_rate_limits,
             workbench::shell::workbench_shell_status,
             workbench::commands::workbench_codex_send_turn,
@@ -553,6 +562,12 @@ pub fn run() {
             dashboard::connections::dashboard_connections,
             dashboard::dashboard_feed,
             dashboard::papers::dashboard_papers,
+            pangram::pangram_account,
+            pangram::pangram_connect,
+            pangram::pangram_credits,
+            pangram::pangram_disconnect,
+            pangram::quote::pangram_quote,
+            pangram::quote::pangram_text,
             commands::maintenance::get_storage_settings,
             commands::maintenance::set_storage_directory,
             researcher::commands::researcher_profile,
@@ -579,7 +594,7 @@ pub fn run() {
             agent_runtime::codex::chatgpt::chatgpt_logout,
             agent_runtime::codex::chatgpt::chatgpt_select_existing_account,
             agent_runtime::codex::chatgpt::chatgpt_model_catalog,
-            agent_runtime::codex::chatgpt::chatgpt_rate_limits,
+            agent_runtime::codex::chatgpt::chatgpt_note_seen,
             app_menu::set_sidebar_menu_collapsed,
             #[cfg(target_os = "macos")]
             main_window::traffic_light_center,
@@ -622,6 +637,14 @@ fn stop_runtimes() {
     tauri::async_runtime::block_on(pipeline::codex_server::shutdown());
     tauri::async_runtime::block_on(workbench::runtime::stop_codex_runtime());
     tauri::async_runtime::block_on(agent_runtime::codex::chatgpt::shutdown());
+    // Last, so it carries what the stopped conversations saved.
+    tauri::async_runtime::block_on(workbench::commands::sync_before_exit());
+    workbench::store::Store::close_idle_connection();
+}
+
+/// Internal mode Codex runs to read the ChatGPT access token.
+pub fn print_chatgpt_token_if_requested() -> bool {
+    agent_runtime::codex::chatgpt::provider::print_token_if_requested()
 }
 
 /// Internal Linux command guard mode, entered before desktop initialization.
@@ -644,6 +667,21 @@ mod smoke_tests {
         let stops = &source[source.find("fn stop_runtimes").unwrap()..];
         let codex = stops.find("stop_codex_runtime()").unwrap();
         assert!(codex < stops.find("chatgpt::shutdown()").unwrap());
+    }
+
+    #[test]
+    fn exit_syncs_once_every_conversation_has_stopped() {
+        let source = include_str!("lib.rs");
+        let stops = &source[source.find("fn stop_runtimes").unwrap()..];
+        let sync = stops.find("sync_before_exit()").unwrap();
+        for stop in [
+            "orchestration::shutdown()",
+            "claude::shutdown()",
+            "api::shutdown()",
+            "stop_codex_runtime()",
+        ] {
+            assert!(stops.find(stop).unwrap() < sync, "{stop}");
+        }
     }
 
     #[test]

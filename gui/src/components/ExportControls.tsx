@@ -148,8 +148,8 @@ export default function ExportControls({
         if (live)
           setMarked(
             accepted.length
-              ? { ids: accepted, accepted: true }
-              : { ids: undecided, accepted: false },
+              ? { choices: accepted, accepted: true }
+              : { choices: undecided, accepted: false },
           );
       },
       (cause: unknown) => {

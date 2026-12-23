@@ -9,6 +9,7 @@ import {
 import {
   dropboxSyncClient,
   isExistingLibrary,
+  type SyncComputer,
   type SyncDevice,
 } from "../../lib/dropboxSyncClient";
 import {
@@ -28,6 +29,20 @@ import Notice from "../../ui/Notice";
 import TextField from "../../ui/TextField";
 import Tooltip from "../../ui/Tooltip";
 import { dateTimeLabel } from "../../lib/time";
+
+const changes = (count: number) => `${count} change${count === 1 ? "" : "s"}`;
+
+/** How current another computer is, from its own last report. */
+function currency(computer: SyncComputer) {
+  const synced = dateTimeLabel(computer.syncedAt);
+  if (computer.arriving)
+    return `${changes(computer.arriving)} still arriving. Last synced ${synced}.`;
+  return `Up to date as of ${synced}.${
+    computer.outstanding
+      ? ` It hasn't received ${changes(computer.outstanding)} from this computer.`
+      : ""
+  }`;
+}
 
 // Sync work started here lives in the shared sync store and finishes even if
 // Settings closes, so none of it counts as unsaved Settings changes.
@@ -128,6 +143,29 @@ export default function DropboxSyncSettings() {
     }
   };
   const disabled = busy || restoring;
+  // A computer running an earlier version sends its layout but no report.
+  const reports = status?.computers ?? [];
+  const layouts = (status?.devices ?? []).filter(
+    (device) => device.deviceId !== config?.deviceId,
+  );
+  const others = [
+    ...reports.map((computer) => ({
+      id: computer.deviceId,
+      name: computer.deviceName,
+      detail: currency(computer),
+      layout: layouts.find((device) => device.deviceId === computer.deviceId),
+    })),
+    ...layouts
+      .filter((device) =>
+        reports.every((computer) => computer.deviceId !== device.deviceId),
+      )
+      .map((device) => ({
+        id: device.deviceId,
+        name: device.deviceName,
+        detail: `Last seen ${dateTimeLabel(device.createdAt)}.`,
+        layout: device,
+      })),
+  ];
   return (
     <section
       id="dropbox-sync"
@@ -229,12 +267,11 @@ export default function DropboxSyncSettings() {
         </div>
         {config && (
           <p role="status" className="text-xs text-ink-muted">
-            {config.enabled
-              ? "Background sync checks every 30 seconds while Pipeline is idle."
-              : "Sync is paused on this computer."}
+            {!config.enabled && "Sync is paused on this computer. "}
             {config.lastSyncAt &&
-              ` Last local sync: ${dateTimeLabel(config.lastSyncAt)}.`}{" "}
-            Dropbox's upload/download status is shown in Dropbox.
+              `Last synced ${dateTimeLabel(config.lastSyncAt)}. `}
+            Check in Dropbox that uploads have finished before you switch
+            computers.
           </p>
         )}
         {(localError || error) && (
@@ -285,37 +322,33 @@ export default function DropboxSyncSettings() {
             onResolve={(resolution) => runDropboxSync(resolution)}
           />
         )}
-        {!!status?.devices.filter(
-          (device) => device.deviceId !== config?.deviceId,
-        ).length && (
+        {!!config && !!others.length && (
           <section
             className="space-y-2 border-t border-line pt-4"
-            aria-label="Other computers"
+            aria-labelledby="dropbox-sync-computers"
           >
-            <h3 className="text-sm font-semibold">
-              Resume another computer's workspace
+            <h3 id="dropbox-sync-computers" className="text-sm font-semibold">
+              Your other computers
             </h3>
-            {status.devices
-              .filter((device) => device.deviceId !== config?.deviceId)
-              .map((device) => (
-                <div
-                  key={device.versionId}
-                  className="flex items-center justify-between gap-3 text-sm"
-                >
-                  <span>
-                    {device.deviceName}
-                    <span className="block text-xs text-ink-muted">
-                      {dateTimeLabel(device.createdAt)}
-                    </span>
-                  </span>
+            {others.map(({ id, name, detail, layout }) => (
+              <div
+                key={id}
+                className="flex items-center justify-between gap-3 text-sm"
+              >
+                <span className="min-w-0">
+                  <span className="break-words">{name}</span>
+                  <span className="block text-xs text-ink-muted">{detail}</span>
+                </span>
+                {layout && (
                   <Button
                     disabled={disabled}
-                    onClick={() => void attempt(() => resumeLayout(device))}
+                    onClick={() => void attempt(() => resumeLayout(layout))}
                   >
                     Resume workspace
                   </Button>
-                </div>
-              ))}
+                )}
+              </div>
+            ))}
           </section>
         )}
         {backup && (
@@ -341,8 +374,9 @@ export default function DropboxSyncSettings() {
             synced chat starts a local provider session.
           </p>
           <p className="mt-2">
-            Concurrent records are kept for review. Permanent deletions require
-            attention. To hide something everywhere, delete the project (it
+            Changes to different parts of the same record combine. Changes to
+            the same part are kept for you to review, and so are permanent
+            deletions. To hide something everywhere, delete the project (it
             moves to Deleted projects) or archive the conversation. Wait for
             Dropbox to finish uploading before switching computers. Saved
             documents and LaTeX source folders up to 256 MiB per file are

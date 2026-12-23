@@ -75,24 +75,28 @@ pub(super) fn restore_document_context(
     let mut rerun_bundle_json = None;
     let mut report_bundle = None;
     let mut rerun_document_text = document_text.to_owned();
-    let orient_json = serde_json::to_string_pretty(orientation_value)
-        .map_err(|error| format!("Could not serialize the document overview: {error}"))?;
-    w.add_text(
-        "context/orientation.json",
-        "Document overview",
-        "context",
-        &orient_json,
-    )
-    .map_err(|error| format!("Could not save the document overview: {error}"))?;
-    let sampling_json = serde_json::to_string_pretty(orientation_sampling)
-        .map_err(|error| format!("Could not serialize orientation coverage: {error}"))?;
-    w.add_text(
-        crate::pipeline::orient::ORIENTATION_SAMPLING_PATH,
-        "Document reading coverage",
-        "context",
-        &sampling_json,
-    )
-    .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
+    // A run of Pipeline checks makes no overview, so it read no part of the
+    // document for one and saves none.
+    if !orientation_sampling.ranges.is_empty() {
+        let orient_json = serde_json::to_string_pretty(orientation_value)
+            .map_err(|error| format!("Could not serialize the document overview: {error}"))?;
+        w.add_text(
+            "context/orientation.json",
+            "Document overview",
+            "context",
+            &orient_json,
+        )
+        .map_err(|error| format!("Could not save the document overview: {error}"))?;
+        let sampling_json = serde_json::to_string_pretty(orientation_sampling)
+            .map_err(|error| format!("Could not serialize orientation coverage: {error}"))?;
+        w.add_text(
+            crate::pipeline::orient::ORIENTATION_SAMPLING_PATH,
+            "Document reading coverage",
+            "context",
+            &sampling_json,
+        )
+        .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
+    }
 
     // Preserve legacy enriched bundles, but new preparation is
     // independent of review planning and must remain unchanged.

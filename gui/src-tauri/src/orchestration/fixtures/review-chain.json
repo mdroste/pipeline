@@ -98,7 +98,7 @@
         },
         {
           "id": "review",
-          "label": "Run the Review profile",
+          "label": "Review the paper",
           "kind": "review",
           "profileId": "auto-paper-review",
           "interpretation": "document",

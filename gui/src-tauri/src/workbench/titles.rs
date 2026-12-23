@@ -294,6 +294,7 @@ mod tests {
 
     fn snapshot(items: Vec<TranscriptItem>) -> ConversationSnapshot {
         ConversationSnapshot {
+            folder: None,
             older_cursor: None,
             workspace: None,
             session: WorkbenchSession {

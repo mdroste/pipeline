@@ -1,6 +1,8 @@
 //! The prose of a readable text, with byte offsets back into it. Headings,
 //! tables, equations, footnotes, and exhibit notes are told apart from
-//! running prose; nothing is rewritten.
+//! running prose; nothing is rewritten. `latex` first finds where a LaTeX
+//! file has any.
+use super::latex;
 
 const PAGE_MARK: &str = "<!-- PAGE ";
 /// The heading above the document in the copy the editors read, which opens
@@ -56,6 +58,9 @@ pub(super) struct Document {
     pub end: usize,
     pub headings: Vec<Heading>,
     pub sentences: Vec<Sentence>,
+    /// Sentences of footnotes printed as their own paragraphs. Leads and
+    /// repeats look at running prose only.
+    pub footnotes: Vec<Sentence>,
     /// Where each figure, table, or exhibit caption starts.
     pub exhibits: Vec<usize>,
 }
@@ -89,6 +94,8 @@ struct Chunk {
 struct Paragraph {
     text: String,
     chunks: Vec<Chunk>,
+    /// An item of a list, without its mark.
+    item: bool,
 }
 
 impl Paragraph {
@@ -115,17 +122,24 @@ impl Paragraph {
 enum Kind {
     Prose,
     Note,
+    Footnote,
     Exhibit,
+    Equation,
     Other,
 }
 
 fn kind(paragraph: &str) -> Kind {
-    const OTHER: [&str; 11] = [
-        "#", "|", "<", "$$", "```", "\\", "%", "$ ^{", "$^{", "- ", "* ",
-    ];
+    const OTHER: [&str; 7] = ["#", "|", "<", "```", "\\", "%", "* "];
+    const FOOTNOTE: [&str; 2] = ["$ ^{", "$^{"];
     const NOTES: [&str; 4] = ["note:", "notes:", "source:", "sources:"];
     if paragraph.starts_with("![") || paragraph.starts_with("<table") {
         return Kind::Exhibit;
+    }
+    if paragraph.starts_with("$$") {
+        return Kind::Equation;
+    }
+    if FOOTNOTE.iter().any(|mark| paragraph.starts_with(mark)) {
+        return Kind::Footnote;
     }
     let lower: String = paragraph
         .chars()
@@ -158,38 +172,23 @@ fn ends_sentence(text: &str) -> bool {
         .ends_with(['.', '!', '?', ':'])
 }
 
-/// A Markdown or LaTeX heading on one line.
+/// The words of a list item after its mark, or `None` for any other line.
+fn item(line: &str) -> Option<&str> {
+    ["- ", "• "]
+        .iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .map(str::trim_start)
+}
+
+/// A Markdown heading on one line.
 fn heading(line: &str, start: usize) -> Option<Heading> {
-    let trimmed = line.trim();
-    if let Some(rest) = trimmed.strip_prefix('#') {
-        let level = 1 + rest.len() - rest.trim_start_matches('#').len();
-        let text = rest.trim_start_matches('#').trim();
-        return (level <= 6 && !text.is_empty()).then(|| Heading {
-            start,
-            level,
-            text: text.to_string(),
-        });
-    }
-    if trimmed == "\\appendix" {
-        return Some(Heading {
-            start,
-            level: 1,
-            text: "Appendix".into(),
-        });
-    }
-    let (level, rest) = [
-        ("\\section", 1),
-        ("\\subsection", 2),
-        ("\\subsubsection", 3),
-    ]
-    .iter()
-    .find_map(|(command, level)| Some((*level, trimmed.strip_prefix(command)?)))?;
-    let rest = rest.strip_prefix('*').unwrap_or(rest).strip_prefix('{')?;
-    let end = rest.find('}')?;
-    Some(Heading {
+    let rest = line.trim().strip_prefix('#')?;
+    let level = 1 + rest.len() - rest.trim_start_matches('#').len();
+    let text = rest.trim_start_matches('#').trim();
+    (level <= 6 && !text.is_empty()).then(|| Heading {
         start,
         level,
-        text: rest[..end].trim().to_string(),
+        text: text.to_string(),
     })
 }
 
@@ -202,32 +201,71 @@ fn is_reference_list(heading: &str) -> bool {
 
 /// Sentence starts and ends in `text`. A stop counts only before a capital or
 /// an opening quotation, so "e.g. wages" and "? and ?" stay in one sentence.
-fn boundaries(text: &str) -> Vec<(usize, usize)> {
+/// `whole` keeps words after the last stop, which are otherwise a fragment.
+fn boundaries(text: &str, latex: bool, whole: bool) -> Vec<(usize, usize)> {
     let mut result = Vec::new();
+    // A footnote within a sentence has stops of its own.
+    let notes = if latex {
+        latex::footnotes(text)
+    } else {
+        Vec::new()
+    };
     let mut start = 0;
     let characters: Vec<(usize, char)> = text.char_indices().collect();
     for (index, (at, character)) in characters.iter().enumerate() {
-        if !matches!(character, '.' | '!' | '?') || *at < start {
+        if !matches!(character, '.' | '!' | '?')
+            || *at < start
+            || notes.iter().any(|(note, _)| note.contains(at))
+        {
             continue;
         }
         let mut next = index + 1;
-        while characters
-            .get(next)
-            .is_some_and(|(_, c)| matches!(c, '"' | '”' | '’' | ')'))
-        {
+        while characters.get(next).is_some_and(|(_, c)| {
+            matches!(c, '"' | '”' | '’' | ')') || (latex && matches!(c, '\'' | '}'))
+        }) {
             next += 1;
         }
         let end = characters.get(next).map_or(text.len(), |(at, _)| *at);
         let rest = text[end..].trim_start();
         let boundary = rest.is_empty()
             || (rest.len() < text[end..].len()
-                && rest.starts_with(|c: char| c.is_uppercase() || matches!(c, '"' | '“' | '$')));
+                && (rest.starts_with(|c: char| {
+                    c.is_uppercase() || matches!(c, '"' | '“' | '$') || (latex && c == '`')
+                }) || (latex && opens_sentence(rest) && !abbreviates(&text[start..*at]))));
         if boundary {
             result.push((start, end));
             start = text.len() - rest.len();
         }
     }
+    if whole && !text[start..].trim().is_empty() {
+        result.push((start, text.len()));
+    }
     result
+}
+
+/// Whether `rest` opens with a LaTeX command that a sentence can start with.
+fn opens_sentence(rest: &str) -> bool {
+    [
+        "\\cite{",
+        "\\cite[",
+        "\\citet",
+        "\\textcite",
+        "\\citeauthor",
+        "\\emph{",
+        "\\textit{",
+        "\\textbf{",
+    ]
+    .iter()
+    .any(|command| rest.starts_with(command))
+}
+
+/// Whether a stop after `text` belongs to its last word, as in "see e.g.".
+fn abbreviates(text: &str) -> bool {
+    let word = text
+        .rsplit(|c: char| c.is_whitespace() || matches!(c, '(' | '~'))
+        .next()
+        .unwrap_or_default();
+    ["e.g", "i.e", "al", "cf", "vs"].contains(&word.to_lowercase().as_str())
 }
 
 #[derive(Default)]
@@ -238,16 +276,29 @@ struct Reader {
     open: Option<Paragraph>,
     /// A page break came after the open paragraph.
     crossed: bool,
+    /// Nothing but footnotes came after the open paragraph.
+    adjacent: bool,
     in_table: bool,
     /// Under the reference list's heading, where nothing is prose.
     in_references: bool,
+    /// In a LaTeX file every paragraph is whole: no page breaks cut one.
+    latex: bool,
     paragraphs: usize,
 }
 
 impl Reader {
-    fn sentences(&mut self, paragraph: &Paragraph, note: bool) {
+    /// `whole` says the paragraph ends here even without a stop.
+    fn sentences(&mut self, paragraph: &Paragraph, note: bool, whole: bool) {
+        let sentences = self.split(paragraph, note, whole);
+        self.document.sentences.extend(sentences);
+    }
+
+    fn split(&mut self, paragraph: &Paragraph, note: bool, whole: bool) -> Vec<Sentence> {
         self.paragraphs += 1;
-        for (mut start, end) in boundaries(&paragraph.text) {
+        let mut found = Vec::new();
+        // "The problem is:" leads into something that isn't prose.
+        let whole = whole || self.latex || paragraph.text.ends_with(':');
+        for (mut start, end) in boundaries(&paragraph.text, self.latex, whole) {
             // A footnote's mark belongs to the sentence before it.
             if let Some(rest) = paragraph.text[start..end].strip_prefix("$ ^{") {
                 if let Some(mark) = rest.find("$ ") {
@@ -255,7 +306,7 @@ impl Reader {
                 }
             }
             let (source, page) = paragraph.locate(start);
-            self.document.sentences.push(Sentence {
+            found.push(Sentence {
                 text: paragraph.text[start..end].trim().to_string(),
                 start: source,
                 page,
@@ -263,11 +314,19 @@ impl Reader {
                 paragraph: self.paragraphs,
             });
         }
+        found
     }
 
     fn close(&mut self) {
         if let Some(paragraph) = self.open.take() {
-            self.sentences(&paragraph, false);
+            self.sentences(&paragraph, false, false);
+        }
+    }
+
+    /// Ends the open paragraph at the equation or list it leads into.
+    fn lead_in(&mut self, adjacent: bool) {
+        if let Some(paragraph) = self.open.take() {
+            self.sentences(&paragraph, false, adjacent);
         }
     }
 
@@ -278,12 +337,33 @@ impl Reader {
         let table = self.in_table || paragraph.text.contains("<table");
         self.in_table = table && !paragraph.text.contains("</table>");
         let first = paragraph.chunks[0].source;
-        match kind(&paragraph.text) {
+        let mut kind = kind(&paragraph.text);
+        if self.latex && kind == Kind::Other {
+            // What isn't prose is blank by now, so a command opens a sentence.
+            kind = Kind::Prose;
+        }
+        let adjacent = self.adjacent;
+        if paragraph.item || !matches!(kind, Kind::Prose | Kind::Footnote) {
+            self.adjacent = false;
+        }
+        match kind {
             Kind::Exhibit => self.document.exhibits.push(first),
             _ if table || self.in_references => {}
-            Kind::Note => self.sentences(&paragraph, true),
+            _ if paragraph.item => {
+                self.lead_in(adjacent);
+                self.sentences(&paragraph, false, true);
+            }
+            Kind::Equation => self.lead_in(adjacent),
+            Kind::Note => self.sentences(&paragraph, true, false),
+            Kind::Footnote => {
+                let sentences = self.split(&paragraph, false, false);
+                self.document.footnotes.extend(sentences);
+            }
             Kind::Prose => {
-                if self.crossed {
+                // Some files break every line into its own paragraph.
+                let broken =
+                    self.adjacent && !paragraph.text.starts_with(|c: char| c.is_uppercase());
+                if self.crossed || broken {
                     if let Some(open) = &mut self.open {
                         // The page's first prose carries the sentence on.
                         for chunk in &paragraph.chunks {
@@ -302,11 +382,15 @@ impl Reader {
                     }
                 }
                 self.close();
-                if ends_sentence(&paragraph.text) {
-                    self.sentences(&paragraph, false);
+                // "(s.e." at the end of a broken line is not the end.
+                let inside =
+                    paragraph.text.matches('(').count() > paragraph.text.matches(')').count();
+                if self.latex || (ends_sentence(&paragraph.text) && !inside) {
+                    self.sentences(&paragraph, false, false);
                 } else {
                     self.open = Some(paragraph);
                     self.crossed = false;
+                    self.adjacent = true;
                 }
             }
             Kind::Other => {}
@@ -322,16 +406,62 @@ impl Reader {
             })
         });
         self.document.end = source.len();
+        let from = self.document.start;
+        match latex::read(&source[from..]) {
+            None => self.lines(&source[from..], from),
+            Some((text, asides)) => {
+                self.latex = true;
+                self.lines(&text, from);
+                for aside in asides {
+                    self.aside(&aside.text, from + aside.start, aside.note);
+                }
+            }
+        }
+        // An open paragraph is recorded when it closes, after later notes.
+        self.document
+            .sentences
+            .sort_by_key(|sentence| sentence.start);
+        self.document
+    }
+
+    /// Reads a footnote or an exhibit's note of a LaTeX file.
+    fn aside(&mut self, text: &str, mut offset: usize, note: bool) {
         let mut paragraph = Paragraph::default();
-        let mut offset = self.document.start;
-        for line in source[offset..].split_inclusive('\n') {
+        for line in text.split_inclusive('\n').chain(["\n"]) {
+            let words = line.trim();
+            if !words.is_empty() {
+                let indent = line.len() - line.trim_start().len();
+                paragraph.push(words, offset + indent, None);
+            } else if !paragraph.text.is_empty() {
+                let sentences = self.split(&std::mem::take(&mut paragraph), note, true);
+                if note {
+                    self.document.sentences.extend(sentences);
+                } else {
+                    self.document.footnotes.extend(sentences);
+                }
+            }
+            offset += line.len();
+        }
+    }
+
+    /// Reads `source`, which starts at `offset` in the document.
+    fn lines(&mut self, source: &str, mut offset: usize) {
+        let mut paragraph = Paragraph::default();
+        for line in source.split_inclusive('\n') {
             let start = offset;
             offset += line.len();
-            let trimmed = line.trim();
+            let mut trimmed = line.trim();
             let mark = page_mark(trimmed);
             let heading = heading(trimmed, start);
             if mark.is_none() && heading.is_none() && !trimmed.is_empty() {
-                let indent = line.len() - line.trim_start().len();
+                let mut indent = line.len() - line.trim_start().len();
+                let text = !paragraph.text.starts_with(['<', '|', '`']);
+                if let Some(words) = item(trimmed).filter(|_| text && !self.latex) {
+                    self.finish(std::mem::take(&mut paragraph));
+                    paragraph.item = true;
+                    indent += trimmed.len() - words.len();
+                    trimmed = words;
+                }
                 paragraph.push(trimmed, start + indent, self.page);
                 continue;
             }
@@ -348,10 +478,5 @@ impl Reader {
         }
         self.finish(paragraph);
         self.close();
-        // An open paragraph is recorded when it closes, after later notes.
-        self.document
-            .sentences
-            .sort_by_key(|sentence| sentence.start);
-        self.document
     }
 }

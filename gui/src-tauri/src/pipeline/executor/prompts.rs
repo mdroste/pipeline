@@ -16,10 +16,15 @@ pub(super) fn output_format_block(
     }
 }
 
-/// Tells the model what the shared context already holds. The full shared
-/// text is complete, so the model should not read the staged copy again. The
-/// compact review view omits material, so its readers consult the original
-/// for visual keys and anything left unresolved.
+/// Replaces the usual survey hint when the call's shared context already
+/// holds the survey, so the model doesn't fetch the same map from its file.
+pub(super) const SHARED_SURVEY_HINT: &str =
+    "The shared context already holds this map under <orientation_map>. Use it there and do not read the file.";
+
+/// Tells the model what the shared context already holds. Callers use this
+/// only when that is the complete text, so the model should not read the
+/// staged copy again. The compact review view shortens image paths to visual
+/// keys, which its readers look up in the original.
 pub(super) fn append_shared_context_note(
     mut prompt: String,
     includes_primary_text: bool,
@@ -33,7 +38,7 @@ pub(super) fn append_shared_context_note(
         (false, false) => "selected shared material",
     };
     let reread = if compact {
-        "Consult the staged original for visual key lookups or unresolved details."
+        "Its text is complete. Read its staged file only for visual key lookups, and open the page or exhibit image to settle a detail the text leaves unclear."
     } else {
         "Do not read its staged file again."
     };

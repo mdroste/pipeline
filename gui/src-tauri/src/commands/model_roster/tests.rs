@@ -547,3 +547,20 @@ fn a_review_without_added_models_keeps_its_saved_form() {
     assert_eq!(saved.step_models, choice.step_models);
     assert_eq!(saved.added_models, choice.added_models);
 }
+
+#[test]
+fn a_workflow_of_pipeline_checks_lists_no_models() {
+    let check = StepConfig {
+        id: "package".into(),
+        kind: crate::pipeline_config::StepKind::Analyzer,
+        phase: Phase::Sequential,
+        ..Default::default()
+    };
+    let roster = roster_for(settings_with_exceptions(), workflow(vec![check]), None);
+    let calls: Vec<_> = roster
+        .iter()
+        .filter(|entry| entry.stage != "fallback")
+        .map(|entry| entry.stage)
+        .collect();
+    assert!(calls.is_empty(), "{calls:?}");
+}

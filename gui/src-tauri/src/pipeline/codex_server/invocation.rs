@@ -10,247 +10,32 @@
 //! A `thread/start` that fails for a transient reason (a lingering Guardian
 //! rejection, a timeout or a dropped connection) submitted nothing, so it stays
 //! retryable; only a contract refusal carries the capability marker.
+//! A correction submits its turn on the finished thread its predecessor left
+//! open, and a call that shares its material with others submits on a fork of the
+//! thread that loaded it. If the server refuses either, nothing ran, and the call
+//! starts over on a fresh thread with the full prompt.
 
-use super::connection::{connect, Connection, PROFILE};
+use super::attempt::{Attempt, KeepOpen, KeptThread};
+use super::connection::{connect, Connection};
+use super::shared;
+use super::threads::{fork_thread, start_thread, with_tool_guidance};
 use super::tools::HostTools;
-use crate::agent_runtime::codex::invocation::{NativeThreadStart, TextTurnStart};
-use crate::agent_runtime::codex::session::{private_write, same_existing_path};
+use crate::agent_runtime::codex::invocation::TextTurnStart;
+use crate::agent_runtime::codex::thread_events::ThreadEvents;
 use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
+use crate::pipeline::correction::CorrectionSlot;
 use crate::pipeline::{logging, providers::LlmOverrides};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::{broadcast, OwnedRwLockReadGuard};
+use tokio::sync::broadcast;
 
 const MAX_OUTPUT: usize = 50 * 1024 * 1024;
 const UNKNOWN: &str = "[codex-outcome-unknown]";
-const GUARDIAN_START_REJECTION: &str =
-    "Guardian policy changed during startup; retry starting the thread";
-
-struct Attempt {
-    connection: Arc<Connection>,
-    lease: Option<OwnedRwLockReadGuard<()>>,
-    account_lease: Option<OwnedRwLockReadGuard<()>>,
-    path: PathBuf,
-    record: Value,
-    thread: Option<String>,
-    turn: Option<String>,
-    terminal: bool,
-}
-
-impl Attempt {
-    fn save(&self) -> Result<(), String> {
-        private_write(
-            &self.path,
-            &serde_json::to_vec_pretty(&self.record).map_err(|e| e.to_string())?,
-        )
-    }
-
-    /// Settle the call from its finished turn in one receipt write: outcome,
-    /// usage and report or native error. Then delete the native thread.
-    async fn finish(
-        &mut self,
-        state: &str,
-        native_error: Option<Value>,
-        result: Result<String, String>,
-        usage: Option<logging::CallUsage>,
-    ) -> Result<String, String> {
-        self.terminal = true;
-        self.record["state"] = json!(state);
-        self.record["usage"] = usage.map_or(Value::Null, |usage| json!(usage));
-        self.record["finished_at"] = json!(chrono::Utc::now().to_rfc3339());
-        if let Some(error) = native_error {
-            self.record["native_error"] = error;
-        }
-        if let Ok(output) = &result {
-            self.record["output"] = json!(output);
-        }
-        self.save()?;
-        self.forget_thread().await;
-        result
-    }
-
-    /// Delete the native thread of a settled call and note it in the receipt.
-    /// Only for receipts that will never need `thread/read` again.
-    async fn forget_thread(&mut self) {
-        let Some(thread) = self.thread.clone() else {
-            return;
-        };
-        let deleted = delete_thread(&self.connection, &thread).await.is_ok();
-        self.record["native_thread_deleted"] = json!(deleted);
-        let _ = self.save();
-        if !deleted {
-            let _ = self
-                .connection
-                .native
-                .client
-                .request(
-                    "thread/unsubscribe",
-                    json!({"threadId":thread}),
-                    Duration::from_secs(3),
-                )
-                .await;
-        }
-    }
-}
-
-/// Codex keeps every non-ephemeral thread on disk (a rollout with the whole
-/// prompt, tool results and output, plus index rows). A settled call's
-/// receipt never needs the thread again, so delete it rather than let the
-/// review Codex home grow without limit.
-pub(super) async fn delete_thread(
-    c: &Connection,
-    thread: &str,
-) -> Result<Value, crate::agent_runtime::codex::RequestError> {
-    c.native
-        .client
-        .request(
-            "thread/delete",
-            json!({"threadId":thread}),
-            Duration::from_secs(3),
-        )
-        .await
-}
-
-/// [`Attempt::forget_thread`] for the cleanup task, which owns a copy of the
-/// receipt instead of the guard.
-async fn forget_settled_thread(
-    c: &Connection,
-    thread: &str,
-    path: &std::path::Path,
-    record: &mut Value,
-) {
-    record["native_thread_deleted"] = json!(delete_thread(c, thread).await.is_ok());
-    let _ = private_write(path, &serde_json::to_vec_pretty(record).unwrap_or_default());
-}
-
-impl Drop for Attempt {
-    fn drop(&mut self) {
-        if self.terminal {
-            // A settled call cut short before its thread was deleted (a failed
-            // receipt write, say) still releases the thread now rather than
-            // leave it loaded until the next startup.
-            if self.record.get("native_thread_deleted").is_none() {
-                if let Some(thread) = self.thread.clone() {
-                    let c = self.connection.clone();
-                    let path = self.path.clone();
-                    let mut record = self.record.clone();
-                    tokio::spawn(async move {
-                        forget_settled_thread(&c, &thread, &path, &mut record).await;
-                    });
-                }
-            }
-            return;
-        }
-        let c = self.connection.clone();
-        let thread = self.thread.clone();
-        let turn = self.turn.clone();
-        let lease = self.lease.take();
-        let account_lease = self.account_lease.take();
-        let path = self.path.clone();
-        let mut record = self.record.clone();
-        // A cleanup owner outlives the dropped call task. Native tools have no
-        // artifact roots, and host tools stop polling with the call future.
-        tokio::spawn(async move {
-            let _lease = lease;
-            let _account_lease = account_lease;
-            record["state"] = json!("outcome_unknown");
-            let _ = private_write(
-                &path,
-                &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-            );
-            match (thread.as_deref(), turn.as_deref()) {
-                (Some(thread), Some(turn)) => {
-                    let mut events = c.native.client.subscribe();
-                    let interrupted = c
-                        .native
-                        .client
-                        .request(
-                            "turn/interrupt",
-                            json!({"threadId":thread,"turnId":turn}),
-                            Duration::from_secs(3),
-                        )
-                        .await;
-                    if interrupted.is_ok() {
-                        let terminal = tokio::time::timeout(Duration::from_secs(3), async {
-                            loop {
-                                match events.recv().await {
-                                    Ok(NormalizedEvent::TurnCompleted {
-                                        thread_id,
-                                        turn_id,
-                                        ..
-                                    }) if thread_id == thread && turn_id == turn => return true,
-                                    Ok(NormalizedEvent::ConnectionClosed { .. }) | Err(_) => {
-                                        return false
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        })
-                        .await
-                        .unwrap_or(false);
-                        if terminal {
-                            record["cleanup"] = json!("interrupted_terminal_observed");
-                            let _ = private_write(
-                                &path,
-                                &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                            );
-                            forget_settled_thread(&c, thread, &path, &mut record).await;
-                            return;
-                        }
-                    }
-                    // Completion can precede subscription or an interrupt response.
-                    if let Ok(snapshot) = c
-                        .native
-                        .client
-                        .request(
-                            "thread/read",
-                            json!({"threadId":thread,"includeTurns":true}),
-                            Duration::from_secs(3),
-                        )
-                        .await
-                    {
-                        if snapshot["thread"]["turns"].as_array().is_some_and(|turns| {
-                            turns.iter().any(|t| {
-                                t["id"] == turn
-                                    && matches!(
-                                        t["status"].as_str(),
-                                        Some("completed" | "failed" | "interrupted")
-                                    )
-                            })
-                        }) {
-                            record["cleanup"] = json!("terminal_reconciled");
-                            let _ = private_write(
-                                &path,
-                                &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                            );
-                            forget_settled_thread(&c, thread, &path, &mut record).await;
-                            return;
-                        }
-                    }
-                }
-                // Nothing was submitted. A thread started for the call (one that
-                // then failed validation) is settled too, so delete it.
-                (thread, None) if record["state_before_drop"] == "prepared" => {
-                    record["state"] = json!("not_submitted");
-                    let _ = private_write(
-                        &path,
-                        &serde_json::to_vec_pretty(&record).unwrap_or_default(),
-                    );
-                    if let Some(thread) = thread {
-                        forget_settled_thread(&c, thread, &path, &mut record).await;
-                    }
-                    return;
-                }
-                _ => {}
-            }
-            c.native.terminate().await;
-        });
-    }
-}
+/// The server refused to continue or fork a thread, so nothing was submitted.
+const NOT_CONTINUED: &str = "[codex-not-continued]";
 
 fn hash(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
@@ -322,171 +107,391 @@ pub(super) async fn run_connected(
     roots: &[&str],
     overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
-    let prompt = match overrides.shared_context.as_ref() {
-        Some(context) => context.prefixed_prompt(prompt)?,
-        None => prompt.to_string(),
+    let instructions = with_tool_guidance(instructions, allowed_tools);
+    let instructions = instructions.as_deref();
+    // What a thread is started with. A correction may continue one only if it
+    // asks for exactly the same.
+    let contract = json!([
+        overrides.model,
+        overrides.effort,
+        instructions,
+        allowed_tools,
+        roots,
+        overrides.write_dir
+    ]);
+    let call = Call {
+        app,
+        allowed_tools,
+        instructions,
+        label,
+        roots,
+        overrides,
     };
-    if prompt.len() > 2 * 1024 * 1024 {
-        return Err("[codex-capability] Expanded Workflow prompt exceeds the App Server 2 MiB submission limit".into());
+    let keep = overrides
+        .correction
+        .as_ref()
+        .filter(|correction| correction.keep)
+        .map(|correction| correction.slot.clone());
+    if let Some((kept, notice)) = overrides.correction.as_ref().and_then(|correction| {
+        let notice = correction.notice.as_deref()?;
+        let kept = correction.slot.take()?;
+        kept.fits(&c, &contract).then_some((kept, notice))
+    }) {
+        let result = call
+            .run_turn(
+                &c,
+                notice,
+                Origin::Continue(Box::new(kept)),
+                keep.clone(),
+                &contract,
+            )
+            .await;
+        match not_continued(result) {
+            Ok(result) => return result,
+            Err(reason) => call.note(format!(
+                "could not continue the conversation; starting over. {reason}"
+            )),
+        }
     }
-    let mut tools = HostTools::new(allowed_tools, roots, overrides.write_dir)?;
-    tools.configure_reader(overrides);
-    let schema = overrides
-        .output_schema
-        .map(crate::pipeline::structured::codex_schema)
-        .transpose()?
-        .flatten();
-    let lease = c.activity.clone().read_owned().await;
-    let account_lease = match &c.account {
-        Some(account) => Some(
-            account
-                .lease(&c.native.client)
-                .await
-                .map_err(|e| format!("[codex-auth] {e}"))?,
-        ),
-        None => None,
+    let Some(context) = overrides.shared_context.as_ref() else {
+        return call
+            .run_turn(&c, prompt, Origin::Fresh, keep, &contract)
+            .await;
     };
-    if !c.recovery.lock().await.is_empty() {
-        return Err("[codex-outcome-unknown] Review the unresolved ChatGPT attempt in Settings → Models → OpenAI before another run".into());
+    if let Some((parent, shared_contract)) = call.shared_material(&c, context).await {
+        let task = shared::task_prompt(prompt);
+        let result = call
+            .run_turn(&c, &task, Origin::Fork(parent), keep.clone(), &contract)
+            .await;
+        match not_continued(result) {
+            Ok(result) => return result,
+            Err(reason) => {
+                context.codex_threads().give_up(&shared_contract).await;
+                call.note(format!(
+                    "could not share the loaded material; sending it again. {reason}"
+                ));
+            }
+        }
     }
-    if c.native
-        .client
-        .account_state(false)
+    let prompt = context.prefixed_prompt(prompt)?;
+    call.run_turn(&c, &prompt, Origin::Fresh, keep, &contract)
         .await
-        .map_err(|e| e.to_string())?
-        .status
-        != crate::agent_runtime::codex::AccountStatus::Chatgpt
-    {
-        return Err(
-            "[codex-auth] Sign in with a ChatGPT account in Settings → Models → OpenAI".into(),
+}
+
+/// Where a turn runs.
+enum Origin {
+    /// A new thread, which gets the whole prompt.
+    Fresh,
+    /// The finished thread whose answer this turn corrects.
+    Continue(Box<KeptThread>),
+    /// An unsaved copy of the thread that loaded this call's shared material.
+    Fork(Arc<KeptThread>),
+    /// A new thread that only loads shared material for others to fork.
+    Load,
+}
+
+/// Sets apart a turn that never started because its thread could not be
+/// continued or forked. Those calls start over; any other result stands.
+fn not_continued(result: Result<String, String>) -> Result<Result<String, String>, String> {
+    match result {
+        Err(error) if error.starts_with(NOT_CONTINUED) => {
+            Err(error[NOT_CONTINUED.len()..].trim().to_string())
+        }
+        result => Ok(result),
+    }
+}
+
+/// A call's notifications. An unsaved thread can't be read back after a lag,
+/// so it gets a registration of its own.
+enum Events {
+    Broadcast(broadcast::Receiver<NormalizedEvent>),
+    Thread(ThreadEvents),
+}
+
+impl Events {
+    async fn recv(&mut self) -> Result<NormalizedEvent, broadcast::error::RecvError> {
+        match self {
+            Self::Broadcast(events) => events.recv().await,
+            Self::Thread(events) => events.recv().await,
+        }
+    }
+}
+
+/// What stays the same however many turns a call needs.
+struct Call<'a> {
+    app: &'a crate::emit::EventBus,
+    allowed_tools: &'a [&'a str],
+    instructions: Option<&'a str>,
+    label: &'a str,
+    roots: &'a [&'a str],
+    overrides: &'a LlmOverrides<'a>,
+}
+
+impl Call<'_> {
+    fn note(&self, message: String) {
+        crate::pipeline::cli_process::verbose_log(
+            self.app,
+            format!("[App Server] {}: {message}", self.label),
         );
     }
-    let model = overrides.model.filter(|s| !s.is_empty());
-    let effort = overrides.effort.filter(|s| !s.is_empty());
-    if let Some(model) = model {
+
+    /// The thread that holds this call's shared material and what it was
+    /// started with, if several calls will start from it. `None` means this
+    /// call sends the material itself.
+    async fn shared_material(
+        &self,
+        c: &Arc<Connection>,
+        context: &crate::pipeline::context_cache::PreparedContext,
+    ) -> Option<(Arc<KeptThread>, Value)> {
+        let threads = context.codex_threads();
+        let schema = self.overrides.output_schema;
+        if !threads.worthwhile(schema, context.bytes()) {
+            return None;
+        }
+        let tools = HostTools::new(self.allowed_tools, self.roots, self.overrides.write_dir)
+            .ok()?
+            .declarations();
+        let contract = json!([
+            self.overrides.model,
+            self.overrides.effort,
+            self.instructions,
+            tools,
+            self.allowed_tools.contains(&"WebSearch"),
+            schema
+        ]);
+        let parent = threads
+            .get(c, &contract, |slot| async {
+                let label = format!("{} · shared material", self.label);
+                let loader = Call {
+                    label: &label,
+                    roots: &[],
+                    ..*self
+                };
+                let prompt = shared::load_prompt(context.content());
+                let loaded = loader
+                    .run_turn(c, &prompt, Origin::Load, Some(slot), &contract)
+                    .await;
+                match loaded {
+                    Ok(_) => {
+                        self.note("loaded the shared material for the calls that follow".into());
+                        Ok(())
+                    }
+                    Err(error) => {
+                        self.note(format!("could not load shared material: {error}"));
+                        Err(error)
+                    }
+                }
+            })
+            .await?;
+        Some((parent, contract))
+    }
+
+    /// Submit one turn where `origin` says and wait for its report. A finished
+    /// thread goes to `keep`, if given, described by `contract`.
+    async fn run_turn(
+        &self,
+        c: &Arc<Connection>,
+        prompt: &str,
+        origin: Origin,
+        keep: Option<CorrectionSlot>,
+        contract: &Value,
+    ) -> Result<String, String> {
+        let Self {
+            app,
+            allowed_tools,
+            instructions,
+            label,
+            roots,
+            overrides,
+        } = *self;
+        if prompt.len() > 2 * 1024 * 1024 {
+            return Err("[codex-capability] Expanded Workflow prompt exceeds the App Server 2 MiB submission limit".into());
+        }
+        let mut tools = HostTools::new(allowed_tools, roots, overrides.write_dir)?;
+        tools.configure_reader(overrides);
+        let loads = matches!(origin, Origin::Load);
+        if loads {
+            tools = tools.declared_only();
+        }
+        let schema = overrides
+            .output_schema
+            .map(crate::pipeline::structured::codex_schema)
+            .transpose()?
+            .flatten();
+        let lease = c.activity.clone().read_owned().await;
+        let account_lease = match &c.account {
+            Some(account) => Some(
+                account
+                    .lease(&c.native.client)
+                    .await
+                    .map_err(|e| format!("[codex-auth] {e}"))?,
+            ),
+            None => None,
+        };
+        if !c.recovery.lock().await.is_empty() {
+            return Err("[codex-outcome-unknown] Review the unresolved ChatGPT attempt in Settings → Models → OpenAI before another run".into());
+        }
+        let model = overrides.model.filter(|s| !s.is_empty());
+        let effort = overrides.effort.filter(|s| !s.is_empty());
+        if let Some(model) = model {
+            c.native
+                .client
+                .validate_model_selection(model, effort)
+                .await
+                .map_err(|e| format!("[codex-capability] {e}"))?;
+        }
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+        let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        // Every request counts toward the run's call limit. Loading shared
+        // material isn't an attempt at this step, though, and a copy the
+        // server refuses was never one, so neither may read as a retry.
+        if !matches!(origin, Origin::Fork(_)) {
+            crate::pipeline::executor::budget_dispatch::reserve(None, !loads)?;
+        }
+        let mut attempt = Attempt {
+            connection: c.clone(),
+            lease: Some(lease),
+            account_lease,
+            path: c.attempts.join(format!("{id}.json")),
+            record: json!({"schema_version":1,"id":id,"state":"prepared","state_before_drop":"prepared","pass":logging::current_pass(),"label":label,"backend":"codex_app_server","runtime_version":c.native.version,"epoch":c.native.client.epoch(),"model_requested":model,"effort":effort,"instructions":instructions,"instructions_sha256":hash(instructions.unwrap_or("")),"prompt_sha256":hash(prompt),"prompt":prompt,"read_roots":roots,"write_root":overrides.write_dir,"allowed_tools":allowed_tools,"output_schema":overrides.output_schema,"native_schema":schema.is_some(),"native_context_reuse":matches!(origin, Origin::Continue(_) | Origin::Fork(_)),"created_at":chrono::Utc::now().to_rfc3339()}),
+            thread: None,
+            turn: None,
+            terminal: false,
+            ephemeral: false,
+            rounds: Default::default(),
+            keep: None,
+        };
+        if loads {
+            attempt.record["purpose"] = json!(shared::PURPOSE);
+        }
+        let broadcast = c.native.client.subscribe();
+        let reuses = matches!(origin, Origin::Continue(_) | Origin::Fork(_));
+        // Usage of the thread's earlier turns, which its totals include.
+        let mut spent = logging::CallUsage::default();
+        let mut parent = None;
+        let source = match &origin {
+            Origin::Fresh => "selected context supplied in a fresh thread",
+            Origin::Load => "shared material loaded for the calls that follow",
+            Origin::Continue(_) => "correction sent to the conversation it corrects",
+            Origin::Fork(_) => "task sent to a copy of the loaded shared material",
+        };
+        let (thread, effective_model) = match origin {
+            Origin::Continue(kept) => {
+                let thread = kept.thread().unwrap_or_default().to_string();
+                let model = kept.model().to_string();
+                spent = kept.spent();
+                attempt.thread = Some(thread.clone());
+                attempt.record["thread_id"] = json!(thread);
+                attempt.ephemeral = kept.ephemeral();
+                if attempt.ephemeral {
+                    attempt.record["native_thread_ephemeral"] = json!(true);
+                }
+                attempt.save()?;
+                kept.hand_over(&id)?;
+                (thread, model)
+            }
+            Origin::Fork(loaded) => {
+                // The material is in the receipt this one names.
+                attempt.record["forked_from"] = json!(loaded.attempt());
+                attempt.save()?;
+                let forked = fork_thread(c, &mut attempt, &loaded, model, bytes)
+                    .await
+                    .map_err(|error| format!("{NOT_CONTINUED} {error}"))?;
+                crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
+                spent = loaded.spent();
+                parent = Some(loaded);
+                forked
+            }
+            Origin::Fresh | Origin::Load => {
+                attempt.save()?;
+                start_thread(
+                    c,
+                    app,
+                    &mut attempt,
+                    &tools,
+                    instructions,
+                    label,
+                    model,
+                    effort,
+                    bytes,
+                )
+                .await?
+            }
+        };
+        let mut events = if attempt.ephemeral {
+            Events::Thread(c.native.client.thread_events(&thread))
+        } else {
+            Events::Broadcast(broadcast)
+        };
+        // Tool calls must never be lost to event-queue lag: take them through the
+        // thread's lossless request channel for the life of this call.
+        let mut requests = c.native.client.server_request_sink(&thread);
         c.native
             .client
-            .validate_model_selection(model, effort)
+            .validate_model_selection(&effective_model, effort)
             .await
             .map_err(|e| format!("[codex-capability] {e}"))?;
-    }
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
-    let mut attempt = Attempt {
-        connection: c.clone(),
-        lease: Some(lease),
-        account_lease,
-        path: c.attempts.join(format!("{id}.json")),
-        record: json!({"schema_version":1,"id":id,"state":"prepared","state_before_drop":"prepared","pass":logging::current_pass(),"label":label,"backend":"codex_app_server","runtime_version":c.native.version,"epoch":c.native.client.epoch(),"model_requested":model,"effort":effort,"instructions":instructions,"instructions_sha256":hash(instructions.unwrap_or("")),"prompt_sha256":hash(&prompt),"prompt":prompt,"read_roots":roots,"write_root":overrides.write_dir,"allowed_tools":allowed_tools,"output_schema":overrides.output_schema,"native_schema":schema.is_some(),"native_context_reuse":false,"created_at":chrono::Utc::now().to_rfc3339()}),
-        thread: None,
-        turn: None,
-        terminal: false,
-    };
-    attempt.save()?;
-    let mut events = c.native.client.subscribe();
-    let declarations = tools.declarations();
-    let start_thread = || {
-        c.native.client.start_native_thread(NativeThreadStart {
-            cwd: &c.cwd,
-            runtime_workspace_roots: &[],
-            permissions: PROFILE,
-            approval_policy: "never",
-            approvals_reviewer: "user",
-            developer_instructions: instructions,
-            base_instructions: None,
-            dynamic_tools: &declarations,
-            model,
-            reasoning_effort: effort,
-            ephemeral: false,
-            service_name: "pipeline_workflows",
-            config: Some(json!({"web_search":if allowed_tools.contains(&"WebSearch") {"live"} else {"disabled"}})),
-        })
-    };
-    // Only an explicit rejection of thread/start is safe to retry here.
-    // Stagger parallel reviewers using the random attempt ID, before turn/start.
-    let mut start = start_thread().await;
-    for (base_ms, jitter) in [100, 400].into_iter().zip(bytes) {
-        let Err(error) = &start else { break };
-        if error.rpc_code.is_none() || error.message != GUARDIAN_START_REJECTION {
-            break;
-        }
-        let delay_ms = base_ms + u64::from(jitter);
-        crate::pipeline::cli_process::verbose_log(
-            app,
-            format!("[App Server] {label}: Guardian policy changed, retrying thread/start in {delay_ms} ms"),
-        );
-        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-        start = start_thread().await;
-    }
-    let start = start.map_err(|error| thread_start_error(&error))?;
-    let thread = start["thread"]["id"]
-        .as_str()
-        .ok_or("[codex-capability] Missing thread identity")?
-        .to_string();
-    // Known before validation, so a thread that fails it is still deleted.
-    attempt.thread = Some(thread.clone());
-    attempt.record["thread_id"] = json!(thread);
-    validate_thread(&start, &c.cwd, model)?;
-    // Tool calls must never be lost to event-queue lag: take them through the
-    // thread's lossless request channel for the life of this call.
-    let mut requests = c.native.client.server_request_sink(&thread);
-    let effective_model = start["model"].as_str().unwrap_or_default();
-    c.native
-        .client
-        .validate_model_selection(effective_model, effort)
-        .await
-        .map_err(|e| format!("[codex-capability] {e}"))?;
-    attempt.record["model_reported"] = json!(effective_model);
-    attempt.record["state"] = json!("submitting");
-    attempt.record["state_before_drop"] = json!("submitting");
-    attempt.save()?;
-    logging::record_reported_model(effective_model);
-    // The request line already names the step and model, and validate_thread
-    // has refused a different model. Keep the attempt identity for diagnosis.
-    crate::pipeline::cli_process::verbose_log(app, format!("[App Server] {label}: {effective_model}; attempt {id}; selected context supplied in a fresh thread"));
-    let turn = match c
-        .native
-        .client
-        .start_text_turn(TextTurnStart {
-            thread_id: &thread,
-            text: &prompt,
-            client_user_message_id: Some(&id),
-            model: None,
-            effort,
-            output_schema: schema.as_ref(),
-        })
-        .await
-    {
-        Ok(value) => value["turn"]["id"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| format!("{UNKNOWN} Missing turn identity after submission"))?,
-        Err(error) if error.rpc_code.is_some() => {
-            attempt.terminal = true;
-            attempt.record["state"] = json!("rejected");
-            attempt.save()?;
-            attempt.forget_thread().await;
-            return Err(format!("[codex-rejected] {}", error.message));
-        }
-        Err(error) => return Err(format!("{UNKNOWN} {error}")),
-    };
-    attempt.turn = Some(turn.clone());
-    attempt.record["turn_id"] = json!(turn);
-    attempt.record["state"] = json!("accepted");
-    attempt.save()?;
-    let mut items = BTreeMap::new();
-    let mut completed_tools = HashSet::new();
-    let mut tool_results: HashMap<String, (String, Value)> = HashMap::new();
-    let mut usage = logging::CallUsage::default();
-    let mut usage_available = false;
-    let mut output_bytes = 0usize;
-    let mut lagged = false;
-    let mut response_preview = logging::ResponsePreview::default();
-    // Every exit from the turn, including the early failures below, reports
-    // the tokens the turn has used so far, exactly once.
-    let result: Result<String, String> = async {
+        attempt.keep = keep.map(|slot| KeepOpen {
+            slot,
+            contract: contract.clone(),
+            model: effective_model.clone(),
+            spent,
+        });
+        attempt.record["model_reported"] = json!(effective_model);
+        attempt.record["state"] = json!("submitting");
+        attempt.record["state_before_drop"] = json!("submitting");
+        attempt.save()?;
+        logging::record_reported_model(&effective_model);
+        // The request line already names the step and model, and validate_thread
+        // has refused a different model. Keep the attempt identity for diagnosis.
+        self.note(format!("{effective_model}; attempt {id}; {source}"));
+        let turn = match c
+            .native
+            .client
+            .start_text_turn(TextTurnStart {
+                thread_id: &thread,
+                text: prompt,
+                client_user_message_id: Some(&id),
+                model: None,
+                effort,
+                output_schema: schema.as_ref(),
+            })
+            .await
+        {
+            Ok(value) => value["turn"]["id"]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{UNKNOWN} Missing turn identity after submission"))?,
+            Err(error) if error.rpc_code.is_some() => {
+                attempt.terminal = true;
+                attempt.record["state"] = json!("rejected");
+                attempt.save()?;
+                attempt.forget_thread().await;
+                let marker = if reuses {
+                    NOT_CONTINUED
+                } else {
+                    "[codex-rejected]"
+                };
+                return Err(format!("{marker} {}", error.message));
+            }
+            Err(error) => return Err(format!("{UNKNOWN} {error}")),
+        };
+        attempt.turn = Some(turn.clone());
+        attempt.record["turn_id"] = json!(turn);
+        attempt.record["state"] = json!("accepted");
+        attempt.save()?;
+        let mut items = BTreeMap::new();
+        let mut completed_tools = HashSet::new();
+        let mut tool_results: HashMap<String, (String, Value)> = HashMap::new();
+        let mut usage = logging::CallUsage::default();
+        let mut usage_available = false;
+        let mut output_bytes = 0usize;
+        let mut lagged = false;
+        let mut response_preview = logging::ResponsePreview::default();
+        // Every exit from the turn, including the early failures below, reports
+        // the tokens the turn has used so far, exactly once.
+        let result: Result<String, String> = async {
     loop {
         let next = tokio::select! {
             biased;
@@ -501,7 +506,10 @@ pub(super) async fn run_connected(
                 delta,
                 ..
             }) if thread_id == thread && turn_id == turn => {
-                response_preview.delta(app, &item_id, &delta);
+                // The reply to a loading turn is nobody's answer.
+                if !loads {
+                    response_preview.delta(app, &item_id, &delta);
+                }
             }
             Ok(NormalizedEvent::ItemCompleted {
                 thread_id,
@@ -518,12 +526,16 @@ pub(super) async fn run_connected(
                     ));
                 }
                 if item_kind == "agentMessage" {
-                    if let Some(text) = item.get("text").and_then(Value::as_str) {
+                    if let Some(text) = item.get("text").and_then(Value::as_str).filter(|_| !loads) {
                         logging::emit_response(app, text, "streaming");
                     }
                     items.insert(item_id.clone(), item.clone());
                 }
-                if completed_tools.insert(item_id)
+                let first_seen = completed_tools.insert(item_id);
+                if first_seen {
+                    attempt.rounds.item(&item_kind, &item);
+                }
+                if first_seen
                     && matches!(
                         item_kind.as_str(),
                         "webSearch" | "dynamicToolCall" | "mcpToolCall"
@@ -582,6 +594,7 @@ pub(super) async fn run_connected(
                     }
                     let name = params["tool"].as_str().unwrap_or_default();
                     let result = tools.execute(app, name, &params["arguments"]).await;
+                    attempt.rounds.read(name, &params["arguments"], &result);
                     tool_results.insert(call_id, (fingerprint, result.clone()));
                     // Kept in memory and written with the next state change:
                     // rewriting the whole receipt around every tool call cost
@@ -601,7 +614,11 @@ pub(super) async fn run_connected(
                     && params["threadId"] == thread
                     && params["turnId"] == turn =>
             {
-                if let Some(last) = update_usage(&mut usage, &params["tokenUsage"]) {
+                if let Some(last) = update_usage(&mut usage, &spent, &params["tokenUsage"]) {
+                    attempt.rounds.close(last);
+                    if let Some(loaded) = parent.take() {
+                        loaded.note_first_round(last);
+                    }
                     crate::pipeline::cli_process::verbose_log(app, format!("[App Server] {label}: tokens in={} out={} cached={}",last.input_tokens,last.output_tokens,last.cached_input_tokens));
                 }
                 usage_available = true;
@@ -632,7 +649,7 @@ pub(super) async fn run_connected(
                 attempt.terminal = true;
                 attempt.record["state"] = json!("completed");
                 attempt.save()?;
-                let result = read_turn(&c, &thread, &turn)
+                let result = read_turn(c, &thread, &turn)
                     .await
                     .and_then(|snapshot| turn_answer(&snapshot));
                 return attempt
@@ -650,7 +667,7 @@ pub(super) async fn run_connected(
                     app,
                     format!("[App Server] {label}: event stream lagged by {skipped}; reconciling from the thread"),
                 );
-                let terminal = read_turn(&c, &thread, &turn).await?;
+                let terminal = read_turn(c, &thread, &turn).await?;
                 let usage_so_far = usage_available.then_some(usage);
                 match terminal["status"].as_str() {
                     // The turn is still running: tool requests arrive through
@@ -692,8 +709,9 @@ pub(super) async fn run_connected(
     }
     }
     .await;
-    logging::emit_usage(app, usage);
-    result
+        logging::emit_usage(app, usage);
+        result
+    }
 }
 
 /// The submitted turn as the App Server records it (thread/read), used to
@@ -712,34 +730,11 @@ async fn read_turn(c: &Arc<Connection>, thread: &str, turn: &str) -> Result<Valu
     snapshot["thread"]["turns"]
         .as_array()
         .and_then(|turns| turns.iter().find(|t| t["id"] == turn).cloned())
+        .map(|mut turn| {
+            crate::agent_runtime::codex::turn_error::name(&mut turn);
+            turn
+        })
         .ok_or_else(|| format!("{UNKNOWN} Reconciliation did not return the submitted turn"))
-}
-
-pub(super) fn validate_thread(
-    value: &Value,
-    cwd: &std::path::Path,
-    model: Option<&str>,
-) -> Result<(), String> {
-    let valid = value["modelProvider"] == "openai"
-        && value["cwd"]
-            .as_str()
-            .is_some_and(|p| same_existing_path(std::path::Path::new(p), cwd))
-        && value["runtimeWorkspaceRoots"]
-            .as_array()
-            .is_some_and(Vec::is_empty)
-        && value["instructionSources"]
-            .as_array()
-            .is_some_and(Vec::is_empty)
-        && value["activePermissionProfile"]["id"] == PROFILE
-        && value["approvalPolicy"] == "never"
-        && value["approvalsReviewer"] == "user"
-        && value["sandbox"]["type"] == "readOnly"
-        && model.is_none_or(|m| value["model"] == m);
-    if valid {
-        Ok(())
-    } else {
-        Err("[codex-capability] App Server did not honor the Workflow provider, instruction, model or filesystem contract".into())
-    }
 }
 
 /// The report in a turn read back from the thread.
@@ -781,8 +776,25 @@ fn native_error(error: Option<&Value>, status: &str) -> String {
 
 // The server sends cumulative snapshots. Only a fresh last-request
 // measurement can establish an observed peak or another generation.
-fn update_usage(usage: &mut logging::CallUsage, snapshot: &Value) -> Option<logging::CallUsage> {
+// `spent` is what earlier turns of the same thread used, which the server
+// includes in its totals and an earlier attempt has already reported.
+fn update_usage(
+    usage: &mut logging::CallUsage,
+    spent: &logging::CallUsage,
+    snapshot: &Value,
+) -> Option<logging::CallUsage> {
     let mut total = parse_usage(&snapshot["total"]);
+    for (total, spent) in [
+        (&mut total.input_tokens, spent.input_tokens),
+        (&mut total.output_tokens, spent.output_tokens),
+        (&mut total.cached_input_tokens, spent.cached_input_tokens),
+        (
+            &mut total.cache_write_input_tokens,
+            spent.cache_write_input_tokens,
+        ),
+    ] {
+        *total = total.saturating_sub(spent);
+    }
     if total.input_tokens < usage.input_tokens || total.output_tokens < usage.output_tokens {
         return None;
     }
@@ -809,20 +821,6 @@ fn parse_usage(value: &Value) -> logging::CallUsage {
     }
 }
 
-/// Nothing is submitted before `turn/start`, so a step retry is safe. A
-/// Guardian rejection that outlasted the local retries, a timeout, a dropped
-/// connection or an overloaded server can succeed on the next attempt and
-/// stay retryable. Any other refusal of `thread/start` is a contract problem
-/// that the same request would hit again.
-fn thread_start_error(error: &crate::agent_runtime::codex::RequestError) -> String {
-    let guardian = error.rpc_code.is_some() && error.message == GUARDIAN_START_REJECTION;
-    if guardian || error.retryable {
-        format!("Cannot start Workflow thread: {error}")
-    } else {
-        format!("[codex-capability] Cannot start Workflow thread: {error}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -832,10 +830,15 @@ mod tests {
         for (total, last) in [(125, 125), (125, 125), (200, 75)] {
             update_usage(
                 &mut usage,
+                &Default::default(),
                 &json!({"total":{"inputTokens":total},"last":{"inputTokens":last}}),
             );
         }
-        update_usage(&mut usage, &json!({"total":{"inputTokens":250}}));
+        update_usage(
+            &mut usage,
+            &Default::default(),
+            &json!({"total":{"inputTokens":250}}),
+        );
         assert_eq!(
             (
                 usage.input_tokens,

@@ -548,7 +548,11 @@ describe("SettingsPage navigation", () => {
         onThemeChange={() => {}}
       />,
     );
-    expect(await screen.findByText("Per review.")).toBeVisible();
+    expect(
+      await screen.findByText(
+        "Per review. Reviews and automations share 8 in all.",
+      ),
+    ).toBeVisible();
     expect(
       screen.queryByRole("button", {
         name: "More information about Model calls at once",

@@ -334,12 +334,17 @@ pub(super) async fn execute_read_text_batch(
         }
         seen.insert(key, index);
 
-        let batch_remaining = MAX_BATCH_TEXT_BYTES.saturating_sub(returned_bytes);
+        let batch_limit = access
+            .text_result_limit
+            .map_or(MAX_BATCH_TEXT_BYTES, |limit| {
+                limit.min(MAX_BATCH_TEXT_BYTES)
+            });
+        let batch_remaining = batch_limit.saturating_sub(returned_bytes);
         if batch_remaining == 0 {
             items.push(serde_json::json!({
                 "index": index,
                 "error": format!(
-                    "ReadTextBatch reached its {MAX_BATCH_TEXT_BYTES}-byte response budget"
+                    "ReadTextBatch reached its {batch_limit}-byte response budget; ask for this range in another call"
                 )
             }));
             continue;
@@ -518,17 +523,17 @@ pub(super) struct BoundedRead {
     pub(super) returned_bytes: usize,
 }
 
-/// Cap a whole-file `Read` at [`READ_RESULT_BYTES`] on a character boundary,
-/// with a note telling the model where `ReadTextBatch` continues.
-pub(super) fn bounded_read_text(content: String) -> BoundedRead {
-    if content.len() <= READ_RESULT_BYTES {
+/// Cap a whole-file `Read` at `limit` bytes on a character boundary, with a
+/// note telling the model where `ReadTextBatch` continues.
+pub(super) fn bounded_read_text(content: String, limit: usize) -> BoundedRead {
+    if content.len() <= limit {
         let returned_bytes = content.len();
         return BoundedRead {
             content,
             returned_bytes,
         };
     }
-    let mut end = READ_RESULT_BYTES;
+    let mut end = limit;
     while !content.is_char_boundary(end) {
         end -= 1;
     }
@@ -600,6 +605,9 @@ pub(super) async fn execute_tool(
                 }
             } else {
                 let owned_path = path.to_string();
+                let limit = access
+                    .text_result_limit
+                    .map_or(READ_RESULT_BYTES, |limit| limit.min(READ_RESULT_BYTES));
                 let access = access.clone();
                 match run_blocking_tool(move || {
                     read_file_for_tool_limited(&access, &owned_path, remaining)
@@ -607,7 +615,7 @@ pub(super) async fn execute_tool(
                 .await
                 {
                     Ok(content) => {
-                        let text = bounded_read_text(content);
+                        let text = bounded_read_text(content, limit);
                         budget.record_read_bytes(text.returned_bytes);
                         ToolResult::Text(text.content)
                     }
@@ -747,6 +755,7 @@ pub(crate) async fn execute_native_tool(
         if page == 0 || page > crate::pipeline::extract::MAX_RENDERED_PDF_PAGES as u64 {
             return ToolResult::Error("PDF page is outside the supported range".into());
         }
+        let large = input["large"] == true;
         // The read budget counts what reaches the model, one page image per
         // call, not the whole PDF behind it.
         let remaining = match budget.reserve_read() {
@@ -784,20 +793,42 @@ pub(crate) async fn execute_native_tool(
             };
             let pages = tempfile::tempdir().map_err(|e| e.to_string())?;
             let output = pages.path().join("pages");
-            // The model reads one page; `has_next` comes from the page count.
-            let preview = crate::pipeline::extract::render_pdf_page_span(
-                &staged.path,
-                &output,
-                page as u32,
-                crate::pipeline::extract::PreviewSpan::Single,
-                staged.page_count.get().copied(),
-            )?;
-            if let Some(count) = preview.page_count {
+            let count = staged
+                .page_count
+                .get()
+                .copied()
+                .or_else(|| crate::pipeline::extract::pdf_page_count(&staged.path));
+            if let Some(count) = count {
                 let _ = staged.page_count.set(count);
             }
-            let bytes = read_bytes_limited(&output.join(&preview.name), MAX_PDF_PAGE_IMAGE_BYTES)?;
+            // The size of a run's own page images, which costs a model about a
+            // third of the viewer's. Only a page with tiny print needs more.
+            let (image, has_next) = match count.filter(|_| !large) {
+                Some(count) if page > u64::from(count) => {
+                    return Err(format!("PDF page {page} is not available"));
+                }
+                Some(count) => (
+                    crate::pipeline::extract::render_retained_pdf_page(
+                        &staged.path,
+                        &output,
+                        page as u32,
+                    )?,
+                    page < u64::from(count.min(crate::pipeline::extract::MAX_RENDERED_PDF_PAGES)),
+                ),
+                None => {
+                    let preview = crate::pipeline::extract::render_pdf_page_span(
+                        &staged.path,
+                        &output,
+                        page as u32,
+                        crate::pipeline::extract::PreviewSpan::Single,
+                        count,
+                    )?;
+                    (output.join(&preview.name), preview.has_next)
+                }
+            };
+            let bytes = read_bytes_limited(&image, MAX_PDF_PAGE_IMAGE_BYTES)?;
             Ok((staged, bytes.len(), ToolResult::ImageBatch {
-                metadata: serde_json::json!({"page":page,"has_next":preview.has_next,"next_page":preview.has_next.then_some(page+1),"instruction":"Call ReadPdfPage with file_path and page to inspect another page."}).to_string(),
+                metadata: serde_json::json!({"page":page,"has_next":has_next,"next_page":has_next.then_some(page+1),"instruction":"Call ReadPdfPage with file_path and page to inspect another page."}).to_string(),
                 images: vec![ToolImage { data: STANDARD.encode(bytes), media_type: "image/jpeg".into() }],
             }))
         }).await;

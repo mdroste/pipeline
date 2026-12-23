@@ -4,6 +4,7 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import { workspaceClient } from "./workbench/workspaceClient";
 import { researchClient } from "./workbench/researchClient";
 import { projectClient } from "./projectClient";
+import { folderClient } from "./projectFolders";
 import { harnessClient } from "./workbench/harnessClient";
 import { researcherClient } from "./researcherClient";
 import { router } from "./router";
@@ -24,6 +25,7 @@ export interface ProjectEnvironmentValue {
     typeof projectClient,
     "home" | "mutate" | "taskPage" | "setOverviewLayout"
   >;
+  folderClient: Pick<typeof folderClient, "list">;
   harnessClient: Pick<
     typeof harnessClient,
     "getWorkspaceConfig" | "saveWorkspaceConfig"
@@ -42,6 +44,7 @@ export const defaultProjectEnvironment: ProjectEnvironmentValue = {
   workspaceClient,
   researchClient,
   projectClient,
+  folderClient,
   harnessClient,
   researcherClient,
   choose: open,

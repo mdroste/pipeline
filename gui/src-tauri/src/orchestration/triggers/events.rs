@@ -248,19 +248,29 @@ impl PendingEvent {
     }
 
     pub fn new(notice: &ProjectNotice) -> Self {
-        let mut event = Self {
-            kind: notice.kind,
-            summary: String::new(),
-            at: notice.at,
+        let mut event = Self::empty(notice.kind, notice.at, String::new());
+        event.absorb(notice);
+        event
+    }
+
+    /// What an event schedule's run answers when the researcher starts it
+    /// before anything has happened, so steps that read `event` still work.
+    pub fn started_by_hand(kind: EventKind, at: i64) -> Self {
+        Self::empty(kind, at, "Started by you; nothing new happened".into())
+    }
+
+    fn empty(kind: EventKind, at: i64, summary: String) -> Self {
+        Self {
+            kind,
+            summary,
+            at,
             count: 0,
             paths: Vec::new(),
             ids: Vec::new(),
             outcome: None,
             omitted: 0,
             unlisted: Vec::new(),
-        };
-        event.absorb(notice);
-        event
+        }
     }
 
     /// Adds one more event to the same run. The summary and outcome are the

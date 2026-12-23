@@ -1,6 +1,7 @@
 //! Shared native invocation mechanics. Callers own policy, account leases,
 //! persistence, event collection, cancellation, and ambiguous-outcome recovery.
 
+use super::chatgpt::provider::PROVIDER;
 use super::{AppServerClient, RequestError, DEFAULT_REQUEST_TIMEOUT};
 use serde::Serialize;
 use serde_json::Value;
@@ -44,6 +45,25 @@ fn serialize_dynamic_tools<S: serde::Serializer>(
     tools.serialize(serializer)
 }
 
+/// An unsaved copy of a finished thread. It inherits the thread's tools,
+/// instructions and prompt-cache identity, so its authority is stated again,
+/// and so is its model: Codex would otherwise run the copy on its own default,
+/// which can't reuse what the thread loaded. A saved copy would get a cache
+/// identity of its own.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EphemeralFork<'a> {
+    pub thread_id: &'a str,
+    pub model: &'a str,
+    pub cwd: &'a std::path::Path,
+    pub runtime_workspace_roots: &'a [String],
+    pub permissions: &'a str,
+    pub approval_policy: &'a str,
+    pub approvals_reviewer: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TextTurnStart<'a> {
@@ -65,9 +85,23 @@ impl AppServerClient {
     ) -> Result<Value, RequestError> {
         let mut params = serde_json::to_value(request)
             .map_err(|error| RequestError::invalid(error.to_string()))?;
-        params["modelProvider"] = "openai".into();
+        params["modelProvider"] = PROVIDER.into();
         params["allowProviderModelFallback"] = false.into();
         self.request("thread/start", params, DEFAULT_REQUEST_TIMEOUT)
+            .await
+    }
+
+    pub(crate) async fn fork_ephemeral_thread(
+        &self,
+        request: EphemeralFork<'_>,
+    ) -> Result<Value, RequestError> {
+        let mut params = serde_json::to_value(request)
+            .map_err(|error| RequestError::invalid(error.to_string()))?;
+        params["modelProvider"] = PROVIDER.into();
+        params["ephemeral"] = true.into();
+        // Codex can copy a thread this way only without returning its turns.
+        params["excludeTurns"] = true.into();
+        self.request("thread/fork", params, DEFAULT_REQUEST_TIMEOUT)
             .await
     }
 

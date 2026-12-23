@@ -227,7 +227,7 @@ function WorkspacePage({
       ? JSON.stringify([
           sessionId,
           snapshot.workspace?.id,
-          snapshot.workspace?.root,
+          (snapshot.folder ?? snapshot.workspace)?.root,
           snapshot.session.overrides?.projectCheckpointId,
         ])
       : null;
@@ -894,6 +894,7 @@ function WorkspacePage({
                   model={model}
                   effort={effort}
                   snapshot={snapshot}
+                  onSnapshot={acceptSnapshot}
                   disabled={
                     !snapshot || contextBusy || Boolean(active) || submitting
                   }

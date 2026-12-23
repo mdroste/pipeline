@@ -5,6 +5,16 @@ export const output = (step: string, pointer = ""): Binding => ({
   step,
   pointer,
 });
+/** A paper the assistant revises in its own files, not in its reply. */
+export const isLatex = (path: string) => /\.tex$/i.test(path);
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() || "paper.md";
+
+const REVISE_REPLY =
+  "Revise the paper below to address the review. Preserve the argument and flag claims you cannot verify. Return the complete revised paper as Markdown, without a surrounding code fence.\n\nPaper:\n{{output:review#/paperText}}";
+const reviseFile = (path: string) =>
+  `Revise the LaTeX paper ${path} to address the review below. Edit its source files in place, including the ones it inputs. Change only what the review calls for, and keep the argument, labels, citations and custom commands. Do not edit tables or figures that code generates; say what should change in them instead. Flag claims you cannot verify. When you finish, list what you changed and what you left.`;
+
 export function template(
   kind: "review" | "prompt" | "input",
   prompt: string,
@@ -21,13 +31,13 @@ export function template(
   if (kind === "prompt")
     return {
       schemaVersion: 1,
-      name: "Workspace follow-up",
+      name: "Follow-up",
       description: "Continue a conversation at the right time.",
       limits,
       steps: [
         {
           id: "followup",
-          label: "Continue in Workspace",
+          label: "Continue the conversation",
           kind: "workspace",
           prompt,
         },
@@ -49,12 +59,13 @@ export function template(
         },
         {
           id: "followup",
-          label: "Continue in Workspace",
+          label: "Continue the conversation",
           kind: "workspace",
           prompt: `${prompt}\n\nNew input:\n{{output:answer}}`,
         },
       ],
     };
+  const latex = isLatex(path);
   const steps: Step[] = path
     ? [
         {
@@ -62,7 +73,7 @@ export function template(
           label: "Capture the selected paper",
           kind: "snapshot",
           input: { kind: "literal", value: { path } },
-          filename: path.split(/[\\/]/).pop() || "paper.md",
+          filename: fileName(path),
         },
       ]
     : [
@@ -114,21 +125,24 @@ export function template(
             kind: "workspace",
             prompt:
               (prompt.trim() ? `Researcher instructions:\n${prompt}\n\n` : "") +
-              "Revise the paper below to address the review. Preserve the argument and flag claims you cannot verify. Return the complete revised paper as Markdown, without a surrounding code fence.\n\nPaper:\n{{output:review#/paperText}}\n\nReview:\n{{output:review#/report}}\n\nReview quality and limitations:\n{{output:review#/quality}}",
+              (latex ? reviseFile(path) : REVISE_REPLY) +
+              "\n\nReview:\n{{output:review#/report}}\n\nReview quality and limitations:\n{{output:review#/quality}}",
           },
           {
             id: "revisedPaper",
             label: "Capture the revised paper",
             kind: "snapshot",
-            input: output("revise", "/answer"),
-            filename: "paper.md",
+            input: latex
+              ? { kind: "literal", value: { path } }
+              : output("revise", "/answer"),
+            filename: latex ? fileName(path) : "paper.md",
             requireChange: true,
           },
         ],
       },
       {
         id: "review",
-        label: "Run the Review profile",
+        label: "Review the paper",
         kind: "review",
         profileId,
         interpretation: "document",

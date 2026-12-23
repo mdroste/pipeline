@@ -58,6 +58,8 @@ export type ReviewStage = "plan" | "review" | "check";
 export interface RunModelOverrides {
   /** PDF reading method for this review only. */
   extraction_method?: string;
+  /** The price shown for a Pangram Check, which pays for one. */
+  pangram?: { approval: string; max_words: number; appendices: boolean };
   review?: ReviewModelChoice;
   /** Settings stage exceptions use the review model for this report. */
   clear_settings_exceptions?: boolean;

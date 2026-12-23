@@ -192,7 +192,7 @@ describe("report format exports", () => {
       await userEvent.setup().click(button);
       expect(invoke).toHaveBeenCalledWith("save_report_annotated_pdf", {
         runId: "edits-ab",
-        edits: ["a"],
+        edits: [{ edit: "a" }],
       });
       // An edit can change several places, so the count is of changes.
       expect(

@@ -26,6 +26,22 @@ pub struct OrientationSample {
     pub text: String,
 }
 
+impl OrientationSample {
+    /// The coverage of a run that makes no overview: nothing was sampled, so
+    /// nothing was left out.
+    pub(crate) fn not_made(text: &str) -> Self {
+        Self {
+            schema_version: 1,
+            original_bytes: text.len(),
+            included_bytes: 0,
+            omitted_bytes: 0,
+            truncated: false,
+            ranges: Vec::new(),
+            text: String::new(),
+        }
+    }
+}
+
 pub(super) fn char_boundary_before(text: &str, mut index: usize) -> usize {
     index = index.min(text.len());
     while index > 0 && !text.is_char_boundary(index) {

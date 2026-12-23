@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import WorkspaceComposerControls, {
   claudeUsageLine,
-  usageLine,
 } from "./WorkspaceComposerControls";
+import { openChatgptUsage } from "../lib/chatgptNotes";
 import type { WorkspaceModel } from "../lib/workbench/runtimeTypes";
 
 vi.mock("../lib/workbench/workspaceClient", () => ({ workspaceClient: {} }));
@@ -17,6 +17,7 @@ vi.mock("../lib/workbench/executionClient", () => ({ executionClient: {} }));
 vi.mock("../lib/workbench/recipeClient", () => ({ recipeClient: {} }));
 vi.mock("../lib/workbench/releaseClient", () => ({ releaseClient: {} }));
 vi.mock("../lib/workbench/runtimeClient", () => ({ runtimeClient: {} }));
+vi.mock("../lib/chatgptNotes", () => ({ openChatgptUsage: vi.fn() }));
 
 const models: WorkspaceModel[] = [
   {
@@ -215,32 +216,13 @@ it("explains why choices are locked while the assistant works", () => {
   expect(change).not.toHaveBeenCalled();
 });
 
-it("shows the account and remaining usage once the picker opens", async () => {
+it("says when the ChatGPT plan is in use and links to its usage", async () => {
   const load = vi.fn().mockResolvedValue({
-    account: {
-      status: "chatgpt",
-      email: "researcher@example.edu",
-      planType: "plus",
-      unsupportedAccountType: null,
-      requiresOpenaiAuth: false,
-    },
-    limits: {
-      source: "perBucket",
-      buckets: [
-        {
-          limitId: "a",
-          limitName: null,
-          planType: null,
-          primary: {
-            usedPercent: 38,
-            remainingPercent: 62,
-            windowDurationMins: 300,
-            resetsAt: null,
-          },
-          secondary: null,
-        },
-      ],
-    },
+    status: "chatgpt",
+    email: "researcher@example.edu",
+    planType: null,
+    unsupportedAccountType: null,
+    requiresOpenaiAuth: true,
   });
   render(
     <WorkspaceComposerControls
@@ -255,11 +237,9 @@ it("shows the account and remaining usage once the picker opens", async () => {
   );
   expect(load).not.toHaveBeenCalled();
   open();
-  expect(
-    await screen.findByText("researcher@example.edu · Plus"),
-  ).not.toBeVisible();
-  fireEvent.click(screen.getByText("Account & usage"));
-  expect(screen.getByText("62% of your 5-hour limit left")).toBeVisible();
+  expect(await screen.findByText("Using ChatGPT plan")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Manage usage" }));
+  expect(openChatgptUsage).toHaveBeenCalledOnce();
 });
 
 it("offers Claude subscription mode and hides ChatGPT account information", async () => {
@@ -361,40 +341,6 @@ it("summarizes Claude usage reports without inventing percentages", () => {
   expect(
     claudeUsageLine({ ...report, resetsAt: now / 1000 - 60 }, now),
   ).toBeNull();
-});
-
-it("distinguishes usage windows and never treats an expired report as a fresh balance", () => {
-  const now = 2_000_000_000_000;
-  const summary = usageLine(
-    {
-      source: "perBucket",
-      observedAt: now - 60_000,
-      cached: true,
-      buckets: [
-        {
-          limitId: "codex",
-          limitName: "Codex",
-          planType: null,
-          primary: {
-            usedPercent: 30,
-            remainingPercent: 70,
-            windowDurationMins: 300,
-            resetsAt: now / 1000 - 1,
-          },
-          secondary: {
-            usedPercent: 20,
-            remainingPercent: 80,
-            windowDurationMins: 10080,
-            resetsAt: null,
-          },
-        },
-      ],
-    },
-    now,
-  );
-  expect(summary).toContain("5-hour usage needs updating");
-  expect(summary).toContain("80% of your weekly limit left");
-  expect(summary).not.toContain("70%");
 });
 
 it("shows each Claude window with its own observation time", async () => {

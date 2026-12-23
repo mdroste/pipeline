@@ -335,6 +335,7 @@ pub(super) struct FunctionScope<'a> {
     pub access: &'a ToolAccess,
     pub clock: StepClock,
     pub tool_rounds: usize,
+    pub finder: web::Finder<'a>,
 }
 
 /// Runs one call. A mistake the model can correct comes back as its result.
@@ -360,7 +361,14 @@ pub(super) async fn run_function(
     }
     if web::is_web(name) {
         return web::within_deadline(
-            web::execute(scope.app, name, &input, scope.label, web_budget),
+            web::execute(
+                scope.app,
+                name,
+                &input,
+                scope.label,
+                web_budget,
+                scope.finder,
+            ),
             scope.clock.remaining(),
             crate::pipeline::logging::current_pass().as_deref(),
         )
@@ -572,6 +580,7 @@ pub async fn openai_tool_loop(
                                 access,
                                 clock,
                                 tool_rounds,
+                                finder: web::Finder::Papers,
                             },
                             &tc.function.name,
                             &tc.function.arguments,

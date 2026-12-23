@@ -3,7 +3,8 @@ use super::history::{
 };
 use super::protocol::{self, value_hash, Entity, Meta, Version, NULL_HASH};
 use super::{
-    blobs, config, err, records, transport, Config, Status, Store, WorkbenchError, WorkbenchResult,
+    blobs, config, devices, err, merge, records, transport, Config, Status, Store, WorkbenchError,
+    WorkbenchResult,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
@@ -44,6 +45,8 @@ fn layout_due(connection: &Connection, before: Option<&Baseline>) -> WorkbenchRe
 struct Work {
     key: Entity,
     heads: Vec<Version>,
+    /// What competing revisions were edited from, when still known.
+    bases: Option<Vec<Version>>,
 }
 
 struct Applied {
@@ -65,7 +68,7 @@ fn apply_incoming(
         pending: Vec::new(),
         changed_papers: Vec::new(),
     };
-    for Work { key, heads } in work {
+    for Work { key, heads, bases } in work {
         let (kind, id) = key;
         if kind == "papers" && waiting_papers.contains(id) {
             let title = records::title(kind, &heads[0].value, id);
@@ -75,16 +78,16 @@ fn apply_incoming(
         let merged;
         let head = match heads.as_slice() {
             [head] => head,
-            [first, rest @ ..]
-                if rest
-                    .iter()
-                    .all(|v| value_hash(&v.value) == value_hash(&first.value)) =>
-            {
-                merged = Version::merge(heads)?;
+            _ => {
+                let combined = merge::combine(kind, heads, bases.as_deref())
+                    .and_then(|value| Version::merge(heads, value).ok());
+                let Some(version) = combined else {
+                    continue; // A conflict waits for review.
+                };
+                merged = version;
                 history::insert(connection, &merged, false)?;
                 &merged
             }
-            _ => continue, // A conflict waits for review.
         };
         let value = &head.value;
         let local_hash = local.get(key).unwrap_or(&*NULL_HASH);
@@ -98,7 +101,7 @@ fn apply_incoming(
         connection
             .execute_batch("SAVEPOINT incoming_sync_record")
             .map_err(err)?;
-        match records::apply(store, connection, root, kind, value) {
+        match records::apply(store, connection, root, kind, value, &head.created_at) {
             Ok(held) => {
                 // What this computer holds is the sync point, so an unchanged
                 // record is neither applied again nor sent back.
@@ -147,6 +150,21 @@ pub fn cycle(
     layout: Value,
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
+    pass(store, Some(layout), resolution)
+}
+
+/// The pass before Pipeline quits. The window is gone, so the layout it last
+/// published stands, and this computer's report says when it was left.
+pub fn last_pass(store: &Store) -> WorkbenchResult<Status> {
+    pass(store, None, None)
+}
+
+fn pass(
+    store: &Store,
+    layout: Option<Value>,
+    resolution: Option<ResolveRequest>,
+) -> WorkbenchResult<Status> {
+    let closing = layout.is_none();
     let timing = crate::workbench::runtime::timing::Timing::start();
     let mut connection = store.connection()?;
     let mut config = config(&connection)?
@@ -230,8 +248,11 @@ pub fn cycle(
     }
     let own_layout: Entity = (LAYOUT.into(), config.device_id.clone());
     let before = previous.get(&own_layout);
-    match records::validate_layout(&layout) {
-        Ok(()) => {
+    match layout.map(|layout| records::validate_layout(&layout).map(|()| layout)) {
+        None => {
+            captured.skipped.insert(own_layout.clone(), String::new());
+        }
+        Some(Ok(layout)) => {
             let hash = value_hash(&layout);
             if before.is_some_and(|b| b.hash != hash) && !layout_due(&tx, before)? {
                 captured.skipped.insert(own_layout.clone(), String::new());
@@ -243,7 +264,7 @@ pub fn cycle(
             }
         }
         // Preferences never hold back research records.
-        Err(_) => {
+        Some(Err(_)) => {
             pending_push(
                 &mut pending,
                 "This computer's workspace layout is too large to sync. Your research still syncs."
@@ -273,7 +294,9 @@ pub fn cycle(
         let value = captured.changed.remove(&key).unwrap_or(Value::Null);
         if let Some(before) = before {
             // A paper last synced by Pipeline 1.7.0 has no type fields yet.
-            if records::normalize(kind, &baseline_value(&tx, &key)?) == value && !value.is_null() {
+            if value_hash(&records::normalize(kind, &baseline_value(&tx, &key)?)) == *hash
+                && !value.is_null()
+            {
                 set_baseline(&tx, kind, id, &value, &before.heads)?;
                 continue;
             }
@@ -403,17 +426,28 @@ pub fn cycle(
             continue;
         }
         let ids = heads.iter().map(|h| h.id.clone()).collect::<Vec<_>>();
+        let bases = if ids.len() > 1 {
+            protocol::common_ancestors(&ids, &by_id)
+        } else {
+            None
+        };
         let missing = ids
             .iter()
+            .chain(bases.iter().flatten())
             .filter(|id| !bodies.contains_key(*id))
             .cloned()
             .collect::<Vec<_>>();
         bodies.extend(history::load(&tx, &missing)?);
-        let heads = ids
-            .iter()
-            .filter_map(|id| bodies.get(id).cloned())
-            .collect();
-        work.push(Work { key, heads });
+        let loaded = |ids: &[String]| {
+            ids.iter()
+                .filter_map(|id| bodies.get(id).cloned())
+                .collect::<Vec<_>>()
+        };
+        work.push(Work {
+            key,
+            heads: loaded(&ids),
+            bases: bases.map(|bases| loaded(&bases)),
+        });
     }
     drop(by_id);
     // Foreign keys are checked as each record applies, so a record whose parent
@@ -454,6 +488,10 @@ pub fn cycle(
             [chrono::Utc::now().to_rfc3339()],
         )
         .map_err(err)?;
+    // A report that can't be written only leaves an older date on the other
+    // computers; the research itself is already published.
+    let _ = devices::receive(&connection, &root, &config.device_id);
+    let _ = devices::report(&connection, &root, &config, closing);
     timing.mark("sync_publish");
     let mut status = history::summarize(
         &connection,

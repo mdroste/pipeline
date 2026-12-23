@@ -99,6 +99,7 @@ export const WORKFLOW_LINKS = [
   { id: "workflow-models", label: "Review models" },
   { id: "workflow-execution", label: "Limits & speed" },
   { id: "workflow-extraction", label: "PDF extraction" },
+  { id: "pangram-account", label: "Pangram" },
   { id: "review-comparison", label: "Revision comparison" },
   { id: "workflow-history", label: "Review history" },
 ];

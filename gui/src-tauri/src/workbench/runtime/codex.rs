@@ -378,7 +378,11 @@ async fn reconcile_codex_thread(
     })
     .await
     .map_err(RuntimeCommandError::from)?;
-    let Some(binding) = binding else {
+    // A thread Codex can't reopen still has its open turns read and closed by
+    // the caller.
+    let Some(binding) =
+        binding.filter(|binding| crate::workbench::codex::reopens(&binding.runtime_namespace))
+    else {
         return Ok(false);
     };
     let Some(approval_mode) = [Mode::Ask, Mode::Auto, Mode::Sandbox]
@@ -420,11 +424,7 @@ async fn reconcile_codex_thread(
             (permission_profile, approval_mode),
             &root,
             vec![root.clone()],
-            Some(harness.capabilities.codex_config(
-                harness.web_search,
-                harness.command_network,
-                permission_profile,
-            )),
+            Some(harness.codex_config()),
         )
         .await?
     else {

@@ -228,7 +228,10 @@ fn normalize_turn(
     let params_object = object(&params, context)?;
     let thread_id = string(params_object, "threadId", context)?;
     child(params_object, "turn", context)?;
-    let turn = params["turn"].take();
+    let mut turn = params["turn"].take();
+    if completed {
+        super::turn_error::name(&mut turn);
+    }
     let turn_object = object(&turn, context)?;
     let turn_id = string(turn_object, "id", context)?;
     if completed {

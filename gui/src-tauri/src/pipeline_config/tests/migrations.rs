@@ -144,7 +144,8 @@ fn builtin_catalog_contains_only_current_profiles() {
             "auto-paper-review",
             "slide-review",
             "grant-review",
-            "declaude"
+            "declaude",
+            "pangram-check"
         ]
     );
     // Slide Review is born in the current format; the version-marked

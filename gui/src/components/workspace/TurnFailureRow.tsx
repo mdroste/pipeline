@@ -4,6 +4,7 @@
 // clicked; nothing here retries on its own.
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
+import { openChatgptUsage } from "../../lib/chatgptNotes";
 import { copyText } from "../../lib/clipboard";
 import { router } from "../../lib/router";
 import type { TurnFailure } from "../../lib/workspaceTurnLabels";
@@ -53,6 +54,11 @@ export default function TurnFailureRow({
               }
             >
               Open model settings
+            </Button>
+          )}
+          {cause === "usageLimit" && text.includes("ChatGPT") && (
+            <Button size="sm" onClick={openChatgptUsage}>
+              Manage usage
             </Button>
           )}
           {cause === "usageLimit" && (

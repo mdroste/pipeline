@@ -12,6 +12,8 @@ export function mockSettingsLoad(
     if (cmd === "get_settings") return Promise.resolve({ settings, warnings });
     if (cmd === "dashboard_connections" || cmd === "workbench_project_index")
       return Promise.resolve([]);
+    if (cmd === "pangram_account")
+      return Promise.resolve({ connected: false, credits: null });
     if (cmd === "get_storage_settings")
       return Promise.resolve({
         activeDirectory: "/home/researcher/.pipeline",

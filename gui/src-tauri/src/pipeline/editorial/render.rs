@@ -2,7 +2,7 @@
 //! reader draws the structured list instead. Passages are block quotes, so they
 //! wrap and typeset like the document; the exact text to insert is in the
 //! structured list.
-use crate::models::{DocumentEdit, EditSet};
+use crate::models::{DocumentEdit, EditSet, EditVersion};
 
 /// `text` on one line, cut at a word near `limit` characters.
 pub(super) fn clip(text: &str, limit: usize) -> String {
@@ -106,6 +106,54 @@ fn edit(number: usize, edit: &DocumentEdit, set: &EditSet) -> String {
     text
 }
 
+/// A marked sentence with every version the author can choose from.
+fn mark(number: usize, edit: &DocumentEdit, versions: &[EditVersion]) -> String {
+    let place = place(edit.page, &edit.section);
+    let strength = if edit.optional { "Likely" } else { "Strong" };
+    let details: Vec<_> = [place.as_str(), strength]
+        .into_iter()
+        .filter(|detail| !detail.is_empty())
+        .collect();
+    let mut text = format!(
+        "### {number}. {}\n\n{}\n\n{}",
+        prose(&edit.kind),
+        details.join(" · "),
+        quote(&edit.original)
+    );
+    let words: Vec<_> = edit
+        .words
+        .iter()
+        .map(|words| format!("“{}”", prose(words)))
+        .collect();
+    if !words.is_empty() {
+        text.push_str(&format!("Gives it away: {}. ", words.join(", ")));
+    }
+    text.push_str(&format!("{}\n\n", prose(&edit.reason)));
+    for version in versions {
+        let mut kind = version.kind.clone();
+        if let Some(first) = kind.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        if version.text.is_empty() {
+            text.push_str(&format!("**{kind}:** delete the sentence.\n\n"));
+            continue;
+        }
+        let both = if version.original.is_empty() {
+            ""
+        } else {
+            " (also replaces the sentence beside it)"
+        };
+        text.push_str(&format!("**{kind}**{both}\n\n{}", quote(&version.text)));
+    }
+    if !edit.question.is_empty() {
+        text.push_str(&format!(
+            "**Question for you:** {}\n\n",
+            prose(&edit.question)
+        ));
+    }
+    text
+}
+
 pub(super) fn report(set: &EditSet) -> Result<String, String> {
     let mut report = String::new();
     if !set.repeats.is_empty() {
@@ -129,12 +177,25 @@ pub(super) fn report(set: &EditSet) -> Result<String, String> {
             ));
         }
     }
-    report.push_str("## Suggested edits\n\n");
+    // Only the workflow that marks sentences counts them by section.
+    let marks = !set.sections.is_empty();
+    report.push_str(if marks {
+        "## Marked sentences\n\n"
+    } else {
+        "## Suggested edits\n\n"
+    });
     if set.edits.is_empty() {
-        report.push_str("No edits met the review standard in the material the editors read.\n\n");
+        report.push_str(if marks {
+            "No sentence was marked in the text that was read.\n\n"
+        } else {
+            "No edits met the review standard in the material the editors read.\n\n"
+        });
     }
     for (index, item) in set.edits.iter().enumerate() {
-        report.push_str(&edit(index + 1, item, set));
+        report.push_str(&match &item.versions {
+            Some(versions) => mark(index + 1, item, versions),
+            None => edit(index + 1, item, set),
+        });
     }
     if !set.questions.is_empty() {
         report.push_str("## Questions for you\n\n");

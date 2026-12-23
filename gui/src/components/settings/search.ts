@@ -52,6 +52,7 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   "default-model": "Choose the default for reviews and new conversations.",
   "review-limits": "Limit review spending, calls, and time.",
   "workflow-extraction": "Choose how Pipeline reads PDF documents.",
+  "pangram-account": "Connect your Pangram account with an API key.",
   "dropbox-sync":
     "Keep your projects and conversations in sync across computers.",
   "workspace-research-data": "Back up, restore, or clean up research data.",
@@ -399,6 +400,13 @@ export function settingsSearchEntries(
     "PDF extraction",
     "OCR, document reading, extraction method, Full Parser, PaddleOCR, pdftotext",
     s.pdf_extractor,
+  );
+  add(
+    "workflow",
+    "pangram-account",
+    "Pangram",
+    "AI detection, AI-generated text, detector, API key, credits",
+    "",
   );
   add(
     "workflow",

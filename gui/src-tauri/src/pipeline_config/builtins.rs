@@ -181,6 +181,7 @@ pub(crate) const PAPER_REVIEW_ID: &str = "auto-paper-review";
 pub(crate) const PAPER_REVIEW_FAST_ID: &str = "auto-paper-review-fast";
 pub(crate) const SLIDE_REVIEW_ID: &str = "slide-review";
 pub(crate) const GRANT_REVIEW_ID: &str = "grant-review";
+pub(crate) const PANGRAM_CHECK_ID: &str = "pangram-check";
 
 /// The built-in workflows. They are read-only: they can't be saved,
 /// renamed, or deleted, and every launch rewrites their files to the shipped
@@ -190,7 +191,32 @@ pub(super) const BUILTIN_PROFILES: &[&str] = &[
     SLIDE_REVIEW_ID,
     GRANT_REVIEW_ID,
     DECLAUDE_ID,
+    PANGRAM_CHECK_ID,
 ];
+
+/// One step, which sends the text and keeps Pangram's answer. A PDF is read on
+/// this computer, so the paper goes to Pangram and nobody else.
+fn pangram_check_profile() -> ProfileData {
+    let step = StepConfig {
+        id: "pangram_check".into(),
+        label: "Pangram Check".into(),
+        kind: StepKind::Analyzer,
+        analyzer: Some(AnalyzerSpec {
+            id: crate::pangram::ANALYZER.into(),
+            version: 1,
+            options: serde_json::json!({ "network": true }),
+        }),
+        phase: Phase::Sequential,
+        ..Default::default()
+    };
+    let mut profile = ProfileData::new("Pangram Check", vec![step], MergeConfig::default());
+    profile.merge.enabled = false;
+    profile.orientation_schema = None;
+    profile.outputs.primary_step = "pangram_check".into();
+    profile.extraction.method = "local".into();
+    profile.extraction.input_mode = "document".into();
+    profile
+}
 
 /// The shipped definition of a built-in, or `None` for any other ID.
 pub(super) fn builtin_stock(id: &str) -> Option<ProfileData> {
@@ -199,6 +225,7 @@ pub(super) fn builtin_stock(id: &str) -> Option<ProfileData> {
         SLIDE_REVIEW_ID => Some(slide_review_profile()),
         GRANT_REVIEW_ID => Some(grant_review_profile()),
         DECLAUDE_ID => Some(declaude_profile()),
+        PANGRAM_CHECK_ID => Some(pangram_check_profile()),
         _ => None,
     }
 }
@@ -255,7 +282,9 @@ pub(super) fn matches_stock(id: &str, profile: &ProfileData, stock: &ProfileData
             // upgrading to read-only designs is still a shipped definition.
             saved == stock
                 || (id == DECLAUDE_ID
-                    && serde_json::to_value(first_declaude_profile()).ok().as_ref() == Some(&saved))
+                    && [first_declaude_profile(), second_declaude_profile()]
+                        .into_iter()
+                        .any(|former| serde_json::to_value(former).ok().as_ref() == Some(&saved)))
                 || (id == PAPER_REVIEW_ID && {
                     let mut previous = adaptive_review_profile(
                         "Paper Review",

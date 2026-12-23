@@ -1,6 +1,9 @@
 //! Runtime, persisted, and portable profile representations and their defaults.
 
-use super::{default_parallel_template, ExtractionConfig, OutputConfig, StepConfig, VarSpec};
+use super::{
+    default_parallel_template, ArtifactSelector, ExtractionConfig, OutputConfig, RunCondition,
+    StepConfig, VarSpec,
+};
 use serde::{Deserialize, Serialize};
 
 /// Configuration for the cross-agent merge step.
@@ -58,8 +61,8 @@ pub struct PipelineConfig {
     #[serde(default)]
     pub context_cache: ContextCacheConfig,
     /// Compatibility field retained for existing profile files and exports.
-    /// Orientation is required; an older explicit `false` is normalized to
-    /// `true` while deserializing.
+    /// An older explicit `false` is normalized to `true` while deserializing;
+    /// [`PipelineConfig::calls_model`] decides whether a run makes the overview.
     #[serde(
         default = "default_true",
         deserialize_with = "deserialize_required_orientation"
@@ -154,6 +157,27 @@ impl ProfileData {
             parallel_context_template: config.parallel_context_template.clone(),
             variables: config.variables.clone(),
         }
+    }
+}
+
+impl PipelineConfig {
+    /// Whether the workflow itself calls a model. Every model step works from
+    /// the document overview, so a run that has one makes the overview first.
+    /// A workflow of Pipeline checks alone skips the overview and needs no
+    /// connected model. Reading a PDF with a model is a separate choice, made
+    /// by the extraction method.
+    pub fn calls_model(&self) -> bool {
+        let mut enabled = self.steps.iter().filter(|step| step.enabled).peekable();
+        enabled.peek().is_none()
+            || enabled.any(|step| {
+                step.kind.is_model()
+                    || matches!(step.run_if, Some(RunCondition::SurveyPath { .. }))
+                    || step
+                        .context
+                        .include
+                        .iter()
+                        .any(|selector| matches!(selector, ArtifactSelector::Survey))
+            })
     }
 }
 

@@ -38,6 +38,12 @@ import ImportDocumentDialog from "./project-surface/ImportDocumentDialog";
 import { documentExtensions, documentType } from "../lib/documentTypes";
 import useRouteSnapshot from "../hooks/useRouteSnapshot";
 import { displayPath } from "../lib/displayPath";
+import useProjectFolders from "../hooks/useProjectFolders";
+import {
+  inProject,
+  projectOf,
+  type ProjectFolder,
+} from "../lib/projectFolders";
 
 /** A saved or linked view the project no longer offers opens the overview. */
 const offered = (tab: string): ProjectTab =>
@@ -99,6 +105,7 @@ function WorkspaceProjectSurface({
       setObject(null);
     }
   }, [destination]);
+  const foldersRef = useRef<ProjectFolder[]>([]);
   const [fileLocation, setFileLocation] = useState<
     import("../lib/fileLinks").FileLocation | null
   >(() => {
@@ -112,8 +119,11 @@ function WorkspaceProjectSurface({
   });
   useEffect(() => {
     const off = appEvents.on("open-file", (detail) => {
-      if (detail.workspaceId === workspaceId) {
-        setFileLocation(detail.location);
+      // A view of a further folder names it in place of the project.
+      if (projectOf(detail.workspaceId) === workspaceId) {
+        setFileLocation(
+          inProject(detail.workspaceId, detail.location, foldersRef.current),
+        );
         setObject(null);
         setTab("files");
       }
@@ -153,6 +163,38 @@ function WorkspaceProjectSurface({
     follow(router.getSnapshot());
     return router.subscribe(follow);
   }, [workspaceId]);
+  const { folders } = useProjectFolders(workspaceId);
+  const announceFolders = useCallback(
+    () => appEvents.emit("project-folders-changed", { workspaceId }),
+    [workspaceId],
+  );
+  foldersRef.current = folders;
+  // The project's own folder is checked with its data. The others are checked
+  // when the researcher comes back, as after a run in another program.
+  const further = folders
+    .filter((folder) => !folder.main && folder.root)
+    .map((folder) => folder.id)
+    .join(" ");
+  useEffect(() => {
+    if (!further) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      timer = setTimeout(
+        () =>
+          void Promise.allSettled(
+            further.split(" ").map((id) => projectClient.checkForChanges(id)),
+          ).then(() => announceFolders()),
+        400,
+      );
+    };
+    check();
+    window.addEventListener("focus", check);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [further, announceFolders]);
   const [comparison, setComparison] = useState<OpenResearchObject | null>(
     layout.comparison,
   );
@@ -205,6 +247,11 @@ function WorkspaceProjectSurface({
     act,
     saveSettings,
   } = dataModel;
+  // The project reloads when a response ends, which can leave an edit to
+  // review in any of the folders.
+  useEffect(() => {
+    if (further && data) announceFolders();
+  }, [further, data, announceFolders]);
   useEffect(() => {
     const { route, revision } = location;
     if (
@@ -489,6 +536,7 @@ function WorkspaceProjectSurface({
       )}
       <ProjectDestination
         api={api}
+        folders={folders}
         reading={reading}
         selectionActions={selectionActions}
         busy={busy}

@@ -61,8 +61,10 @@ impl Store {
             .as_deref()
             .map(|workspace_id| load_workspace(&connection, workspace_id))
             .transpose()?;
+        let folder = folders::chosen(&connection, workspace.as_ref(), &session)?;
         Ok(SessionSnapshot {
             workspace,
+            folder,
             session,
             sequence: current_sequence(&connection)?,
         })
@@ -83,6 +85,7 @@ impl Store {
             .as_deref()
             .map(|workspace_id| load_workspace(&connection, workspace_id))
             .transpose()?;
+        let folder = folders::chosen(&connection, workspace.as_ref(), &session)?;
         let active_binding = load_active_binding(&connection, session_id)?;
         let history = history::history_for(&connection, session_id, active_binding.as_ref())?;
         let turns = Self::latest_turns(&connection, &history)?;
@@ -91,6 +94,7 @@ impl Store {
         timing.mark("conversation_page");
         Ok(ConversationSnapshot {
             workspace,
+            folder,
             session,
             active_binding,
             turns,
@@ -172,8 +176,9 @@ impl Store {
             return Ok((root, RuntimeFileOwner::Discovery));
         }
         let snapshot = self.session_snapshot(session_id)?;
+        let folder = snapshot.working_folder().cloned();
         if let (Some(workspace), Some(checkpoint)) = (
-            snapshot.workspace.as_ref(),
+            folder.as_ref(),
             snapshot
                 .session
                 .overrides
@@ -190,10 +195,7 @@ impl Store {
                 },
             ));
         }
-        if let Some(workspace) = snapshot
-            .workspace
-            .filter(|workspace| workspace.root.is_some())
-        {
+        if let Some(workspace) = folder.filter(|workspace| workspace.root.is_some()) {
             let root = self.registered_root(&workspace)?;
             return Ok((
                 root,

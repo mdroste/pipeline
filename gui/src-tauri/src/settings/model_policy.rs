@@ -2,7 +2,7 @@
 
 use super::types::{
     default_codex_backend, default_paddle_full_layout_threshold, default_provider, ModelSelection,
-    Settings,
+    Settings, MAX_WORKERS,
 };
 
 const FORMER_PADDLE_FULL_LAYOUT_THRESHOLD: f32 = 0.5;
@@ -297,6 +297,8 @@ impl Settings {
             }
             self.paddle_full_layout_threshold_version = 1;
         }
+        // Earlier versions allowed up to 20.
+        self.max_workers = self.max_workers.min(MAX_WORKERS);
         if self.model_defaults_version == 0 {
             self.release_stage_defaults();
             self.model_defaults_version = 1;
@@ -318,6 +320,23 @@ impl Settings {
             .to_string();
         }
         self.antigravity_access_mode = "api".to_string();
+    }
+
+    /// Reviews of someone who hasn't chosen a default run on their ChatGPT
+    /// plan when it's ready, as their new conversations do. This is worked out
+    /// at each load and never saved, so signing out returns reviews to Claude.
+    /// Someone who set OpenAI up another way, with an API key or the older
+    /// terminal sign-in, isn't moved: a key would bill them for it.
+    pub(super) fn follow_chatgpt(&mut self, plan_ready: impl FnOnce() -> bool) {
+        if !self.default_model_chosen
+            && self.preferred_provider == default_provider()
+            && self.default_model.is_empty()
+            && self.codex_access_mode == "subscription"
+            && self.codex_backend == default_codex_backend()
+            && plan_ready()
+        {
+            self.preferred_provider = "codex".to_string();
+        }
     }
 
     /// Stages used to be saved with a copy of the preferred provider, which

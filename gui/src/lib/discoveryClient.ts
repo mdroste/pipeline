@@ -1,5 +1,6 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
+import { allowAutomations } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -258,14 +259,16 @@ export const discoveryClient = {
     operationId: string,
     projectRoot?: string | null,
   ) =>
-    invoke<DiscoveryRun>("discovery_start", {
-      request: {
-        definition,
-        sessionId,
-        operationId,
-        ...(projectRoot ? { projectRoot } : {}),
-      },
-    }),
+    allowAutomations().then(() =>
+      invoke<DiscoveryRun>("discovery_start", {
+        request: {
+          definition,
+          sessionId,
+          operationId,
+          ...(projectRoot ? { projectRoot } : {}),
+        },
+      }),
+    ),
   list: (offset = 0, workspaceId: string | null = null) =>
     invoke<DiscoverySummary[]>("discovery_list", { offset, workspaceId }).then(
       withPlainReasons,

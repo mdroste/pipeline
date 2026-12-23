@@ -30,11 +30,7 @@ impl Store {
         if attempts.is_empty() && !expired {
             return Err("No failed action to retry; inspect the condition inputs".into());
         }
-        let event = serde_json::to_string(&RetryEvent {
-            detail: "Retry requested; previous attempts retained".into(),
-            attempts,
-        })
-        .map_err(err)?;
+        let event = retry_event("Retry requested; previous attempts retained", attempts)?;
         let mut next = run.clone();
         next.progress
             .receipts
@@ -44,6 +40,8 @@ impl Store {
             // same deadline would only send the run straight back here.
             next.deadline_at = now() + next.chain.limits.deadline_hours as i64 * 3600;
         }
+        // Asking for a retry gives the step its automatic attempts back.
+        next.progress.retries.clear();
         next.state = "queued".into();
         next.due_at = Some(now());
         next.reason = None;
@@ -126,7 +124,7 @@ impl Store {
 
     pub fn abandoned_operations(&self) -> Result<Vec<String>> {
         let c = self.connection()?;
-        let mut q = c.prepare("SELECT DISTINCT json_extract(j.value,'$.operation') FROM runs r, json_each(r.body,'$.progress.receipts') j WHERE r.state='cancelled' UNION SELECT DISTINCT json_extract(j.value,'$.operation') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.kind='retry'").map_err(err)?;
+        let mut q = c.prepare("SELECT DISTINCT json_extract(j.value,'$.operation') FROM runs r, json_each(r.body,'$.progress.receipts') j WHERE r.state IN ('cancelled','failed') UNION SELECT DISTINCT json_extract(j.value,'$.operation') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.kind='retry'").map_err(err)?;
         let operations = q
             .query_map([], |r| r.get::<_, String>(0))
             .map_err(err)?
@@ -214,6 +212,18 @@ impl TaskRun {
             self.reason = None;
         }
     }
+}
+
+/// The body of a `retry` event: what happened, with the attempts it replaces.
+pub(in crate::orchestration) fn retry_event(
+    detail: &str,
+    attempts: Vec<Receipt>,
+) -> Result<String> {
+    serde_json::to_string(&RetryEvent {
+        detail: detail.into(),
+        attempts,
+    })
+    .map_err(err)
 }
 
 #[derive(Serialize, Deserialize)]

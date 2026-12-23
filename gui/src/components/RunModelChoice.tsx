@@ -10,6 +10,7 @@ import {
   sameModels,
   workflowModelSteps,
 } from "../lib/modelGrid";
+import { callsModel } from "../lib/callsModel";
 import { formatUsd } from "../lib/usageEstimate";
 import { providerAvailability } from "../lib/connections";
 import {
@@ -52,7 +53,7 @@ const startingSeed = (settings: Settings) =>
 /** True while `value` is still the untouched copy of Settings in `seed`. */
 function followsSeed(value: RunModelOverrides | null, seed: string | null) {
   if (!value || seed === null) return false;
-  const { extraction_method: _method, ...models } = value;
+  const { extraction_method: _method, pangram: _pangram, ...models } = value;
   return JSON.stringify(models) === seed;
 }
 
@@ -104,7 +105,10 @@ export default function RunModelChoice({
     const fitted = fitWorkflow(next!, gridStages(config, next!));
     if (fitted !== value) onChange(fitted);
   }, [settings, config, value, seed, onChange, onSeed]);
+  // A workflow of Pipeline checks has no model to choose or connect.
+  const modelFree = !!config && !callsModel(config);
   const noModelsConnected =
+    !modelFree &&
     !!settings &&
     providers.every(
       (provider) =>
@@ -259,7 +263,7 @@ export default function RunModelChoice({
     >
       <div className="review-section-heading">
         <h2>Settings</h2>
-        {changed && !noModelsConnected && (
+        {changed && !noModelsConnected && !modelFree && (
           <Button
             size="sm"
             variant="quiet"
@@ -273,7 +277,7 @@ export default function RunModelChoice({
           </Button>
         )}
       </div>
-      {!noModelsConnected && catalogErrors.length > 0 && (
+      {!noModelsConnected && !modelFree && catalogErrors.length > 0 && (
         <Notice
           tone="error"
           role="alert"
@@ -287,7 +291,7 @@ export default function RunModelChoice({
           choices are kept.
         </Notice>
       )}
-      {!noModelsConnected && rosterError && (
+      {!noModelsConnected && !modelFree && rosterError && (
         <Notice
           tone="error"
           role="alert"
@@ -302,7 +306,7 @@ export default function RunModelChoice({
       )}
       <div className="review-settings-rows">
         {leading}
-        {noModelsConnected ? (
+        {modelFree ? null : noModelsConnected ? (
           <div role="alert" className="review-model-empty">
             <p>No models connected.</p>
             {onConnectModel ? (

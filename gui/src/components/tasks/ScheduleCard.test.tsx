@@ -24,7 +24,7 @@ const schedule: Schedule = {
     name: "Weekly review",
     description: "",
     limits: { maxActions: 64, deadlineHours: 168, actionTimeoutSecs: 7200 },
-    steps: [],
+    steps: [{ id: "digest", label: "Gather", kind: "digest" }],
   },
   scope: {
     sessionId: "conversation",
@@ -39,7 +39,11 @@ const schedule: Schedule = {
 
 beforeEach(() => {
   mocks.invoke.mockReset();
-  mocks.invoke.mockResolvedValue(schedule);
+  mocks.invoke.mockImplementation(async (command: string) =>
+    ["list_profiles", "task_sessions", "task_preview_times"].includes(command)
+      ? []
+      : schedule,
+  );
   mocks.confirm.mockReset();
 });
 
@@ -191,7 +195,7 @@ it("cancels a timing edit without saving and restores the saved timing", () => {
   render(
     <ScheduleCard schedule={schedule} onUpdated={vi.fn()} onError={vi.fn()} />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   const fields = screen.getAllByRole("spinbutton");
   fireEvent.change(fields[0], { target: { value: "99" } });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -201,7 +205,7 @@ it("cancels a timing edit without saving and restores the saved timing", () => {
     ),
   ).toBe(false);
   expect(screen.queryByRole("button", { name: "Save schedule" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   expect(screen.getAllByRole("spinbutton")[0]).not.toHaveValue(99);
 });
 
@@ -310,7 +314,7 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
     trigger: null,
     refresh: false,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   await choose(
     screen.getByRole("combobox", { name: "Event" }),
     "When files change",
@@ -330,6 +334,8 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
       settleSeconds: 60,
     },
     refresh: false,
+    // Steps that didn't change aren't sent, so nothing is prepared again.
+    edit: { afterFailure: "wait" },
   });
   expect(
     mocks.invoke.mock.calls.some(
@@ -367,7 +373,7 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   );
   expect(screen.getByText(/Next run .*America\/New_York/)).toBeVisible();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Edit timing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   });
   fireEvent.click(screen.getByRole("combobox", { name: "Start rule" }));
   expect(screen.queryByRole("option", { name: "Now" })).toBeNull();
@@ -375,4 +381,106 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   expect(
     screen.getByRole("option", { name: "On a schedule" }),
   ).toBeInTheDocument();
+});
+
+it("runs now unless an earlier run holds it back", async () => {
+  const updated = vi.fn();
+  const { rerender } = render(
+    <ScheduleCard schedule={schedule} onUpdated={updated} onError={vi.fn()} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+  expect(mocks.invoke).toHaveBeenLastCalledWith("task_run_schedule", {
+    id: "weekly",
+    revision: 4,
+  });
+  rerender(
+    <ScheduleCard
+      schedule={{ ...schedule, blockingRun: { id: "now", state: "running" } }}
+      onUpdated={updated}
+      onError={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+});
+
+it("lists its past runs from the last one and opens the one chosen", async () => {
+  const open = vi.fn();
+  mocks.invoke.mockImplementation(async (command: string) =>
+    command === "task_schedule_runs"
+      ? [
+          {
+            id: "run-2",
+            state: "failed",
+            reason: "arXiv did not respond",
+            createdAt: 200,
+            updatedAt: 210,
+          },
+          {
+            id: "run-1",
+            state: "finished",
+            reason: "All steps completed",
+            createdAt: 100,
+            updatedAt: 110,
+          },
+        ]
+      : [],
+  );
+  render(
+    <ScheduleCard
+      schedule={{
+        ...schedule,
+        lastRun: { id: "run-2", state: "failed", updatedAt: 210 },
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+      onOpenRun={open}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Last run .*Failed$/ }));
+  const failed = await screen.findByRole("button", {
+    name: /arXiv did not respond/,
+  });
+  expect(screen.queryByText("All steps completed")).toBeNull();
+  fireEvent.click(failed);
+  expect(open).toHaveBeenCalledWith("run-2");
+});
+
+it("saves new steps and what a failed run does", async () => {
+  const updated = vi.fn();
+  mocks.invoke.mockResolvedValue([]);
+  const steps: Schedule["chain"]["steps"] = [
+    { id: "ask", label: "Compare", kind: "workspace", prompt: "Compare" },
+  ];
+  render(
+    <ScheduleCard
+      schedule={{ ...schedule, chain: { ...schedule.chain, steps } }}
+      onUpdated={updated}
+      onError={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Compare/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), {
+    target: { value: "Compare with last week" },
+  });
+  await choose(
+    screen.getByRole("combobox", { name: "If a run fails" }),
+    "Start the next run anyway",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+  expect(mocks.invoke).toHaveBeenLastCalledWith(
+    "task_update_schedule",
+    expect.objectContaining({
+      edit: {
+        afterFailure: "continue",
+        chain: expect.objectContaining({
+          steps: [
+            expect.objectContaining({ prompt: "Compare with last week" }),
+          ],
+        }),
+      },
+    }),
+  );
 });

@@ -23,6 +23,11 @@ const EXTRACTION_METHODS: { value: string; label: string; hint: string }[] = [
     hint: "Try the global setting; same as inherit.",
   },
   {
+    value: "local",
+    label: "On this computer",
+    hint: "Uses the Full Parser if it’s installed, otherwise pdftotext. Never sends the PDF to a model.",
+  },
+  {
     value: "llm",
     label: "LLM",
     hint: "Your selected model transcribes the PDF a few pages at a time, with checks for missing text. Slower, but retains equations and original typos.",

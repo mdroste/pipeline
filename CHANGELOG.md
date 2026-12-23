@@ -3,6 +3,77 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## 1.8.4 — 2026-12-22
+
+- Connect your ChatGPT plan with **Continue with ChatGPT**, OpenAI's own sign-in
+  for apps. **Everyone who uses ChatGPT in Pipeline needs to sign in again once.**
+  Conversations stay, and each one's next message starts from its saved history.
+- See and limit how much of your ChatGPT plan Pipeline uses with **Manage usage**,
+  which opens ChatGPT's settings. ChatGPT no longer tells Pipeline how much is
+  left, so the percentages and reset times are gone.
+- Choose whether automations may use your ChatGPT plan while you're away. Pipeline
+  asks the first time you start one.
+- Run reviews on your ChatGPT plan by default when it's connected. They used
+  Claude until you chose a default model. A default you chose stays as it is.
+- Use less of your ChatGPT plan on a review. Reviewers that start from the same
+  document load it once and share that copy, and a small slip in a reviewer's
+  answer is corrected in place instead of repeating the whole call.
+- Stay within eight model calls at once across all reviews and automations. One
+  review could make up to 20, and a higher saved limit becomes eight. Messages
+  you send never wait.
+- Keep **Dropbox sync** current without choosing **Sync now**. Pipeline syncs
+  when it opens, after each response, when you hide its window, and when you
+  quit. It no longer stops syncing while the cursor is in a text field, and a
+  message you send during a sync waits for it instead of being refused.
+- See how current your other computers are under **Dropbox sync**: when each was
+  last up to date, and what is still arriving.
+- Combine changes made on two computers to different parts of the same record,
+  such as a note pinned on one and edited on the other. Changes to the same part
+  still wait for you to choose.
+- Keep the date a project or conversation last changed when it syncs. Every
+  synced conversation looked as if it had just been used. Update Pipeline on
+  each computer that shares a sync folder.
+- Keep scheduled automations going after a brief failure. Pipeline tries a
+  failed paper search again, and waits for a usage limit to reset, instead of
+  stopping until you step in. **If a run fails** lets a schedule start its next
+  run anyway.
+- Manage schedules in place. **Run now** starts a run at once, **Edit** changes
+  a schedule's steps and limits as well as its timing, and **Last run** opens
+  past runs. **Run again** repeats a finished automation.
+- Revise a LaTeX paper in LaTeX with **Review and revise**. The assistant edits
+  the paper's own files, and its changes wait in **Assistant edits**. It used
+  to return the paper as Markdown. **Save a version** and **Run a review** also
+  take a LaTeX paper with the files it includes.
+- Choose a check by name in **Custom steps**, and give a step its own **Model**
+  and **Thinking**. A review step pointed at a file no longer fails.
+- Find an automation's reply under **Results**, and its name in notices.
+- Get relevant results from web search with API keys and local models. Bing
+  answered most research questions with unrelated pages, so Pipeline no longer
+  uses it. With an OpenAI API key, OpenAI searches the web for about one cent a
+  search. Local servers, and Anthropic and Gemini API conversations, search
+  papers through OpenAlex, not the whole web. Claude Code conversations use
+  Claude's own search. Conversations with web search on start their next message
+  from the saved history.
+- Keep a project's paper, code, and data in different folders. Add them under
+  **Project settings → Folders**, and choose one at the top of **Files** and
+  **Changes**. Each conversation changes files in the folder you choose under
+  **Works in** and reads the others. A table beside the paper is tied to the
+  script in the code folder that writes it.
+- Ask about earlier work in a project. The assistant can search the project's
+  other conversations and the findings of its saved reviews, and says where an
+  answer came from.
+- Get marks on sentences that sound like AI from **Deslopify**, in place of a
+  copyedit. Each mark shows the words that give the sentence away and up to
+  three other ways to put it. Choose one, write your own, or keep yours. The
+  report opens on the strongest marks and counts them by section.
+  **Apply to LaTeX…** and the manuscript exports use the wording you chose.
+  Earlier Deslopify reviews open as they did.
+- See which passages of a paper Pangram labels as AI with **Pangram Check**, a new
+  workflow under **New review**. It uses your own Pangram API key and credits,
+  shows the price before anything is sent, and marks the passages in the paper.
+- Run a workflow made only of Pipeline checks without connecting a model. Its
+  reviews used to make one model call to read the document first.
+
 ## 1.8.3 — 2026-12-21
 
 - Find your way around a review's **Sources**. It opens on the paper, with its

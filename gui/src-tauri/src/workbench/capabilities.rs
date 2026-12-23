@@ -73,13 +73,12 @@ impl ConversationCapabilities {
     }
 
     /// Thread-local overrides also travel on resume, so a restarted runtime
-    /// cannot silently lose the conversation's web or domain restrictions.
-    pub fn codex_config(&self, web_search: bool, network: bool, profile: &str) -> Value {
+    /// cannot silently lose the conversation's domain restrictions. Codex's own
+    /// search is always off: a ChatGPT plan can't use it, and Pipeline offers
+    /// `web_search` as a tool instead.
+    pub fn codex_config(&self, network: bool, profile: &str) -> Value {
         let mut config = Map::new();
-        config.insert(
-            "web_search".into(),
-            json!(if web_search { "live" } else { "disabled" }),
-        );
+        config.insert("web_search".into(), json!("disabled"));
         if network {
             config.insert("features.network_proxy".into(), json!(true));
             let domains = if self.command_domains.is_empty() {
@@ -134,7 +133,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.command_domains, ["*.example.org", "example.org"]);
-        let config = c.codex_config(false, true, "workbench-edit-network");
+        let config = c.codex_config(true, "workbench-edit-network");
         assert_eq!(config["web_search"], "disabled");
         assert_eq!(config["features.network_proxy"], true);
         assert_eq!(

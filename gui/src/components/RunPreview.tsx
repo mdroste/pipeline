@@ -1,3 +1,5 @@
+import { callsModel } from "../lib/callsModel";
+import { PangramSentText } from "./review-setup/PangramCheckRows";
 import { reviewStage, MAX_REVIEW_GROUPS } from "../lib/reviewStages";
 import PreparedModelTable from "./PreparedModelTable";
 import AuthorNoteSummary from "./AuthorNoteSummary";
@@ -70,6 +72,8 @@ interface Props {
   onRun?: () => void;
   /** The tutorial draws its own stand-in for the sheet around the details. */
   embedded?: boolean;
+  /** A Pangram Check covers the appendices too. */
+  sendsAppendices?: boolean;
 }
 
 function basename(path: string): string {
@@ -119,7 +123,11 @@ function fixedAccessRow(
     return {
       id: step.id,
       label: step.label,
-      providers: ["Runs on this computer, no model"],
+      providers: [
+        step.analyzer?.id === "pangram_check"
+          ? "Pangram, on your account"
+          : "Runs on this computer, no model",
+      ],
       unitLabel: "",
       reads: [],
       tools: [],
@@ -170,6 +178,7 @@ export default function RunPreview({
   onCancel,
   onRun,
   embedded = false,
+  sendsAppendices = false,
 }: Props) {
   const titleId = useId();
   const steps = config.steps.filter((step) => step.enabled);
@@ -202,10 +211,11 @@ export default function RunPreview({
     adaptiveMinimum * specialistProviders,
     adaptiveMaximum * specialistProviders,
   );
+  const makesOverview = callsModel(config);
   const accessRows = useMemo(() => {
     const stepResults = stepResultLabels(config.steps);
     const rows: AccessRow[] = [];
-    if (config.use_orientation) {
+    if (makesOverview) {
       rows.push({
         id: "orientation",
         label: STAGE_LABELS.orienting,
@@ -270,7 +280,7 @@ export default function RunPreview({
     authorNote,
     autoAssembled,
     config.steps,
-    config.use_orientation,
+    makesOverview,
     config.extraction.extra_inputs,
     plan.orientationAgent,
     specialistDonor,
@@ -301,9 +311,9 @@ export default function RunPreview({
         maximumUnits += step.for_each ? Math.max(step.for_each.max, 1) : 1;
       }
     }
-    const perDocumentMinimum = minimumUnits + Number(config.use_orientation);
+    const perDocumentMinimum = minimumUnits + Number(makesOverview);
     const perDocumentMaximum =
-      maximumUnits + (config.use_orientation ? (autoAssembled ? 3 : 1) : 0);
+      maximumUnits + (makesOverview ? (autoAssembled ? 3 : 1) : 0);
     return {
       minimumUnits: perDocumentMinimum * batchCount,
       maximumUnits: perDocumentMaximum * batchCount,
@@ -314,7 +324,7 @@ export default function RunPreview({
     autoAssembled,
     batchCount,
     config.merge.enabled,
-    config.use_orientation,
+    makesOverview,
     specialistProviders,
     steps,
   ]);
@@ -514,6 +524,12 @@ export default function RunPreview({
                   <span className="font-medium">{check.stepLabel}</span>{" "}
                   contacts {check.networkServices.join(" and ")}. Sends:{" "}
                   {check.networkPayload}
+                  {check.analyzer === "Pangram Check" && inputPath && (
+                    <PangramSentText
+                      path={inputPath}
+                      appendices={sendsAppendices}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

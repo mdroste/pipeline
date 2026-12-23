@@ -1,7 +1,7 @@
 # Pipeline
 
 [![CI](https://github.com/mdroste/pipeline/actions/workflows/build.yml/badge.svg)](https://github.com/mdroste/pipeline/actions/workflows/build.yml)
-[![Version 1.8.3](https://img.shields.io/badge/version-1.8.3-blue)](CHANGELOG.md)
+[![Version 1.8.4](https://img.shields.io/badge/version-1.8.4-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/mdroste/pipeline)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#install)
 [![Windows](https://img.shields.io/badge/Windows-0078D4)](#install)
@@ -35,7 +35,8 @@ PaddleOCR from **Settings → Reviews**. It typically extracts equations and
 tables more accurately than Claude, ChatGPT, or Gemini.
 
 **Slide Review** and **Grant Proposal Review** cover presentations and
-proposals, and **Deslopify** rewrites prose that sounds like a language model.
+proposals, and **Deslopify** marks sentences that sound like a language model
+and offers other ways to put them.
 
 You can annotate findings, compare reviews, and track comments across drafts.
 See the [review guide](docs/reviews.md).
@@ -71,7 +72,7 @@ Open **Settings → Models** to connect a model provider:
 
 | Connection | Setup |
 | --- | --- |
-| ChatGPT subscription | Install [Codex](https://github.com/openai/codex), then choose **Sign in to ChatGPT** |
+| ChatGPT subscription | Install [Codex](https://github.com/openai/codex), then choose **Continue with ChatGPT** |
 | Claude subscription | Install [Claude Code](https://code.claude.com/docs/en/setup), then run `claude auth login` |
 | OpenAI, Anthropic, or Google API | Enter an API key |
 | Local or custom model | Enter an OpenAI-compatible server URL and model |

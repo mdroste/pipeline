@@ -2,7 +2,9 @@ use super::v1::{
     first_declaude_profile, orientation_prompt, CONTRACT as FIRST_CONTRACT, EDITOR as COMBINER,
     GENERAL_TOPIC, REFEREES, REPORT,
 };
+use super::v2::{editor_id, CHECKER};
 use super::*;
+use crate::pipeline::analyzers::prose::PARTS as DOCUMENT_PARTS;
 use crate::pipeline::structured;
 use serde_json::json;
 
@@ -24,10 +26,86 @@ fn portable(profile: ProfileData) -> crate::pipeline_config::WorkflowDocument {
     loaded
 }
 
+fn waves(profile: &ProfileData) -> Vec<Vec<String>> {
+    crate::pipeline::executor::execution_plan(&profile.clone().into())
+        .unwrap()
+        .into_iter()
+        .map(|stage| stage.step_ids)
+        .filter(|ids| !ids.is_empty())
+        .collect()
+}
+
 #[test]
-fn the_workflow_edits_by_part_then_checks() {
+fn the_workflow_finds_then_rewrites_then_checks() {
     let profile = declaude_profile();
     assert!(profile_summary(DECLAUDE_ID.into(), &profile).builtin);
+    assert_eq!(profile.outputs.primary_step, LIST);
+    assert!(profile.outputs.findings_step.is_empty());
+    let loaded = portable(profile.clone());
+    assert_eq!(loaded.config.outputs, profile.outputs);
+    assert!(!crate::auto_review::uses_auto_review_contract(
+        &loaded.config
+    ));
+    let order: Vec<String> = waves(&profile).concat();
+    assert_eq!(
+        order,
+        [PARTS, FIND, MARKS, REWRITE, VERSIONS, MEANING, LIST]
+    );
+    let (models, checks): (Vec<_>, Vec<_>) =
+        profile.steps.iter().partition(|step| step.kind.is_model());
+    assert_eq!(models.len(), 3);
+    for step in models {
+        // No call gets the whole document, and none may look for it.
+        assert!(step.context.include.is_empty() && step.tools.is_empty());
+        assert!(step.for_each.is_some() && step.prompt.contains("{item}"));
+        structured::provider_schema(step.output_schema.as_ref().unwrap()).unwrap();
+    }
+    for step in checks {
+        let spec = step.analyzer.as_ref().unwrap();
+        assert!(crate::pipeline::analyzers::registry::find(&spec.id, spec.version).is_some());
+    }
+    structured::provider_schema(profile.orientation_schema.as_ref().unwrap()).unwrap();
+    // The planner says what the document is, and nothing about how to edit it.
+    assert!(!profile.orientation_prompt.contains("style"));
+    assert_eq!(
+        crate::pipeline::editorial::stage(profile.orientation_schema.as_ref().unwrap()),
+        None
+    );
+}
+
+#[test]
+fn the_reader_is_offered_only_the_patterns_the_answer_allows() {
+    let prompt = include_str!("../../../prompts/declaude/find.md");
+    for (index, pattern) in v3::schemas::PATTERNS.iter().enumerate() {
+        assert!(
+            prompt.contains(&format!("\n{}. {pattern}. ", index + 1)),
+            "{pattern}"
+        );
+    }
+    let prompt = include_str!("../../../prompts/declaude/rewrite.md");
+    for kind in v3::schemas::KINDS {
+        assert!(prompt.contains(&format!("\n- {kind}: ")), "{kind}");
+    }
+}
+
+#[test]
+fn style_examples_reach_only_the_step_that_writes() {
+    let mut config: PipelineConfig = declaude_profile().into();
+    assert!(crate::pipeline::style_examples::accepts(&config));
+    crate::pipeline::style_examples::apply(&mut config, Some("STYLE EXAMPLES FROM THE AUTHOR"));
+    for step in &config.steps {
+        assert_eq!(
+            step.system_prompt.contains("STYLE EXAMPLES"),
+            step.id == REWRITE,
+            "{}",
+            step.id
+        );
+    }
+}
+
+#[test]
+fn the_second_workflow_edits_by_part_then_checks() {
+    let profile = second_declaude_profile();
     assert_eq!(profile.outputs.primary_step, CHECKER);
     assert!(profile.outputs.findings_step.is_empty());
     assert!(profile
@@ -55,14 +133,11 @@ fn the_workflow_edits_by_part_then_checks() {
     assert!(!crate::auto_review::uses_auto_review_contract(
         &loaded.config
     ));
-    let plan = crate::pipeline::executor::execution_plan(&profile.clone().into()).unwrap();
-    let waves: Vec<Vec<String>> = plan
-        .into_iter()
-        .map(|stage| stage.step_ids)
-        .filter(|ids| !ids.is_empty())
-        .collect();
-    let editors = PARTS.map(editor_id);
-    assert_eq!(waves, [editors.to_vec(), vec![CHECKER.into()]]);
+    let editors = DOCUMENT_PARTS.map(editor_id);
+    assert_eq!(
+        waves(&profile),
+        [editors.to_vec(), vec![CHECKER.to_string()]]
+    );
     for schema in profile
         .steps
         .iter()
@@ -75,7 +150,7 @@ fn the_workflow_edits_by_part_then_checks() {
 
 #[test]
 fn an_editor_runs_only_when_the_scan_found_its_part() {
-    let profile = declaude_profile();
+    let profile = second_declaude_profile();
     let runs = |parts: &[&str]| -> Vec<bool> {
         let notes = json!({"prose_scan": {"present": parts}});
         profile.steps[..3]
@@ -89,12 +164,12 @@ fn an_editor_runs_only_when_the_scan_found_its_part() {
     };
     assert_eq!(runs(&["opening"]), [true, false, false]);
     assert_eq!(runs(&["opening", "body"]), [true, true, false]);
-    assert_eq!(runs(&PARTS), [true, true, true]);
+    assert_eq!(runs(&DOCUMENT_PARTS), [true, true, true]);
 }
 
 #[test]
-fn style_examples_reach_the_editors_and_checker() {
-    let mut config: PipelineConfig = declaude_profile().into();
+fn style_examples_reach_the_second_workflows_editors_and_checker() {
+    let mut config: PipelineConfig = second_declaude_profile().into();
     assert!(crate::pipeline::style_examples::accepts(&config));
     crate::pipeline::style_examples::apply(&mut config, Some("STYLE EXAMPLES FROM THE AUTHOR"));
     let given: Vec<_> = config
@@ -106,19 +181,21 @@ fn style_examples_reach_the_editors_and_checker() {
 }
 
 #[test]
-fn an_untouched_copy_of_the_first_workflow_is_still_the_built_in() {
+fn an_untouched_copy_of_an_earlier_workflow_is_still_the_built_in() {
     let stock = declaude_profile();
-    let first = first_declaude_profile();
-    assert!(matches_stock(DECLAUDE_ID, &first, &stock));
-    let mut edited = first;
-    edited.steps[0]
-        .prompt
-        .push_str("\nRetain British spelling.");
-    assert!(!matches_stock(DECLAUDE_ID, &edited, &stock));
+    for earlier in [first_declaude_profile(), second_declaude_profile()] {
+        assert!(matches_stock(DECLAUDE_ID, &earlier, &stock));
+        let mut edited = earlier;
+        edited.steps[0]
+            .prompt
+            .push_str("\nRetain British spelling.");
+        assert!(!matches_stock(DECLAUDE_ID, &edited, &stock));
+    }
 }
 
 #[test]
-fn the_first_workflow_stays_portable_for_copies_of_it() {
+fn earlier_workflows_stay_portable_for_copies_of_them() {
+    portable(second_declaude_profile());
     let profile = first_declaude_profile();
     let loaded = portable(profile.clone());
     assert_eq!(loaded.config.steps[0].system_prompt, FIRST_CONTRACT);
@@ -235,14 +312,14 @@ fn declaude_install_keeps_an_existing_file_and_refresh_restores_stock() {
     let profile = declaude_profile();
     super::super::builtins::write_builtin_if_missing(&path, &profile).unwrap();
     let mut customized = profile.clone();
-    customized.steps[0].prompt.push_str(
+    customized.steps[1].prompt.push_str(
         "
 Retain British spelling.",
     );
     save_profile_unlocked_at(&path, &customized).unwrap();
     super::super::builtins::write_builtin_if_missing(&path, &profile).unwrap();
     let saved: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(saved.steps[0].prompt, customized.steps[0].prompt);
+    assert_eq!(saved.steps[1].prompt, customized.steps[1].prompt);
     super::super::builtins::refresh_builtin_profiles(directory.path()).unwrap();
     let refreshed: ProfileData = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(

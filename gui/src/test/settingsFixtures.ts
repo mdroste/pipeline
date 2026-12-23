@@ -4,7 +4,7 @@ import type { ModelCatalog } from "../lib/reviewModelTypes";
 export function makeSettings(): Settings {
   return {
     preferred_provider: "claude",
-    max_workers: 16,
+    max_workers: 8,
     active_profile: "deep-review",
     claude_model: "",
     claude_effort: "",

@@ -194,7 +194,7 @@ pub fn export_archive_without(
     // installation. A restored archive must opt in as a new sync device.
     snapshot
         .execute_batch(
-            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports;",
+            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports; DELETE FROM sync_devices;",
         )
         .map_err(|error| {
             WorkbenchError::storage("Failed to remove local sync settings from archive", error)

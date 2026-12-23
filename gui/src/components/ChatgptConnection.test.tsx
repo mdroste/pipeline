@@ -9,9 +9,18 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { open as openUrl } from "@tauri-apps/plugin-shell";
 import ChatgptConnection from "./ChatgptConnection";
+import { confirmDialog } from "./DialogService";
 const events = vi.hoisted(() => ({ changed: null as null | (() => void) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("./DialogService", () => ({
+  confirmDialog: vi.fn(),
+  notify: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-shell", () => ({
+  open: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (_name, callback) => {
     events.changed = callback;
@@ -22,7 +31,15 @@ const mocked = vi.mocked(invoke);
 let pending: { loginId: string; epoch: number } | null;
 let signedIn: boolean;
 let choices: Array<{ source: string; label: string; email: string }>;
+let seen: string[];
+let planOff: boolean;
+let signInAgain: boolean;
 beforeEach(() => {
+  seen = ["welcome", "automations"];
+  planOff = false;
+  signInAgain = false;
+  vi.mocked(openUrl).mockClear();
+  vi.mocked(confirmDialog).mockReset();
   pending = null;
   signedIn = false;
   choices = [];
@@ -31,9 +48,12 @@ beforeEach(() => {
     if (command === "chatgpt_account_status")
       return {
         account: {
-          status: signedIn ? "chatgpt" : "signedOut",
+          status: planOff ? "unsupported" : signedIn ? "chatgpt" : "signedOut",
           email: signedIn ? "test@example.invalid" : null,
+          unsupportedAccountType: planOff ? "plan_use_off" : null,
         },
+        seen,
+        signInAgain,
         epoch: 5,
         version: "0.153.4",
         loginInProgress: !!pending,
@@ -53,6 +73,10 @@ beforeEach(() => {
       signedIn = false;
       return;
     }
+    if (command === "chatgpt_note_seen") {
+      seen = [...seen, (args as { note: string }).note];
+      return;
+    }
     if (command === "chatgpt_select_existing_account") {
       signedIn = true;
       choices = [];
@@ -64,7 +88,7 @@ beforeEach(() => {
 it("uses one login and can cancel it after the panel is remounted", async () => {
   const view = render(<ChatgptConnection />);
   const login = await screen.findByRole("button", {
-    name: "Sign in to ChatGPT",
+    name: "Continue with ChatGPT",
   });
   await waitFor(() => expect(login).toBeEnabled());
   fireEvent.click(login);
@@ -103,23 +127,111 @@ it("updates all account controls on the shared event and signs out globally", as
   await screen.findByText("Not signed in to ChatGPT.");
   expect(mocked).toHaveBeenCalledWith("chatgpt_logout");
 });
-it("lets the user choose between conflicting saved accounts", async () => {
+it("offers saved accounts and another one from the menu", async () => {
+  signedIn = true;
   choices = [
-    { source: "workspace", label: "Conversations", email: "a@example.invalid" },
-    { source: "reviews", label: "Reviews", email: "b@example.invalid" },
+    {
+      source: "oaiapp_2",
+      label: "b@example.invalid",
+      email: "b@example.invalid",
+    },
   ];
   render(<ChatgptConnection />);
+  await screen.findByText("· test@example.invalid");
+  const more = screen.getByRole("button", { name: "More account actions" });
+  fireEvent.click(more);
   fireEvent.click(
-    await screen.findByRole("button", {
-      name: "Use Reviews account (b@example.invalid)",
-    }),
+    await screen.findByRole("menuitem", { name: "Use b@example.invalid" }),
   );
   await waitFor(() =>
     expect(mocked).toHaveBeenCalledWith("chatgpt_select_existing_account", {
-      source: "reviews",
+      source: "oaiapp_2",
     }),
   );
+  await waitFor(() => expect(more).toBeEnabled());
+  fireEvent.click(more);
+  const another = await screen.findByRole("menuitem", {
+    name: "Use another account",
+  });
+  await waitFor(() => expect(another).toBeEnabled());
+  fireEvent.click(another);
+  await waitFor(() =>
+    expect(mocked).toHaveBeenCalledWith("chatgpt_login_start", {
+      another: true,
+    }),
+  );
+});
+
+it("explains a sign-in from an earlier version and one without plan use", async () => {
+  signInAgain = true;
+  const view = render(<ChatgptConnection />);
+  expect(
+    await screen.findByText(/Sign in again to keep using it/),
+  ).toBeVisible();
+  view.unmount();
+  signInAgain = false;
+  planOff = true;
+  render(<ChatgptConnection />);
+  const turnOn = await screen.findByRole("button", {
+    name: "Turn on plan use",
+  });
+  await waitFor(() => expect(turnOn).toBeEnabled());
+  fireEvent.click(turnOn);
+  await waitFor(() =>
+    expect(mocked).toHaveBeenCalledWith("chatgpt_login_start", {
+      another: false,
+    }),
+  );
+});
+
+it("confirms plan use once, with a way to manage it", async () => {
+  signedIn = true;
+  seen = [];
+  vi.mocked(confirmDialog).mockResolvedValue(true);
+  const view = render(<ChatgptConnection />);
+  await waitFor(() =>
+    expect(mocked).toHaveBeenCalledWith("chatgpt_note_seen", {
+      note: "welcome",
+    }),
+  );
+  expect(confirmDialog).toHaveBeenCalledWith(
+    expect.stringContaining("your ChatGPT plan's limits"),
+    expect.objectContaining({ confirmLabel: "Got it", acknowledgeOnly: true }),
+  );
+  expect(openUrl).not.toHaveBeenCalled();
+  view.unmount();
+  render(<ChatgptConnection />);
   await screen.findByText("· test@example.invalid");
+  expect(confirmDialog).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Manage usage" }));
+  expect(openUrl).toHaveBeenCalledWith("https://chatgpt.com/settings/usage");
+});
+
+it("lets automations use the plan only once the person agrees", async () => {
+  signedIn = true;
+  seen = ["welcome"];
+  render(<ChatgptConnection />);
+  await screen.findByText("· test@example.invalid");
+  const allow = async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "More account actions" }),
+    );
+    const item = await screen.findByRole("menuitem", {
+      name: "Allow automations",
+    });
+    await waitFor(() => expect(item).toBeEnabled());
+    fireEvent.click(item);
+  };
+  const recorded = () =>
+    mocked.mock.calls.filter(([command]) => command === "chatgpt_note_seen");
+  vi.mocked(confirmDialog).mockResolvedValue(false);
+  await allow();
+  await waitFor(() => expect(confirmDialog).toHaveBeenCalledTimes(1));
+  expect(recorded()).toHaveLength(0);
+  vi.mocked(confirmDialog).mockResolvedValue(true);
+  await waitFor(() => allow());
+  await waitFor(() => expect(recorded()).toHaveLength(1));
+  expect(recorded()[0][1]).toEqual({ note: "automations" });
 });
 it("shows the active-work explanation when account switching is blocked", async () => {
   const original = mocked.getMockImplementation()!;
@@ -130,7 +242,7 @@ it("shows the active-work explanation when account switching is blocked", async 
   });
   render(<ChatgptConnection />);
   const login = await screen.findByRole("button", {
-    name: "Sign in to ChatGPT",
+    name: "Continue with ChatGPT",
   });
   await waitFor(() => expect(login).toBeEnabled());
   fireEvent.click(login);
@@ -150,7 +262,7 @@ it("keeps a failed action's error through background polls until the next action
   try {
     render(<ChatgptConnection />);
     const login = await screen.findByRole("button", {
-      name: "Sign in to ChatGPT",
+      name: "Continue with ChatGPT",
     });
     await waitFor(() => expect(login).toBeEnabled());
     fireEvent.click(login);
@@ -211,47 +323,4 @@ it("removes every account listener after a StrictMode mount", async () => {
   await act(async () => ready.forEach((resolve) => resolve()));
   view.unmount();
   for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
-});
-
-it("shows usage as quiet fact rows and names a window with no length", async () => {
-  signedIn = true;
-  const original = mocked.getMockImplementation()!;
-  mocked.mockImplementation(async (command, args) => {
-    if (command === "chatgpt_model_catalog")
-      return { models: [], defaultModel: null };
-    if (command === "chatgpt_rate_limits")
-      return {
-        source: "perBucket",
-        buckets: [
-          {
-            limitId: "codex",
-            limitName: "Codex",
-            planType: "plus",
-            primary: {
-              usedPercent: 38,
-              remainingPercent: 62,
-              windowDurationMins: 300,
-              resetsAt: null,
-            },
-            secondary: {
-              usedPercent: 10,
-              remainingPercent: 90,
-              windowDurationMins: null,
-              resetsAt: null,
-            },
-          },
-        ],
-      };
-    return original(command, args);
-  });
-  render(<ChatgptConnection />);
-  const details = await screen.findByRole("button", { name: "Models & usage" });
-  await waitFor(() => expect(details).toBeEnabled());
-  fireEvent.click(details);
-  expect(
-    await screen.findByText(
-      "5-hour limit · 62% left; Longer-term limit · 90% left",
-    ),
-  ).toBeVisible();
-  expect(screen.queryByText(/Second limit/)).toBeNull();
 });

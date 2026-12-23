@@ -72,7 +72,15 @@ Each subsystem owns its store, processes, and cancellation.
 They share the Tauri shell, stateless utilities such as `safety.rs` and public HTTP retrieval in `public_web.rs`, the Codex
 protocol code in `agent_runtime/codex/`, and the Claude subscription check in
 `agent_runtime/claude.rs`. One ChatGPT account in
-`agent_runtime/codex/chatgpt/` gives each runtime in-memory authentication.
+`agent_runtime/codex/chatgpt/` serves both runtimes. Pipeline signs in as its own
+app with Sign in with ChatGPT and keeps the refresh token. Each Codex process
+runs Pipeline's credential command for a one-hour access token, so a renewal
+needs no restart and no token reaches the environment of a model's commands.
+Codex's own web search refuses this sign-in, so both runtimes offer a tool that
+asks OpenAI's hosted search instead (`chatgpt/web.rs`,
+`agent_runtime/api/hosted_search.rs`). OpenAI API connections use the same request
+code with their own key (`workbench/web.rs`, `pipeline/api_common/web.rs`).
+Connections whose provider gives Pipeline no search look for papers in OpenAlex.
 
 Device connection settings supply independently resolved API credentials to
 each runtime. Conversations never read Review run snapshots. The runtimes never
@@ -131,6 +139,7 @@ Each module's header comment has the details.
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |
 | `pipeline/call.rs` | The supervised model-call boundary |
+| `model_calls.rs` | The app-wide limit on review calls and Automation turns |
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
@@ -139,8 +148,9 @@ Each module's header comment has the details.
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |
 | `gui/connections.json` | Connection names and saved IDs shared by Rust and TypeScript |
 | `pipeline/api_common/web.rs` | Review host search tools, per-call budgets, and web execution deadlines |
-| `public_web.rs`, `public_web/` | Stateless public HTTP retrieval and search parsing shared by both runtimes |
-| `scholarly.rs`, `scholarly/` | OpenAlex and arXiv request addresses and parsers for Dashboard and Automations, plus the shared arXiv request pacing; callers fetch through their own clients |
+| `public_web.rs`, `public_web/` | Stateless public HTTP retrieval, OpenAlex paper search, and the result format every search returns, shared by both runtimes |
+| `pangram.rs`, `pangram/` | Pangram Check: the researcher's encrypted API key, the text a check sends and its price, one receipt for each approved check, and Pangram's labels placed on the document. The module header has the rules on approval and on who may see a result |
+| `scholarly.rs`, `scholarly/` | OpenAlex and arXiv request addresses and parsers for Dashboard, Automations, and paper search, plus the shared arXiv request pacing; callers fetch through their own clients |
 | `pipeline/codex_server/` | Review connection to the Codex app server |
 | `pipeline/extract/`, `document_bundle.rs` | Extraction and the `DocumentBundle` format |
 | `pipeline/extract/exhibits.rs` | Figures and tables: captions, panels, and the page region that shows each whole |
@@ -162,6 +172,8 @@ Each module's header comment has the details.
 | `agent_runtime/claude.rs` | Claude subscription check |
 | `workbench/commands/` | Workspace handlers and the shared store worker gate |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
+| `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
+| `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |
 | `workbench/codex/` | Conversation app server supervisor and probe |
 | `workbench/api/` | Conversation API turns, tool execution, history, and recovery |
 | `workbench/claude/` | Claude Code conversations, WSL2 transport, and the MCP bridge |
@@ -209,7 +221,10 @@ engine embeds, verifies, and refreshes it as a single executable script.
    registry. A provider-neutral structured tool loop can batch catalog and
    evidence requests before returning a validated plan. Custom reviews retain
    their configured document-overview prompt and schema.
-4. **Execute.** Ready parallel steps run up to `max_workers` at a time.
+   A workflow of Pipeline checks alone makes no overview and calls no model.
+4. **Execute.** Ready parallel steps run up to `max_workers` at a time. Every
+   review call also takes one of the app's eight slots (`model_calls.rs`), which
+   Automation turns share.
    Sequential steps run alone. Every finished step is checkpointed.
 5. **Persist.** The report, manifest, responses, and artifacts go to the run's
    folder under `runs/`.
@@ -311,26 +326,27 @@ schema checks. A rejected response stays as evidence and never becomes context
 for a later step. Each step reads only its selected roots and writes only to
 its own folder.
 
-Deslopify's editorial contract (profile ID `declaude`) is owned by
-`pipeline/editorial/`. While the document is planned, `pipeline/analyzers/prose/`
-divides it into the opening and conclusion, the body, and the back matter, and
-lists leads without a model. Its signs of model-written prose, with their rates
-in published papers, are in `prose/signs.rs`. The scan joins the planner's
-notes, which decide the editors that run. In `editorial/v2/` the host names edits, finds their
-passages, joins the editors' lists, and settles overlaps, so a slip in
-bookkeeping never repeats a model call. The checker gets each change beside its
-passage, not the whole document. Accepted records become `products.edits`, with
-exact text and spans in the saved `document.md`. Raw records stay in
-`StepOutput.raw_text`, so opening an older run derives the same list. The
+Deslopify (profile ID `declaude`) is owned by `pipeline/editorial/`. Finding
+sentences, writing versions of them, and checking their meaning are separate
+model steps, each run once per part of the document or batch of marks, so no
+call gets the whole document and none is asked both to find and to improve.
+Between them, the model-free steps in `editorial/v3/` keep only marks and
+versions the document bears out, and build `products.edits`. The paragraphs they
+share come from `pipeline/analyzers/prose/passages.rs`. A saved choice names a
+version or holds the author's own wording, and `DocumentEdit::chosen` turns it
+into the text that the LaTeX and the exports use. The two workflows before it
+still run for copies: their editors see the whole document, and
+`editorial/v2/` and `editorial/context.rs` accept their answers. Raw records stay
+in `StepOutput.raw_text`, so opening an older run derives the same list. The
 optional `rendered_markdown` field carries the list as Markdown for exports, the
 CLI, and Tasks, and is included in checkpoint receipts. Semantic fidelity
-remains a model judgment. Workflows copied from the first contract, with
-subject editors and a combining step, still run through `editorial/context.rs`.
+remains a model judgment.
 
 **Pipeline checks.** Analyzer steps (`pipeline/analyzers/`) make no model
 call. `executor/analyzer_step.rs` gives a check the primary source, the named
 folder inputs by key, and the parsed reports of the upstream steps it selects.
-A fan-out unit's report carries its item id. The check also receives the
+A fan-out unit's report carries its item id. An item may hold its own text for the
+prompt, so a model can quote a document without JSON's escapes. The check also receives the
 smallest `for_each.max` among the steps that fan out over its output, so a
 list holds no more than its consumer runs. The check's JSON is the step's
 `raw_text`; a `report_markdown` field, when present, moves to
@@ -378,8 +394,9 @@ is waiting to be read (`workbench/claude/input.rs`).
 
 When ChatGPT needs a new native thread after changed settings, including the
 approval mode, a project move, recovery, or a connection switch, it receives
-the same bounded app-owned history. A normal native resume uses the provider's
-existing history.
+the same bounded app-owned history. So does a conversation whose thread belongs to
+an earlier model provider, which Codex can read but not reopen. A normal native
+resume uses the provider's existing history.
 
 **Direct APIs.** `workbench/api/` owns OpenAI, Anthropic, Gemini, and
 OpenAI-compatible conversations. It reads device credentials independently of
@@ -494,8 +511,8 @@ services retain identity-scoped quota observations with individual reset times;
 observations are not fresh account balances.
 
 **One turn per conversation.** Each conversation runs at most one turn, and
-any number of conversations run at once, on any provider. There is no
-app-wide cap. The registry in `workbench/runtime/turns.rs` keeps one slot per
+any number of conversations run at once, on any provider. No app-wide cap
+applies to messages someone sends. The registry in `workbench/runtime/turns.rs` keeps one slot per
 conversation, from admission through setup, submission, and the matching
 terminal event. Only an event with the same connection epoch, thread, and turn
 releases a slot, and it releases only its own. A send to a busy conversation is
@@ -607,7 +624,8 @@ own commands.
 - At most four leaf actions run at once, with one step in each conversation
   and one review action at a time. A conversation step takes its own
   conversation's slot, so it never waits for a chat in another conversation,
-  and a chat never waits for it. A review action takes the run lock
+  and a chat never waits for it. Before admission it waits for one of the app's
+  eight model-call slots, which review calls share. A review action takes the run lock
   exclusively, so it waits until no other review is running.
   **Reviews at once** governs the review queue, not these actions.
 - `orchestration/adapters/execute.rs` is the one cancellation and publication
@@ -617,6 +635,14 @@ own commands.
   Recovery asks only the action’s owner or reads its result journal. A failed
   coordinator write retries publication of the same attempt without repeating
   the action. Earlier receipts use their saved definition to find the owner.
+- A failed step runs again by itself only when it provably did nothing: a
+  read-only step, or a turn that ended in a recorded failure with no tool or
+  file change (`orchestration/coordinator/retries.rs`). An unknown outcome is
+  never sent again.
+- An unfinished run holds back its schedule's next one. A schedule set to
+  continue ends a run that needs attention, once its steps have stopped, in
+  the transaction that starts the next. Editing a schedule's steps pins only
+  what they add; its approved permissions stay.
 - Group clocks are absolute deadlines keyed by iteration and branch. Admission
   applies all enclosing action limits and the shortest remaining timeout.
 - Each runtime admits its own model requests through a narrow caller-supplied
@@ -696,9 +722,18 @@ The coordinator journals that result before developing the proposals.
 ```
 
 The review Codex home keeps a call's native thread only while its receipt is
-unresolved, because checking a saved result reads that thread. Settled calls
-delete their threads, and connection startup deletes any left from earlier
-calls.
+unresolved, because checking a saved result reads that thread, or while its
+step checks the answer. A rejected answer is corrected in a second turn on the
+same thread, under its own receipt. Other settled calls delete their threads,
+and connection startup deletes any left from earlier calls.
+
+Each native thread has its own prompt cache. Reviewers in a wave share one when
+they open with the same material, instructions, tools, model, and response
+schema. The first loads the material on a thread, and each reviewer runs on an
+ephemeral fork of it, which reads that cache. The loaded thread is deleted when
+the run ends. A fork isn't saved, so its answer can't be checked after a crash.
+If loading or forking fails, or a fork doesn't reuse the cache, reviewers go
+back to their own threads with the full prompt.
 
 `storage.json` has one field, `directory`: an absolute path, or `null` for the
 default. `storage.rs` fixes the location for the life of the process, so a new

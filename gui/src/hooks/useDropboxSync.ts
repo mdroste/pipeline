@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { listenConversationEvents } from "../lib/workbench/events";
 import {
   dropboxSyncClient,
   isExistingLibrary,
@@ -128,38 +129,91 @@ export function useDropboxSync() {
   }, []);
   return current;
 }
+const INTERVAL_MS = 30_000;
+/** The first pass waits for the page Pipeline opens on to load. */
+const LAUNCH_MS = 2_000;
+/** A pause this long counts as having stopped typing. */
+const TYPING_MS = 5_000;
+/** The end of a response is saved just before its conversation is free. */
+const RESPONSE_MS = 1_000;
 const DIALOG = '[role="dialog"], dialog[open]';
 // Some panels stay in the page while closed so their drafts survive; a hidden
 // dialog must not hold background sync off.
 const shown = (dialog: Element | null) =>
   !!dialog && !dialog.closest("[hidden], [inert]");
 
+/**
+ * Syncs without being asked: when Pipeline opens, after each response, when
+ * the window is hidden, when it comes back, and every 30 seconds while it is
+ * visible. Rust syncs once more as Pipeline quits. A pass waits for a pause in
+ * typing, since it asks editors to keep their drafts and can bring in changes.
+ */
 export function useDropboxSyncBackground() {
   const current = useDropboxSync();
+  const enabled = !!current.status?.config?.enabled;
+  const unknown = !current.status;
   useEffect(() => {
-    const tick = () => {
-      if (
-        !state.status?.config?.enabled ||
-        state.busy ||
-        document.visibilityState === "hidden"
-      )
-        return;
-      const target = document.activeElement;
-      if (
-        target instanceof HTMLElement &&
-        (target.matches("input,textarea,select,[contenteditable=true]") ||
-          shown(target.closest(DIALOG)))
-      )
-        return;
+    if (!unknown) return;
+    // The store can be busy as Pipeline opens; keep asking whether to sync.
+    const timer = window.setInterval(
+      () => void refreshDropboxSync(),
+      INTERVAL_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [unknown]);
+  useEffect(() => {
+    if (!enabled) return;
+    // Something is worth sending even if the window is hidden.
+    let owed = true;
+    let typedAt = -Infinity;
+    let next: number | undefined;
+    const soon = (delay: number) => {
+      window.clearTimeout(next);
+      next = window.setTimeout(() => void attempt(), delay);
+    };
+    const attempt = async () => {
+      if (document.visibilityState === "hidden" && !owed) return;
       if (Array.from(document.querySelectorAll(DIALOG)).some(shown)) return;
-      void runDropboxSync(null, true);
+      const pause = TYPING_MS - (performance.now() - typedAt);
+      if (pause > 0) return soon(pause);
+      // A response that ends during the pass is owed another.
+      const before = owed;
+      owed = false;
+      const status = await runDropboxSync(null, true);
+      if (!status) owed ||= before;
+      else if (status.progress?.length) owed = true;
     };
-    const timer = window.setInterval(tick, 30_000);
-    window.addEventListener("focus", tick);
+    const typed = () => {
+      typedAt = performance.now();
+    };
+    const visibility = () => {
+      if (document.visibilityState !== "hidden") return;
+      owed = true;
+      // The person has left, so nothing they are typing can be interrupted.
+      typedAt = -Infinity;
+      void attempt();
+    };
+    const back = () => void attempt();
+    soon(LAUNCH_MS);
+    const timer = window.setInterval(back, INTERVAL_MS);
+    const responses = listenConversationEvents(({ payload }) => {
+      if (!["turnCompleted", "connectionClosed"].includes(payload.kind)) return;
+      owed = true;
+      soon(RESPONSE_MS);
+    });
+    window.addEventListener("focus", back);
+    window.addEventListener("input", typed, true);
+    window.addEventListener("keydown", typed, true);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", tick);
+      window.clearInterval(timer);
+      window.clearTimeout(next);
+      void responses.then((stop) => stop()).catch(() => undefined);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("input", typed, true);
+      window.removeEventListener("keydown", typed, true);
+      document.removeEventListener("visibilitychange", visibility);
     };
-  }, []);
+  }, [enabled]);
   return current;
 }

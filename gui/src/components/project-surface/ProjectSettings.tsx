@@ -12,6 +12,8 @@ import {
 } from "../../lib/repositoryClient";
 import "./ProjectHome.css";
 import EarlierRecords from "./EarlierRecords";
+import ProjectFolders from "./ProjectFolders";
+import type { ProjectFolder } from "../../lib/projectFolders";
 import ProjectConnections from "./ProjectConnections";
 import ProjectSnapshots from "./ProjectSnapshots";
 import ProjectChecks from "./ProjectChecks";
@@ -45,6 +47,8 @@ export type ProjectSettingsSection =
   | "documents"
   | "folder"
   | "exclusions"
+  /** What one further folder has settings for. */
+  | "files"
   | "repository"
   | "records";
 
@@ -62,8 +66,14 @@ export default function ProjectSettings({
   section,
   active = true,
   onChanged,
+  folders = [],
+  onShowFolder,
   ...api
 }: SurfaceApi & {
+  /** Makes Files and Changes show one of the folders. */
+  onShowFolder?: (id: string) => void;
+  /** The project's folders, when this shows a project. */
+  folders?: ProjectFolder[];
   /** False while this retained view is hidden; showing it again reloads Git. */
   active?: boolean;
   watch: boolean;
@@ -75,7 +85,11 @@ export default function ProjectSettings({
   /** Reloads project data after a write other views show, such as new notes. */
   onChanged?: () => void;
 }) {
-  const show = (name: ProjectSettingsSection) => !section || section === name;
+  const show = (name: ProjectSettingsSection) =>
+    !section ||
+    section === name ||
+    (section === "files" &&
+      ["folder", "exclusions", "repository"].includes(name));
   const [ignoreDraft, setIgnoreDraft] = useState(() =>
     data.settings.body.ignoredPaths.join("\n"),
   );
@@ -304,11 +318,13 @@ export default function ProjectSettings({
               <Button onClick={() => void act({ action: "refresh" })}>
                 Refresh file list
               </Button>
-              <Checkbox
-                label="Check for changes every 30 seconds"
-                checked={watch}
-                onChange={(checked) => setWatch(checked)}
-              />
+              {section !== "files" && (
+                <Checkbox
+                  label="Check for changes every 30 seconds"
+                  checked={watch}
+                  onChange={(checked) => setWatch(checked)}
+                />
+              )}
             </div>
             <p className={muted}>{data.workingCopyStatus}</p>
             {inventory && (
@@ -403,6 +419,32 @@ export default function ProjectSettings({
         />
       )}
       {documents}
+      {!section && folders.length > 0 && workspace?.root && (
+        <ProjectFolders
+          folders={folders}
+          onShowFolder={onShowFolder}
+          folderSettings={(scoped, changed, locate) => (
+            <ProjectSettings
+              {...scoped}
+              section="files"
+              watch={false}
+              setWatch={() => {}}
+              onImportPaper={() => {}}
+              onAttachFolder={locate}
+              onChanged={changed}
+            />
+          )}
+          api={{
+            ...api,
+            data,
+            workspace,
+            act,
+            saveSettings,
+            workspaceId,
+            reportError,
+          }}
+        />
+      )}
       {folder}
       {versionControl}
       {records}

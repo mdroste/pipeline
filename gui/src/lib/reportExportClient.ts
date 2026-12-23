@@ -1,5 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { PipelineReport } from "./reviewTypes";
+import type { EditChoice, PipelineReport } from "./reviewTypes";
 export type ExportMode = "shareable" | "forensic" | "custom";
 
 export interface ExportSelection {
@@ -53,11 +53,11 @@ export const reportExportClient = {
     invoke<string>("read_full_report", args),
   saveMarkdown: (args: { markdown: string; suggestedName: string }) =>
     invoke<unknown>("save_report_md", args),
-  /** Resolves to null when the save dialog is cancelled. `edits` names the
-   * edits to put on a copy of the manuscript, for a report of edits. */
+  /** Resolves to null when the save dialog is cancelled. `edits` has the
+   * accepted edits to put on a copy of the manuscript, for a report of edits. */
   saveFormat: (
     format: ReportFormat,
-    args: { runId: string; edits?: string[] },
+    args: { runId: string; edits?: EditChoice[] },
   ) => invoke<ReportFormatExport | null>(REPORT_FORMAT_COMMANDS[format], args),
   print: (args: { markdown: string; provenanceMarkdown: string | null }) =>
     invoke<unknown>("print_report_html", args),

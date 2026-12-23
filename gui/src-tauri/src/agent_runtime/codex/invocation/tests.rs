@@ -48,7 +48,7 @@ async fn shared_requests_preserve_owner_authority_and_rpc_rejections() {
                 assert_eq!(request["method"], method);
                 let params = &request["params"];
                 if method == "thread/start" {
-                    assert_eq!(params["modelProvider"], "openai");
+                    assert_eq!(params["modelProvider"], PROVIDER);
                     assert_eq!(params["allowProviderModelFallback"], false);
                     assert_eq!(params["approvalsReviewer"], "user");
                     assert_eq!(params["serviceName"], service);

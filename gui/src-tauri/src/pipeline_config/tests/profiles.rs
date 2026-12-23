@@ -627,7 +627,7 @@ fn stock_match_allows_a_former_shipped_name_only() {
         customized_copy(PAPER_REVIEW_ID, renamed, &paper).name,
         "Declaude"
     );
-    saved.steps[0].prompt.push_str(
+    saved.steps[1].prompt.push_str(
         "
 Retain British spelling.",
     );

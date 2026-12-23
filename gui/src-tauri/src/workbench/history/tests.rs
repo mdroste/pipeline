@@ -17,7 +17,7 @@ fn fixture() -> (tempfile::TempDir, Store, String) {
         .record
         .id;
     let binding = store
-        .bind_session(&id, "codex-0-147-0-epoch-1", "thread")
+        .bind_session(&id, "codex-plan-epoch-1", "thread")
         .unwrap();
     let fingerprint = research::resolve_harness(&store, &id).unwrap().fingerprint;
     store
@@ -245,7 +245,7 @@ fn a_message_replayed_on_a_successor_binding_appears_once() {
     let first = binding_id(&store, &id);
     exchange(&store, &first, "shared", "The replayed question");
     let successor = store
-        .bind_session(&id, "codex-0-147-0-epoch-2", "thread")
+        .bind_session(&id, "codex-plan-epoch-2", "thread")
         .unwrap();
     assert_ne!(first, successor.id);
     project_on(
@@ -267,7 +267,7 @@ fn another_thread_repeating_an_item_id_keeps_both_messages() {
     let first = binding_id(&store, &id);
     exchange(&store, &first, "shared", "The earlier question");
     let successor = store
-        .bind_session(&id, "codex-0-147-0-epoch-2", "next")
+        .bind_session(&id, "codex-plan-epoch-2", "next")
         .unwrap();
     project_on(
         &store,
@@ -292,7 +292,7 @@ fn reopening_a_thread_on_a_new_connection_keeps_it_resumable() {
         .unwrap();
 
     let reopened = store
-        .bind_session(&id, "codex-0-147-0-epoch-2", "thread")
+        .bind_session(&id, "codex-plan-epoch-2", "thread")
         .unwrap();
     assert_ne!(reopened.id, first.id);
     assert_eq!(reopened.harness_fingerprint.as_deref(), Some(&*fingerprint));
@@ -303,11 +303,28 @@ fn reopening_a_thread_on_a_new_connection_keeps_it_resumable() {
 
     // A different thread starts from nothing and needs the app's history.
     let successor = store
-        .bind_session(&id, "codex-0-147-0-epoch-2", "thread-2")
+        .bind_session(&id, "codex-plan-epoch-2", "thread-2")
         .unwrap();
     assert_eq!(successor.harness_fingerprint, None);
     assert!(successor.instruction_sources.is_empty());
     assert!(codex_context(&store, &id, Some(&successor), &fingerprint)
         .unwrap()
         .is_some());
+}
+
+/// Codex refuses to change a thread's model provider, so a conversation from
+/// before Sign in with ChatGPT continues on a new thread with its history.
+#[test]
+fn a_thread_from_before_sign_in_with_chatgpt_hands_its_history_over() {
+    let (_temp, store, id) = fixture();
+    let current = store.active_binding(&id).unwrap().unwrap();
+    let fingerprint = current.harness_fingerprint.clone().unwrap();
+    let before = store
+        .bind_session(&id, "codex-0-147-0-epoch-9", "thread")
+        .unwrap();
+    assert_eq!(before.harness_fingerprint.as_deref(), Some(&*fingerprint));
+    let history = codex_context(&store, &id, Some(&before), &fingerprint)
+        .unwrap()
+        .unwrap();
+    assert!(history.contains("Remember the calibration is 0.95"));
 }

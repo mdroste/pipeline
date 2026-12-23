@@ -70,7 +70,7 @@ pub(in super::super) struct Merged {
 
 /// Whether `passage` has the words of `sentence`, whatever its spacing and
 /// punctuation.
-pub(super) fn has_words(passage: &str, sentence: &str) -> bool {
+pub(in super::super) fn has_words(passage: &str, sentence: &str) -> bool {
     let key = |text: &str| {
         text.chars()
             .filter(|c| c.is_alphanumeric())
@@ -81,7 +81,7 @@ pub(super) fn has_words(passage: &str, sentence: &str) -> bool {
 }
 
 /// The document's own words at `span`, without the mark of a page they cross.
-fn passage(source: &str, span: &Range<usize>) -> String {
+pub(in super::super) fn passage(source: &str, span: &Range<usize>) -> String {
     let text = &source[span.clone()];
     let Some((at, length)) = text
         .match_indices("<!--")
@@ -132,8 +132,14 @@ impl Folded {
         Self { text, offsets }
     }
 
+    /// Whether this text has the words of `other`.
+    pub fn has(&self, other: &Folded) -> bool {
+        let other = other.text.trim();
+        !other.is_empty() && self.text.contains(other)
+    }
+
     /// Every place `quote` occurs, as spans of the source.
-    fn find(&self, source: &str, quote: &str) -> Vec<Range<usize>> {
+    pub fn find(&self, source: &str, quote: &str) -> Vec<Range<usize>> {
         let quote = Folded::new(quote.trim()).text;
         if quote.is_empty() {
             return Vec::new();

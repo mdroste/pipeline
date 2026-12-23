@@ -1,6 +1,7 @@
 //! OpenAlex: addresses for author look-ups, an author's works, works citing
-//! them, and recent works on a topic, plus their parsers. A free key has been
-//! required since February 2026; callers add it with `with_key`.
+//! them, recent works on a topic, and the best matches for a question, plus
+//! their parsers. Callers add a free key with `with_key`. Without one, everyone
+//! on a network shares a small daily allowance.
 use super::{author_line, clean, words, Work};
 use reqwest::Url;
 use serde_json::Value;
@@ -132,6 +133,133 @@ pub(crate) fn search_url(query: &str, since: &str) -> Option<Url> {
         .append_pair("select", WORK_FIELDS);
     Some(url)
 }
+/// The papers that best match a question, most relevant first. `None` when the
+/// question has no words to search for.
+pub(crate) fn matches_url(question: &str) -> Option<Url> {
+    let question = plain_question(question);
+    if question.is_empty() {
+        return None;
+    }
+    let mut url = base("works");
+    url.query_pairs_mut()
+        .append_pair("search", &question)
+        .append_pair("per_page", "10")
+        .append_pair(
+            "select",
+            "id,display_name,publication_date,doi,cited_by_count,primary_location,best_oa_location,authorships,abstract_inverted_index",
+        );
+    Some(url)
+}
+/// A question without web-search syntax. OpenAlex searches for the words of
+/// `site:nber.org`, and reads a capital OR, NOT, `*`, `?` or `~` as an operator
+/// that can match millions of unrelated papers. Quoted phrases work as usual.
+fn plain_question(question: &str) -> String {
+    let phrases = question.matches('"').count().is_multiple_of(2);
+    question
+        .split_whitespace()
+        .filter(|word| !word.starts_with('-'))
+        .filter(|word| {
+            let name = word.split_once(':').map(|(name, _)| name).unwrap_or("");
+            !["site", "filetype", "inurl", "intitle", "after", "before"]
+                .iter()
+                .any(|filter| name.eq_ignore_ascii_case(filter))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .map(|c| match c {
+            '"' if phrases => c,
+            '\'' | '\u{2019}' | '-' | '.' | '&' | '+' => c,
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .map(|word| match word {
+            "AND" | "OR" | "NOT" => word.to_lowercase(),
+            _ => word.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+/// One paper that matches a question.
+pub(crate) struct Match {
+    pub title: String,
+    /// Its DOI where it has one, so a citation keeps working.
+    pub url: String,
+    /// A free copy, when OpenAlex knows of one elsewhere.
+    pub open_copy: Option<String>,
+    /// Who wrote it, where and when it appeared, and its abstract.
+    pub summary: String,
+}
+pub(crate) fn matches(json: &Value) -> Vec<Match> {
+    json["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let mut paper = work(row)?;
+            paper.title = without_markup(&paper.title);
+            let page = |place: &str| {
+                row[place]["landing_page_url"]
+                    .as_str()
+                    .filter(|url| crate::public_web::url(url).is_ok())
+                    .map(str::to_string)
+            };
+            let url = paper
+                .url
+                .or_else(|| page("primary_location"))
+                .unwrap_or_else(|| format!("https://openalex.org/{}", paper.id));
+            let cited = row["cited_by_count"].as_u64().unwrap_or(0);
+            let about = [
+                paper.authors,
+                paper.venue,
+                paper.date.get(..4).unwrap_or_default().to_string(),
+                format!("cited by {cited}"),
+            ];
+            let about: Vec<_> = about.into_iter().filter(|part| !part.is_empty()).collect();
+            Some(Match {
+                title: paper.title,
+                open_copy: page("best_oa_location").filter(|copy| *copy != url),
+                url,
+                summary: format!(
+                    "{}. {}",
+                    about.join(" · "),
+                    abstract_text(&row["abstract_inverted_index"])
+                )
+                .trim()
+                .to_string(),
+            })
+        })
+        .take(10)
+        .collect()
+}
+/// OpenAlex lists each word of an abstract with its positions.
+fn abstract_text(index: &Value) -> String {
+    let mut words: Vec<(u64, &str)> = index
+        .as_object()
+        .into_iter()
+        .flatten()
+        .flat_map(|(word, places)| {
+            places
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |place| Some((place.as_u64()?, word.as_str())))
+        })
+        .collect();
+    words.sort_unstable();
+    let text: Vec<_> = words.into_iter().take(400).map(|(_, word)| word).collect();
+    clean(&without_markup(&text.join(" ")), 2000)
+}
+/// Publishers leave their own tags in titles and abstracts.
+fn without_markup(text: &str) -> String {
+    crate::regex_cache::regex(
+        r"</?(?:i|b|em|strong|sub|sup|scp|p|jats:[a-z-]+|mml:[a-z]+)(?:\s[^<>]*)?/?>",
+    )
+    .replace_all(text, "")
+    .into_owned()
+}
 fn work(row: &Value) -> Option<Work> {
     let id = short_id(row["id"].as_str()?)?;
     let names: Vec<String> = row["authorships"]
@@ -217,6 +345,61 @@ mod tests {
         assert!(search.as_str().contains("search=minimum+wage+drop"));
         assert_eq!(search.host_str(), Some(HOST));
         assert!(search.as_str().ends_with("api_key=k"));
+    }
+
+    #[test]
+    fn a_question_is_searched_as_words_and_phrases() {
+        for (asked, sent) in [
+            (
+                "Callaway Sant'Anna difference-in-differences",
+                "Callaway Sant'Anna difference-in-differences",
+            ),
+            (
+                "\"synthetic control\" site:nber.org -germany",
+                "\"synthetic control\"",
+            ),
+            (
+                "wage AND (hours OR jobs) NOT teens*?",
+                "wage and hours or jobs not teens",
+            ),
+            ("McCrary (2008): \"density", "McCrary 2008 density"),
+            ("Jord\u{e0} projections", "Jord\u{e0} projections"),
+        ] {
+            assert_eq!(plain_question(asked), sent, "{asked}");
+        }
+        assert!(matches_url("site:nber.org ?").is_none());
+        let url = matches_url("minimum wage").unwrap();
+        assert_eq!(url.host_str(), Some(HOST));
+        assert!(url.as_str().contains("search=minimum+wage"));
+    }
+
+    #[test]
+    fn a_match_can_be_cited_and_read() {
+        let page = json!({"results":[
+            {"id":"https://openalex.org/W1","display_name":"The <i>China</i> Syndrome","publication_date":"2013-10-01",
+             "doi":"https://doi.org/10.1257/aer.103.6.2121","cited_by_count":3000,
+             "authorships":[{"author":{"display_name":"David Autor"}},{"author":{"display_name":"David Dorn"}},{"author":{"display_name":"Gordon Hanson"}}],
+             "primary_location":{"source":{"display_name":"American Economic Review"},"landing_page_url":"https://doi.org/10.1257/aer.103.6.2121"},
+             "best_oa_location":{"landing_page_url":"http://www.nber.org/papers/w18054"},
+             "abstract_inverted_index":{"imports":[2],"We":[0],"analyze":[1],"p<0.05":[3]}},
+            {"id":"https://openalex.org/W2","display_name":"No link","best_oa_location":{"landing_page_url":"javascript:alert(1)"}},
+            {"display_name":"No identity"}
+        ]});
+        let found = matches(&page);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].title, "The China Syndrome");
+        assert_eq!(found[0].url, "https://doi.org/10.1257/aer.103.6.2121");
+        assert_eq!(
+            found[0].open_copy.as_deref(),
+            Some("http://www.nber.org/papers/w18054")
+        );
+        assert_eq!(
+            found[0].summary,
+            "David Autor et al. · American Economic Review · 2013 · cited by 3000. We analyze imports p<0.05"
+        );
+        assert_eq!(found[1].url, "https://openalex.org/W2");
+        assert!(found[1].open_copy.is_none());
+        assert_eq!(found[1].summary, "cited by 0.");
     }
 
     #[test]

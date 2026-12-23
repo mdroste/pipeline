@@ -1,6 +1,7 @@
 /** Project reads only. Folder scans remain explicit mutation operations.
  * Concurrent home readers share one request; no settled or cross-project cache. */
 import { projectClient } from "./projectClient";
+import { projectOf } from "./projectFolders";
 import { workspaceClient } from "./workbench/workspaceClient";
 import type { WorkbenchEvent } from "./workbench/runtimeTypes";
 const homeReads = new Map<string, ReturnType<typeof fetchHome>>();
@@ -33,6 +34,8 @@ export function invalidatesProjectHome(
 ) {
   return (
     event.kind === "turnCompleted" &&
-    (typeof event.workspaceId !== "string" || event.workspaceId === workspaceId)
+    // A response in the project may have worked in any of its folders.
+    (typeof event.workspaceId !== "string" ||
+      event.workspaceId === projectOf(workspaceId))
   );
 }

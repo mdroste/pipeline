@@ -298,6 +298,7 @@ pub(super) async fn rerun_run_inner(
     let workflow_json = workflow.canonical_json.clone();
     pipeline_config::validate_enabled_sequential_step(&config.steps)?;
     crate::auto_review::validate_auto_review_preflight(&config)?;
+    crate::pangram::require_approval(&config)?;
     let specialist_catalog_revision = if crate::auto_review::uses_auto_review_contract(&config) {
         crate::auto_review::catalog_revision().to_string()
     } else {
@@ -439,6 +440,10 @@ pub(super) async fn rerun_run_inner(
         &orientation_notes,
         &planning_inputs,
     )?;
+    let calls_model = config.calls_model();
+    if !calls_model {
+        orientation_value = serde_json::json!({});
+    }
     let orientation_error =
         orientation_contract_error(&config, &orientation_value, &parent.input_mode)
             .and_then(|()| {
@@ -453,7 +458,9 @@ pub(super) async fn rerun_run_inner(
         .map(|c| c.matches_orientation(&recipe.key, &orientation_value))
         .transpose()?
         .unwrap_or(false);
-    let orientation_error = orientation_error.or_else(|| (!same_recipe).then(|| "the orientation inputs or instructions changed, or the parent predates execution contracts".to_string()));
+    let orientation_error = orientation_error
+        .or_else(|| (!same_recipe).then(|| "the orientation inputs or instructions changed, or the parent predates execution contracts".to_string()))
+        .filter(|_| calls_model);
     let completion = RunCompletion {
         author_note: author_note.clone(),
         input_path: parent.input_path,
@@ -541,7 +548,7 @@ pub(super) async fn rerun_run_inner(
         if is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
-    } else {
+    } else if calls_model {
         for (path, label) in [
             (orient::ORIENTATION_INDEX_PATH, "Document index"),
             (orient::PREPARATION_PATH, "Document preparation"),
@@ -592,8 +599,11 @@ pub(super) async fn rerun_run_inner(
         .flatten()
         .and_then(|json| serde_json::from_str::<orient::OrientationSample>(&json).ok())
         .filter(|sample| sample.original_bytes == document_text.len());
-    let orientation_sampling =
-        saved_sampling.unwrap_or_else(|| orient::orientation_sample(&document_text));
+    let orientation_sampling = if calls_model {
+        saved_sampling.unwrap_or_else(|| orient::orientation_sample(&document_text))
+    } else {
+        orient::OrientationSample::not_made(&document_text)
+    };
     let document::RestoredDocument {
         rerun_bundle_json,
         report_bundle,
@@ -633,14 +643,21 @@ pub(super) async fn rerun_run_inner(
         String::new()
     };
 
-    let orient_json = serde_json::to_string(&orientation_value).unwrap_or_default();
-    let (_orient_tmp, orientation_path) = write_run_input_file(
-        run_input_dir.path(),
-        "pipeline_orient_",
-        ".json",
-        &orient_json,
-        "orientation",
-    )?;
+    let mut _orient_tmp = None;
+    let orientation_path = if calls_model {
+        let orient_json = serde_json::to_string(&orientation_value).unwrap_or_default();
+        let (file, path) = write_run_input_file(
+            run_input_dir.path(),
+            "pipeline_orient_",
+            ".json",
+            &orient_json,
+            "orientation",
+        )?;
+        _orient_tmp = Some(file);
+        path
+    } else {
+        String::new()
+    };
 
     let mut contract = super::run_contract::ExecutionContract::build(
         &execution_config,
@@ -865,6 +882,225 @@ mod plan_tests {
             std::fs::read(parent_dir.join("manifest.json")).unwrap(),
             before
         );
+        std::fs::write(home.join("verified"), "").unwrap();
+    }
+
+    // A re-run of a workflow of Pipeline checks makes no overview either, and
+    // reaches its report with no provider configured.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_workflow_of_checks_is_rerun_without_a_model() {
+        const CHILD: &str = "PIPELINE_MODEL_FREE_RERUN_TEST_HOME";
+        let Some(home) = std::env::var_os(CHILD) else {
+            let home = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "commands::rerun::plan_tests::a_workflow_of_checks_is_rerun_without_a_model",
+                    "--nocapture",
+                ])
+                .env(CHILD, home.path())
+                .env("HOME", home.path())
+                .env("PATH", "/usr/bin:/bin")
+                .env("RUST_MIN_STACK", "16777216")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(home.path().join("verified").exists());
+            return;
+        };
+        let home = std::path::PathBuf::from(home);
+        let mut parent = crate::runs::RunWriter::create("parent").unwrap();
+        for (path, text) in [
+            (
+                crate::runs::DOCUMENT_TEXT_PATH,
+                "<!-- PAGE 1 -->\nLabor supply.",
+            ),
+            ("report.json", r#"{"paper_hash":"1234567890abcdef"}"#),
+        ] {
+            parent.add_text(path, "Saved", "document", text).unwrap();
+        }
+        parent
+            .finish(crate::runs::RunFinishMeta {
+                status: "done".into(),
+                input_mode: "document".into(),
+                input_path: "paper.pdf".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let mut plan = RerunPlan::fixture();
+        plan.settings.max_saved_runs = 0;
+        plan.settings.max_saved_run_bytes = 0;
+        let config = &mut plan.workflow.document.config;
+        config.outputs = Default::default();
+        config.steps = vec![crate::pipeline_config::StepConfig {
+            id: "refs".into(),
+            label: "Check References".into(),
+            kind: crate::pipeline_config::StepKind::Analyzer,
+            analyzer: Some(crate::pipeline_config::AnalyzerSpec {
+                id: "reference_audit".into(),
+                version: 1,
+                options: serde_json::json!({ "network": false }),
+            }),
+            phase: crate::pipeline_config::Phase::Sequential,
+            ..Default::default()
+        }];
+        let stages: Vec<_> = plan.stages().into_iter().map(|stage| stage.kind).collect();
+        assert!(!stages.contains(&"orienting".to_string()), "{stages:?}");
+
+        let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let run = crate::run_scope::ActiveScope::begin("model-free-rerun");
+        let result = crate::run_scope::scoped(
+            run.scope().clone(),
+            Box::pin(rerun_run_inner(
+                &bus,
+                "parent",
+                None,
+                false,
+                Default::default(),
+                plan,
+            )),
+        )
+        .await
+        .unwrap();
+        let child_id = result["run_id"].as_str().unwrap();
+        let child = crate::runs::load_manifest(child_id).unwrap();
+        assert_eq!(child.status, "done");
+        assert_eq!(child.usage.provider_attempts, 0);
+        let report = load_run_report(child_id).unwrap();
+        assert_eq!(report.orientation, serde_json::json!({}));
+        assert_eq!(report.step_outputs[0].provider, "pipeline");
+        assert!(read_run_file(child_id, "context/orientation.json").is_err());
+        std::fs::write(home.join("verified"), "").unwrap();
+    }
+
+    // A whole Pangram Check: sent once, saved with the review, and kept when
+    // the review is repeated.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_pangram_check_is_saved_and_a_repeat_sends_nothing() {
+        use crate::pangram::stand_in::{accepted, paper, result, sent_text, Stand};
+        const CHILD: &str = "PIPELINE_PANGRAM_REVIEW_TEST_HOME";
+        let Some(home) = std::env::var_os(CHILD) else {
+            let home = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "commands::rerun::plan_tests::a_pangram_check_is_saved_and_a_repeat_sends_nothing",
+                    "--nocapture",
+                ])
+                .env(CHILD, home.path())
+                .env("HOME", home.path())
+                .env("PATH", "/usr/bin:/bin")
+                .env("RUST_MIN_STACK", "16777216")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(home.path().join("verified").exists());
+            return;
+        };
+        let home = std::path::PathBuf::from(home);
+        let text = paper();
+        let mut parent = crate::runs::RunWriter::create("parent").unwrap();
+        for (path, text) in [
+            (crate::runs::DOCUMENT_TEXT_PATH, text.as_str()),
+            ("report.json", r#"{"paper_hash":"1234567890abcdef"}"#),
+        ] {
+            parent.add_text(path, "Saved", "document", text).unwrap();
+        }
+        parent
+            .finish(crate::runs::RunFinishMeta {
+                status: "done".into(),
+                input_mode: "document".into(),
+                input_path: "paper.tex".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let plan = |approved: bool| {
+            let mut plan = RerunPlan::fixture();
+            plan.settings.max_saved_runs = 0;
+            plan.settings.max_saved_run_bytes = 0;
+            let config = &mut plan.workflow.document.config;
+            *config = crate::pipeline_config::stock_builtin("pangram-check");
+            if approved {
+                crate::pangram::approve(
+                    config,
+                    &crate::pangram::Approval {
+                        approval: "0123456789abcdef0123456789abcdef".into(),
+                        max_words: 500,
+                        appendices: false,
+                    },
+                )
+                .unwrap();
+            }
+            plan
+        };
+        let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let run = |parent: String, plan: RerunPlan| {
+            let bus = bus.clone();
+            async move {
+                let run = crate::run_scope::ActiveScope::begin("pangram-review");
+                crate::run_scope::scoped(
+                    run.scope().clone(),
+                    Box::pin(rerun_run_inner(
+                        &bus,
+                        &parent,
+                        None,
+                        false,
+                        Default::default(),
+                        plan,
+                    )),
+                )
+                .await
+            }
+        };
+        let stand = Stand::with(vec![accepted(), result(&sent_text())]).await;
+        crate::pangram::TEST_API
+            .scope(stand.api.clone(), async {
+                // Without a price nobody saw, it never starts.
+                let refused = run("parent".into(), plan(false)).await.unwrap_err();
+                assert!(refused.contains("New review"), "{refused}");
+                // Without an account it says where to connect one.
+                let unconnected = run("parent".into(), plan(true)).await.unwrap();
+                assert_ne!(unconnected["status"], "done");
+                assert_eq!(stand.sent(), 0);
+
+                crate::pangram::save_test_key();
+                let first = run("parent".into(), plan(true)).await.unwrap();
+                assert_eq!(first["status"], "done");
+                let id = first["run_id"].as_str().unwrap().to_string();
+                let report = load_run_report(&id).unwrap();
+                let labels = report.products.pangram.as_ref().unwrap();
+                assert_eq!(labels.generated, 0.25);
+                assert_eq!(labels.paragraphs[1].pieces[0].segment, Some(1));
+                let markdown = read_run_file(&id, "report.md").unwrap();
+                assert!(markdown.starts_with("# Pangram Check"), "{markdown}");
+                assert!(!markdown.contains("**LLM**"), "{markdown}");
+                assert_eq!(stand.sent(), 1);
+
+                let again = run(id, plan(true)).await.unwrap();
+                assert_eq!(again["status"], "done");
+                let repeated = load_run_report(again["run_id"].as_str().unwrap()).unwrap();
+                assert_eq!(repeated.products.pangram.as_ref(), Some(labels));
+                assert_eq!(stand.sent(), 1);
+            })
+            .await;
+        // The key is nowhere in what the reviews saved.
+        for entry in std::fs::read_dir(home.join(".pipeline/runs")).unwrap() {
+            for file in ["report.json", "manifest.json", "logs/run.log"] {
+                let saved = std::fs::read_to_string(entry.as_ref().unwrap().path().join(file));
+                assert!(!saved.unwrap_or_default().contains("pk-test"));
+            }
+        }
         std::fs::write(home.join("verified"), "").unwrap();
     }
 

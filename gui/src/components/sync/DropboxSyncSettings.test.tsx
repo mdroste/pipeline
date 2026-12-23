@@ -194,6 +194,41 @@ describe("Dropbox sync settings", () => {
     ).toBeVisible();
   });
 
+  it("says how current each other computer is", () => {
+    const computer = {
+      deviceName: "Office",
+      syncedAt: "2026-12-22T14:20:00",
+      arriving: 0,
+      outstanding: 0,
+    };
+    mocks.state.status = {
+      ...empty,
+      config: enabled,
+      computers: [
+        { ...computer, deviceId: "office" },
+        { ...computer, deviceId: "home", deviceName: "Home", outstanding: 3 },
+        { ...computer, deviceId: "lab", deviceName: "Lab", arriving: 1 },
+      ],
+      devices: ["here", "office", "old"].map((deviceId) => ({
+        deviceId,
+        deviceName: deviceId === "old" ? "Old laptop" : deviceId,
+        versionId: deviceId,
+        createdAt: "2026-12-01T09:00:00",
+      })),
+    };
+    render(<DropboxSyncSettings />);
+    const list = screen.getByRole("region", { name: "Your other computers" });
+    const rows = Array.from(list.children)
+      .slice(1)
+      .map((row) => row.textContent);
+    expect(rows).toEqual([
+      "OfficeUp to date as of Dec 22, 2026, 2:20 PM.Resume workspace",
+      "HomeUp to date as of Dec 22, 2026, 2:20 PM. It hasn't received 3 changes from this computer.",
+      "Lab1 change still arriving. Last synced Dec 22, 2026, 2:20 PM.",
+      "Old laptopLast seen Dec 1, 2026, 9:00 AM.Resume workspace",
+    ]);
+  });
+
   it("reconnects a moved Dropbox folder and syncs from it", async () => {
     mocks.state.status = { ...empty, config: enabled };
     mocks.open.mockResolvedValue("/New Dropbox");

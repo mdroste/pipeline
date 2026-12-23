@@ -143,6 +143,8 @@ export interface TaskRun extends TaskSummary {
   };
   deadlineAt: number;
 }
+/** What a schedule does when its last run needs attention. */
+export type AfterFailure = "wait" | "continue";
 export interface Schedule {
   id: string;
   revision: number;
@@ -153,7 +155,16 @@ export interface Schedule {
   trigger: Trigger;
   nextDueAt: number | null;
   blockingRun?: { id: string; state: string } | null;
+  /** The newest run, whatever became of it. */
+  lastRun?: { id: string; state: string; updatedAt: number } | null;
   pendingEvent?: PendingEvent | null;
+  /** Absent means "wait". */
+  afterFailure?: AfterFailure;
+}
+/** What editing a schedule can change besides its timing. */
+export interface ScheduleEdit {
+  chain?: Chain;
+  afterFailure?: AfterFailure;
 }
 export interface TaskEvent {
   sequence: number;

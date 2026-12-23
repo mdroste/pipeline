@@ -1,9 +1,9 @@
-//! Shared account, model and quota operations. No product state or credentials.
+//! Shared account and model operations. No product state or credentials.
 use super::transport::{AppServerClient, RequestError, DEFAULT_REQUEST_TIMEOUT};
 use super::wire::required_string;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 pub(crate) const MODEL_PAGE_SIZE: u32 = 100;
 const MAX_MODEL_PAGES: usize = 32;
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -65,73 +65,11 @@ impl ModelCatalog {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RateLimitWindow {
-    pub used_percent: i32,
-    pub remaining_percent: i32,
-    pub window_duration_mins: Option<i64>,
-    pub resets_at: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RateLimitBucket {
-    pub limit_id: Option<String>,
-    pub limit_name: Option<String>,
-    pub plan_type: Option<String>,
-    pub primary: Option<RateLimitWindow>,
-    pub secondary: Option<RateLimitWindow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum RateLimitSource {
-    PerBucket,
-    Legacy,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct RateLimits {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub observed_at: Option<i64>,
-    #[serde(default)]
-    pub cached: bool,
-    pub source: RateLimitSource,
-    pub buckets: Vec<RateLimitBucket>,
-}
-
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelListPage {
     data: Vec<WorkspaceModel>,
     next_cursor: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WireRateLimitWindow {
-    used_percent: i32,
-    window_duration_mins: Option<i64>,
-    resets_at: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WireRateLimitBucket {
-    limit_id: Option<String>,
-    limit_name: Option<String>,
-    plan_type: Option<String>,
-    primary: Option<WireRateLimitWindow>,
-    secondary: Option<WireRateLimitWindow>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WireRateLimits {
-    rate_limits: WireRateLimitBucket,
-    rate_limits_by_limit_id: Option<HashMap<String, WireRateLimitBucket>>,
 }
 
 impl AppServerClient {
@@ -144,47 +82,6 @@ impl AppServerClient {
             )
             .await?;
         parse_account_state(value)
-    }
-
-    pub async fn login_start(&self) -> Result<LoginStart, RequestError> {
-        let value = self
-            .request(
-                "account/login/start",
-                json!({
-                    "type": "chatgpt",
-                    "appBrand": "chatgpt",
-                    "useHostedLoginSuccessPage": true
-                }),
-                DEFAULT_REQUEST_TIMEOUT,
-            )
-            .await?;
-        if value.get("type").and_then(Value::as_str) != Some("chatgpt") {
-            return Err(RequestError::unavailable(
-                "Codex App Server returned an unsupported login method",
-            ));
-        }
-        Ok(LoginStart {
-            login_id: required_string(&value, &["loginId"], "account/login/start response")?,
-            auth_url: required_string(&value, &["authUrl"], "account/login/start response")?,
-        })
-    }
-
-    pub async fn login_cancel(&self, login_id: &str) -> Result<bool, RequestError> {
-        validate_identifier("login id", login_id)?;
-        let value = self
-            .request(
-                "account/login/cancel",
-                json!({"loginId": login_id}),
-                DEFAULT_REQUEST_TIMEOUT,
-            )
-            .await?;
-        match value.get("status").and_then(Value::as_str) {
-            Some("canceled") => Ok(true),
-            Some("notFound") => Ok(false),
-            _ => Err(RequestError::unavailable(
-                "Codex App Server returned an invalid login cancellation status",
-            )),
-        }
     }
 
     pub async fn logout(&self) -> Result<(), RequestError> {
@@ -249,17 +146,6 @@ impl AppServerClient {
     ) -> Result<WorkspaceModel, RequestError> {
         self.model_catalog().await?.validate_exact(model, effort)
     }
-
-    pub async fn rate_limits(&self) -> Result<RateLimits, RequestError> {
-        let value = self
-            .request(
-                "account/rateLimits/read",
-                Value::Null,
-                DEFAULT_REQUEST_TIMEOUT,
-            )
-            .await?;
-        parse_rate_limits(value)
-    }
 }
 fn validate_identifier(label: &str, value: &str) -> Result<(), RequestError> {
     if value.is_empty()
@@ -311,62 +197,6 @@ pub(crate) fn parse_account_state(value: Value) -> Result<AccountState, RequestE
         unsupported_account_type: Some(account_type),
         requires_openai_auth,
     })
-}
-
-pub(crate) fn parse_rate_limits(value: Value) -> Result<RateLimits, RequestError> {
-    let wire: WireRateLimits = serde_json::from_value(value).map_err(|error| {
-        RequestError::unavailable(format!("Invalid account/rateLimits/read response: {error}"))
-    })?;
-    if let Some(per_bucket) = wire
-        .rate_limits_by_limit_id
-        .filter(|per_bucket| !per_bucket.is_empty())
-    {
-        let mut buckets: Vec<RateLimitBucket> = per_bucket
-            .into_iter()
-            .map(|(limit_id, mut bucket)| {
-                if bucket.limit_id.is_none() {
-                    bucket.limit_id = Some(limit_id);
-                }
-                bucket.into()
-            })
-            .collect();
-        buckets.sort_by(|left, right| left.limit_id.cmp(&right.limit_id));
-        return Ok(RateLimits {
-            observed_at: None,
-            cached: false,
-            source: RateLimitSource::PerBucket,
-            buckets,
-        });
-    }
-    Ok(RateLimits {
-        observed_at: None,
-        cached: false,
-        source: RateLimitSource::Legacy,
-        buckets: vec![wire.rate_limits.into()],
-    })
-}
-
-impl From<WireRateLimitWindow> for RateLimitWindow {
-    fn from(window: WireRateLimitWindow) -> Self {
-        Self {
-            used_percent: window.used_percent,
-            remaining_percent: (100 - window.used_percent).clamp(0, 100),
-            window_duration_mins: window.window_duration_mins,
-            resets_at: window.resets_at,
-        }
-    }
-}
-
-impl From<WireRateLimitBucket> for RateLimitBucket {
-    fn from(bucket: WireRateLimitBucket) -> Self {
-        Self {
-            limit_id: bucket.limit_id,
-            limit_name: bucket.limit_name,
-            plan_type: bucket.plan_type,
-            primary: bucket.primary.map(Into::into),
-            secondary: bucket.secondary.map(Into::into),
-        }
-    }
 }
 
 pub(crate) fn is_safe_auth_url(url: &str) -> bool {

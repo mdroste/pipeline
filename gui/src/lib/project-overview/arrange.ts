@@ -1,11 +1,13 @@
 import type { OverviewBlock, OverviewRow } from "./types";
 import type { ProjectHome } from "../projectClient";
 import { clip } from "./presentation";
+import type { ProjectFolder } from "../projectFolders";
 
 /** Publication stage is metadata; real blockers and decisions determine priority. */
 export function attentionRows(
   data: ProjectHome,
   blocks: OverviewBlock[],
+  folders: ProjectFolder[] = [],
 ): OverviewRow[] {
   const rows = blocks
     .flatMap((item) => item.rows)
@@ -38,6 +40,21 @@ export function attentionRows(
         targetId: edit.id,
       },
     });
+  // Edits in the project's other folders, whose records it doesn't load.
+  for (const folder of folders)
+    if (!folder.main && folder.editsToReview)
+      rows.push({
+        id: `edits-${folder.id}`,
+        version: `${folder.editsToReview}:${folder.nextEdit}`,
+        text: `${folder.editsToReview} ${folder.editsToReview === 1 ? "edit" : "edits"} to review in ${folder.name}`,
+        category: "decision",
+        action: {
+          kind: "tab",
+          label: "Review edit",
+          tab: "edits",
+          targetId: folder.nextEdit ?? undefined,
+        },
+      });
   for (const note of data.notes.filter((item) => item.state === "proposed"))
     rows.push({
       id: `note-${note.id}`,

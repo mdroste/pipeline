@@ -2,19 +2,35 @@
 //!
 //! The App Server process starts lazily and lives as long as the app, not one run,
 //! so sign-in, model discovery and calls never compete for one credential home.
-//! Each call still gets a fresh thread and exactly one turn. The server receives
-//! no research roots: file authority sits in the host tool handlers, and the
-//! permission profile denies native writes and command networking. State lives
-//! under ~/.pipeline/providers/workflows/, owned through `runtime.lock`.
+//! Each call submits exactly one turn on a thread of its own, unless it corrects
+//! a rejected answer: then it continues the finished thread that wrote the answer
+//! (`attempt.rs`). Reviewers who start from the same material fork the thread that
+//! loaded it (`shared.rs`). The server receives no research roots: file authority
+//! sits in the host tool handlers, and the permission profile denies native writes
+//! and command networking. State lives under ~/.pipeline/providers/workflows/,
+//! owned through `runtime.lock`.
 
+mod attempt;
 pub mod connection;
 mod invocation;
 mod journal;
 pub mod probe;
+mod rounds;
+mod shared;
+mod threads;
 mod tools;
+mod web;
 
+pub(crate) use attempt::KeptThread;
 pub use connection::{shutdown, workflow_codex_connection_status, workflow_codex_status};
 pub use invocation::call_codex;
+pub(crate) use shared::SharedThreads;
 
+#[cfg(test)]
+mod correction_tests;
+#[cfg(test)]
+mod scripted_tests;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod tests;

@@ -686,6 +686,10 @@ async fn exercise_reader(reuse: bool) {
         }];
         step.output_schema.as_mut().unwrap()[review::MODE] = json!(mode);
     }
+    config.steps[0]
+        .context
+        .include
+        .push(ArtifactSelector::Survey);
     config.steps[1]
         .context
         .include
@@ -694,6 +698,8 @@ async fn exercise_reader(reuse: bool) {
             parts: vec![StepArtifactPart::Report],
             glob: String::new(),
         });
+    config.use_orientation = true;
+    config.steps[0].prompt.push_str("\n\n{orientation}");
     crate::pipeline_config::validate_runtime_config(&config).unwrap();
     let mut comment = minor(0);
     comment["risk"] = json!("material");
@@ -731,6 +737,9 @@ async fn exercise_reader(reuse: bool) {
         })
         .collect::<String>();
     std::fs::write(&paper, &text).unwrap();
+    let survey = json!({"sections":["Mapped section"]});
+    let survey_path = dir.path().join("orientation.json");
+    std::fs::write(&survey_path, survey.to_string()).unwrap();
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let scope = crate::run_scope::ActiveScope::begin("focused-evidence");
     let result = crate::run_scope::scoped(scope.scope().clone(), async {
@@ -747,13 +756,13 @@ async fn exercise_reader(reuse: bool) {
             settings: &settings,
             author_note: Some("Track the units"),
             sources: ExecutionSources {
-                orientation_path: "",
-                orientation_value: &Value::Null,
+                orientation_path: survey_path.to_str().unwrap(),
+                orientation_value: &survey,
                 paper_text_path: paper.to_str().unwrap(),
                 document_bundle_path: "",
                 source_path: "",
                 paper_type: "",
-                survey_hint: "",
+                survey_hint: "Read it for the map.",
             },
         })
         .await
@@ -774,8 +783,15 @@ async fn exercise_reader(reuse: bool) {
     assert!(reader.contains("DISTANT_PASSAGE") && !reader.contains("text-align"));
     assert!(reader.contains("strongest answer"));
     assert_eq!(reader.contains("SHARED INPUT CONTEXT"), reuse);
-    // Only the compact view sends readers back to the original.
-    assert_eq!(reader.contains("visual key lookups"), reuse);
+    // Either way the reader has the complete text, so it isn't sent back to
+    // the original for anything but its visual keys.
+    assert!(!reader.contains("omitted passages") && !reader.contains("missing details"));
+    assert!(reader.contains("look up a visual key"));
+    assert_eq!(reader.contains("only for visual key lookups"), reuse);
+    // A map already in the shared context isn't read again from its file.
+    assert_eq!(reader.contains("Mapped section"), reuse);
+    assert_eq!(reader.contains("already holds this map"), reuse);
+    assert_eq!(reader.contains("Read it for the map."), !reuse);
     assert!(!reader.contains("Do not read its staged file again"));
     assert_eq!(reader.matches("Track the units").count(), 1);
     assert!(

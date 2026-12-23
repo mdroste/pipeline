@@ -95,7 +95,7 @@ fn validation_preserves_first_failure_order() {
     settings.preferred_provider = "claude".into();
     assert_eq!(
         settings.validate().unwrap_err(),
-        "Maximum workers must be between 1 and 20"
+        "Maximum workers must be between 1 and 8"
     );
 }
 
@@ -201,27 +201,79 @@ fn usage_limit_fallback_is_opt_in_and_transport_specific() {
 }
 
 #[test]
-fn worker_concurrency_defaults_to_sixteen_and_allows_up_to_twenty() {
+fn worker_concurrency_defaults_to_the_limit_and_older_values_come_down_to_it() {
     let defaults = Settings::default();
-    assert_eq!(defaults.max_workers, 16);
-
-    let legacy: Settings = serde_json::from_str("{}").unwrap();
-    assert_eq!(legacy.max_workers, 16);
-
-    let at_limit = Settings {
-        max_workers: 20,
-        ..Default::default()
-    };
-    assert!(at_limit.validate().is_ok());
+    assert_eq!(defaults.max_workers, 8);
+    assert!(defaults.validate().is_ok());
 
     let above_limit = Settings {
-        max_workers: 21,
+        max_workers: 9,
         ..Default::default()
     };
     assert_eq!(
         above_limit.validate().unwrap_err(),
-        "Maximum workers must be between 1 and 20"
+        "Maximum workers must be between 1 and 8"
     );
+
+    // Earlier versions defaulted to 16 and allowed 20. A saved file, a backup
+    // and a settings export all keep loading, and a lower choice stays.
+    for (saved, loaded) in [(20, 8), (16, 8), (12, 8), (8, 8), (3, 3)] {
+        let settings: Settings =
+            serde_json::from_value(serde_json::json!({ "max_workers": saved })).unwrap();
+        assert_eq!(settings.clone().normalized().max_workers, loaded);
+        assert_eq!(settings.normalized_for_import().max_workers, loaded);
+    }
+}
+
+#[test]
+fn a_provider_nobody_chose_is_never_saved() {
+    let current = Settings::default();
+    let edits = |value: serde_json::Value| value.as_object().unwrap().clone();
+    let shown = edits(serde_json::json!({"preferred_provider": "codex", "max_retries": 2}));
+    let saved = super::persistence::apply_edits(&current, shown, None).unwrap();
+    assert_eq!(saved.preferred_provider, "claude");
+    assert_eq!(saved.max_retries, 2);
+
+    let choice =
+        edits(serde_json::json!({"preferred_provider": "codex", "default_model_chosen": true}));
+    let saved = super::persistence::apply_edits(&current, choice, None).unwrap();
+    assert_eq!(saved.preferred_provider, "codex");
+}
+
+#[test]
+fn reviews_follow_a_ready_chatgpt_plan_until_someone_chooses_a_default() {
+    let provider = |mut settings: Settings, ready: bool| {
+        settings.follow_chatgpt(|| ready);
+        settings.preferred_provider
+    };
+    let unchosen = Settings::default();
+    assert_eq!(provider(unchosen.clone(), true), "codex");
+    assert_eq!(provider(unchosen.clone(), false), "claude");
+
+    let chosen = Settings {
+        default_model_chosen: true,
+        ..unchosen.clone()
+    };
+    assert_eq!(provider(chosen, true), "claude", "a choice always wins");
+    for named in ["antigravity", "local"] {
+        let saved = Settings {
+            preferred_provider: named.into(),
+            ..unchosen.clone()
+        };
+        assert_eq!(provider(saved, true), named);
+    }
+    // Neither an API key, which bills, nor the older terminal sign-in is the
+    // plan that was found to be ready.
+    let billed = Settings {
+        codex_access_mode: "api".into(),
+        ..unchosen.clone()
+    };
+    assert_eq!(provider(billed, true), "claude");
+    let terminal = Settings {
+        codex_backend: "legacy_cli".into(),
+        ..unchosen
+    };
+    assert_eq!(provider(terminal, true), "claude");
 }
 
 #[test]

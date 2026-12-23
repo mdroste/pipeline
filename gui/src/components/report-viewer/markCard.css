@@ -1,0 +1,90 @@
+/* A marked sentence and the versions that could replace it. Everything stays
+   neutral: the giveaway words sit on gray, and a version is a row of text. */
+.mark-sentence mark {
+  padding: 0.05em 0.15em;
+  border-radius: var(--ui-radius-xs);
+  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.report-content .mark-versions {
+  margin: 0 0 0.85em;
+  padding: 0;
+  list-style: none;
+}
+.report-content .mark-versions > li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25em 0.9em;
+  margin: 0;
+  padding-block: 0.6em;
+  border-top: 1px solid var(--ui-border);
+}
+.report-content .mark-versions > .mark-own {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.mark-kind {
+  padding-top: 0.15em;
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.mark-text {
+  font-family: var(--edit-passage-font);
+  overflow-wrap: anywhere;
+}
+.mark-cut {
+  color: var(--ui-muted);
+}
+.mark-reach {
+  display: block;
+  margin-top: 0.2em;
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.report-content .mark-question {
+  margin-bottom: 0.85em;
+  font-size: var(--ui-text-body);
+}
+.mark-decision {
+  align-self: center;
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.mark-overview {
+  margin-bottom: 1.6em;
+}
+.report-content .mark-sections {
+  width: 100%;
+  margin: 0 0 1em;
+  border-collapse: collapse;
+  font-size: var(--ui-text-body);
+}
+.report-content .mark-sections th,
+.report-content .mark-sections td {
+  padding: 0.35em 0;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: none;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: baseline;
+}
+.report-content .mark-sections thead th {
+  color: var(--ui-muted);
+}
+.report-content .mark-sections th + th,
+.report-content .mark-sections td {
+  width: 4.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.reader-compact .mark-versions > li {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.reader-compact .mark-kind {
+  grid-column: 1 / -1;
+}

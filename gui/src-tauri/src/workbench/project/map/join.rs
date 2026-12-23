@@ -5,8 +5,8 @@ use super::expr::WILD;
 use super::paper::{Document, Float};
 use super::paths::{self, Index};
 use super::{
-    Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Grid, Link, Producer, ProjectMap, Script,
-    SourceFile,
+    Context, Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Grid, Link, Producer, ProjectMap,
+    Script, SourceFile,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -72,9 +72,15 @@ impl Match {
 
 fn candidates(script: &str, written: &str) -> impl Iterator<Item = String> {
     let from_top = written.trim_start_matches("./").trim_start_matches("../");
+    // The top is that of the script's own folder.
+    let top = script
+        .strip_prefix('@')
+        .and_then(|path| path.split_once('/'))
+        .map(|(name, _)| format!("@{name}"))
+        .unwrap_or_default();
     [
         paths::join(paths::folder(script), written),
-        paths::normalize(from_top),
+        paths::join(&top, from_top),
     ]
     .into_iter()
     .flatten()
@@ -174,12 +180,26 @@ fn in_pattern(name: &str, folders: Option<&[String]>, path: &str) -> bool {
     })
 }
 
+/// Whether the paper's `shown` file and `other` are kept in separate places, so
+/// that one can be the other's copy.
+fn apart(context: &Context, shown: &str, other: &str) -> bool {
+    let place = |path: &str| {
+        path.strip_prefix('@')
+            .and_then(|path| path.split_once('/'))
+            .map(|(name, _)| name.to_owned())
+    };
+    match &context.separate_paper {
+        Some(paper) => shown.starts_with(paper) && !other.starts_with(paper),
+        None => context.several_folders && place(shown) != place(other),
+    }
+}
+
 /// Each float as an exhibit, with the scripts that write its files.
 pub(super) fn exhibits(
     document: &Document,
     scan: &Scan,
     index: &Index<'_>,
-    separate_paper: Option<&str>,
+    context: &Context,
 ) -> Vec<Exhibit> {
     // Resolve against the whole folder once per target. Matching each exhibit
     // in isolation would let one script claim two different tables by suffix.
@@ -210,18 +230,14 @@ pub(super) fn exhibits(
                 .iter()
                 .map(|(path, exists)| {
                     // Paper and Code Check can receive the paper and package
-                    // separately. Pair their copies by name only when there is
-                    // exactly one on each side. Never alias two project outputs.
-                    let counterpart = separate_paper.and_then(|prefix| {
-                        if !path.starts_with(prefix) {
-                            return None;
-                        }
-                        match index.named(paths::file_name(path)) {
-                            [a, b] if *a == path && !b.starts_with(prefix) => Some(*b),
-                            [a, b] if *b == path && !a.starts_with(prefix) => Some(*a),
-                            _ => None,
-                        }
-                    });
+                    // separately, and a project can keep them in two folders.
+                    // Pair their copies by name only when there is exactly one
+                    // on each side. Never alias two outputs of one folder.
+                    let counterpart = match index.named(paths::file_name(path)) {
+                        [a, b] if *a == path && apart(context, a, b) => Some(*b),
+                        [a, b] if *b == path && apart(context, b, a) => Some(*a),
+                        _ => None,
+                    };
                     let mut producers = Vec::new();
                     for (script, target, file, folders) in &writes {
                         let (script, file) = (*script, *file);

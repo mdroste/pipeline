@@ -25,6 +25,12 @@ pub const REPLICATION_STATIC: &str = "replication_static";
 pub const PAPER_CODE_MAP: &str = super::paper_code::MAP;
 pub const PAPER_CODE_PLAN: &str = super::paper_code::PLAN;
 pub const PAPER_CODE_REPORT: &str = super::paper_code::REPORT;
+pub const PROSE_FIND: &str = crate::pipeline::editorial::v3::FIND;
+pub const PROSE_MARKS: &str = crate::pipeline::editorial::v3::MARKS;
+pub const PROSE_VERSIONS: &str = crate::pipeline::editorial::v3::VERSIONS;
+pub const PROSE_REPORT: &str = crate::pipeline::editorial::v3::REPORT;
+
+pub const PANGRAM_CHECK: &str = crate::pangram::ANALYZER;
 
 pub const ANALYZERS: &[AnalyzerInfo] = &[
     AnalyzerInfo {
@@ -71,6 +77,51 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         reads: &["Comparison list", "Comparisons", "Checked findings"],
         network_services: &[],
         network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PROSE_FIND,
+        version: 1,
+        label: "Paragraphs to read",
+        description: "Numbers the document's paragraphs, footnotes, and exhibit notes, and divides them into parts of about 2,500 words, up to the limit of the step that reads them.",
+        reads: &["Extracted document"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PROSE_MARKS,
+        version: 1,
+        label: "Check the marks",
+        description: "Keeps a mark only when the document has its sentence and the sentence has the words said to give it away, and groups the marks for the step that rewrites them.",
+        reads: &["Extracted document", "Paragraphs to read", "Marks"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PROSE_VERSIONS,
+        version: 1,
+        label: "Check the versions",
+        description: "Leaves out a version that loses a number, a reference, or a formula, or that cites a source the document doesn't have.",
+        reads: &["Extracted document", "Checked marks", "Versions"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PROSE_REPORT,
+        version: 1,
+        label: "Deslopify report",
+        description: "Lists the marked sentences with the versions that kept their meaning, and the sentences the document repeats word for word.",
+        reads: &["Extracted document", "Checked versions", "Meaning checks"],
+        network_services: &[],
+        network_payload: "",
+    },
+    AnalyzerInfo {
+        id: PANGRAM_CHECK,
+        version: 1,
+        label: "Pangram Check",
+        description: "Sends the document's prose to Pangram on your account and shows which passages it labels as AI-generated or AI-assisted.",
+        reads: &["Extracted document"],
+        network_services: &["Pangram"],
+        network_payload: "The paragraphs and footnotes of the text you chose, without the title page's names, tables, figures, equations, or references. No file name.",
     },
 ];
 
@@ -125,6 +176,7 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         REFERENCE_AUDIT => &["network", "check_retractions", "max_references"],
         REPLICATION_STATIC => &["max_files"],
         PAPER_CODE_MAP | PAPER_CODE_PLAN => &["code_input"],
+        PANGRAM_CHECK => &["network", "approval", "max_words", "appendices"],
         _ => &[],
     };
     if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -138,6 +190,12 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         }
         REPLICATION_STATIC => check_count(map, "max_files", 1..=20_000),
         PAPER_CODE_MAP | PAPER_CODE_PLAN => check_key(map, "code_input"),
+        PANGRAM_CHECK => {
+            check_bool(map, "network")?;
+            check_bool(map, "appendices")?;
+            check_key(map, "approval")?;
+            check_count(map, "max_words", 1..=2_000_000)
+        }
         _ => Ok(()),
     }
 }

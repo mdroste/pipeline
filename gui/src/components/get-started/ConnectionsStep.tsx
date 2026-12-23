@@ -1,5 +1,9 @@
-import { Fragment, useState, type ReactNode } from "react";
-import { chatgptAccountClient } from "../../lib/chatgptAccountClient";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import {
+  chatgptAccountClient,
+  PLAN_USE_OFF,
+} from "../../lib/chatgptAccountClient";
+import { welcomeToPlan } from "../../lib/chatgptNotes";
 import { reviewConnectionId } from "../../lib/connections";
 import type { DepsReport } from "../../lib/settingsTypes";
 import { Button, SegmentedControl } from "../../ui";
@@ -68,6 +72,7 @@ export default function ConnectionsStep({
     (row) => row.state === "connected" || row.state === "checking",
   );
   const saved = settings ? savedApiProviders(settings) : [];
+  useEffect(() => void welcomeToPlan(chatgpt.status), [chatgpt.status]);
   const [addingKey, setAddingKey] = useState(false);
   const [field, setField] = useState<ApiKeyField>("anthropic_api_key");
   const provider = API_PROVIDERS.find((item) => item.field === field)!;
@@ -107,7 +112,9 @@ export default function ConnectionsStep({
               void chatgpt.act(() => chatgptAccountClient.loginStart())
             }
           >
-            Sign in to ChatGPT
+            {chatgpt.status?.account.unsupportedAccountType === PLAN_USE_OFF
+              ? "Turn on plan use"
+              : "Continue with ChatGPT"}
           </Button>
         );
       case "claude":

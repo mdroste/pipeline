@@ -83,6 +83,9 @@ pub struct Context {
     pub root: Option<String>,
     /// Virtual folder for a paper supplied separately to Paper and Code Check.
     pub separate_paper: Option<String>,
+    /// The files are those of several folders, each but the main one under
+    /// `@Name/`.
+    pub several_folders: bool,
     /// Folders where LaTeX may have left its `.aux`, besides the root's own.
     pub aux_folders: Vec<String>,
     /// When each file last changed. Only the files `timed_paths` names are
@@ -587,8 +590,7 @@ fn read_outputs(
                 }
             }
             map.markers = document.markers.clone();
-            map.exhibits =
-                join::exhibits(&document, &scan, &index, context.separate_paper.as_deref());
+            map.exhibits = join::exhibits(&document, &scan, &index, context);
             grids = tables::read_all(folder, &map.exhibits);
             let typed = join::typed_tables(&document, &map.exhibits, &mut grids);
             map.numbers = numbers::notes(&document, &map.exhibits, &grids, &typed, context);

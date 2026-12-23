@@ -61,5 +61,6 @@ export function primaryReview(
     ...(value?.extraction_method
       ? { extraction_method: value.extraction_method }
       : {}),
+    ...(value?.pangram ? { pangram: value.pangram } : {}),
   };
 }

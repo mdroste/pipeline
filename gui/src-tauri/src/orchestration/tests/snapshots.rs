@@ -101,3 +101,95 @@ fn the_review_template_saves_only_the_assistants_final_answer() {
         "# The paper\n\nThe argument."
     );
 }
+
+fn folder_scope(root: &std::path::Path) -> Scope {
+    Scope {
+        runtime_root: Some(root.to_string_lossy().into_owned()),
+        root_identity: Some(crate::workbench::store::root_identity(root).unwrap()),
+        ..Scope::default()
+    }
+}
+
+#[test]
+fn a_latex_version_holds_the_whole_paper_and_notices_any_of_its_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("tasks")).unwrap();
+    let project = temp.path().join("project");
+    for folder in ["paper/sections", "output"] {
+        std::fs::create_dir_all(project.join(folder)).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(project.join(name), text).unwrap();
+    write(
+        "paper/main.tex",
+        "\\documentclass{article}\\begin{document}\\input{sections/intro}\\input{../output/table1}\\input{../../secret}\\end{document}",
+    );
+    write("paper/sections/intro.tex", "First draft");
+    write("output/table1.tex", "0.042");
+    write("output/panel.csv", "a,b");
+    std::fs::write(temp.path().join("secret.tex"), "outside the project").unwrap();
+    let scope = folder_scope(&project);
+    let save = || {
+        let input = json!({"path":"paper/main.tex"});
+        adapters::save_version(&store, &scope, input, "main.tex").unwrap()
+    };
+    let first = save();
+    assert_eq!(first["kind"], "artifactTree");
+    assert_eq!(first["main"], "paper/main.tex");
+    let saved: Vec<_> = first["manifest"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        saved,
+        [
+            "output/table1.tex",
+            "paper/main.tex",
+            "paper/sections/intro.tex"
+        ],
+        "only the paper's own files inside the conversation's folder"
+    );
+    let (path, read_as) = adapters::review_input(&store, &first, "document").unwrap();
+    assert!(path.ends_with("main.tex"), "{path}");
+    assert_eq!(read_as, "document");
+    let whole = crate::pipeline::extract::latex_files(std::path::Path::new(&path)).unwrap();
+    assert_eq!(whole.len(), 3, "a Review of the version finds every file");
+    assert_eq!(
+        adapters::export_file(&store, &first).unwrap().name,
+        "main.zip"
+    );
+
+    assert_eq!(save()["hash"], first["hash"]);
+    write("paper/sections/intro.tex", "Revised");
+    assert_ne!(save()["hash"], first["hash"]);
+    // A file that stands alone is still saved as itself.
+    let table = json!({"path":"output/table1.tex"});
+    let table = adapters::save_version(&store, &scope, table, "table1.tex").unwrap();
+    assert_eq!(table["kind"], "artifact");
+}
+
+#[test]
+fn a_review_reads_a_saved_folder_as_what_it_holds() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::open(&temp.path().join("tasks")).unwrap();
+    let project = temp.path().join("project");
+    std::fs::create_dir_all(project.join("paper")).unwrap();
+    std::fs::create_dir_all(project.join("code")).unwrap();
+    let paper = "\\documentclass{article}\\begin{document}Paper\\end{document}";
+    std::fs::write(project.join("paper/main.tex"), paper).unwrap();
+    std::fs::write(project.join("code/run.do"), "reg y x").unwrap();
+    std::fs::write(project.join("notes.md"), "Notes").unwrap();
+    let scope = folder_scope(&project);
+    for (saved, asked, read_as) in [
+        ("paper", "document", "latex_project"),
+        ("code", "document", "source_tree"),
+        ("paper", "source_tree", "source_tree"),
+        ("notes.md", "document", "document"),
+    ] {
+        let version =
+            adapters::save_version(&store, &scope, json!({"path":saved}), "version").unwrap();
+        let (_, found) = adapters::review_input(&store, &version, asked).unwrap();
+        assert_eq!(found, read_as, "{saved} as {asked}");
+    }
+}

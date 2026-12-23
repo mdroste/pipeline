@@ -21,6 +21,7 @@ fn event_schedule(id: &str, on: EventMatch) -> Schedule {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        after_failure: Default::default(),
     }
 }
 

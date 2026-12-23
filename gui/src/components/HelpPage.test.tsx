@@ -211,10 +211,11 @@ describe("HelpPage", () => {
       "Slide Review",
       "Grant Proposal Review",
       "Deslopify",
+      "Pangram Check",
     ])
       expect(screen.getByText(name, { selector: "dt" })).toBeVisible();
     expect(
-      screen.getByText(/Finds passages that sound like a language model/i),
+      screen.getByText(/Marks sentences that sound like a language model/i),
     ).toBeVisible();
     // Researchers see "workflow"; "review design" is the older name.
     expect(screen.queryByText(/review design/i)).not.toBeInTheDocument();

@@ -62,6 +62,12 @@ function plan(patch: Partial<ExecutionPlanEnvelope>): ExecutionPlanEnvelope {
 }
 
 describe("estimate summaries", () => {
+  it("says so when nothing calls a model", () => {
+    expect(estimateHeadline({ ...estimate, callsLow: 0, callsHigh: 0 })).toBe(
+      "No model calls",
+    );
+  });
+
   it("leads with calls, then list price or whose plan", () => {
     expect(estimateHeadline(estimate)).toBe(
       "About 18–30 model calls · $0.400–$1.10 at API list price",

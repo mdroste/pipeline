@@ -36,6 +36,127 @@ pub fn snapshot(store: &Store, scope: &Scope, input: Value, filename: &str) -> R
     capture(store, scope, input, filename).map_err(String::from)
 }
 
+/// A step's saved version. A LaTeX paper is saved with the files it reads that
+/// are inside the conversation's folder, each in its own place, so a Review of
+/// the version sees the whole paper and a change to any of them is a change.
+pub fn save_version(store: &Store, scope: &Scope, input: Value, filename: &str) -> Result<Value> {
+    if let Some(paper) = latex_paper(scope, &input) {
+        if let Some(version) = save_latex(store, scope, &paper, filename)? {
+            return Ok(version);
+        }
+    }
+    snapshot(store, scope, input, filename)
+}
+
+/// The `.tex` file an input names inside the conversation's folder. Anything
+/// else, a missing file included, is left to `capture` to take or refuse.
+fn latex_paper(scope: &Scope, input: &Value) -> Option<PathBuf> {
+    let root = Path::new(scope.runtime_root.as_ref()?)
+        .canonicalize()
+        .ok()?;
+    let paper = root
+        .join(input.get("path")?.as_str()?)
+        .canonicalize()
+        .ok()?;
+    let tex = paper
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tex"));
+    (tex && paper.is_file() && paper.starts_with(&root)).then_some(paper)
+}
+
+/// The paper with its files as one folder, or None when it stands alone.
+fn save_latex(store: &Store, scope: &Scope, paper: &Path, filename: &str) -> Result<Option<Value>> {
+    let root = bound_root(scope)?.canonicalize().map_err(err)?;
+    let files: Vec<_> = crate::pipeline::extract::latex_files(paper)?
+        .into_iter()
+        .filter(|(file, _)| file.starts_with(&root))
+        .collect();
+    // The files keep their places under the deepest folder that holds them all.
+    let mut base = paper.parent().ok_or("This file has no folder")?;
+    while !files.iter().all(|(file, _)| file.starts_with(base)) {
+        base = base.parent().ok_or("This paper's files share no folder")?;
+    }
+    let name = |file: &Path| -> Result<String> {
+        let relative = file.strip_prefix(base).map_err(err)?;
+        Ok(relative.to_string_lossy().replace('\\', "/"))
+    };
+    let main = name(paper)?;
+    let mut tree = Vec::new();
+    for (file, bytes) in files {
+        let name = name(&file)?;
+        if !crate::workbench::project::left_out_of_captures(&name) {
+            tree.push((name, bytes));
+        }
+    }
+    if tree.len() < 2 || !tree.iter().any(|(name, _)| *name == main) {
+        return Ok(None);
+    }
+    if tree
+        .iter()
+        .map(|(_, bytes)| bytes.len() as u64)
+        .sum::<u64>()
+        > MAX_BYTES
+    {
+        return Err("This paper and the files it reads exceed 64 MB".into());
+    }
+    tree.sort_by(|a, b| a.0.cmp(&b.0));
+    let stem = Path::new(filename).file_stem().map_or_else(
+        || "paper".into(),
+        |stem| stem.to_string_lossy().into_owned(),
+    );
+    let mut result = snapshot_tree(store, tree)?;
+    result["filename"] = json!(stem);
+    result["main"] = json!(main);
+    Ok(Some(result))
+}
+
+/// The conversation's folder, still the one the automation was prepared for.
+fn bound_root(scope: &Scope) -> std::result::Result<&Path, SnapshotFailure> {
+    use SnapshotFailure::Host;
+    let root = scope
+        .runtime_root
+        .as_ref()
+        .ok_or_else(|| Host("File snapshots need a bound Workspace folder".into()))?;
+    let identity =
+        crate::workbench::store::root_identity(Path::new(root)).map_err(|e| Host(e.message))?;
+    if scope.root_identity.as_deref() != Some(&identity) {
+        return Err(Host("Task folder identity changed".into()));
+    }
+    Ok(Path::new(root))
+}
+
+/// What a Review reads from a saved version, and how it should read it. A
+/// folder that holds a LaTeX paper is read as one, whatever the step says.
+pub fn review_input(
+    store: &Store,
+    artifact: &Value,
+    interpretation: &str,
+) -> Result<(String, String)> {
+    let path = artifact_path(store, artifact)?;
+    let folder = Path::new(&path);
+    if let Some(main) = artifact["main"].as_str() {
+        let main = main
+            .split('/')
+            .fold(folder.to_path_buf(), |at, part| at.join(part))
+            .canonicalize()
+            .map_err(err)?;
+        if !main.starts_with(folder) || !main.is_file() {
+            return Err("The saved paper is missing its main file".into());
+        }
+        return Ok((main.to_string_lossy().into_owned(), "document".into()));
+    }
+    if interpretation != "document" || !folder.is_dir() {
+        return Ok((path, interpretation.into()));
+    }
+    let paper = crate::pipeline::extract::select_main_tex(folder).chosen()?;
+    let read_as = if paper.is_some() {
+        "latex_project"
+    } else {
+        "source_tree"
+    };
+    Ok((path, read_as.into()))
+}
+
 pub fn capture(
     store: &Store,
     scope: &Scope,
@@ -47,25 +168,18 @@ pub fn capture(
         return Err(Input("Snapshot requires a plain filename".into()));
     }
     let bytes = if let Some(path) = input.get("path").and_then(Value::as_str) {
-        let root = scope
-            .runtime_root
-            .as_ref()
-            .ok_or_else(|| Host("File snapshots need a bound Workspace folder".into()))?;
-        let identity =
-            crate::workbench::store::root_identity(Path::new(root)).map_err(|e| Host(e.message))?;
-        if scope.root_identity.as_deref() != Some(&identity) {
-            return Err(Host("Task folder identity changed".into()));
-        }
-        let selected = Path::new(root).join(path);
+        let root = bound_root(scope)?;
+        let selected = root.join(path);
         if !selected.exists() {
             return Err(Input(format!("Listed file {path} does not exist")));
         }
-        let files = crate::workbench::project::task_capture(Path::new(root), &selected).map_err(
-            |e| match e.code.as_str() {
-                "invalid_input" => Input(e.message),
-                _ => Host(e.message),
-            },
-        )?;
+        let files =
+            crate::workbench::project::task_capture(root, &selected).map_err(|e| {
+                match e.code.as_str() {
+                    "invalid_input" => Input(e.message),
+                    _ => Host(e.message),
+                }
+            })?;
         if selected.is_dir() {
             if files.is_empty() {
                 return Err(Input("Snapshot folder is empty".into()));

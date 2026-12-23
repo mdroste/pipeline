@@ -147,3 +147,27 @@ it("discovery follows attention preferences and provides an action to the affect
     expect(router.route).toEqual({ page: "tasks", discoveryId: "portfolio" }),
   );
 });
+
+it("names the automation in the app, but not on the desktop", () => {
+  const notice = automationNotice("tasks", {
+    id: "a",
+    name: "Weekly scan",
+    state: "finished",
+  });
+  expect(notice?.body).toBe("Weekly scan: open it to read the result.");
+  expect(notice?.desktopBody).not.toContain("Weekly scan");
+  // A discovery's name is its prompt, which notices never show.
+  expect(
+    automationNotice("discovery", {
+      id: "d",
+      name: "A private idea",
+      state: "completed",
+    })?.body,
+  ).not.toContain("private");
+  expect(
+    automationNotice("missions", { id: "m", state: "attention" })?.action,
+  ).toEqual({
+    label: "Open automation",
+    route: { page: "tasks", investigationId: "m" },
+  });
+});

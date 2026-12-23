@@ -51,7 +51,7 @@ describe("SettingsPage providers", () => {
       />,
     );
     expect(
-      await screen.findByRole("button", { name: "Sign in to ChatGPT" }),
+      await screen.findByRole("button", { name: "Continue with ChatGPT" }),
     ).toBeVisible();
     const selector = screen.getByRole("combobox", {
       name: "Reviews connection",
@@ -197,13 +197,13 @@ describe("SettingsPage providers", () => {
       expect(invoke).toHaveBeenCalledWith("chatgpt_account_status"),
     );
     expect(
-      screen.getAllByRole("button", { name: "Sign in to ChatGPT" }),
+      screen.getAllByRole("button", { name: "Continue with ChatGPT" }),
     ).toHaveLength(1);
     expect(
       screen.queryByRole("button", { name: "Sign in with ChatGPT" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Sign in to ChatGPT" }),
+      screen.getByRole("button", { name: "Continue with ChatGPT" }),
     ).toBeVisible();
     expect(screen.queryByLabelText("Title model")).not.toBeInTheDocument();
     expect(invoke).not.toHaveBeenCalledWith("save_settings", expect.anything());

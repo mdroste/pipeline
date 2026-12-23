@@ -569,7 +569,8 @@ function ExhibitInspector({
             roots={roots}
             onOpen={onOpenFile}
           />
-          {onPlace && /\.(png|jpe?g|pdf|svg|tex)$/i.test(file.path) && (
+          {/* A link from the paper's folder can't name one in another. */}
+          {onPlace && /^[^@].*\.(png|jpe?g|pdf|svg|tex)$/i.test(file.path) && (
             <button
               className="ui-button mt-2"
               onClick={() => onPlace(file.path)}

@@ -131,7 +131,7 @@ fn serve(answer: impl Fn(&str) -> Value + Send + 'static) -> (String, Arc<Mutex<
 }
 
 #[tokio::test]
-async fn the_current_workflow_scans_edits_by_part_and_checks_without_retries() {
+async fn a_copy_of_the_second_workflow_scans_edits_by_part_and_checks() {
     let filler = "Firms in the sample report wages, sales, and tax in every year. ".repeat(130);
     let source = format!(
         "## 1. Introduction\n\nOwners bear most of the tax and workers little of it. {filler}\n\n## 2. Data\n\nOwners bear most of the tax and workers little of it. Importantly, records are complete. {filler}\n\n## 3. Conclusion\n\nRates matter. {filler}\n"
@@ -179,12 +179,12 @@ async fn the_current_workflow_scans_edits_by_part_and_checks_without_retries() {
         let survey = temp.path().join("orientation.json");
         let mut brief =
             json!({"document":{"title":"A title","audience":"Economists"},"style_target":"Plain."});
-        let schema = declaude_profile().orientation_schema.unwrap();
+        let schema = second_declaude_profile().orientation_schema.unwrap();
         crate::pipeline::editorial::attach_scan(Some(&schema), &source, &mut brief).unwrap();
         std::fs::write(&survey, brief.to_string()).unwrap();
         let artifacts = temp.path().join("artifacts");
         std::fs::create_dir(&artifacts).unwrap();
-        let config: PipelineConfig = declaude_profile().into();
+        let config: PipelineConfig = second_declaude_profile().into();
         let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
         let empty = Default::default();
         crate::pipeline::executor::execute_steps(crate::pipeline::executor::ExecutionRequest {
@@ -219,7 +219,11 @@ async fn the_current_workflow_scans_edits_by_part_and_checks_without_retries() {
         .outputs
         .iter()
         .all(|output| output.attempt_count <= 1));
-    let report = output(CHECKER).unwrap().rendered_markdown.as_ref().unwrap();
+    let report = output(super::v2::CHECKER)
+        .unwrap()
+        .rendered_markdown
+        .as_ref()
+        .unwrap();
     assert!(report.contains("### 1. Repeats the claim"));
     assert!(!report.contains("Flags"));
 
@@ -238,6 +242,125 @@ async fn the_current_workflow_scans_edits_by_part_and_checks_without_retries() {
             .count()
             >= 1
     );
+}
+
+#[tokio::test]
+async fn the_current_workflow_marks_rewrites_and_checks_in_separate_calls() {
+    let filler = "Firms in the sample report wages, sales, and tax in every year. ".repeat(24);
+    let source = format!(
+        "## 1. Data\n\nWages also reflect hours, skill, and \\(\\tau\\) “bonuses.” {filler}\n\n{}## 2. Results\n\nThe tax margin governs the response. {filler}\n",
+        format!("{filler}\n\n").repeat(10)
+    );
+    let (url, prompts) = serve(|prompt| {
+        if prompt.contains("THE PARAGRAPHS") {
+            // The reader sees the document's own characters, not escaped ones.
+            let mark = |paragraph: &str, quote: &str, words: &str, strength: &str| json!({"paragraph":paragraph,"quote":quote,"words":words,"pattern":"Stand-in word","strength":strength,"why":"Names a part.","says":"Pay has parts."});
+            let marks = if prompt.contains("[P1]") {
+                vec![mark(
+                    "P1",
+                    "Wages also reflect hours, skill, and \\(\\tau\\) “bonuses.”",
+                    "also reflect hours",
+                    "strong",
+                )]
+            } else if prompt.contains("The tax margin governs") {
+                vec![mark(
+                    "P12",
+                    "The tax margin governs the response.",
+                    "margin governs",
+                    "likely",
+                )]
+            } else {
+                Vec::new()
+            };
+            json!({ "marks": marks })
+        } else if prompt.contains("MARKED SENTENCES") {
+            let version = |kind: &str, text: &str| json!({"kind":kind,"text":text,"also_replaces":"","source":""});
+            json!({"marks":[
+                {"id":"M1","question":"","versions":[version("cut", "")]},
+                {"id":"M2","question":"","versions":[
+                    version("say it", "Firms respond when their tax rate changes."),
+                    version("trim", "Firms respond to the tax in 40 states.")]}]})
+        } else {
+            json!({"decisions":[
+                {"version":"M1.1","decision":"reject","reason":"Loses what wages include."},
+                {"version":"M2.1","decision":"accept","reason":""}]})
+        }
+    });
+    let settings = crate::settings::Settings {
+        preferred_provider: "local".into(),
+        local_base_url: url,
+        local_model: "fixture".into(),
+        max_retries: 0,
+        ..Default::default()
+    };
+    let run = crate::run_scope::ActiveScope::begin("deslopify-marks-fixture");
+    let result = crate::run_scope::scoped(run.scope().clone(), async {
+        let _settings = crate::settings::freeze_for_run(settings.clone());
+        let temp = tempfile::tempdir().unwrap();
+        let paper = temp.path().join("paper.txt");
+        std::fs::write(&paper, &source).unwrap();
+        let survey = temp.path().join("orientation.json");
+        let brief = json!({"document":{"title":"A title","audience":"Economists"}});
+        std::fs::write(&survey, brief.to_string()).unwrap();
+        let artifacts = temp.path().join("artifacts");
+        std::fs::create_dir(&artifacts).unwrap();
+        let config: PipelineConfig = declaude_profile().into();
+        let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let empty = Default::default();
+        crate::pipeline::executor::execute_steps(crate::pipeline::executor::ExecutionRequest {
+            app: &app,
+            config: &config,
+            variables: &empty,
+            extra_inputs: &empty,
+            extra_input_sources: &empty,
+            preloaded: &Default::default(),
+            write_dir: Some(artifacts.to_str().unwrap()),
+            settings: &settings,
+            author_note: None,
+            sources: crate::pipeline::executor::ExecutionSources {
+                orientation_path: survey.to_str().unwrap(),
+                orientation_value: &brief,
+                paper_text_path: paper.to_str().unwrap(),
+                document_bundle_path: "",
+                source_path: "",
+                paper_type: "",
+                survey_hint: "",
+            },
+        })
+        .await
+        .unwrap()
+    })
+    .await;
+    assert!(result.failed_steps.is_empty(), "{:?}", result.failed_steps);
+    let set = crate::pipeline::editorial::product::from_outputs(
+        &result.outputs,
+        &json!({"document":{"audience":"Economists"}}),
+        || Some(source.clone()),
+    )
+    .unwrap();
+    assert_eq!(set.source_step_id, LIST);
+    assert_eq!(set.edits.len(), 2);
+    assert!(set.edits.iter().all(|edit| edit.span.is_some()));
+    assert_eq!(set.edits[0].versions.as_deref(), Some(&[][..]));
+    // The version that made up a number never reached the checker.
+    let versions = set.edits[1].versions.as_ref().unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(
+        versions[0].text,
+        "Firms respond when their tax rate changes."
+    );
+    assert!(set.brief.not_read.is_empty());
+
+    let prompts = prompts.lock().unwrap();
+    // Two parts, one batch of marks, one of versions.
+    assert_eq!(prompts.len(), 4, "{prompts:#?}");
+    assert!(!prompts
+        .iter()
+        .any(|prompt| prompt.contains("in 40 states") && prompt.contains("Versions:")));
+    // No call has the whole document.
+    assert!(!prompts
+        .iter()
+        .any(|prompt| prompt.contains("[P1]") && prompt.contains("[P12]")));
 }
 
 #[tokio::test]

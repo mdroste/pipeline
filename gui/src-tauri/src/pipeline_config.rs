@@ -84,7 +84,7 @@ use builtins::{
     RESOLVED_RETIRED_PROFILES, RETIRED_BUILTIN_PROFILES, V15_RETIRED_BUILTIN_PROFILES,
     V9_RETIRED_BUILTIN_PROFILES,
 };
-use declaude::{declaude_profile, first_declaude_profile, DECLAUDE_ID};
+use declaude::{declaude_profile, first_declaude_profile, second_declaude_profile, DECLAUDE_ID};
 use legacy::{
     convert_legacy_steps, older_step_with_context, post_step_to_step, referee_to_step,
     wire_implicit_context, LegacyPostStepConfig, LegacyProfileData, LegacyRefereeConfig,
@@ -101,10 +101,21 @@ use validation::{validate_profile_data, validate_profile_steps};
 #[cfg(test)]
 use builtins::{default_steps, slide_review_profile, SLIDE_REVIEW_ID};
 
+/// A shipped workflow, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn stock_builtin(id: &str) -> PipelineConfig {
+    builtin_stock(id).expect("a built-in workflow").into()
+}
+
 /// The shipped Paper Review design, for tests outside this module.
 #[cfg(test)]
 pub(crate) fn stock_paper_review() -> PipelineConfig {
     defaults()
+}
+/// The shipped Deslopify design, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn stock_deslopify() -> PipelineConfig {
+    declaude_profile().into()
 }
 #[cfg(test)]
 use migrations::{

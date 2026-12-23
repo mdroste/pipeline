@@ -147,6 +147,8 @@ describe("SettingsPage autosave", () => {
           ? Promise.reject(new Error("settings file is locked"))
           : Promise.resolve();
       }
+      if (cmd === "pangram_account")
+        return Promise.resolve({ connected: false, credits: null });
       return Promise.resolve();
     });
 

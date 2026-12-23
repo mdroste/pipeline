@@ -9,6 +9,7 @@ import type {
 import {
   analyzerNetworkEnabled,
   listAnalyzers,
+  standsAlone,
   type AnalyzerInfo,
 } from "../../lib/analyzers";
 import { NetworkDisclosure } from "./AnalyzerChoice";
@@ -89,13 +90,15 @@ export default function AnalyzerStepPanel({
               {info.description}
             </p>
             <p className="mt-1 text-ui-meta text-ink-muted">
-              Reads: {info.reads.join("; ")}. Runs on this computer and makes no
-              model call.
+              Reads: {info.reads.join("; ")}.{" "}
+              {standsAlone(info.id)
+                ? "Makes no model call."
+                : "Runs on this computer and makes no model call."}
             </p>
           </>
         )}
       </section>
-      {info && spec && (
+      {info && spec && !standsAlone(info.id) && (
         <NetworkDisclosure
           info={info}
           enabled={analyzerNetworkEnabled(step)}

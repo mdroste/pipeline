@@ -38,6 +38,7 @@ pub(in crate::commands) fn assemble_report(
         crate::pipeline::editorial::product::from_outputs(&result.outputs, &orientation, || {
             Some(extraction.text.clone())
         });
+    products.pangram = crate::pangram::from_outputs(&result.outputs);
     crate::findings::check_publication(
         execution_config,
         &result.outputs,

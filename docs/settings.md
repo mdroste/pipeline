@@ -13,7 +13,7 @@ jump to one setting from anywhere, press Command/Ctrl+K and type its name.
 | Models | Your default model, ChatGPT sign-in, Claude, API keys, and local model servers. See [Models](connections.md) |
 | About you | Your background, which assistants receive in every project, your past writing, and style notes |
 | Conversations | Answer bubbles, send shortcut, model settings in one menu or separate selectors, and automatic conversation titles |
-| Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, PDF extraction, revision comparison, and review history |
+| Reviews | Review models and the backup provider, calls and reviews at once, review limits, timeouts, retries, PDF extraction, your Pangram account, revision comparison, and review history |
 | Dashboard sources | [Dashboard calendars, GitHub issues, Todoist, Trello, and OpenAlex](projects.md#connect-a-calendar-or-issue-list), project links, refresh intervals, and privacy |
 | Data & Storage | Research data folder, Dropbox sync, backups, disk use, cleanup, and Trash |
 | Notifications | Completion, failure, and attention notices, desktop notifications, and sound |
@@ -146,8 +146,9 @@ account or the OpenAI API. **Set up connection** opens the provider's setup.
   the selectors below its message box.
 - Automations keep the provider and model of the conversation they came from.
 
-Until you choose a default, reviews use Claude and new conversations start on
-ChatGPT. To set a thinking level, choose a model first. The connection list marks
+Until you choose a default, new conversations start on ChatGPT. Reviews use your
+ChatGPT plan if it's connected, and Claude otherwise. To set a thinking level,
+choose a model first. The connection list marks
 any connection that isn't ready as **(not connected)**.
 
 **Settings → Reviews → Step time limit** defaults to 45 minutes per model
@@ -213,7 +214,7 @@ the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
 tools that reviews need are missing and otherwise at the bottom of the page.
 It has two steps, and each step's name shows when it is done.
 
-**Connect a model** works without leaving the guide. Choose **Sign in to
+**Connect a model** works without leaving the guide. Choose **Continue with
 ChatGPT**, check a Claude Code sign-in made in Terminal with **Check again**, or
 choose **Add a key** to save an API key. A saved key counts as connected only
 after **Verify API keys** reaches the provider. **Try an example first** opens
@@ -311,19 +312,32 @@ Use **Settings → Data & Storage → Dropbox sync** on each computer:
 2. Enter a recognizable computer name, then choose **Enable Dropbox sync…**.
 3. Select the same Dropbox folder on every computer. Pipeline creates a
    separate `Pipeline Sync` subfolder; you can select that subfolder directly.
-4. Wait for Dropbox to finish uploading before switching computers. Choose
-   **Sync now** on the destination computer after Dropbox downloads its files.
+4. Wait for Dropbox to finish uploading before you switch computers.
 
 Each computer keeps its own live research database. Pipeline exchanges verified
-revisions and saved document contents through the selected folder. **Last local
-sync** reports Pipeline's work with local files, not Dropbox's cloud status.
-Check upload and download progress in Dropbox.
+revisions and saved document contents through the selected folder. **Last
+synced** is when Pipeline last read and wrote that folder. Check upload and
+download progress in Dropbox.
+
+Pipeline syncs when it opens, after each response, when you hide its window,
+and when you quit. It also syncs every 30 seconds while its window is visible.
+It waits for a pause in your typing, for an open dialog to close, and for
+running responses and local research jobs to finish. A message you send during
+a sync goes out when the sync ends. **Sync now** syncs at once, and **Pause
+sync** pauses this computer only.
+
+**Your other computers** says how current each one is. **Up to date as of**
+means that everything the other computer had sent by then is here. If you worked
+there later than that, your newest changes haven't reached this computer yet.
+Pipeline also says how many changes are still arriving, and how many of this
+computer's changes the other one hadn't received when it last synced.
 
 Sync includes projects, saved documents, notes, action items, bibliography
 records, conversation metadata, completed conversation history, and workspace
 layouts. Keep editable source files and datasets in ordinary Dropbox project
 folders, separate from `Pipeline Sync`, and attach each local copy in Project
-settings. Imported projects initially have no attached source folder.
+settings. Imported projects initially have no attached source folder. A project's
+other folders arrive by name; choose where each one is on this computer.
 
 Sign-ins, API keys, tool permissions, execution profiles, running jobs, provider
 sessions, automations, private edit copies, unsent messages, and unsaved file
@@ -332,23 +346,26 @@ Continuing a synced conversation starts a local provider session with the saved
 conversation history. Choose the local model and project permissions before
 running work on another computer.
 
-Background sync checks every 30 seconds while the app is visible and no editor
-input, dialog, assistant turn, or local research job is active. **Pause sync**
-pauses this computer only. Incoming changes show a notice; reopen the project
-to load them. **Resume workspace** adopts another computer's open files,
-conversation tabs, and pane layout. File panes inside conversations, runs, and
-tasks stay on each computer, and a layout too large to sync is trimmed rather
-than blocking sync. **Undo workspace resume** restores your previous layout
-without changing research records or local file drafts.
+Incoming changes show a notice; reopen the project to load them. Projects and
+conversations keep the date they last changed, on whichever computer that was.
+**Resume workspace** adopts another computer's open files, conversation tabs,
+and pane layout. File panes inside conversations, runs, and tasks stay on each
+computer, and a layout too large to sync is trimmed rather than blocking sync.
+**Undo workspace resume** restores your previous layout without changing
+research records or local file drafts.
 
-Independent record changes merge automatically. Competing changes to the same
-record appear under **Sync conflicts**. Expand a record, inspect both versions,
-then choose **Keep this computer** or a version from another computer. Earlier
-versions remain in sync history. A choice is rejected if the record changes
-again before it is applied. Permanent deletions never erase another computer's
-research automatically. To hide a project everywhere, use **Delete project…**,
-which moves it to **Deleted projects**; to hide a conversation, use **Archive**.
-When reviewing a deletion, you can also keep the existing version.
+Changes to different records combine automatically. So do changes to different
+parts of the same project, conversation, document, note, or source, such as a
+note you pinned on one computer and edited on another. Project settings combine
+one setting at a time. Two changes to the same part appear under **Sync
+conflicts**, and so does a note accepted on one computer and edited on another.
+Expand a record, inspect both versions, then choose **Keep this computer** or a
+version from another computer. Earlier versions remain in sync history. A
+choice is rejected if the record changes again before it is applied. Permanent
+deletions never erase another computer's research automatically. To hide a
+project everywhere, use **Delete project…**, which moves it to **Deleted
+projects**; to hide a conversation, use **Archive**. When reviewing a deletion,
+you can also keep the existing version.
 
 Missing files, incomplete history, and failed checksums leave affected data
 pending. Retry after Dropbox finishes downloading. Do not edit or prune the

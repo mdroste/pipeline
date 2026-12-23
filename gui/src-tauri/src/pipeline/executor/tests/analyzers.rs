@@ -198,6 +198,7 @@ async fn run_check(
             crossref_api: &check.api,
             extra_input_sources: &Default::default(),
             steps: &[],
+            run: "",
         },
         &[],
         &OutputBudget::fresh(),
@@ -352,6 +353,7 @@ async fn an_analyzer_over_the_run_output_limit_fails_only_that_check() {
         crossref_api: "",
         extra_input_sources: &Default::default(),
         steps: &[],
+        run: "",
     };
     let full = OutputBudget::used(crate::safety::MAX_RUN_OUTPUT_BYTES);
     let failure = super::super::analyzer_step::analyzer_result(&bus, &step, &inputs, &[], &full)
@@ -375,4 +377,44 @@ async fn an_analyzer_over_the_run_output_limit_fails_only_that_check() {
     .unwrap()
     .unwrap();
     assert_eq!(output.provider, "pipeline");
+}
+
+#[test]
+fn a_workflow_of_checks_plans_no_overview_and_estimates_no_calls() {
+    let checks = config(vec![analyzer(
+        "package",
+        Phase::Sequential,
+        "replication_static",
+    )]);
+    let kinds = |config: &PipelineConfig| {
+        execution_plan(config)
+            .unwrap()
+            .into_iter()
+            .map(|stage| stage.kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(&checks), ["extracting", "synthesizing", "done"]);
+
+    let settings = crate::settings::Settings::default();
+    let estimate = |config: &PipelineConfig| {
+        budget::estimate_usage(
+            config,
+            20_000,
+            &settings,
+            &|_, _| unreachable!("a workflow of checks prices no model"),
+            budget::RunBudget::from_settings(&settings),
+            Some("Focus on the README."),
+        )
+    };
+    let usage = estimate(&checks);
+    assert_eq!((usage.calls_low, usage.calls_high), (0, 0));
+    assert_eq!(usage.input_tokens_high, 0);
+    assert_eq!(usage.api_cost_high, None);
+
+    // One model step brings the overview back.
+    let mut with_model = checks;
+    with_model
+        .steps
+        .push(make_step("summary", Phase::Sequential));
+    assert!(kinds(&with_model).contains(&"orienting".to_string()));
 }

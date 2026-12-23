@@ -1,7 +1,7 @@
 //! No-login, no-model qualification of the installed Workflow runtime.
 use super::{
     connection::{Connection, PROFILE},
-    invocation::validate_thread,
+    threads::validate_thread,
     tools::HostTools,
 };
 use crate::agent_runtime::codex::invocation::NativeThreadStart;

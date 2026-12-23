@@ -45,9 +45,3 @@ pub async fn workbench_codex_validate_model_selection(
 ) -> Result<crate::workbench::codex::WorkspaceModel, crate::workbench::codex::RequestError> {
     crate::workbench::runtime::codex::account::codex_validate_model_selection(model, effort).await
 }
-
-#[tauri::command]
-pub async fn workbench_codex_rate_limits(
-) -> Result<crate::workbench::codex::RateLimits, crate::workbench::codex::RequestError> {
-    crate::workbench::runtime::codex::account::codex_rate_limits().await
-}

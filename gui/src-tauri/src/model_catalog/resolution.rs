@@ -426,3 +426,22 @@ pub(crate) fn bundled_model(provider: &str, role: &str) -> String {
         .map(|filled| filled.model)
         .unwrap_or_default()
 }
+
+/// The newest listed model of OpenAI's fast family, for small side work.
+pub(crate) fn fastest_openai<'a>(listed: impl Iterator<Item = &'a str>) -> Option<String> {
+    let policy = bundled_policy();
+    let pattern = policy_for(&policy, "codex", "api")?.newest.get("fast")?;
+    let models: Vec<_> = listed.map(entry).collect();
+    super::tiers::newest(pattern, &models)
+}
+
+/// The model that runs small side work, such as a web search, on an OpenAI key:
+/// the newest fast one the key lists, or the one this app shipped with.
+pub(crate) async fn openai_side_model(settings: &Settings) -> String {
+    let listed = discover_connection(crate::connections::ConnectionId::OpenAiApi, settings, false)
+        .await
+        .ok();
+    listed
+        .and_then(|catalog| fastest_openai(catalog.models.iter().map(|model| model.id.as_str())))
+        .unwrap_or_else(|| bundled_model("codex", "fast"))
+}

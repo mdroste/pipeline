@@ -75,7 +75,9 @@ export default function WorkspaceInspectors({
             snapshot?.items ?? [],
             snapshot?.turns ?? [],
             !snapshot?.olderCursor,
-            snapshot?.workspace?.root ? [snapshot.workspace.root] : [],
+            [snapshot?.folder?.root, snapshot?.workspace?.root].filter(
+              (root): root is string => Boolean(root),
+            ),
           )
         : null,
     [inspector, snapshot],

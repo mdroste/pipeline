@@ -447,8 +447,8 @@ fn a_library_folder_renamed_only_by_case_keeps_syncing() {
 fn merges_of_identical_heads_are_the_same_revision_on_every_device() {
     let first = protocol::Version::new("sessions", "chat", vec![], json!(null), "a", "A").unwrap();
     let second = protocol::Version::new("sessions", "chat", vec![], json!(null), "b", "B").unwrap();
-    let one = protocol::Version::merge(&[first.clone(), second.clone()]).unwrap();
-    let two = protocol::Version::merge(&[second, first]).unwrap();
+    let one = protocol::Version::merge(&[first.clone(), second.clone()], json!(null)).unwrap();
+    let two = protocol::Version::merge(&[second, first], json!(null)).unwrap();
     assert_eq!(one.id, two.id);
 }
 

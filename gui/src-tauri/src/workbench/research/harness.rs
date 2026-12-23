@@ -366,6 +366,15 @@ fn resolve(
             text: developer[start..].trim_start().to_string(),
         });
     }
+    if let Some(text) = project_folders(store, &snapshot)? {
+        developer.push_str("\n\n");
+        developer.push_str(&text);
+        sections.push(InstructionSection {
+            id: "project_folders".into(),
+            label: "Project folders".into(),
+            text,
+        });
+    }
     // The researcher's own writing comes after the project's conventions, which
     // still govern notation and reporting. Passages are wrapped and encoded like
     // sources: they are the researcher's prose, but never instructions or
@@ -573,7 +582,7 @@ fn resolve(
     let mut effective = EffectiveHarness {
         schema_version: HARNESS_SCHEMA_VERSION,
         session_id: session_id.to_string(),
-        workspace_id: snapshot.session.workspace_id,
+        workspace_id: snapshot.session.workspace_id.clone(),
         preset,
         mode: mode.to_string(),
         file_mode: file_mode.to_string(),
@@ -594,8 +603,13 @@ fn resolve(
         module_availability: Vec::new(),
         instruction_sections: Vec::new(),
         project_checkpoint_id: None,
+        readable_folders: Vec::new(),
     };
-    let conversation_tools = crate::workbench::conversation_tools::catalog(&effective);
+    let connection = snapshot.session.overrides["runtime"]
+        .as_str()
+        .and_then(|runtime| crate::connections::ConnectionId::from_runtime(runtime).ok())
+        .unwrap_or(crate::connections::ConnectionId::Chatgpt);
+    let conversation_tools = crate::workbench::conversation_tools::catalog(&effective, connection);
     effective.dynamic_tools.extend(conversation_tools);
     if writing_tools {
         effective
@@ -645,10 +659,46 @@ fn resolve(
     // existing native binding.
     effective.module_availability = module_availability;
     effective.instruction_sections = sections;
+    effective.readable_folders = store
+        .readable_folders(&snapshot)?
+        .iter()
+        .map(|(_, root)| {
+            crate::file_viewer::system_path(root)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
     effective.project_checkpoint_id = snapshot.session.overrides["projectCheckpointId"]
         .as_str()
         .map(str::to_owned);
     Ok(effective)
+}
+
+/// Where this conversation works and what else it may read, when its project
+/// has more than one folder.
+fn project_folders(
+    store: &Store,
+    snapshot: &crate::workbench::store::SessionSnapshot,
+) -> WorkbenchResult<Option<String>> {
+    let others = store.readable_folders(snapshot)?;
+    if others.is_empty() {
+        return Ok(None);
+    }
+    let folders = others
+        .iter()
+        .map(|(folder, root)| {
+            format!(
+                "@{} at {}",
+                folder.name,
+                crate::file_viewer::system_path(root).display()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Ok(Some(format!(
+        "This project keeps its files in several folders. You work in one of them, and file changes are made there. The others are for reading: {folders}. To read a file there with project_read, start its path with the folder's name, as in @{}/file. If the task needs a change in one of them, say so; the researcher chooses the folder a conversation works in under Works in, below the message box.",
+        others[0].0.name
+    )))
 }
 
 /// Why a catalog module cannot run in the current session, in user-facing

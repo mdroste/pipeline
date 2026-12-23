@@ -14,6 +14,8 @@ pub(super) struct AnalyzerInputs<'a> {
     /// The workflow's steps, for the limit of a step that fans out over this
     /// one.
     pub steps: &'a [StepConfig],
+    /// The review's ID, or empty outside one.
+    pub run: &'a str,
 }
 
 /// The reports of the steps `step` selects, read as JSON. A skipped step and
@@ -123,6 +125,7 @@ pub(super) async fn run_analyzer_step(
                 named_sources: inputs.extra_input_sources,
                 upstream: &upstream,
                 fan_out_limit: fan_out_limit(step, inputs.steps),
+                run: inputs.run,
             },
         ),
         Some(&step.id),

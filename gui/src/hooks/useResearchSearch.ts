@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { projectClient } from "../lib/projectClient";
+import { folderClient } from "../lib/projectFolders";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { detectReportIssues, type Issue } from "../lib/issues";
 import { listProjectReviewLinks } from "../lib/workbench/releaseClient";
@@ -9,6 +10,7 @@ import {
 } from "../lib/project-overview/projectPaths";
 import {
   findingSearchEntries,
+  folderFileEntries,
   projectSearchEntries,
   type ResearchSearchEntry,
   type DocumentSearchSource,
@@ -29,8 +31,17 @@ export default function useResearchSearch(
     notices: string[];
     loading: boolean;
     links: Record<string, ProjectReviewLink[]>;
+    /** Where each project's folders are, for matching its reviews. */
+    roots: Record<string, string[]>;
     documents: DocumentSearchSource[];
-  }>({ entries: [], notices: [], loading: true, links: {}, documents: [] });
+  }>({
+    entries: [],
+    notices: [],
+    loading: true,
+    links: {},
+    roots: {},
+    documents: [],
+  });
   const [findings, setFindings] = useState<{
     entries: ResearchSearchEntry[];
     notices: string[];
@@ -48,6 +59,7 @@ export default function useResearchSearch(
       notices: [],
       loading: true,
       links: {},
+      roots: {},
       documents: [],
     };
     setContent({
@@ -55,16 +67,36 @@ export default function useResearchSearch(
       notices: [],
       loading: true,
       links: {},
+      roots: {},
       documents: [],
     });
     const worker = async () => {
       while (live && pending.length) {
         const project = pending.shift()!;
-        const [home, links] = await Promise.allSettled([
+        const [home, links, folders] = await Promise.allSettled([
           projectClient.home(project.id),
           listProjectReviewLinks(project.id),
+          folderClient.list(project.id),
         ]);
         if (!live) return;
+        const further =
+          folders.status === "fulfilled"
+            ? folders.value.filter((folder) => !folder.main && folder.root)
+            : [];
+        next.roots[project.id] = [
+          ...(project.root ? [project.root] : []),
+          ...further.map((folder) => folder.root!),
+        ];
+        for (const folder of further) {
+          const files = await projectClient.home(folder.id).catch(() => null);
+          if (!live) return;
+          if (files?.inventory)
+            next.entries.push(...folderFileEntries(project, folder, files));
+          else
+            next.notices.push(
+              `${project.name}: file names in ${folder.name} unavailable.`,
+            );
+        }
         if (home.status === "fulfilled") {
           next.entries.push(...projectSearchEntries(project, home.value));
           for (const { paper, revision } of home.value.papers) {
@@ -107,6 +139,7 @@ export default function useResearchSearch(
           entries: [...next.entries],
           notices: [...next.notices],
           links: { ...next.links },
+          roots: { ...next.roots },
           documents: [...next.documents],
         });
       }
@@ -118,6 +151,7 @@ export default function useResearchSearch(
           entries: [...next.entries],
           notices: [...next.notices],
           links: { ...next.links },
+          roots: { ...next.roots },
           documents: [...next.documents],
           loading: false,
         });
@@ -131,12 +165,12 @@ export default function useResearchSearch(
     for (const project of scopedProjects)
       for (const run of reviewsForProject(
         runs,
-        project.root,
+        content.roots[project.id] ?? project.root,
         content.links[project.id] ?? [],
       ))
         if (!map.has(run.run_id)) map.set(run.run_id, project);
     return map;
-  }, [scopedProjects, runs, content.links]);
+  }, [scopedProjects, runs, content.links, content.roots]);
   const scopedRuns = useMemo(
     () =>
       runs

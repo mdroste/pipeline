@@ -1,4 +1,5 @@
 //! API protocol mechanics shared by independently owned runtimes.
+pub(crate) mod hosted_search;
 pub mod http;
 pub mod records;
 pub(crate) mod responses;

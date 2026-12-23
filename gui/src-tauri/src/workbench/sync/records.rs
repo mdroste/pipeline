@@ -1,7 +1,7 @@
 //! Deliberate portable-data allowlist. Permissions, jobs, bindings, and credentials
 //! are never general-purpose rows in the sync protocol.
 use super::blobs::{Exporter, BLOB_PREFIX, REFERENCE_COLUMNS, TREE_PREFIX, WAITING};
-use super::protocol::{identifier, value_hash_of_encoded, Entity};
+use super::protocol::{identifier, value_hash_of_encoded, Entity, ACTIVITY_DATE};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::research::{legacy_document_type, validate_document_type};
 use crate::workbench::store::is_left_out_reference;
@@ -24,7 +24,9 @@ pub struct Spec {
     filter: &'static str,
 }
 pub const SPECS: &[Spec] = &[
-    Spec { kind:"workspaces", columns:&["id","name","archived_at","created_at"], optional:&[], revision:true, updated:true, filter:"" },
+    // A project's further folders travel as rows without their location, which
+    // each computer chooses for itself.
+    Spec { kind:"workspaces", columns:&["id","name","archived_at","created_at"], optional:&["parent_id"], revision:true, updated:true, filter:"" },
     // Unsent drafts remain local: an open composer's autosave must never
     // overwrite a remotely received draft during navigation or teardown.
     Spec { kind:"sessions", columns:&["id","workspace_id","paper_id","title","archived_at","created_at"], optional:&[], revision:true, updated:true, filter:"" },
@@ -62,10 +64,31 @@ fn columns(kind: &str) -> Option<(&'static [&'static str], &'static [&'static st
             .map(|s| (s.columns, s.optional)),
     }
 }
+/// Whether records of this kind keep the date of their last change.
+fn dated(kind: &str) -> bool {
+    SPECS.iter().any(|spec| spec.kind == kind && spec.updated)
+}
+/// When an incoming record last changed: its own date, or `sent`, when its
+/// revision was written, for one from before format 3. Never later than now,
+/// so a computer whose clock runs ahead can't hold its records at the top.
+fn activity_date(own: Option<&str>, sent: &str) -> String {
+    let now = chrono::Utc::now();
+    [own.unwrap_or(""), sent]
+        .into_iter()
+        .find_map(|date| chrono::DateTime::parse_from_rfc3339(date).ok())
+        .map_or(now, |date| date.to_utc().min(now))
+        .to_rfc3339()
+}
 /// A record as a device that knows format 2 reads it: a paper from 1.7.0 gets
 /// the type its role implies, and is neither pinned nor archived.
 pub fn normalize(kind: &str, value: &Value) -> Value {
     let mut value = value.clone();
+    if kind == "workspaces" {
+        // Before projects had further folders, every row was a project.
+        if let Some(map) = value.as_object_mut() {
+            map.entry("parent_id").or_insert(Value::Null);
+        }
+    }
     if kind == "papers" {
         if let Some(map) = value.as_object_mut() {
             let role = map.get("role").and_then(Value::as_str).unwrap_or("");
@@ -98,9 +121,14 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
         .as_object()
         .ok_or_else(|| WorkbenchError::invalid("Invalid sync record."))?;
     if columns.iter().any(|c| !map.contains_key(*c))
+        || map.keys().any(|key| {
+            !columns.contains(&key.as_str())
+                && !optional.contains(&key.as_str())
+                && !(key == ACTIVITY_DATE && dated(kind))
+        })
         || map
-            .keys()
-            .any(|key| !columns.contains(&key.as_str()) && !optional.contains(&key.as_str()))
+            .get(ACTIVITY_DATE)
+            .is_some_and(|date| date.as_str().is_none_or(|date| date.len() > 64))
         || value["id"].as_str() != Some(id)
     {
         return Err(WorkbenchError::invalid(
@@ -384,6 +412,7 @@ pub fn capture(
                 .iter()
                 .chain(spec.optional)
                 .copied()
+                .chain(spec.updated.then_some(ACTIVITY_DATE))
                 .collect::<Vec<_>>();
             (
                 spec.kind,
@@ -407,6 +436,7 @@ pub fn capture(
             let id = row.get::<_, String>(0).map_err(err)?;
             let key = (kind.to_string(), id.clone());
             let prepared = read_value(row, &names).and_then(|mut value| {
+                let date = value.as_object_mut().and_then(|v| v.remove(ACTIVITY_DATE));
                 // A source entrypoint is a relative locator, never another computer's path.
                 if kind == "paper_revisions" {
                     if let Some(path) = value["entrypoint"]
@@ -425,6 +455,9 @@ pub fn capture(
                     return Err(WorkbenchError::invalid(
                         "it is larger than the 8 MiB sync record limit",
                     ));
+                }
+                if let Some(date) = date.filter(Value::is_string) {
+                    value[ACTIVITY_DATE] = date;
                 }
                 Ok((value, encoded))
             });
@@ -535,8 +568,8 @@ fn local_id(connection: &Connection, kind: &str, id: &str) -> WorkbenchResult<Op
         None => Ok(None),
     }
 }
-/// Applies one incoming record. Returns the value this computer now holds for
-/// it when that differs from the one received: `Null` for content it already
+/// Applies one incoming record, sent at `sent`. Returns the value this computer
+/// now holds for it when that differs from the one received: `Null` for content it already
 /// had under another id, or the record with its references pointed there.
 pub fn apply(
     store: &Store,
@@ -544,6 +577,7 @@ pub fn apply(
     root: &Path,
     kind: &str,
     value: &Value,
+    sent: &str,
 ) -> WorkbenchResult<Option<Value>> {
     if kind == "layout" {
         return Ok(None);
@@ -574,6 +608,12 @@ pub fn apply(
     let mut value = held.clone().unwrap_or_else(|| value.clone());
     super::blobs::import(store, connection, root, kind, &mut value)?;
     let now = chrono::Utc::now().to_rfc3339();
+    // A conversation was last active when its newest turn or message was.
+    let own_date = [ACTIVITY_DATE, "terminal_at", "created_at"]
+        .into_iter()
+        .take(if dated(kind) { 1 } else { 3 })
+        .find_map(|field| value[field].as_str());
+    let active = activity_date(own_date, sent);
     if let Some(spec) = SPECS.iter().find(|s| s.kind == kind) {
         // An optional column a 1.7.0 revision lacks keeps its local value.
         let present = spec
@@ -604,9 +644,11 @@ pub fn apply(
             updates.push(format!("revision={kind}.revision+1"));
         }
         if spec.updated {
-            names.push("updated_at".into());
-            values.push(SqlValue::Text(now.clone()));
-            updates.push("updated_at=excluded.updated_at".into());
+            names.push(ACTIVITY_DATE.into());
+            values.push(SqlValue::Text(active.clone()));
+            updates.push(format!(
+                "{ACTIVITY_DATE}=MAX({kind}.{ACTIVITY_DATE},excluded.{ACTIVITY_DATE})"
+            ));
         }
         connection
             .execute(
@@ -694,8 +736,8 @@ pub fn apply(
         connection.execute("UPDATE session_bindings SET retired_at=?2,retirement_reason='synced_history_changed' WHERE session_id=?1 AND retired_at IS NULL",params![session,now]).map_err(err)?;
         connection
             .execute(
-                "UPDATE sessions SET revision=revision+1,updated_at=?2 WHERE id=?1",
-                params![session, now],
+                "UPDATE sessions SET revision=revision+1,updated_at=MAX(updated_at,?2) WHERE id=?1",
+                params![session, active],
             )
             .map_err(err)?;
     }

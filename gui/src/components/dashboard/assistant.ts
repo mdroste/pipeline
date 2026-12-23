@@ -85,6 +85,8 @@ export async function setUp(chain: Chain, sessionId: string, trigger: Trigger) {
     {},
     trigger,
     `dashboard-${crypto.randomUUID()}`,
+    // Both only read and write a summary, so a bad week never stops the next.
+    "continue",
   );
   const started = await taskClient.control(run, "start");
   return started.id;

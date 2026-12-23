@@ -7,7 +7,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 45;
+pub const CURRENT_SCHEMA_VERSION: u32 = 47;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -27,6 +27,7 @@ pub(crate) use pool::PooledConnection;
 use projection::{required_json_string, upsert_projected_item, upsert_projected_turn};
 use records::{
     load_active_binding, load_binding, load_session, load_workspace, read_workspace_row,
+    WORKSPACE_COLUMNS,
 };
 pub use records::{
     ClearWorkspaceRootRequest, ConversationSnapshot, ConversationTurn, CreateSessionRequest,
@@ -606,6 +607,10 @@ mod views;
 pub(crate) use views::RuntimeFileOwner;
 mod workspaces;
 
+mod folders;
+pub(crate) use folders::{split_folder_path, SESSION_FOLDER};
+pub use folders::{AddFolderRequest, FolderRequest, ProjectFolder};
+
 mod roots;
 pub(crate) use roots::{canonical_workspace_root, root_identity};
 
@@ -620,4 +625,6 @@ mod history;
 pub use history::{TranscriptCursor, TranscriptPage};
 
 mod message_search;
+mod recall;
 pub use message_search::{MessageSearchCursor, MessageSearchPage, MessageSearchRequest};
+pub(crate) use recall::Words;

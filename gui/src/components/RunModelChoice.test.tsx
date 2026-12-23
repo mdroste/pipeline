@@ -329,6 +329,17 @@ const paper = [
 ];
 
 describe("Review models", () => {
+  it("asks for no model when the workflow only runs Pipeline checks", async () => {
+    mockWorkflow({
+      steps: [step("package", { kind: "analyzer", phase: "sequential" })],
+    });
+    render(<Harness onConnectModel={vi.fn()} onLimits={vi.fn()} />);
+    expect(await screen.findByText("Limits")).toBeVisible();
+    expect(screen.queryByText("No models connected.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Model: / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a model" })).toBeNull();
+  });
+
   it("starts with one model and no grid", async () => {
     mockWorkflow({ steps: paper });
     render(<Harness />);

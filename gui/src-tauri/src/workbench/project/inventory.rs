@@ -129,6 +129,12 @@ pub(crate) fn task_capture(root: &Path, path: &Path) -> WorkbenchResult<Vec<(Str
 /// full checkout of the project, so listing it would count every file again.
 const AGENT_WORKTREES: &[(&str, &str)] = &[(".claude", "worktrees")];
 
+/// Whether a folder capture leaves this file out, so a caller that builds a
+/// folder to capture later can leave it out too.
+pub(crate) fn left_out_of_captures(path: &str) -> bool {
+    ignored(path, &[])
+}
+
 pub(super) fn ignored(path: &str, custom: &[String]) -> bool {
     let is = |part: &str, name: &str| part.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(name);
     path.split('/').any(|p| {

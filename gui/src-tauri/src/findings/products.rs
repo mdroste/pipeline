@@ -106,6 +106,7 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
         validation_dispositions,
         named,
         edits: None,
+        pangram: None,
     }
 }
 
@@ -134,6 +135,7 @@ pub fn ensure_legacy_products(report: &mut PipelineReport) {
         validation_dispositions: Vec::new(),
         named: Vec::new(),
         edits: None,
+        pangram: None,
     };
 }
 

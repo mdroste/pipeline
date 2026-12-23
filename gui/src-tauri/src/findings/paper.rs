@@ -145,6 +145,54 @@ pub(crate) fn inputs<'a>(
     Ok(inputs)
 }
 
+/// Credit each finding to the reviewers whose comments the decisions link to
+/// it. The decisions are the authoritative record, and the published report
+/// already takes its credits from them, so a finding that lists other
+/// reviewers is corrected here instead of sending the whole answer back.
+/// Anything else wrong with the decisions is left for [`check_comments`].
+pub(crate) fn credit_reviewers(inputs: &[Input], text: String) -> Result<String, String> {
+    let mut value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let reviewers: HashMap<_, _> = inputs
+        .iter()
+        .map(|input| (input.id.as_str(), input.reviewer.as_str()))
+        .collect();
+    let mut credits: HashMap<String, Vec<&str>> = HashMap::new();
+    for row in value["comment_dispositions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let Some(&reviewer) = row["comment_id"].as_str().and_then(|id| reviewers.get(id)) else {
+            continue;
+        };
+        for id in row["finding_ids"].as_array().into_iter().flatten() {
+            let linked = credits
+                .entry(id.as_str().unwrap_or_default().to_owned())
+                .or_default();
+            if !linked.contains(&reviewer) {
+                linked.push(reviewer);
+            }
+        }
+    }
+    let mut changed = false;
+    for finding in value["findings"].as_array_mut().into_iter().flatten() {
+        let Some(linked) = finding["id"].as_str().and_then(|id| credits.get(id)) else {
+            continue;
+        };
+        let listed: HashSet<_> = finding["reviewer_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if listed != linked.iter().copied().collect() {
+            finding["reviewer_ids"] = serde_json::json!(linked);
+            changed = true;
+        }
+    }
+    Ok(if changed { value.to_string() } else { text })
+}
+
 /// Checked inside the ordinary retry/journaling boundary. A finding may
 /// collect many comments and one comment may support multiple findings.
 pub(crate) fn check_comments(inputs: &[Input], text: &str) -> Result<Vec<ReviewerComment>, String> {

@@ -713,7 +713,13 @@ export default function TasksPage({
                           const run = await taskClient.get(id);
                           if (!(await leaveSetup())) return;
                           // All automations, without the schedule filters.
-                          showView("active");
+                          showView(
+                            ["finished", "cancelled", "failed"].includes(
+                              run.state,
+                            )
+                              ? "history"
+                              : "active",
+                          );
                           select(run);
                         }}
                       />
@@ -779,6 +785,10 @@ export default function TasksPage({
                     backgroundTrigger.current?.click();
                   }}
                   onUpdated={(run) => updateDetail({ kind: "task", run })}
+                  onRunAgain={(run) => {
+                    showView("active");
+                    select(run);
+                  }}
                   onClose={closeDetail}
                   onConversation={onConversation}
                   onDelete={() =>

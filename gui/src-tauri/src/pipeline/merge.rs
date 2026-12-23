@@ -346,6 +346,7 @@ pub async fn merge_step_outputs(
                 effort: &effort,
                 settings: &run_settings,
                 shared_context: None,
+                correction: None,
             })
             .await;
             let fallback = call.usage_limit_fallback.as_ref();

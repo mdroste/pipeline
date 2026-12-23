@@ -52,7 +52,11 @@ impl Store {
         let Some(id) = id else { return Ok(None) };
         let workspace = load_workspace(&connection, &id)?;
         self.registered_root(&workspace)?;
-        Ok(Some(workspace))
+        // A further folder opens the project it belongs to.
+        match &workspace.parent_id {
+            Some(project) => load_workspace(&connection, project).map(Some),
+            None => Ok(Some(workspace)),
+        }
     }
 
     pub fn create_workspace(
@@ -135,6 +139,8 @@ impl Store {
         ensure_operation_unused(&transaction, &request.operation_id)?;
         let current = load_workspace(&transaction, &request.workspace_id)?;
         require_revision(current.revision, request.expected_revision, "Workspace")?;
+        let project = current.parent_id.as_deref().unwrap_or(&current.id);
+        folders::ensure_apart(&transaction, project, Some(&current.id), &canonical)?;
         let next_revision = current.revision + 1;
         transaction
             .execute(
@@ -201,7 +207,7 @@ impl Store {
             " AND archived_at IS NULL"
         };
         let sql = format!(
-            "SELECT id, name, root, root_identity, settings_revision, revision, archived_at, missing_root_at, created_at, updated_at FROM workspaces WHERE id > ?2{filter} ORDER BY id LIMIT ?1"
+            "SELECT {WORKSPACE_COLUMNS} FROM workspaces WHERE id > ?2 AND parent_id IS NULL{filter} ORDER BY id LIMIT ?1"
         );
         let mut statement = connection
             .prepare(&sql)

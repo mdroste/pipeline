@@ -285,7 +285,7 @@ pub async fn run_qualification_probe() -> Result<QualificationProbeReport, Strin
                     "approvalsReviewer": "user",
                     "cwd": fixture_root,
                     "developerInstructions": "Workbench qualification fixture. Do not start work.",
-                    "modelProvider": "openai",
+                    "modelProvider": crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
                     "permissions": PROBE_PERMISSION_PROFILE,
                     "runtimeWorkspaceRoots": [fixture_root],
                     "excludeTurns": true,

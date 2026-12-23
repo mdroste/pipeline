@@ -16,7 +16,7 @@ use crate::workbench::store::{
 /// while a response, a local job or a running Files interpreter command is
 /// working there. `change` ends both sentences, as in "deleting this project".
 /// The refusal is a plain conflict the app can show as it stands.
-fn hold_idle_project(workspace_id: &str, change: &str) -> WorkbenchResult<TurnHold> {
+pub(super) fn hold_idle_project(workspace_id: &str, change: &str) -> WorkbenchResult<TurnHold> {
     let plain = |mut error: crate::workbench::store::WorkbenchError| {
         error.recovery = None;
         error
@@ -88,12 +88,14 @@ fn update(
     store: &crate::workbench::store::Store,
     request: UpdateWorkspaceRequest,
 ) -> WorkbenchResult<Mutation<Workspace>> {
-    let _hold = match request.archived {
-        Some(true) => Some(hold_idle_project(
-            &request.workspace_id,
-            "deleting this project",
-        )?),
-        _ => None,
+    let _holds = match request.archived {
+        // A job can run in any of the project's folders.
+        Some(true) => store
+            .project_folders(&request.workspace_id)?
+            .iter()
+            .map(|folder| hold_idle_project(&folder.id, "deleting this project"))
+            .collect::<WorkbenchResult<Vec<_>>>()?,
+        _ => Vec::new(),
     };
     store.update_workspace(request)
 }

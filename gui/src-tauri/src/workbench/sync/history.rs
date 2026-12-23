@@ -25,7 +25,7 @@ pub struct Baseline {
 pub fn insert(connection: &Connection, v: &Version, published: bool) -> WorkbenchResult<()> {
     connection
         .execute(
-            "INSERT OR IGNORE INTO sync_versions(id,kind,entity_id,body_json,published,parents_json,value_hash) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT OR IGNORE INTO sync_versions(id,kind,entity_id,body_json,published,parents_json,value_hash,device_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
             params![
                 v.id,
                 v.kind,
@@ -33,7 +33,8 @@ pub fn insert(connection: &Connection, v: &Version, published: bool) -> Workbenc
                 serde_json::to_string(v).map_err(err)?,
                 published,
                 serde_json::to_string(&v.parents).map_err(err)?,
-                value_hash(&v.value)
+                value_hash(&v.value),
+                v.device_id
             ],
         )
         .map_err(err)?;
@@ -269,7 +270,7 @@ pub fn compact(
             .push(meta);
     }
     let mut forget = connection
-        .prepare("INSERT OR IGNORE INTO sync_pruned(id,remove_remote) VALUES(?1,0)")
+        .prepare("INSERT OR IGNORE INTO sync_pruned(id,remove_remote,device_id) SELECT id,0,device_id FROM sync_versions WHERE id=?1")
         .map_err(err)?;
     let mut remove = connection
         .prepare("DELETE FROM sync_versions WHERE id=?1")
@@ -422,8 +423,13 @@ pub fn summarize(
             |r| r.get::<_, i64>(0),
         )
         .map_err(err)? as usize;
+    let computers = match &config {
+        Some(config) => super::devices::others(connection, &config.device_id)?,
+        None => Vec::new(),
+    };
     Ok(Status {
         config,
+        computers,
         conflicts,
         conflict_count,
         devices,

@@ -252,15 +252,15 @@ impl Scan<'_> {
     }
 }
 
-struct Message {
-    speaker: MessageSpeaker,
-    runtime: Option<String>,
-    text: String,
+pub(super) struct Message {
+    pub(super) speaker: MessageSpeaker,
+    pub(super) runtime: Option<String>,
+    pub(super) text: String,
 }
 
 /// A final message's speaker and text. Progress commentary is not an answer,
 /// so it is never searched.
-fn searchable(kind: &str, payload: &str) -> Option<Message> {
+pub(super) fn searchable(kind: &str, payload: &str) -> Option<Message> {
     let payload: Value = serde_json::from_str(payload).ok()?;
     let speaker = if kind.to_ascii_lowercase().contains("user") {
         MessageSpeaker::You

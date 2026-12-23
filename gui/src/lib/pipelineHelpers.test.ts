@@ -337,6 +337,25 @@ describe("lintCrossStepReferences", () => {
     expect(warnings[0].message).toContain("/metadata/nonexistent");
   });
 
+  it("accepts the text scan only where the host adds it to the notes", () => {
+    const reads = (id: string, pointer: string) => ({
+      id,
+      run_if: { kind: "survey_path" as const, pointer, contains: "body" },
+    });
+    const config = baseConfig([
+      reads("body", "/prose_scan/present"),
+      reads("typo", "/prose_scan/presnt"),
+    ]);
+    const flagged = () =>
+      lintCrossStepReferences(config).map((warning) => warning.stepId);
+    expect(flagged()).toEqual(["body", "typo"]);
+    config.orientation_schema = {
+      ...config.orientation_schema,
+      "x-pipeline-editorial-stage": "brief-v2",
+    };
+    expect(flagged()).toEqual(["typo"]);
+  });
+
   it("notes regex conditions against structured steps", () => {
     const config = baseConfig([
       { id: "structured", output_schema: { type: "object" } },

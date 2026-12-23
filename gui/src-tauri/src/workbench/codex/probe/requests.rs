@@ -160,7 +160,7 @@ pub(super) fn thread_start_request(id: Value, fixture_root: &Path) -> Value {
             // Persistence is confined to the temporary Codex home.
             // Ephemeral threads have no rollout for thread/read.
             "ephemeral": false,
-            "modelProvider": "openai",
+            "modelProvider": crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
             "permissions": PROBE_PERMISSION_PROFILE,
             "runtimeWorkspaceRoots": [fixture_root],
         }

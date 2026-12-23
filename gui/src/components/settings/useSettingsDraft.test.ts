@@ -111,3 +111,46 @@ it("keeps retrying a newer edit that follows a failed save", async () => {
   await waitFor(() => expect(saved).toEqual([{ max_workers: 9 }]));
   await waitFor(() => expect(result.current.dirty).toBe(false));
 });
+
+it("follows the default Pipeline works out, without saving it", async () => {
+  let provider = "claude";
+  const saves: unknown[] = [];
+  invoke.mockReset();
+  invoke.mockImplementation((cmd: string, args?: { settings: unknown }) => {
+    if (cmd === "get_settings")
+      return Promise.resolve({
+        settings: { preferred_provider: provider, max_retries: 1 },
+        warnings: [],
+        undecryptable_keys: [],
+      });
+    if (cmd === "save_settings") saves.push(args?.settings);
+    return Promise.resolve();
+  });
+  const { result, unmount } = renderHook(() => useSettingsDraft());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  // Signing in to ChatGPT moves the default. An edit in progress stays.
+  provider = "codex";
+  act(() =>
+    result.current.setSettings({ ...result.current.settings!, max_retries: 3 }),
+  );
+  await act(() => result.current.followDefault());
+  expect(result.current.settings).toMatchObject({
+    preferred_provider: "codex",
+    max_retries: 3,
+  });
+  await waitFor(() => expect(saves).toEqual([{ max_retries: 3 }]));
+  await waitFor(() => expect(result.current.dirty).toBe(false));
+
+  // A chosen default doesn't move.
+  act(() =>
+    result.current.setSettings({
+      ...result.current.settings!,
+      preferred_provider: "local",
+      default_model_chosen: true,
+    }),
+  );
+  await act(() => result.current.followDefault());
+  expect(result.current.settings?.preferred_provider).toBe("local");
+  unmount();
+});

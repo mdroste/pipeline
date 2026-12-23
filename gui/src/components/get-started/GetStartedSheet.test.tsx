@@ -258,7 +258,7 @@ describe("Get started sheet", () => {
     await waitFor(() =>
       expect(
         within(row("ChatGPT")).getByRole("button", {
-          name: "Sign in to ChatGPT",
+          name: "Continue with ChatGPT",
         }),
       ).toBeEnabled(),
     );
@@ -274,10 +274,12 @@ describe("Get started sheet", () => {
 
     await user.click(
       within(row("ChatGPT")).getByRole("button", {
-        name: "Sign in to ChatGPT",
+        name: "Continue with ChatGPT",
       }),
     );
-    expect(invoke).toHaveBeenCalledWith("chatgpt_login_start");
+    expect(invoke).toHaveBeenCalledWith("chatgpt_login_start", {
+      another: false,
+    });
     // The guide stays open while the browser sign-in runs.
     expect(screen.getByRole("dialog")).toBeVisible();
 

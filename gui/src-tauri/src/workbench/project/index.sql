@@ -37,6 +37,6 @@ SELECT w.id, w.name, w.root, w.missing_root_at, w.updated_at,
   json_extract(h.body_json, '$.submission')
 FROM workspaces w
 LEFT JOIN project_records h ON h.workspace_id = w.id AND h.kind = 'home' AND h.id = 'home_' || w.id
-WHERE w.archived_at IS NULL AND w.id > ?2
+WHERE w.archived_at IS NULL AND w.parent_id IS NULL AND w.id > ?2
 ORDER BY w.id
 LIMIT ?1

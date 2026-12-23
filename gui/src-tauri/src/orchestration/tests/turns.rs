@@ -442,3 +442,39 @@ async fn a_changed_check_is_pinned_again_only_once_the_researcher_approves_it() 
     assert_eq!(retried.state, "queued");
     assert_eq!(retried.scope.checks[&profile], preview.fingerprint);
 }
+
+#[tokio::test]
+async fn only_a_turn_that_did_nothing_but_talk_is_sent_again() {
+    use crate::orchestration::retries::{cause, Cause};
+    let (_temp, m) = coordinator_fixture();
+    let w = disposable_workspace();
+    for (did, expected) in [("reasoning", Some(Cause::Unavailable)), ("toolCall", None)] {
+        let (run, session, thread) = started_step(&w, &m, "retry-turns").await;
+        let binding = w.active_binding(&session).unwrap().unwrap();
+        w.project_codex_event(
+            &binding.id,
+            &NormalizedEvent::ItemCompleted {
+                epoch: 1,
+                thread_id: thread,
+                turn_id: "turn-1".into(),
+                item_id: format!("{did}-1"),
+                item_kind: did.into(),
+                item: json!({"id":format!("{did}-1"),"type":did}),
+            },
+        )
+        .unwrap();
+        let dropped = json!({"codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}},"message":"stream closed"});
+        end_turn(&w, &session, "turn-1", "failed", dropped);
+        let ended = outcome(&w, &run, &session);
+        assert_eq!(ended["errorCode"], "responseStreamDisconnected");
+        let ready = state::Ready {
+            address: "ask".into(),
+            step: run.chain.steps[0].clone(),
+            inputs: json!({}),
+            groups: Vec::new(),
+            timeout_secs: 60,
+        };
+        assert_eq!(cause(&run, &ready, &Ok(ended)).await, expected, "{did}");
+    }
+    assert!(!tasks::turn_only_spoke(&w, "missing", "turn-1").unwrap());
+}

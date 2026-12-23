@@ -269,6 +269,22 @@ function toolStep(base: StepBase, rawName: string, args: Payload): WorkStep {
         "Searching project records",
         query,
       );
+    case "workbench_recall_search":
+      return plainStep(
+        base,
+        "tool",
+        "Looked back for",
+        "Looking back through the project",
+        query,
+      );
+    case "workbench_recall_read":
+      return plainStep(
+        base,
+        "tool",
+        "Read",
+        "Reading earlier work",
+        "earlier work",
+      );
     case "workbench_dataset_rows_v1":
       return plainStep(base, "tool", "Read", "Reading data rows", "data rows");
     case "workbench_research_run":

@@ -5,11 +5,13 @@ mod edits;
 mod extraction;
 mod findings;
 mod orientation;
+mod pangram;
 mod report;
 
 pub use calls::{StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
 pub use edits::{
-    DocumentEdit, EditBrief, EditChange, EditQuestion, EditSet, RepeatedSentence, RetainedPassage,
+    DocumentEdit, EditBrief, EditChange, EditChoice, EditQuestion, EditSection, EditSet,
+    EditVersion, RepeatedSentence, RetainedPassage,
 };
 pub use extraction::ExtractionResult;
 pub use findings::{
@@ -19,6 +21,10 @@ pub use findings::{
 pub use orientation::{
     paper_view, survey_hint, ExtractionQualityNote, FormalResult, NotationEntry, OrientationMap,
     PaperMetadata, PaperType, ReviewPlan, ReviewSelectionNote, SectionEntry, TableFigure,
+};
+pub use pangram::{
+    PangramLabel, PangramParagraph, PangramPiece, PangramPlacement, PangramReport, PangramSection,
+    PangramSegment,
 };
 pub use report::{EditorSynthesis, PipelineReport, RefereeReport, ReportQuality, StepFailure};
 

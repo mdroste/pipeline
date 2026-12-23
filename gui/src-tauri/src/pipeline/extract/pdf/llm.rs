@@ -236,6 +236,7 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
     request.effort = (!effort.trim().is_empty()).then(|| effort.clone());
     request.model_resolved = true;
     request.settings = settings;
+    request.slot_held = true; // `dispatch` holds enough for the whole document.
     let call = crate::pipeline::call::execute_owned(request).await;
     crate::pipeline::provenance::hold_stage_call(
         "extraction",

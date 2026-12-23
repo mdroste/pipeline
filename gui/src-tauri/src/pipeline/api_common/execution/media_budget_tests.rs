@@ -153,7 +153,7 @@ async fn read_returns_at_most_the_result_cap_and_says_where_to_continue() {
     assert!(note.contains(&format!("offset={end}.")), "{note}");
     assert_eq!(budget.read_bytes, end);
 
-    let short = bounded_read_text("short".into());
+    let short = bounded_read_text("short".into(), READ_RESULT_BYTES);
     assert_eq!(short.content, "short");
     assert_eq!(short.returned_bytes, 5);
 }

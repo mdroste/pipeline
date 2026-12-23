@@ -6,7 +6,6 @@ import type {
   WorkspaceAccountState,
   WorkspaceModel,
   WorkspaceModelCatalog,
-  WorkspaceRateLimits,
   LoginStart,
   ResolveServerRequest,
   SendTurnRequest,
@@ -72,9 +71,6 @@ export const runtimeClient = {
       model,
       effort,
     });
-  },
-  rateLimits() {
-    return invoke<WorkspaceRateLimits>("workbench_codex_rate_limits");
   },
   claudeRateLimits() {
     return invoke<ClaudeRateLimit | null>("workbench_claude_rate_limits");

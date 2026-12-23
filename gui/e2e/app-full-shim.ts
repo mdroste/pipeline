@@ -7,6 +7,7 @@ import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";
 import { coreWorkspaceFixture } from "./coreWorkspaceFixture";
 import { dropboxSyncFixture } from "./dropboxSyncFixture";
+import { projectFoldersFixture } from "./projectFoldersFixture";
 import { dashboardFixture } from "./dashboardFixture";
 import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
 
@@ -424,10 +425,9 @@ const commandData: Record<string, unknown> = {
   workbench_session_snapshot: snapshot,
   workbench_harness_catalog: harnessCatalog,
   workbench_effective_harness: effectiveHarness,
-  chatgpt_account_status: { account: { status: "chatgpt", email: "mike@example.edu", planType: "plus" }, epoch: 1, version: "0.153.4", loginInProgress: false },
-  workbench_codex_account_state: { status: "chatgpt", email: "mike@example.edu", planType: "plus", unsupportedAccountType: null, requiresOpenaiAuth: false },
+  chatgpt_account_status: { account: { status: "chatgpt", email: "mike@example.edu", planType: null }, epoch: 1, version: "0.179.0", loginInProgress: false, seen: ["welcome", "automations"] },
+  workbench_codex_account_state: { status: "chatgpt", email: "mike@example.edu", planType: null, unsupportedAccountType: null, requiresOpenaiAuth: true },
   workbench_claude_rate_limits: { status: "allowed", resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600, rateLimitType: "five_hour", usedPercent: 41, isUsingOverage: false, observedAt: Date.now() },
-  workbench_codex_rate_limits: { source: "perBucket", buckets: [{ limitId: "codex", limitName: null, planType: "plus", primary: { usedPercent: 38, remainingPercent: 62, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 2 * 3600 }, secondary: null }] },
   workbench_codex_pending_requests: params.get("approval") === "1" ? [{
     epoch: 1, kind: "serverRequest", requestId: 1, sessionId: session.id,
     method: "item/permissions/requestApproval", params: { threadId: "fixture-thread", turnId: "fixture-turn" },
@@ -634,6 +634,7 @@ const commandData: Record<string, unknown> = {
   task_events: [],
   get_storage_settings: {activeDirectory:"/sample"},
   dashboard_connections: [],
+  pangram_account: { connected: false, credits: null },
   task_schedules: [],
   task_storage_issues: [],
   task_delivered_files: { files: [], warning: null },
@@ -649,6 +650,7 @@ const commandData: Record<string, unknown> = {
 const misses = new Set<string>();
 Object.assign(commandData, dropboxSyncFixture(params.get("dropboxSync") === "1"));
 Object.assign(commandData, dashboardFixture(workspace.id, commandData.workbench_project_index as any[]));
+if (params.get("folders") === "1") Object.assign(commandData, projectFoldersFixture(workspace, projectHome, commandData));
 if (params.get("coreWorkspace") === "1") Object.assign(commandData, coreWorkspaceFixture(workspace.id));
 let callbackId = 1;
 

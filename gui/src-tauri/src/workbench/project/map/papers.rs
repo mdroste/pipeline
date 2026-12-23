@@ -56,6 +56,24 @@ pub(in crate::workbench::project) fn tex_sources(folder: &Folder<'_>, root: &str
     super::flat::flatten(folder, &index, root, &mut Coverage::default()).files
 }
 
+/// The paper `read` would take from these files, without reading it. A project
+/// with several folders asks this of its main one first.
+pub(super) fn likeliest(folder: &Folder<'_>, context: &Context) -> Option<String> {
+    let index = Index::new(folder.files);
+    let mut unused = Coverage::default();
+    let tex = paper::candidates(folder, &mut unused);
+    if let Some((root, ..)) = paper::choose(tex, &index, context) {
+        return Some(root);
+    }
+    let markdown = quarto::candidates(folder, &index, &mut unused);
+    markdown
+        .iter()
+        .find(|candidate| candidate.paperlike)
+        .map(|candidate| candidate.path.clone())
+        .or_else(|| word::candidates(folder, &index, context).into_iter().next())
+        .or_else(|| markdown.into_iter().next().map(|candidate| candidate.path))
+}
+
 pub(super) fn read(
     folder: &Folder<'_>,
     bytes: Option<Bytes<'_>>,

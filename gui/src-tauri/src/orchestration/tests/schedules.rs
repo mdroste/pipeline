@@ -69,6 +69,7 @@ fn missed_intervals_coalesce_and_overlap_does_not_spawn() {
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
             pending_event: None,
+            after_failure: Default::default(),
         },
         None,
     )
@@ -103,6 +104,7 @@ fn blocked_schedule_page_does_not_starve_later_eligible_schedule() {
                 created_at: 0,
                 tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
                 pending_event: None,
+                after_failure: Default::default(),
             },
             None,
         )
@@ -199,8 +201,11 @@ fn schedule_activation_and_draft_consumption_are_atomic() {
         seconds: 60,
         anchor: now(),
     };
-    s.activate_schedule(&mut r, trigger.clone()).unwrap();
-    assert!(s.activate_schedule(&mut stale, trigger).is_err());
+    s.activate_schedule(&mut r, trigger.clone(), Default::default())
+        .unwrap();
+    assert!(s
+        .activate_schedule(&mut stale, trigger, Default::default())
+        .is_err());
     assert_eq!(s.schedules().unwrap().len(), 1);
     assert_eq!(s.get(&r.id).unwrap().state, "finished");
 }
@@ -229,6 +234,7 @@ fn coalescing_calendar_after_years_chooses_a_recent_occurrence() {
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
             pending_event: None,
+            after_failure: Default::default(),
         },
         None,
     )
@@ -239,7 +245,11 @@ fn coalescing_calendar_after_years_chooses_a_recent_occurrence() {
     assert!(now() - r.occurrence.unwrap() < 86400);
 }
 
-fn select_overrides(w: &crate::workbench::store::Store, session: &str, overrides: Value) {
+pub(super) fn select_overrides(
+    w: &crate::workbench::store::Store,
+    session: &str,
+    overrides: Value,
+) {
     let current = w.session_snapshot(session).unwrap().session;
     w.update_session(crate::workbench::store::UpdateSessionRequest {
         session_id: session.into(),
@@ -283,6 +293,7 @@ pub(super) async fn prepared_schedule() -> (crate::workbench::store::Store, Stri
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        after_failure: Default::default(),
     };
     (w, session, schedule)
 }
@@ -550,7 +561,7 @@ fn a_blocked_schedule_names_its_run_and_a_free_one_names_none() {
     assert!(s.schedule_views().unwrap()[0].blocking_run.is_none());
 }
 
-fn interval_schedule(id: &str, due: i64) -> Schedule {
+pub(super) fn interval_schedule(id: &str, due: i64) -> Schedule {
     Schedule {
         id: id.into(),
         revision: 0,
@@ -567,6 +578,7 @@ fn interval_schedule(id: &str, due: i64) -> Schedule {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        after_failure: Default::default(),
     }
 }
 

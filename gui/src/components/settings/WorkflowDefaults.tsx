@@ -424,13 +424,16 @@ export function WorkflowSection({
         description="How much each review may do at once, and when it stops."
       />
       <div>
-        <SettingRow label="Model calls at once" description="Per review.">
+        <SettingRow
+          label="Model calls at once"
+          description="Per review. Reviews and automations share 8 in all."
+        >
           <div className="flex items-center gap-3">
             <input
               aria-label="Model calls at once"
               type="range"
               min={1}
-              max={20}
+              max={8}
               value={settings.max_workers}
               onChange={(e) =>
                 setSettings({

@@ -5,6 +5,16 @@ import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
 import AuthorNoteField from "./AuthorNoteField";
 import { authorNoteLength, AUTHOR_NOTE_MAX_CHARS } from "../lib/authorNote";
+import { callsModel } from "../lib/callsModel";
+import { PANGRAM_KEYS_URL } from "../lib/pangramClient";
+import PangramConnectDialog from "./PangramConnectDialog";
+import {
+  PangramEarlier,
+  PangramTextRow,
+  pangramSummary,
+} from "./review-setup/PangramCheckRows";
+import { usePangramCheck } from "./review-setup/usePangramCheck";
+import { open as openUrl } from "@tauri-apps/plugin-shell";
 import PaperSelector from "./PaperSelector";
 import WorkflowPanel from "./WorkflowPanel";
 import RunModelChoice from "./RunModelChoice";
@@ -27,6 +37,14 @@ import "./RunSetupPanel.css";
 
 /** How long the draft must stay unchanged before New review estimates it. */
 const ESTIMATE_DELAY = 600;
+
+const NO_DESIGN = {
+  name: null,
+  needsOptions: false,
+  readsNote: true,
+  pangram: false,
+  localPdf: false,
+};
 
 interface Props {
   authorNote: string;
@@ -134,6 +152,65 @@ export default function RunSetupPanel({
   const required = inputSlots.filter((slot) => slot.required);
   const optional = inputSlots.filter((slot) => !slot.required);
   const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
+  const target = configError
+    ? typeof configError === "string"
+      ? "review-workflow"
+      : undefined
+    : missingInput
+      ? "review-input"
+      : missingSlot
+        ? "review-required-inputs"
+        : noteTooLong
+          ? "review-note"
+          : undefined;
+  // The workflow's name, whether it asks for run options, and whether a model
+  // reads the instructions.
+  const reads = useSetupReads(configVersion);
+  const [design, setDesign] = useState<{
+    name: string | null;
+    needsOptions: boolean;
+    readsNote: boolean;
+    pangram: boolean;
+    localPdf: boolean;
+  }>(NO_DESIGN);
+  useEffect(() => {
+    let live = true;
+    reads
+      .workflow()
+      .then(([config, profiles, active]) => {
+        if (live)
+          setDesign({
+            name:
+              profiles.find((profile) => profile.id === active)?.name ?? null,
+            needsOptions: (config.variables ?? []).length > 0,
+            readsNote: callsModel(config),
+            pangram: config.steps.some(
+              (step) => step.enabled && step.analyzer?.id === "pangram_check",
+            ),
+            localPdf: config.extraction?.method === "local",
+          });
+      })
+      .catch(() => {
+        if (live) setDesign(NO_DESIGN);
+      });
+    return () => {
+      live = false;
+    };
+  }, [reads]);
+  const pangram = usePangramCheck({
+    active: design.pangram,
+    path: paperPath,
+    batch: inputSelection?.interpretation === "batch",
+    value: parallelOverrides,
+    onChange: onParallelOverridesChange,
+  });
+  const [connecting, setConnecting] = useState(false);
+  const pangramFix = {
+    connect: () => setConnecting(true),
+    credits: () => void openUrl(PANGRAM_KEYS_URL).catch(() => undefined),
+    limits: onLimits,
+    none: undefined,
+  }[pangram.reason?.fix ?? "none"];
   const reason = configLoading
     ? "Loading workflow…"
     : configError
@@ -148,43 +225,7 @@ export default function RunSetupPanel({
             ? "Shorten the additional instructions to continue."
             : !listenersReady
               ? "Connecting to the review service…"
-              : null;
-  const target = configError
-    ? typeof configError === "string"
-      ? "review-workflow"
-      : undefined
-    : missingInput
-      ? "review-input"
-      : missingSlot
-        ? "review-required-inputs"
-        : noteTooLong
-          ? "review-note"
-          : undefined;
-  // The workflow's name and whether it asks for run options, for the summary.
-  const reads = useSetupReads(configVersion);
-  const [design, setDesign] = useState<{
-    name: string | null;
-    needsOptions: boolean;
-  }>({ name: null, needsOptions: false });
-  useEffect(() => {
-    let live = true;
-    reads
-      .workflow()
-      .then(([config, profiles, active]) => {
-        if (live)
-          setDesign({
-            name:
-              profiles.find((profile) => profile.id === active)?.name ?? null,
-            needsOptions: (config.variables ?? []).length > 0,
-          });
-      })
-      .catch(() => {
-        if (live) setDesign({ name: null, needsOptions: false });
-      });
-    return () => {
-      live = false;
-    };
-  }, [reads]);
+              : (pangram.reason?.text ?? null);
   // Estimate the draft once it has stayed unchanged for a moment.
   const estimate = useRef(summary?.onEstimate);
   estimate.current = summary?.onEstimate;
@@ -282,6 +323,7 @@ export default function RunSetupPanel({
                     onChange={onParallelOverridesChange}
                     disabled={configLoading || preparingRun}
                     refreshKey={configVersion}
+                    localOnly={design.localPdf}
                   />
                 )}
               {required.length > 0 && onExtraInput && (
@@ -294,25 +336,28 @@ export default function RunSetupPanel({
                   />
                 </div>
               )}
-              <div id="review-note" className="review-setup-note">
-                <AuthorNoteField
-                  key={selectionKey}
-                  value={authorNote}
-                  onChange={onAuthorNoteChange}
-                  focusKey={authorNoteFocusKey}
-                  disabled={configLoading || preparingRun}
-                />
-                {matchWritingAvailable && onMatchWritingChange && (
-                  <Checkbox
-                    className="mt-3"
-                    label="Match my writing"
-                    description="Use your style notes and writing samples from About you for suggested edits."
-                    checked={matchWriting}
+              {/* Text already typed stays in view, since the review saves it. */}
+              {(design.readsNote || authorNote) && (
+                <div id="review-note" className="review-setup-note">
+                  <AuthorNoteField
+                    key={selectionKey}
+                    value={authorNote}
+                    onChange={onAuthorNoteChange}
+                    focusKey={authorNoteFocusKey}
                     disabled={configLoading || preparingRun}
-                    onChange={(checked) => onMatchWritingChange(checked)}
                   />
-                )}
-              </div>
+                  {matchWritingAvailable && onMatchWritingChange && (
+                    <Checkbox
+                      className="mt-3"
+                      label="Match my writing"
+                      description="Use your style notes and writing samples from About you for suggested edits."
+                      checked={matchWriting}
+                      disabled={configLoading || preparingRun}
+                      onChange={(checked) => onMatchWritingChange(checked)}
+                    />
+                  )}
+                </div>
+              )}
             </section>
             <RunModelChoice
               onLimits={onLimits}
@@ -334,6 +379,12 @@ export default function RunSetupPanel({
                     onProfileChange={onProfileChange}
                     refreshKey={configVersion}
                   />
+                  {design.pangram && (
+                    <PangramTextRow
+                      check={pangram}
+                      disabled={configLoading || preparingRun}
+                    />
+                  )}
                   {optional.length > 0 && onExtraInput && (
                     <details
                       className="review-optional-inputs"
@@ -400,7 +451,15 @@ export default function RunSetupPanel({
         designName={design.name}
         summary={summary}
         reason={reason}
-        onReason={target ? focusTarget : undefined}
+        onReason={
+          pangramFix && reason === pangram.reason?.text
+            ? pangramFix
+            : target
+              ? focusTarget
+              : undefined
+        }
+        service={design.pangram ? pangramSummary(pangram) : undefined}
+        notice={design.pangram ? <PangramEarlier check={pangram} /> : undefined}
         batchCount={batchCount}
         needsOptions={design.needsOptions}
         runActivity={runActivity}
@@ -409,6 +468,15 @@ export default function RunSetupPanel({
         onDetails={summary?.onDetails ?? onDetails ?? (() => undefined)}
         onPrivacy={onPrivacyDetails}
       />
+      {connecting && (
+        <PangramConnectDialog
+          onClose={() => setConnecting(false)}
+          onConnected={(account) => {
+            pangram.onConnected(account);
+            setConnecting(false);
+          }}
+        />
+      )}
       {summary && (
         <ReviewDetailsSheet
           summary={summary}

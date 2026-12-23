@@ -125,6 +125,11 @@ pub(super) fn main_choice(root: &Path) -> Option<Option<(PathBuf, String, Vec<St
     })
 }
 
+/// Whether a file at the top of a captured project is staging's own record.
+pub(super) fn is_record(relative: &Path) -> bool {
+    relative == Path::new(MANIFEST) || relative == Path::new(latex::STAGING_NOTES_FILE)
+}
+
 /// What staging left out of a captured project, as extraction quality notes.
 pub(super) fn notes(root: &Path) -> Vec<String> {
     if !root.join(MANIFEST).exists() {

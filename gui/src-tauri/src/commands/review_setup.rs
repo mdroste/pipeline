@@ -66,7 +66,8 @@ fn run_setup() -> Result<RunSetupResponse, String> {
     let snapshot = load_run_snapshot()?;
     let match_writing_available = writing_available(&snapshot.config);
     Ok(RunSetupResponse {
-        edits_prose: crate::pipeline::style_examples::accepts(&snapshot.config),
+        edits_prose: crate::pipeline::style_examples::accepts(&snapshot.config)
+            || crate::pangram::uses_pangram(&snapshot.config),
         profile_id: snapshot.settings.active_profile.clone(),
         profile_config_snapshot_id: snapshot.config_fingerprint,
         input_mode: match snapshot.config.extraction.input_mode.trim() {

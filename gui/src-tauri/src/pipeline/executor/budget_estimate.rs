@@ -136,6 +136,33 @@ fn agent_rounds(step: &StepConfig) -> Option<(u64, u64)> {
     }
 }
 
+/// Tokens of the document one call of a Deslopify step gets, with room for the
+/// paragraphs around each marked sentence.
+const SHARE_TOKENS: (u64, u64) = (4_000, 9_000);
+
+/// How many calls a Deslopify step makes for a document this long. Each reads
+/// a part or a batch of marks and never the whole document, so a longer
+/// document means more calls and not longer ones. None for any other step.
+fn document_shares(
+    config: &PipelineConfig,
+    step: &StepConfig,
+    document_tokens: u64,
+) -> Option<(u64, u64)> {
+    let each = step.for_each.as_ref()?;
+    let producer = &each.artifact.as_ref()?.step;
+    let analyzer = config
+        .steps
+        .iter()
+        .find(|other| other.id == *producer)?
+        .analyzer
+        .as_ref()?;
+    crate::pipeline::editorial::v3::divides(&analyzer.id).then(|| {
+        let most = u64::from(each.max.max(1));
+        let calls = |tokens: u64| document_tokens.div_ceil(tokens).clamp(1, most);
+        (calls(SHARE_TOKENS.1), calls(SHARE_TOKENS.0))
+    })
+}
+
 /// One call over `input` tokens. A single pass reads its input once, with
 /// retries in the high end. An agent turn re-sends its input, its own
 /// instructions and its tool results on every round trip.
@@ -248,30 +275,32 @@ pub fn estimate_usage(
     // Paper Review can batch a second read of up to four locations.
     let indexed =
         crate::pipeline::orient::uses_manuscript_index(config.orientation_schema.as_ref());
-    account(
-        settings.orientation_agent(),
-        settings.orientation_model_selection(settings.orientation_agent()),
-        Calls {
-            low: 1,
-            high: 1 + u64::from(indexed),
-            input_low: document_tokens + PROMPT_TOKENS,
-            input_high: (document_tokens + PROMPT_TOKENS) * 3 / 2
-                + if indexed {
-                    (crate::pipeline::orient::INDEX_PROMPT_BYTES
-                        + crate::pipeline::orient::FOLLOW_UP_BYTES)
-                        .div_ceil(4) as u64
-                        + PROMPT_TOKENS
-                        + 6_000
-                } else {
-                    0
-                },
-            cached_low: 0,
-            cached_high: 0,
-            output_low: 2_000,
-            output_high: if indexed { 12_000 } else { 6_000 },
-        },
-        &mut estimate,
-    );
+    if config.calls_model() {
+        account(
+            settings.orientation_agent(),
+            settings.orientation_model_selection(settings.orientation_agent()),
+            Calls {
+                low: 1,
+                high: 1 + u64::from(indexed),
+                input_low: document_tokens + PROMPT_TOKENS,
+                input_high: (document_tokens + PROMPT_TOKENS) * 3 / 2
+                    + if indexed {
+                        (crate::pipeline::orient::INDEX_PROMPT_BYTES
+                            + crate::pipeline::orient::FOLLOW_UP_BYTES)
+                            .div_ceil(4) as u64
+                            + PROMPT_TOKENS
+                            + 6_000
+                    } else {
+                        0
+                    },
+                cached_low: 0,
+                cached_high: 0,
+                output_low: 2_000,
+                output_high: if indexed { 12_000 } else { 6_000 },
+            },
+            &mut estimate,
+        );
+    }
 
     // Analyzer steps run on this computer and make no model call.
     let enabled: Vec<_> = config
@@ -298,9 +327,12 @@ pub fn estimate_usage(
         // A review with no comments skips its checking and ranking calls, but
         // a real Paper Review always has comments, so the low end includes one
         // checking group and the ranking call like every other step.
-        let units_low = 1;
+        let shares = document_shares(config, step, document_tokens);
+        let units_low = shares.map_or(1, |(low, _)| low);
         // A fan-out runs once per matching item, up to its declared cap.
-        let units_high = if step.phase == Phase::Parallel {
+        let units_high = if let Some((_, high)) = shares {
+            high
+        } else if step.phase == Phase::Parallel {
             step.for_each
                 .as_ref()
                 .map_or(1, |fan_out| u64::from(fan_out.max.max(1)))
@@ -312,7 +344,10 @@ pub fn estimate_usage(
             1
         };
         let merge = agents > 1 && config.merge.enabled && step.phase == Phase::Parallel;
-        let (input, output_low, output_high) = if step.phase == Phase::Parallel {
+        let (input, output_low, output_high) = if shares.is_some() {
+            let share = document_tokens.min(SHARE_TOKENS.1);
+            (share + PROMPT_TOKENS, 3_000, 15_000)
+        } else if step.phase == Phase::Parallel {
             (document_tokens + PROMPT_TOKENS, 3_000, 8_000)
         } else {
             let upstream = ((parallel + specialists_high) * REPORT_TOKENS).min(MAX_UPSTREAM_TOKENS);

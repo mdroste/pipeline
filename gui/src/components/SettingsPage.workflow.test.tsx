@@ -269,8 +269,8 @@ describe("SettingsPage workflow", () => {
     await screen.findByLabelText("Model calls at once");
 
     const maxConcurrentAgents = screen.getByLabelText("Model calls at once");
-    expect(maxConcurrentAgents).toHaveValue("16");
-    expect(maxConcurrentAgents).toHaveAttribute("max", "20");
+    expect(maxConcurrentAgents).toHaveValue("8");
+    expect(maxConcurrentAgents).toHaveAttribute("max", "8");
     const timeLimit = screen.getByRole("combobox", { name: "Step time limit" });
     expect(selectValue(timeLimit)).toBe("2700");
     expect(timeLimit).toHaveTextContent("45 minutes (default)");

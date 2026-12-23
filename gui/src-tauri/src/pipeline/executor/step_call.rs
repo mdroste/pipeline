@@ -1,6 +1,7 @@
 //! One supervised unit call: retries, validation and response journaling.
 use super::findings::{validate_preserved_output, PreservedFinding};
 use crate::output::{extract_report_envelope, normalize_math_delimiters};
+use crate::pipeline::correction::{Correction, CorrectionSlot};
 use crate::pipeline::unit_files;
 use std::sync::Arc;
 use std::time::Duration;
@@ -207,7 +208,12 @@ async fn execute_metered_step_call_using(
     if let Err(error) = unit_root.map_or(Ok(()), unit_files::begin_call) {
         return Err(StepCallFailure { error, spent });
     }
-    match run_step_call_attempts(request, &mut spent, caller).await {
+    // Holds a finished conversation while its answer is checked, so a rejected
+    // one can be corrected there. Released before the outcome is recorded.
+    let slot = CorrectionSlot::default();
+    let result = run_step_call_attempts(request, &mut spent, caller, &slot).await;
+    slot.release().await;
+    match result {
         Ok(text) => match unit_root.map_or(Ok(()), unit_files::accept_call) {
             Ok(()) => Ok(StepCallResult { text, ..spent }),
             Err(error) => Err(StepCallFailure { error, spent }),
@@ -230,6 +236,7 @@ async fn run_step_call_attempts(
     request: StepCallRequest<'_>,
     spent: &mut StepCallResult,
     caller: &StepCaller,
+    slot: &CorrectionSlot,
 ) -> Result<String, String> {
     let mut request = request;
     let editorial = if let Some(stage) = request
@@ -323,6 +330,17 @@ async fn run_step_call_attempts(
             request.prompt
         };
 
+        let another_may_follow = attempt < max_retries;
+        let correction = if attempt == 0 {
+            Correction::first(slot, another_may_follow)
+        } else {
+            Correction::after(
+                slot,
+                another_may_follow,
+                &last_error,
+                request.write_dir.is_some(),
+            )
+        };
         let call = caller(crate::pipeline::call::Request {
             author_note: request.author_note,
             app: request.app,
@@ -343,6 +361,7 @@ async fn run_step_call_attempts(
             effort: request.effort,
             settings: request.settings,
             shared_context: request.shared_context.clone(),
+            correction: Some(correction),
         })
         .await;
         spent.duration_secs = spent.duration_secs.saturating_add(call.duration_secs);

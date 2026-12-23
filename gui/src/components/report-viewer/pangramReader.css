@@ -1,0 +1,205 @@
+/* Pangram's labels on the paper. Shading and a dashed underline tell the two
+   labels apart without color; human-written text has no mark. */
+.report-content.pangram-text {
+  font-family: var(--edit-passage-font);
+}
+.review-reader
+  .report-content.pangram-text
+  :is(.pangram-chapter, .pangram-section) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  margin: 1.9em 0 0.6em;
+  border: 0;
+  padding: 0;
+  color: var(--ui-text);
+  font-family: var(--edit-passage-font);
+  font-size: 1.2em;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 0.75rem;
+}
+.review-reader .report-content.pangram-text .pangram-section {
+  margin-top: 1.4em;
+  font-size: 1.05em;
+}
+.review-reader .report-content.pangram-text .pangram-chapter:first-child {
+  margin-top: 0;
+}
+.pangram-text :is(.pangram-chapter, .pangram-section):focus {
+  outline: none;
+}
+.pangram-text h2 .edit-place {
+  flex: none;
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ui-muted);
+}
+.pangram-footnote {
+  padding-left: 1.2em;
+  border-left: 1px solid var(--ui-border);
+  font-size: 0.9em;
+}
+.pangram-note {
+  color: var(--ui-muted);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-body);
+}
+.pangram-passage {
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  scroll-margin-block: 6rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.pangram-passage.is-generated {
+  background: var(--ui-highlight);
+  box-shadow: 0 0 0 1px var(--ui-highlight);
+}
+.pangram-passage.is-assisted {
+  text-decoration: underline dashed 1.5px var(--pangram-line);
+  text-underline-offset: 0.3em;
+}
+.pangram-passage[data-current] {
+  outline: 2px solid var(--ui-text);
+  outline-offset: 2px;
+}
+.review-reader {
+  --pangram-line: #b45309;
+}
+.dark .review-reader {
+  --pangram-line: #d9a520;
+}
+.pangram-swatch {
+  display: inline-block;
+  flex: none;
+  width: 1.25rem;
+  height: 0.8rem;
+  border-radius: 2px;
+}
+.pangram-swatch.is-generated {
+  background: var(--ui-highlight);
+  box-shadow: 0 0 0 1px var(--ui-highlight);
+}
+.pangram-swatch.is-assisted {
+  height: 0.5rem;
+  margin-bottom: 0.3rem;
+  border-bottom: 2px dashed var(--pangram-line);
+  border-radius: 0;
+}
+.pangram-bar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-height: 2.6rem;
+  padding: var(--ui-space-1) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-border);
+  font-size: var(--ui-text-label);
+}
+.pangram-bar > * {
+  white-space: nowrap;
+}
+.pangram-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  font-weight: 500;
+}
+.pangram-key:hover {
+  background: var(--ui-hover);
+}
+.pangram-key[aria-pressed="false"] {
+  color: var(--ui-muted);
+  font-weight: 400;
+}
+.pangram-key[aria-pressed="false"] .pangram-swatch {
+  opacity: 0.3;
+}
+.pangram-share {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+.pangram-human {
+  padding-inline: var(--ui-space-2);
+  color: var(--ui-muted);
+}
+.pangram-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  margin-left: auto;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pangram-steps > [role="status"] {
+  min-width: 5.25rem;
+  text-align: center;
+}
+.pangram-contents {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ui-text-label);
+  line-height: var(--ui-leading-snug);
+}
+.pangram-contents :is(th, td) {
+  padding: var(--ui-space-1-5) var(--ui-space-1);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: baseline;
+}
+.pangram-contents :is(th, td):first-child {
+  padding-left: var(--ui-space-2);
+  text-align: left;
+}
+.pangram-contents thead th {
+  padding-bottom: var(--ui-space-2);
+  font-weight: 600;
+  vertical-align: middle;
+}
+.pangram-contents td {
+  width: 2.9rem;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pangram-contents tbody tr:not(.is-unchecked) {
+  cursor: pointer;
+}
+.pangram-contents tbody tr:not(.is-unchecked):hover {
+  background: var(--ui-hover);
+}
+.pangram-contents tbody tr[data-current] {
+  background: var(--ui-selection-soft);
+}
+.pangram-contents tbody tr[data-current] th {
+  box-shadow: inset 3px 0 var(--ui-selection-indicator);
+  font-weight: 500;
+}
+.pangram-contents button {
+  text-align: left;
+}
+.pangram-contents .is-unchecked :is(th, td) {
+  color: var(--ui-muted);
+}
+.pangram-details {
+  padding: var(--ui-space-3);
+  font-size: var(--ui-text-label);
+}
+.pangram-details p {
+  color: var(--ui-muted);
+}
+.pangram-details .edit-place {
+  margin-top: var(--ui-space-2);
+  color: var(--ui-muted);
+}

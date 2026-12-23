@@ -114,6 +114,11 @@ Pipeline also connects to the internet to:
   lookups in a reference check. Lookups send the reference text as written in
   your bibliography. If you add a Crossref contact email in the **Reading
   inbox**, it's sent with each lookup, as Crossref asks;
+- send the prose of a paper to Pangram when you start a **Pangram Check**, and
+  read your Pangram credit balance when you choose that workflow or open its
+  settings. Pipeline sends the paragraphs and footnotes, without the title page,
+  file name, tables, equations, or references. Pangram's terms and your account
+  there decide how long it keeps them;
 - download data from FRED, DBnomics, or the World Bank when you ask for it;
 - download the optional PDF parser and its model files when you choose
   Install;
@@ -160,6 +165,10 @@ Pipeline keeps a record of each ChatGPT review call in
 an interruption. These records can contain prompts, responses, file paths,
 and usage. Report exports leave them out. Deleting a run or emptying Trash
 doesn't remove them, so delete this folder when you remove research.
+
+Your Pangram API key is encrypted in `~/.pipeline/providers/`. A record of each
+Pangram Check in `~/.pipeline/providers/pangram-checks/` keeps Pipeline from
+paying for the same check twice. It holds no text from your paper.
 
 Deleting local files doesn't delete material already sent to a provider,
 search service, or custom server. Use that service's account controls. Before

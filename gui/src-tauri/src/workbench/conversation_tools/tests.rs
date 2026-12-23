@@ -119,16 +119,28 @@ fn legacy_browser_settings_and_snapshots_cannot_restore_the_tool() {
             .unwrap();
         let effective = research::resolve_harness(&store, &session).unwrap();
         assert_eq!(effective, baseline, "{runtime}");
-        for name in ["web_search", "web_fetch"] {
-            assert!(offered(&effective, name), "{runtime}: {name}");
+        assert!(offered(&effective, "web_fetch"), "{runtime}");
+        // Claude Code searches with its own tool. Connections whose provider
+        // gives Pipeline no search are told that they search papers.
+        let search = effective
+            .dynamic_tools
+            .iter()
+            .find(|tool| tool["name"] == "web_search")
+            .map(|tool| tool["description"].as_str().unwrap());
+        match runtime {
+            "claude" => assert!(search.is_none()),
+            "codex" | "openai-api" => assert!(search.unwrap().contains("public web")),
+            _ => assert!(search.unwrap().contains("papers, not the whole web")),
         }
         assert!(!offered(&effective, "web_download"));
         let mut project = effective.clone();
         project.workspace_id = Some("project".into());
         project.mode = "edit".into();
-        assert!(catalog(&project)
-            .iter()
-            .any(|tool| tool["name"] == "web_download"));
+        assert!(
+            catalog(&project, ConnectionId::from_runtime(runtime).unwrap())
+                .iter()
+                .any(|tool| tool["name"] == "web_download")
+        );
         assert!(!offered(&effective, "browser"));
     }
     // A stored turn can still contain the old capability and catalog. Loading

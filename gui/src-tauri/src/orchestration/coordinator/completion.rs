@@ -5,6 +5,7 @@
 //! every step. A step that ends after the run already asks for attention keeps
 //! its own error on its receipt; the run keeps the reason it already gave, and
 //! the researcher is not told a second time.
+use super::retries::Cause;
 use super::store::{now, Result, TaskRun};
 use super::{adapters, discovery, missions, state, Coordinator};
 use serde_json::Value;
@@ -124,7 +125,8 @@ impl Coordinator {
         address: &str,
         result: Result<Value>,
     ) -> Result<()> {
-        self.complete_attempt(task, address, None, result).await
+        self.complete_attempt(task, address, None, result, None)
+            .await
     }
 
     pub(super) async fn publish_completion(
@@ -133,13 +135,14 @@ impl Coordinator {
         address: &str,
         operation: &str,
         result: Result<Value>,
+        cause: Option<Cause>,
     ) {
         // Release the execution slot once the owner ends. The durable running
         // receipt prevents repeat dispatch while publication is retried.
         let mut delay = 1;
         loop {
             match self
-                .complete_attempt(task, address, Some(operation), result.clone())
+                .complete_attempt(task, address, Some(operation), result.clone(), cause)
                 .await
             {
                 Ok(()) => break,
@@ -171,6 +174,7 @@ impl Coordinator {
         address: &str,
         operation: Option<&str>,
         mut result: Result<Value>,
+        cause: Option<Cause>,
     ) -> Result<()> {
         let _gate = self.gate.lock().await;
         let task = task.to_string();
@@ -224,6 +228,20 @@ impl Coordinator {
                     }
                     _ => {}
                 }
+            }
+        }
+        // It did nothing, so it waits and runs again without anyone's help.
+        let failed = match &result {
+            Ok(value) => {
+                adapters::terminal_failure(value).then(|| adapters::failure_message(value))
+            }
+            Err(message) => (!message.starts_with("task_busy:")).then(|| message.clone()),
+        };
+        if let (Some(cause), Some(error), true) = (cause, failed, announce && !quitting) {
+            let cursor = result.as_ref().ok().and_then(|v| v["cursor"].as_str());
+            let output = result.as_ref().ok().map(adapters::output_preview);
+            if let Some(reason) = run.wait_to_retry(address, cause, error, output, cursor) {
+                return self.save(&mut run, "retrying", &reason).await;
             }
         }
         let receipt = run

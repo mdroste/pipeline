@@ -24,13 +24,13 @@ pub(super) struct Connection {
     _lock: std::fs::File,
 }
 
-pub(super) fn config(launcher: &Path) -> String {
+pub(super) fn config(launcher: &Path) -> Result<String, String> {
     // JSON string escaping is also valid for these TOML basic strings.
     let launcher = serde_json::to_string(&launcher.to_string_lossy()).unwrap();
     let platform = crate::agent_runtime::codex::process::platform_config();
-    format!(
-        r#"{platform}cli_auth_credentials_store = "ephemeral"
-model_provider = "openai"
+    let (provider, provider_tables) = chatgpt::provider_config()?;
+    Ok(format!(
+        r#"{platform}{provider}cli_auth_credentials_store = "ephemeral"
 project_doc_max_bytes = 0
 web_search = "disabled"
 default_permissions = "{PROFILE}"
@@ -56,8 +56,8 @@ description = "Workflow tools are executed by Pipeline within each invocation's 
 {launcher} = "read"
 [permissions.{PROFILE}.network]
 enabled = false
-"#
-    )
+{provider_tables}"#
+    ))
 }
 
 impl Connection {
@@ -109,7 +109,7 @@ impl Connection {
             }
             let resolved = crate::deps::resolve_command("codex").ok_or("Codex is not installed")?;
             let launcher = resolved.canonical_program()?;
-            private_write(&home.join("config.toml"), config(&launcher).as_bytes())?;
+            private_write(&home.join("config.toml"), config(&launcher)?.as_bytes())?;
             let startup = super::journal::startup(&attempts)?;
             Ok::<_, String>((home, cwd, attempts, lock, startup, resolved))
         })
@@ -121,8 +121,8 @@ impl Connection {
             &home,
             &cwd,
             EPOCH.fetch_add(1, Ordering::Relaxed),
-            "pipeline_workflows",
-            "Pipeline",
+            chatgpt::provider::CLIENT_NAME,
+            chatgpt::provider::CLIENT_TITLE,
             &[],
         )
         .await?;
@@ -174,7 +174,7 @@ async fn connect_reporting() -> Result<(Arc<Connection>, bool), String> {
     let root = workflows_root()?;
     let account = chatgpt::connect().await?;
     let mut connection = Connection::launch(root).await?;
-    account.attach(&connection.native.client).await?;
+    account.attach(&connection.native.client).await;
     Arc::get_mut(&mut connection)
         .ok_or("New Review connection has unexpected owners")?
         .account = Some(account);
@@ -202,7 +202,7 @@ async fn connect_for_action(epoch: Option<u64>) -> Result<Arc<Connection>, Strin
 pub(super) async fn forget_stale_threads(c: Arc<Connection>) {
     let stale = std::mem::take(&mut *c.stale_threads.lock().await);
     for thread in stale {
-        match super::invocation::delete_thread(&c, &thread.thread_id).await {
+        match super::attempt::delete_thread(&c, &thread.thread_id).await {
             Ok(_) => {
                 let receipt = thread.receipt;
                 let _ = tokio::task::spawn_blocking(move || {
@@ -344,6 +344,9 @@ pub(super) async fn reconcile(c: &Connection, id: &str) -> Result<serde_json::Va
     super::journal::validate_id(id)?;
     let path = c.attempts.join(format!("{id}.json"));
     let mut record = super::journal::read(&path)?;
+    if super::attempt::is_ephemeral(&record) {
+        return Err("This reviewer shared one copy of the document with others, so ChatGPT kept no record of its call to check. Choose Continue without it to run reviews again.".into());
+    }
     let thread = record["thread_id"]
         .as_str()
         .ok_or("Submission identity was not received; its result cannot be confirmed")?
@@ -384,7 +387,7 @@ pub(super) async fn reconcile(c: &Connection, id: &str) -> Result<serde_json::Va
     if resolved {
         recovery.retain(|attempt| attempt.id != id);
         // A settled receipt never reads its thread again.
-        if super::invocation::delete_thread(c, &thread).await.is_ok() {
+        if super::attempt::delete_thread(c, &thread).await.is_ok() {
             let receipt = path.clone();
             let _ =
                 tokio::task::spawn_blocking(move || super::journal::mark_thread_deleted(&receipt))

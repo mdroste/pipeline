@@ -26,19 +26,21 @@ pub fn capture_context(
     request: SourceContextRequest,
     operation: &str,
 ) -> WorkbenchResult<DeskRecord> {
-    files::relative(&request.path)?;
-    if ignored(&request.path, &[]) {
+    // The record belongs to the project and names the file as the project does.
+    let (folder, path) = super::super::folders::locate(store, ws, &request.path)?;
+    files::relative(&path)?;
+    if ignored(&path, &[]) {
         return Err(WorkbenchError::invalid(
             "Choose a project source outside build and cache folders",
         ));
     }
     let directory = match request.checkpoint_id.as_deref() {
-        Some(id) => session_task_root(store, ws, id)?,
-        None => root(store, ws)?,
+        Some(id) => session_task_root(store, &folder, id)?,
+        None => root(store, &folder)?,
     };
     let safe = files::SafeRoot::open(&directory)?;
     let stat = safe
-        .stat(&request.path)?
+        .stat(&path)?
         .ok_or_else(|| WorkbenchError::invalid("Source file is missing"))?;
     if stat.kind != files::EntryKind::File {
         return Err(WorkbenchError::invalid(
@@ -50,11 +52,9 @@ pub fn capture_context(
     // dictionary cannot be read is captured like any other file below.
     if request.selection.is_none()
         && request.expected_hash.is_none()
-        && crate::workbench::data::is_data_file(&request.path)
+        && crate::workbench::data::is_data_file(&path)
     {
-        if let Ok(codebook) =
-            crate::workbench::project::file_formats::codebook(&safe, &request.path)
-        {
+        if let Ok(codebook) = crate::workbench::project::file_formats::codebook(&safe, &path) {
             return desk::insert(
                 store,
                 ws,
@@ -93,7 +93,7 @@ pub fn capture_context(
             operation,
         );
     }
-    let bytes = safe.read(&request.path)?;
+    let bytes = safe.read(&path)?;
     let content_hash = hash(&bytes);
     if request
         .expected_hash
@@ -140,11 +140,11 @@ pub fn capture_context(
             )
         }
     };
-    let target = directory.join(&request.path).canonicalize().map_err(err)?;
+    let target = directory.join(&path).canonicalize().map_err(err)?;
     let producing_runs = if request.selection.as_ref().is_some_and(|s| s.draft) {
         vec![]
     } else {
-        research::list_executions(store, ws)?.into_iter().filter_map(|run| {
+        research::list_executions(store, &folder)?.into_iter().filter_map(|run| {
             // Also exclude receipts saved before unstarted jobs stopped adopting
             // pre-existing outputs. Older receipts without this field still work.
             if run.validation["processStarted"] == false { return None; }

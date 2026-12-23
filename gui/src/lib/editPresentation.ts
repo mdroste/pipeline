@@ -2,7 +2,7 @@
 // passage survives, and the two versions in full when it was rewritten, where
 // a word-by-word diff only shreds both. Also what accepting or skipping one
 // edit means for the edits it depends on. Pure, so the reader stays a view.
-import type { DocumentEdit, EditChange } from "./reviewTypes";
+import type { DocumentEdit, EditChange, EditVersion } from "./reviewTypes";
 
 export interface EditPiece {
   type: "same" | "add" | "del";
@@ -119,9 +119,74 @@ export function editPlace(edit: { page?: number; section?: string }): string {
     .join(" · ");
 }
 
-/** An edit's name in the contents: its title, or where it is. */
+/** An edit's name in the contents: its title, the words that give a marked
+ *  sentence away, or where it is. */
 export function editName(edit: DocumentEdit): string {
-  return edit.title || editPlace(edit) || edit.location;
+  return (
+    edit.title ||
+    (edit.words?.length ? `“${edit.words[0]}”` : "") ||
+    editPlace(edit) ||
+    edit.location
+  );
+}
+
+/** "$250,000" opens no formula. Its sign is masked so the rest still pair. */
+const formulas = (text: string) =>
+  text.replace(/\\\$|\$(?=\d[\d,.]*[KMB]?(?:[\s,;:)\]–—-]|$))/g, (sign) =>
+    " ".repeat(sign.length),
+  );
+
+const inFormula = (masked: string, at: number) =>
+  masked.slice(0, at).split("$").length % 2 === 0;
+
+/** A marked sentence with its giveaway words told apart from the rest. A
+ *  formula is marked whole or not at all, so its LaTeX still typesets. */
+export function markedPieces(
+  original: string,
+  words: readonly string[],
+): { text: string; marked: boolean }[] {
+  const sentence = original.replace(/\s+/g, " ");
+  const masked = formulas(sentence);
+  const ranges = words
+    .map((text) => {
+      let start = sentence.indexOf(text);
+      let end = start + text.length;
+      if (start < 0 || !text) return null;
+      if (inFormula(masked, start)) start = masked.lastIndexOf("$", start - 1);
+      if (inFormula(masked, end)) end = masked.indexOf("$", end) + 1 || end;
+      return [start, end] as const;
+    })
+    .filter((range) => range !== null)
+    .sort(([a], [b]) => a - b);
+  const pieces: { text: string; marked: boolean }[] = [];
+  let from = 0;
+  for (const [start, end] of ranges) {
+    if (start < from) continue;
+    if (start > from)
+      pieces.push({ text: sentence.slice(from, start), marked: false });
+    pieces.push({ text: sentence.slice(start, end), marked: true });
+    from = end;
+  }
+  if (from < sentence.length)
+    pieces.push({ text: sentence.slice(from), marked: false });
+  return pieces;
+}
+
+/** What a version does, as its row is labeled. */
+export function versionName(kind: string): string {
+  return kind ? kind[0].toUpperCase() + kind.slice(1) : "";
+}
+
+/** Which neighbor a version also replaces, or nothing for the usual one. */
+export function versionReach(
+  edit: Pick<DocumentEdit, "original">,
+  version: EditVersion,
+): string {
+  const both = version.original?.trim();
+  if (!both) return "";
+  return both.startsWith(edit.original.trim())
+    ? "Also replaces the sentence after it"
+    : "Also replaces the sentence before it";
 }
 
 export type EditVerdict = "accept" | "reject" | "";

@@ -5,7 +5,10 @@ use std::collections::HashSet;
 pub(super) struct HostTools {
     enabled: HashSet<String>,
     budget: ToolBudget,
+    web: super::web::Budget,
     access: ToolAccess,
+    /// Offered so the thread's setup matches, but not to be used.
+    declared_only: bool,
 }
 
 impl HostTools {
@@ -31,7 +34,7 @@ impl HostTools {
                 "Write" | "Edit" if write.is_some() => {
                     enabled.insert("Write".into());
                 }
-                "WebSearch" => {}
+                "WebSearch" => enabled.extend(super::web::NAMES.map(str::to_string)),
                 _ => {
                     return Err(format!(
                         "[codex-capability] Unsupported Workflow tool {tool}"
@@ -42,8 +45,17 @@ impl HostTools {
         Ok(Self {
             enabled,
             budget: ToolBudget::default(),
-            access: ToolAccess::new(roots, write),
+            web: Default::default(),
+            access: ToolAccess::new(roots, write)
+                .with_text_result_limit(super::threads::TEXT_RESULT_BYTES),
+            declared_only: false,
         })
+    }
+
+    /// Declares the same tools and refuses to run any of them.
+    pub fn declared_only(mut self) -> Self {
+        self.declared_only = true;
+        self
     }
 
     pub fn configure_reader(&mut self, overrides: &crate::pipeline::providers::LlmOverrides<'_>) {
@@ -67,8 +79,17 @@ impl HostTools {
             serde_json::to_value(api_common::DocumentAssetToolDef::default()).unwrap(),
             serde_json::to_value(api_common::DocumentAssetsBatchToolDef::default()).unwrap(),
             serde_json::to_value(api_common::WriteToolDef::default()).unwrap(),
-            json!({"name":"ReadPdfPage","description":"Read one numbered PDF page as an image. Go directly to the required page. The result says whether another page exists.","input_schema":{"type":"object","properties":{"file_path":{"type":"string"},"page":{"type":"integer","minimum":1}},"required":["file_path","page"],"additionalProperties":false}}),
+            json!({"name":"ReadPdfPage","description":"Read one numbered PDF page as an image. Go directly to the required page. The result says whether another page exists.","input_schema":{"type":"object","properties":{"file_path":{"type":"string"},"page":{"type":"integer","minimum":1},"large":{"type":"boolean","description":"Ask again for a page whose small print you could not read. Costs about three times as much."}},"required":["file_path","page"],"additionalProperties":false}}),
         ];
+        // This runtime passes on less text than the direct APIs do.
+        definitions[0]["description"] = json!(definitions[0]["description"]
+            .as_str()
+            .unwrap_or_default()
+            .replace(
+                "256 KiB",
+                &format!("{} KiB", super::threads::TEXT_RESULT_BYTES / 1024)
+            ));
+        definitions.extend(super::web::definitions());
         definitions.retain(|d| {
             self.enabled
                 .contains(d["name"].as_str().unwrap_or_default())
@@ -82,8 +103,17 @@ impl HostTools {
         name: &str,
         arguments: &Value,
     ) -> Value {
+        if self.declared_only {
+            return error("No tool is needed to load the shared material");
+        }
         if !self.enabled.contains(name) || !arguments.is_object() {
             return error("Tool is not enabled for this Workflow invocation");
+        }
+        if super::web::NAMES.contains(&name) {
+            return match self.web.run(app, name, arguments).await {
+                Ok(text) => convert(ToolResult::Text(text)),
+                Err(message) => error(&message),
+            };
         }
         convert(
             api_common::execute_native_tool(app, name, arguments, &mut self.budget, &self.access)
@@ -135,6 +165,42 @@ mod tests {
         });
         assert_eq!(result["contentItems"][0]["type"], "inputImage");
     }
+    /// Codex cuts the middle out of a longer result, so a read has to stop
+    /// first and say where it continues.
+    #[tokio::test]
+    async fn long_text_stops_where_codex_would_cut_it() {
+        const LIMIT: usize = crate::pipeline::codex_server::threads::TEXT_RESULT_BYTES;
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("paper.txt");
+        std::fs::write(&path, "word ".repeat(40_000)).unwrap();
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let mut tools = HostTools::new(&["Read"], &[root.path().to_str().unwrap()], None).unwrap();
+        let described = tools.declarations()[0]["description"].to_string();
+        assert!(described.contains("34 KiB") && !described.contains("256"));
+
+        let whole = tools
+            .execute(&app, "Read", &json!({"file_path":path}))
+            .await;
+        let text = whole["contentItems"][0]["text"].as_str().unwrap();
+        assert!(text.contains(&format!("Read stopped after {LIMIT} of 200000 bytes")));
+
+        let batch = json!({"requests":[
+            {"file_path":path,"max_bytes":30_000},
+            {"file_path":path,"offset":30_000,"max_bytes":30_000},
+            {"file_path":path,"offset":60_000},
+        ]});
+        let result = tools.execute(&app, "ReadTextBatch", &batch).await;
+        let printed = result["contentItems"][0]["text"].as_str().unwrap();
+        assert!(printed.len() < 40_000, "what Codex passes on by default");
+        let items: Value = serde_json::from_str(printed).unwrap();
+        assert_eq!(items["items"][0]["next_offset"], 30_000);
+        assert_eq!(items["items"][1]["next_offset"], LIMIT);
+        assert!(items["items"][2]["error"]
+            .as_str()
+            .unwrap()
+            .contains("another call"));
+    }
+
     #[tokio::test]
     async fn read_limit_follows_the_frozen_settings_and_validation_contract() {
         let root = tempfile::tempdir().unwrap();

@@ -1,3 +1,4 @@
+import type { ProjectFolder } from "../projectFolders";
 import type { ProjectHome, ProjectRecord } from "../projectTypes";
 
 const revision = ({ id, revision, updatedAt }: ProjectRecord<unknown>) => [
@@ -8,13 +9,16 @@ const revision = ({ id, revision, updatedAt }: ProjectRecord<unknown>) => [
 
 /** The scanner reads the folder and paper selection. A check writes a new
  * inventory even for an identical tree. Keep coverage and errors, omit its clock. */
-export function projectMapStamp({
-  inventory,
-  settings,
-  papers,
-  workingCopyStatus,
-  workingCopyChanged,
-}: ProjectHome): string {
+export function projectMapStamp(
+  {
+    inventory,
+    settings,
+    papers,
+    workingCopyStatus,
+    workingCopyChanged,
+  }: ProjectHome,
+  folders: ProjectFolder[] = [],
+): string {
   const { primaryDocumentId, ignoredPaths, outputSources } = settings.body;
   const body = inventory?.body;
   return JSON.stringify([
@@ -25,6 +29,9 @@ export function projectMapStamp({
     workingCopyStatus,
     workingCopyChanged,
     body && [body.rootIdentity, body.files, body.warnings, body.complete],
+    folders
+      .filter((folder) => !folder.main)
+      .map((folder) => [folder.name, folder.root, folder.filesStamp]),
   ]);
 }
 

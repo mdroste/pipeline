@@ -1,9 +1,9 @@
 //! Bounded concurrent JSONL transport for one Codex App Server connection.
-//! Token-refresh requests are answered through the account service and never
-//! broadcast. Request sinks are lossless, so a Review's tool calls and a
+//! Request sinks are lossless, so a Review's tool calls and a
 //! Conversation's approvals survive event-queue lag; ordinary events may lag
-//! and must be reconciled.
+//! and must be reconciled, unless their thread registers for its own.
 
+use super::thread_events::{ThreadEventHub, ThreadEvents};
 use super::wire::{
     normalize_notification, parse_frame, IncomingFrame, InitializeResult, NormalizedEvent,
 };
@@ -116,16 +116,7 @@ enum Outbound {
     Close(oneshot::Sender<()>),
 }
 
-pub(crate) trait AuthRefresh: Send + Sync {
-    fn refresh(
-        &self,
-        params: Value,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, RequestError>> + Send + '_>>;
-}
-
 struct Shared {
-    auth_refresh: Mutex<Option<Arc<dyn AuthRefresh>>>,
-    auth_requests: Arc<tokio::sync::Semaphore>,
     epoch: u64,
     pending: Mutex<HashMap<u64, PendingReply>>,
     events: broadcast::Sender<NormalizedEvent>,
@@ -134,6 +125,8 @@ struct Shared {
     /// Lossless delivery of server requests for threads whose owner
     /// registered a sink; the broadcast queue may drop them under lag.
     request_sinks: Mutex<HashMap<String, mpsc::Sender<PlacedRequest>>>,
+    /// The same guarantee for the notifications of threads that ask for it.
+    thread_events: ThreadEventHub,
     closed: AtomicBool,
     close_reason: Mutex<Option<RequestError>>,
     close_signal: watch::Sender<Option<RequestError>>,
@@ -166,6 +159,7 @@ impl Shared {
 
     fn emit(&self, event: NormalizedEvent) {
         self.emitted.fetch_add(1, Ordering::AcqRel);
+        self.thread_events.publish(&event);
         let _ = self.events.send(event);
     }
 
@@ -279,12 +273,11 @@ impl AppServerClient {
         let (close_signal, _) = watch::channel(None);
         let shared = Arc::new(Shared {
             epoch,
-            auth_refresh: Mutex::new(None),
-            auth_requests: Arc::new(tokio::sync::Semaphore::new(1)),
             pending: Mutex::new(HashMap::new()),
             events,
             emitted: AtomicU64::new(0),
             request_sinks: Mutex::new(HashMap::new()),
+            thread_events: ThreadEventHub::default(),
             closed: AtomicBool::new(false),
             close_reason: Mutex::new(None),
             close_signal,
@@ -293,7 +286,6 @@ impl AppServerClient {
         tokio::spawn(reader_loop(
             BufReader::new(reader),
             shared.clone(),
-            outbound.clone(),
             frame_limit,
         ));
         Self {
@@ -308,20 +300,19 @@ impl AppServerClient {
         Arc::ptr_eq(&self.shared, &other.shared)
     }
 
-    pub(crate) fn set_auth_refresh(&self, handler: Option<Arc<dyn AuthRefresh>>) {
-        *self
-            .shared
-            .auth_refresh
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = handler;
-    }
-
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<NormalizedEvent> {
         self.shared.events.subscribe()
+    }
+
+    /// Register for this thread's own notifications, for an owner that could
+    /// not read back what broadcast lag dropped. Register before starting the
+    /// turn. Other subscribers still see the same events.
+    pub fn thread_events(&self, thread_id: &str) -> ThreadEvents {
+        self.shared.thread_events.register(thread_id)
     }
 
     /// Register for lossless, ordered delivery of this thread's server
@@ -565,58 +556,6 @@ impl AppServerClient {
     }
 }
 
-fn handle_auth_refresh(
-    shared: &Arc<Shared>,
-    outbound: &mpsc::Sender<Outbound>,
-    id: Value,
-    params: Value,
-) {
-    let permit = shared.auth_requests.clone().try_acquire_owned();
-    let handler = shared
-        .auth_refresh
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    let outbound = outbound.clone();
-    let shared = shared.clone();
-    // A broken server cannot create an unbounded number of refresh tasks.
-    let Ok(permit) = permit else {
-        shared.close(RequestError::transport(
-            "Overlapping ChatGPT token refresh requests",
-            false,
-        ));
-        return;
-    };
-    tokio::spawn(async move {
-        let _permit = permit;
-        let result = match handler {
-            Some(handler) => tokio::time::timeout(Duration::from_secs(8), handler.refresh(params))
-                .await
-                .ok()
-                .and_then(Result::ok),
-            None => None,
-        };
-        let frame = match result {
-            Some(tokens) => json!({"id":id,"result":tokens}),
-            None => {
-                json!({"id":id,"error":{"code":-32000,"message":"ChatGPT sign-in needs attention; reconnect in Settings"}})
-            }
-        };
-        if let Ok(bytes) = encode_frame(&frame) {
-            if !matches!(
-                tokio::time::timeout(WRITE_QUEUE_TIMEOUT, outbound.send(Outbound::Frame(bytes)))
-                    .await,
-                Ok(Ok(()))
-            ) {
-                shared.close(RequestError::transport(
-                    "Could not answer ChatGPT token refresh",
-                    false,
-                ));
-            }
-        }
-    });
-}
-
 fn validate_method(method: &str) -> Result<(), RequestError> {
     if method.is_empty()
         || method.len() > 160
@@ -681,12 +620,8 @@ where
     let _ = writer.shutdown().await;
 }
 
-async fn reader_loop<R>(
-    mut reader: BufReader<R>,
-    shared: Arc<Shared>,
-    outbound: mpsc::Sender<Outbound>,
-    frame_limit: usize,
-) where
+async fn reader_loop<R>(mut reader: BufReader<R>, shared: Arc<Shared>, frame_limit: usize)
+where
     R: AsyncRead + Unpin,
 {
     loop {
@@ -786,10 +721,6 @@ async fn reader_loop<R>(
                 }
             }
             Ok(IncomingFrame::ServerRequest { id, method, params }) => {
-                if method == "account/chatgptAuthTokens/refresh" {
-                    handle_auth_refresh(&shared, &outbound, id, params);
-                    continue;
-                }
                 let request = NormalizedEvent::ServerRequest {
                     epoch: shared.epoch,
                     request_id: id,
@@ -845,351 +776,8 @@ impl RequestError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tokio::io::AsyncBufReadExt as _;
-
-    fn runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .unwrap()
-    }
-
-    async fn read_json<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Value {
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        serde_json::from_str(&line).unwrap()
-    }
-
-    async fn write_json<W: AsyncWrite + Unpin>(writer: &mut W, value: Value) {
-        writer
-            .write_all(format!("{value}\n").as_bytes())
-            .await
-            .unwrap();
-        writer.flush().await.unwrap();
-    }
-
-    struct FixtureAuth;
-    impl AuthRefresh for FixtureAuth {
-        fn refresh(
-            &self,
-            params: Value,
-        ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<Value, RequestError>> + Send + '_>,
-        > {
-            Box::pin(async move {
-                assert_eq!(params["previousAccountId"], "fixture-account");
-                Ok(json!({"accessToken":"fixture-secret","chatgptAccountId":"fixture-account"}))
-            })
-        }
-    }
-
-    #[test]
-    fn token_refresh_is_answered_privately_without_reaching_product_events() {
-        runtime().block_on(async {
-            let (client_io, server_io) = tokio::io::duplex(4096);
-            let (read, write) = tokio::io::split(client_io);
-            let client = AppServerClient::from_io(7, read, write);
-            client.set_auth_refresh(Some(Arc::new(FixtureAuth)));
-            let mut events = client.subscribe();
-            let (read, mut write) = tokio::io::split(server_io);
-            let mut read = BufReader::new(read);
-            write_json(&mut write, json!({"id":"refresh-1","method":"account/chatgptAuthTokens/refresh","params":{"reason":"unauthorized","previousAccountId":"fixture-account"}})).await;
-            let response = read_json(&mut read).await;
-            assert_eq!(response["id"], "refresh-1");
-            assert_eq!(response["result"]["accessToken"], "fixture-secret");
-            assert!(matches!(events.try_recv(), Err(broadcast::error::TryRecvError::Empty)));
-            client.set_auth_refresh(None);
-            write_json(&mut write, json!({"id":42,"method":"account/chatgptAuthTokens/refresh","params":{"reason":"unauthorized"}})).await;
-            let rejected = read_json(&mut read).await;
-            assert_eq!(rejected["id"], 42);
-            assert!(rejected.get("error").is_some());
-            assert!(!rejected.to_string().contains("fixture-secret"));
-            assert!(matches!(events.try_recv(), Err(broadcast::error::TryRecvError::Empty)));
-        });
-    }
-
-    #[test]
-    fn correlates_reversed_replies_while_streaming_requests_and_notifications() {
-        runtime().block_on(async {
-            let (client_io, server_io) = tokio::io::duplex(64 * 1024);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let (server_reader, mut server_writer) = tokio::io::split(server_io);
-            let mut server_reader = BufReader::new(server_reader);
-            let server = tokio::spawn(async move {
-                let initialize = read_json(&mut server_reader).await;
-                write_json(
-                    &mut server_writer,
-                    json!({
-                        "id": initialize["id"],
-                        "result": {
-                            "userAgent": "codex_cli_rs/0.147.0",
-                            "platformFamily": "unix",
-                            "platformOs": "macos",
-                            "codexHome": "/tmp/workbench/codex"
-                        }
-                    }),
-                )
-                .await;
-                let initialized = read_json(&mut server_reader).await;
-                assert_eq!(initialized["method"], "initialized");
-                let first = read_json(&mut server_reader).await;
-                let second = read_json(&mut server_reader).await;
-                write_json(
-                    &mut server_writer,
-                    json!({"id":"approval-1","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-1"}}),
-                )
-                .await;
-                write_json(
-                    &mut server_writer,
-                    json!({"method":"turn/started","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"inProgress","items":[],"error":null}}}),
-                )
-                .await;
-                write_json(
-                    &mut server_writer,
-                    json!({"method":"future/event","params":{"value":1}}),
-                )
-                .await;
-                write_json(
-                    &mut server_writer,
-                    json!({"id": second["id"], "result":{"method":second["method"]}}),
-                )
-                .await;
-                write_json(
-                    &mut server_writer,
-                    json!({"id": first["id"], "result":{"method":first["method"]}}),
-                )
-                .await;
-                let approval = read_json(&mut server_reader).await;
-                assert_eq!(approval["id"], "approval-1");
-                assert_eq!(approval["result"]["decision"], "decline");
-            });
-
-            let client = AppServerClient::from_io(41, client_reader, client_writer);
-            let mut events = client.subscribe();
-            let initialized = client.initialize().await.unwrap();
-            assert_eq!(initialized.user_agent, "codex_cli_rs/0.147.0");
-
-            let one_client = client.clone();
-            let one = tokio::spawn(async move {
-                one_client
-                    .request("thread/read", json!({"threadId":"thread-1"}), Duration::from_secs(1))
-                    .await
-            });
-            let two_client = client.clone();
-            let two = tokio::spawn(async move {
-                two_client
-                    .request("thread/resume", json!({"threadId":"thread-1"}), Duration::from_secs(1))
-                    .await
-            });
-
-            let mut saw_turn = false;
-            let mut saw_unknown = false;
-            let mut server_request = None;
-            for _ in 0..4 {
-                match tokio::time::timeout(Duration::from_secs(1), events.recv())
-                    .await
-                    .unwrap()
-                    .unwrap()
-                {
-                    NormalizedEvent::TurnStarted { turn_id, .. } if turn_id == "turn-1" => {
-                        saw_turn = true
-                    }
-                    NormalizedEvent::UnknownNotification { method, .. }
-                        if method == "future/event" =>
-                    {
-                        saw_unknown = true
-                    }
-                    NormalizedEvent::ServerRequest { request_id, .. } => {
-                        server_request = Some(request_id)
-                    }
-                    _ => {}
-                }
-            }
-            assert!(saw_turn && saw_unknown);
-            client
-                .respond_to_server_request(
-                    server_request.unwrap(),
-                    Ok(json!({"decision":"decline"})),
-                )
-                .await
-                .unwrap();
-            let methods = [
-                one.await.unwrap().unwrap()["method"].as_str().unwrap().to_string(),
-                two.await.unwrap().unwrap()["method"].as_str().unwrap().to_string(),
-            ];
-            assert!(methods.contains(&"thread/read".to_string()));
-            assert!(methods.contains(&"thread/resume".to_string()));
-            server.await.unwrap();
-        });
-    }
-
-    #[test]
-    fn deadlines_remove_pending_requests_and_malformed_frames_close_the_epoch() {
-        runtime().block_on(async {
-            let (client_io, server_io) = tokio::io::duplex(4096);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let (server_reader, mut server_writer) = tokio::io::split(server_io);
-            let mut server_reader = BufReader::new(server_reader);
-            tokio::spawn(async move {
-                let _request = read_json(&mut server_reader).await;
-                tokio::time::sleep(Duration::from_millis(75)).await;
-                server_writer.write_all(b"not-json\n").await.unwrap();
-            });
-            let client = AppServerClient::from_io(3, client_reader, client_writer);
-            let error = client
-                .request("thread/read", json!({}), Duration::from_millis(20))
-                .await
-                .unwrap_err();
-            assert_eq!(error.code, "app_server_timeout");
-            assert_eq!(client.pending_count(), 0);
-            let closed = tokio::time::timeout(Duration::from_secs(1), client.wait_closed())
-                .await
-                .unwrap();
-            assert!(!closed.retryable);
-            assert!(closed.message.contains("invalid JSON"));
-        });
-    }
-
-    #[test]
-    fn oversized_input_frame_fails_closed_without_unbounded_allocation() {
-        runtime().block_on(async {
-            let (client_io, mut server_io) = tokio::io::duplex(4096);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let client = AppServerClient::from_io_with_limit(5, client_reader, client_writer, 128);
-            tokio::spawn(async move {
-                server_io.write_all(&vec![b'x'; 1024]).await.unwrap();
-                server_io.write_all(b"\n").await.unwrap();
-            });
-            let closed = tokio::time::timeout(Duration::from_secs(1), client.wait_closed())
-                .await
-                .unwrap();
-            assert!(closed.message.contains("exceeded 128 bytes"));
-        });
-    }
-
-    #[test]
-    fn registered_request_sinks_keep_server_requests_that_lag_would_drop() {
-        runtime().block_on(async {
-            let (client_io, mut server_io) = tokio::io::duplex(1024 * 1024);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let client = AppServerClient::from_io(13, client_reader, client_writer);
-            let mut events = client.subscribe();
-            let mut sink = client.server_request_sink("thread-1");
-            write_json(
-                &mut server_io,
-                json!({"id":"tool-1","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","callId":"call-1","tool":"Read","arguments":{}}}),
-            )
-            .await;
-            for index in 0..(EVENT_QUEUE_CAPACITY + 40) {
-                write_json(
-                    &mut server_io,
-                    json!({"method":"simulator/progress","params":{"index":index}}),
-                )
-                .await;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert!(matches!(
-                events.recv().await,
-                Err(broadcast::error::RecvError::Lagged(_))
-            ));
-            match sink.recv().await.unwrap() {
-                NormalizedEvent::ServerRequest { request_id, .. } => {
-                    assert_eq!(request_id, json!("tool-1"))
-                }
-                other => panic!("unexpected {other:?}"),
-            }
-            // Another thread's request still reaches broadcast subscribers, and
-            // dropping the sink returns the thread to broadcast delivery.
-            drop(sink);
-            write_json(
-                &mut server_io,
-                json!({"id":"tool-2","method":"item/tool/call","params":{"threadId":"thread-1","turnId":"turn-1","callId":"call-2","tool":"Read","arguments":{}}}),
-            )
-            .await;
-            loop {
-                match events.recv().await {
-                    Ok(NormalizedEvent::ServerRequest { request_id, .. }) => {
-                        assert_eq!(request_id, json!("tool-2"));
-                        break;
-                    }
-                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(error) => panic!("{error}"),
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn a_connection_sink_keeps_requests_that_no_thread_sink_takes() {
-        runtime().block_on(async {
-            let (client_io, mut server_io) = tokio::io::duplex(1024 * 1024);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let client = AppServerClient::from_io(14, client_reader, client_writer);
-            let mut events = client.subscribe();
-            let mut connection = client.connection_request_sink();
-            let mut thread = client.server_request_sink("thread-1");
-            for (id, params) in [
-                ("thread-request", json!({"threadId":"thread-1"})),
-                ("other-thread", json!({"threadId":"thread-2"})),
-                ("no-thread", json!({})),
-            ] {
-                write_json(
-                    &mut server_io,
-                    json!({"id":id,"method":"item/permissions/requestApproval","params":params}),
-                )
-                .await;
-            }
-            for index in 0..(EVENT_QUEUE_CAPACITY + 40) {
-                write_json(
-                    &mut server_io,
-                    json!({"method":"simulator/progress","params":{"index":index}}),
-                )
-                .await;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            assert!(matches!(
-                events.recv().await,
-                Err(broadcast::error::RecvError::Lagged(_))
-            ));
-            let wait = Duration::from_secs(5);
-            let id = |event: Result<Option<NormalizedEvent>, _>| match event {
-                Ok(Some(NormalizedEvent::ServerRequest { request_id, .. })) => request_id,
-                other => panic!("unexpected {other:?}"),
-            };
-            let first = tokio::time::timeout(wait, thread.recv()).await;
-            assert_eq!(id(first), json!("thread-request"));
-            let second = tokio::time::timeout(wait, connection.recv()).await;
-            assert_eq!(id(second), json!("other-thread"));
-            let third = tokio::time::timeout(wait, connection.recv()).await;
-            assert_eq!(id(third), json!("no-thread"));
-        });
-    }
-
-    #[test]
-    fn slow_event_consumers_receive_an_explicit_lag_signal() {
-        runtime().block_on(async {
-            let (client_io, mut server_io) = tokio::io::duplex(1024 * 1024);
-            let (client_reader, client_writer) = tokio::io::split(client_io);
-            let client = AppServerClient::from_io(12, client_reader, client_writer);
-            let mut events = client.subscribe();
-            for index in 0..(EVENT_QUEUE_CAPACITY + 40) {
-                write_json(
-                    &mut server_io,
-                    json!({"method":"simulator/progress","params":{"index":index}}),
-                )
-                .await;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            let error = events.recv().await.unwrap_err();
-            assert!(matches!(error, broadcast::error::RecvError::Lagged(skipped) if skipped > 0));
-        });
-    }
-}
-
-#[cfg(test)]
 mod backpressure_tests;
 #[cfg(test)]
 mod frame_limit_tests;
+#[cfg(test)]
+mod tests;

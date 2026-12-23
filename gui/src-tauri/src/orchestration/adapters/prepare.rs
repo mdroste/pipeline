@@ -1,6 +1,6 @@
 //! Immutable adapter preparation and owning-runtime availability.
 use crate::orchestration::{
-    definition::{Action, Chain, Step},
+    definition::{Action, Binding, Chain, Step},
     store::{err, Result, Scope},
 };
 use crate::workbench::{runtime::run_store, tasks};
@@ -10,6 +10,9 @@ pub async fn prepare(chain: &Chain, session: Option<String>, inputs: &Value) -> 
     crate::orchestration::definition::validate(chain)?;
     let mut scope = Scope::default();
     if let Some(session) = session {
+        if revises_file(chain) {
+            crate::workbench::runtime::prepare_edits(&session).await?;
+        }
         let (binding, display) = run_store(move |s| {
             let binding = tasks::binding(&s, &session)?;
             let snapshot = s.session_snapshot(&session)?;
@@ -93,23 +96,24 @@ pub async fn prepare(chain: &Chain, session: Option<String>, inputs: &Value) -> 
                     .clone()
                     .ok_or("Checks require a Workspace project")?;
                 let profile = profile_id.clone();
-                let preview = run_store(move |s| {
-                    if !crate::workbench::research::list_execution_profiles(&s, &workspace)?
-                        .iter()
-                        .any(|p| p.id == profile)
-                    {
-                        return Err(crate::workbench::store::WorkbenchError::invalid(
-                            "Check belongs to another project",
-                        ));
-                    }
-                    crate::workbench::research::preview_host_execution(&s, &profile)
+                let (name, preview) = run_store(move |s| {
+                    let found =
+                        crate::workbench::research::list_execution_profiles(&s, &workspace)?
+                            .into_iter()
+                            .find(|p| p.id == profile)
+                            .ok_or_else(|| {
+                                crate::workbench::store::WorkbenchError::invalid(
+                                    "Choose a check from this conversation's project",
+                                )
+                            })?;
+                    let preview = crate::workbench::research::preview_host_execution(&s, &profile)?;
+                    Ok((found.name, preview))
                 })
                 .await
                 .map_err(|e| e.message)?;
                 if !preview.authorized {
                     return Err(format!(
-                        "Authorize the selected check '{}' in the project's Results view first",
-                        profile_id
+                        "Approve the check “{name}” in the project's Results view first"
                     ));
                 }
                 scope.checks.insert(profile_id.clone(), preview.fingerprint);
@@ -142,6 +146,45 @@ pub async fn prepare(chain: &Chain, session: Option<String>, inputs: &Value) -> 
         return Err("Task inputs must be an object".into());
     }
     Ok(scope)
+}
+
+/// Whether the assistant has to change a file for this automation to finish: a
+/// step saves a file only if it changed, and nothing but the conversation could
+/// have changed it. A check can write files itself.
+pub fn revises_file(chain: &Chain) -> bool {
+    let mut steps = Vec::new();
+    flatten(&chain.steps, &mut steps);
+    let checks = steps.iter().any(|s| {
+        matches!(
+            s.action,
+            Action::Check { .. } | Action::CapturedCheck { .. }
+        )
+    });
+    !checks && steps.iter().any(|s| saves_changed_file(&s.action))
+}
+
+/// A **Save a version** step that reads a file in the conversation's folder
+/// and refuses one that didn't change.
+pub fn saves_changed_file(action: &Action) -> bool {
+    matches!(action, Action::Snapshot { input: Binding::Literal { value }, require_change: true, .. } if value.get("path").is_some())
+}
+
+/// Every run of a schedule would edit the same working copy, on top of edits
+/// nobody has accepted, so a revision there can't repeat.
+pub async fn refuse_repeated_edits(chain: &Chain, scope: &Scope) -> Result<()> {
+    let Some(session) = scope.session_id.clone().filter(|_| revises_file(chain)) else {
+        return Ok(());
+    };
+    let copy = run_store(move |s| {
+        let overrides = s.session_snapshot(&session)?.session.overrides;
+        Ok(overrides["projectCheckpointId"].is_string())
+    })
+    .await
+    .map_err(|e| e.message)?;
+    if copy {
+        return Err("Revising a paper in a working copy can't repeat, because each run would build on edits you haven't accepted. Choose Now or Later.".into());
+    }
+    Ok(())
 }
 
 /// Pins each check to what it would run now, but only where the researcher has

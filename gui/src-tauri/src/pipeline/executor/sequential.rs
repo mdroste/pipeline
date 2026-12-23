@@ -12,7 +12,7 @@ use super::outputs::{effective_output_schema, step_output};
 use super::paths::step_write_dir;
 use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note, expand_template_with_context,
-    output_format_block, specialist_context_outputs, tools_with_write,
+    output_format_block, specialist_context_outputs, tools_with_write, SHARED_SURVEY_HINT,
 };
 use super::step_call::{execute_metered_step_call, is_cancellation_error, StepCallRequest};
 use super::{ranking, review_groups, validation};
@@ -394,7 +394,11 @@ async fn run_sequential_call(
     let base_prompt = expand_template_with_context(
         &step.prompt,
         &artifacts.orientation_path,
-        survey_hint,
+        if shared_context.is_some() && artifacts.includes_survey {
+            SHARED_SURVEY_HINT
+        } else {
+            survey_hint
+        },
         &prior_outputs,
         &artifacts.paper_text_path,
         &artifacts.document_bundle_path,

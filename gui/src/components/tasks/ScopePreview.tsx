@@ -7,12 +7,11 @@ import type {
   EventMatch,
   Json,
   SessionChoice,
-  Step,
   TaskRun,
   Trigger,
 } from "../../lib/taskTypes";
 import Button from "../../ui/Button";
-import { childLists } from "./language";
+import { flattenSteps } from "./language";
 import {
   describeTrigger,
   eventDescription,
@@ -21,12 +20,6 @@ import {
   zoneLabel,
 } from "./schedulePresentation";
 
-export function flattenSteps(steps: Step[]): Step[] {
-  return steps.flatMap((step) => [
-    step,
-    ...childLists(step).flatMap(flattenSteps),
-  ]);
-}
 const object = (v: Json | undefined) =>
   v && typeof v === "object" && !Array.isArray(v) ? v : null;
 
@@ -158,6 +151,12 @@ export default function ScopePreview({
                 run.scope.projectName || session?.workspaceName,
               )}
             </dd>
+          </>
+        )}
+        {run.inputs.__afterFailure === "continue" && (
+          <>
+            <dt>If a run fails</dt>
+            <dd>The next run starts anyway</dd>
           </>
         )}
         <dt>Limits</dt>

@@ -1,10 +1,14 @@
-import { chatgptAccountClient } from "../lib/chatgptAccountClient";
-import { Fragment, useEffect, useRef, useState } from "react";
-import type {
-  RateLimitWindow,
-  WorkspaceModelCatalog,
-  WorkspaceRateLimits,
-} from "../lib/workbench/runtimeTypes";
+import {
+  chatgptAccountClient,
+  PLAN_USE_OFF,
+} from "../lib/chatgptAccountClient";
+import {
+  allowAutomations,
+  openChatgptUsage,
+  welcomeToPlan,
+} from "../lib/chatgptNotes";
+import { useEffect, useRef, useState } from "react";
+import type { WorkspaceModelCatalog } from "../lib/workbench/runtimeTypes";
 import ReportIssueLink from "./ReportIssueLink";
 import { Badge, Button, IconButton, Notice } from "../ui";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -13,30 +17,11 @@ import useChatgptAccount, {
   type ChatgptAccount,
 } from "./settings/useChatgptAccount";
 
-/** Names a rate-limit window by its length, such as "7-day limit". A window
- *  with no reported length is named by its place: the short-term window, or
- *  the longer-term one behind it. */
-function windowLimitLabel(minutes: number | null, longer: boolean) {
-  if (!minutes) return longer ? "Longer-term limit" : "Short-term limit";
-  if (minutes % 1440 === 0) return `${minutes / 1440}-day limit`;
-  if (minutes % 60 === 0) return `${minutes / 60}-hour limit`;
-  return `${minutes}-minute limit`;
-}
-
-/** "plus" → "Plus": the plan as ChatGPT names it. */
-const planLabel = (plan: string) =>
-  plan.charAt(0).toUpperCase() + plan.slice(1);
-
-/** "5-hour limit · 62% left". */
-function windowFact(window: RateLimitWindow, longer: boolean) {
-  return `${windowLimitLabel(window.windowDurationMins, longer)} · ${window.remainingPercent}% left`;
-}
-
 /**
  * The ChatGPT account panel. Settings passes the reader it shares with the
  * OpenAI card's status pill; on its own the panel reads the account itself.
- * A status line (state, email, plan), one main action, and a More menu for
- * the rest; usage shows as quiet fact rows.
+ * A status line (state and email), one main action, and a More menu for the
+ * rest. Usage lives in ChatGPT, which tells connected apps nothing about it.
  */
 export default function ChatgptConnection({
   account: shared,
@@ -54,28 +39,22 @@ export default function ChatgptConnection({
   });
   const { status, busy, error, identity, act, isCurrent } = shared ?? own;
   const signedIn = status?.account.status === "chatgpt";
+  const planOff = status?.account.unsupportedAccountType === PLAN_USE_OFF;
   const [catalog, setCatalog] = useState<WorkspaceModelCatalog | null>(null);
-  const [limits, setLimits] = useState<WorkspaceRateLimits | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreAnchor = useRef<HTMLButtonElement>(null);
-  // Models and usage belong to one account.
-  useEffect(() => {
-    setCatalog(null);
-    setLimits(null);
-  }, [identity]);
+  // Models belong to one account.
+  useEffect(() => setCatalog(null), [identity]);
+  useEffect(() => void welcomeToPlan(status), [status]);
   const disabled = busy || !status || status.loginInProgress;
-  const login = () => void act(() => chatgptAccountClient.loginStart());
-  const loadDetails = () =>
+  const login = (another = false) =>
+    void act(() => chatgptAccountClient.loginStart(another));
+  const loadModels = () =>
     void act(async () => {
       const account = identity;
-      const [models, usage] = await Promise.all([
-        chatgptAccountClient.models(),
-        chatgptAccountClient.limits(),
-      ]);
+      const models = await chatgptAccountClient.models();
       // Models for an account that has since changed don't apply.
-      if (!isCurrent(account)) return;
-      setCatalog(models);
-      setLimits(usage);
+      if (isCurrent(account)) setCatalog(models);
     });
   return (
     <div role="group" aria-label="ChatGPT account" className="space-y-2">
@@ -87,12 +66,11 @@ export default function ChatgptConnection({
               {status.account.email && (
                 <span className="truncate">· {status.account.email}</span>
               )}
-              {status.account.planType && (
-                <span className="text-ink-muted">
-                  · {planLabel(status.account.planType)}
-                </span>
-              )}
             </>
+          ) : planOff ? (
+            "Pipeline can't use your ChatGPT plan yet."
+          ) : status?.signInAgain ? (
+            "Pipeline connects to ChatGPT in a new way. Sign in again to keep using it."
           ) : status ? (
             "Not signed in to ChatGPT."
           ) : (
@@ -101,12 +79,19 @@ export default function ChatgptConnection({
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
           {signedIn ? (
-            <Button disabled={disabled} onClick={loadDetails}>
-              Models & usage
-            </Button>
+            <>
+              <Button disabled={disabled} onClick={loadModels}>
+                Models
+              </Button>
+              <Button onClick={openChatgptUsage}>Manage usage</Button>
+            </>
           ) : (
-            <Button variant="primary" disabled={disabled} onClick={login}>
-              Sign in to ChatGPT
+            <Button
+              variant="primary"
+              disabled={disabled}
+              onClick={() => login()}
+            >
+              {planOff ? "Turn on plan use" : "Continue with ChatGPT"}
             </Button>
           )}
           {status?.pendingLogin && (
@@ -136,15 +121,36 @@ export default function ChatgptConnection({
             anchorRef={moreAnchor}
             label="More account actions"
           >
-            {signedIn && (
-              <MenuItem disabled={disabled} onSelect={login}>
-                Change account
+            {status?.existingAccounts?.map((account) => (
+              <MenuItem
+                key={account.source}
+                disabled={disabled}
+                onSelect={() =>
+                  void act(() =>
+                    chatgptAccountClient.selectExisting({
+                      source: account.source,
+                    }),
+                  )
+                }
+              >
+                Use {account.label}
+              </MenuItem>
+            ))}
+            <MenuItem disabled={disabled} onSelect={() => login(true)}>
+              Use another account
+            </MenuItem>
+            {signedIn && !status.seen?.includes("automations") && (
+              <MenuItem
+                disabled={disabled}
+                onSelect={() => void act(allowAutomations)}
+              >
+                Allow automations
               </MenuItem>
             )}
             <MenuItem disabled={busy} onSelect={() => void act(async () => {})}>
               Refresh
             </MenuItem>
-            {signedIn && (
+            {(signedIn || planOff) && (
               <MenuItem
                 danger
                 disabled={disabled}
@@ -156,32 +162,6 @@ export default function ChatgptConnection({
           </Menu>
         </div>
       </div>
-      {!!status?.existingAccounts?.length && (
-        <div className="space-y-2 text-sm">
-          <p>
-            Your earlier Conversation and Review sign-ins use different
-            accounts. Choose the account to use throughout Pipeline, or sign in
-            again.
-          </p>
-          {status.existingAccounts.map((account) => (
-            <Button
-              key={account.source}
-              className="mr-2"
-              disabled={disabled}
-              onClick={() =>
-                void act(() =>
-                  chatgptAccountClient.selectExisting({
-                    source: account.source,
-                  }),
-                )
-              }
-            >
-              Use {account.label} account
-              {account.email ? ` (${account.email})` : ""}
-            </Button>
-          ))}
-        </div>
-      )}
       {status?.loginInProgress && (
         <p className="text-sm">Finish signing in to ChatGPT in your browser.</p>
       )}
@@ -204,28 +184,6 @@ export default function ChatgptConnection({
             ))}
           </div>
         </details>
-      )}
-      {limits && limits.buckets.length > 0 && (
-        <dl
-          aria-label="Usage"
-          className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-ui-meta"
-        >
-          {limits.buckets.map((bucket, i) => (
-            <Fragment key={bucket.limitId ?? i}>
-              <dt className="text-ink-muted">
-                {bucket.limitName ?? bucket.limitId ?? "Account"}
-              </dt>
-              <dd>
-                {bucket.primary
-                  ? windowFact(bucket.primary, false)
-                  : "Current usage unavailable"}
-                {bucket.secondary
-                  ? `; ${windowFact(bucket.secondary, true)}`
-                  : ""}
-              </dd>
-            </Fragment>
-          ))}
-        </dl>
       )}
       {error && (
         <Notice tone="error" role="alert">

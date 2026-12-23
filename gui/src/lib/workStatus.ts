@@ -85,6 +85,7 @@ const STATES: Record<string, Entry> = {
   scheduled: waiting("Scheduled"),
   paused: waiting("Paused"),
   waiting: waiting("Waiting"),
+  retrying: waiting("Trying again"),
   draft: waiting("Ready to start"),
   ready: waiting("Ready to start"),
   pending: waiting("Not started"),

@@ -157,6 +157,17 @@ describe("DefaultModelSettings", () => {
     expect(screen.queryByText(/until you choose/i)).not.toBeInTheDocument();
   });
 
+  it("says reviews use ChatGPT once a plan is connected", () => {
+    render(<Harness initial={{ preferred_provider: "codex" }} />);
+    // Still nobody's choice: the pickers wait for one.
+    expect(selectValue(screen.getByLabelText("Default provider"))).toBe("");
+    expect(
+      screen.getByText(
+        "Until you choose, reviews and new conversations use ChatGPT.",
+      ),
+    ).toBeVisible();
+  });
+
   it("lists each provider once and offers Claude connections separately", async () => {
     const user = userEvent.setup();
     render(

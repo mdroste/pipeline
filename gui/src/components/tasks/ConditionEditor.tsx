@@ -156,7 +156,7 @@ export function BindingPicker({
           onChange={(event) =>
             onChange({ kind: "literal", value: { path: event.target.value } })
           }
-          placeholder="/path/to/file"
+          placeholder="paper/main.tex"
         />
       )}
       {value.kind === "firstAvailable" && (

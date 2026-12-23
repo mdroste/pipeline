@@ -125,10 +125,7 @@ impl AppServerSupervisor {
             .await
             .map_err(RequestError::unavailable)?;
         let mut supervisor = Self::launch_with_codex_home(epoch, codex_home).await?;
-        account
-            .attach(&supervisor.native.client)
-            .await
-            .map_err(RequestError::unavailable)?;
+        account.attach(&supervisor.native.client).await;
         supervisor.account = Some(account);
         Ok(supervisor)
     }
@@ -147,8 +144,8 @@ impl AppServerSupervisor {
             &codex_home,
             &cwd,
             epoch,
-            "pipeline_workbench",
-            "Pipeline Workbench",
+            crate::agent_runtime::codex::chatgpt::provider::CLIENT_NAME,
+            crate::agent_runtime::codex::chatgpt::provider::CLIENT_TITLE,
             UNREAD_NOTIFICATIONS,
         )
         .await
@@ -214,21 +211,6 @@ impl AppServerSupervisor {
         self.native.client.account_state(refresh_token).await
     }
 
-    #[cfg(test)]
-    pub async fn login_start(&self) -> Result<LoginStart, RequestError> {
-        self.native.client.login_start().await
-    }
-
-    #[cfg(test)]
-    pub async fn login_cancel(&self, login_id: &str) -> Result<bool, RequestError> {
-        self.native.client.login_cancel(login_id).await
-    }
-
-    #[cfg(test)]
-    pub async fn logout(&self) -> Result<(), RequestError> {
-        self.native.client.logout().await
-    }
-
     pub async fn model_catalog(&self) -> Result<ModelCatalog, RequestError> {
         if self.account.is_some() {
             return crate::agent_runtime::codex::chatgpt::chatgpt_model_catalog()
@@ -244,15 +226,6 @@ impl AppServerSupervisor {
         effort: Option<&str>,
     ) -> Result<WorkspaceModel, RequestError> {
         self.model_catalog().await?.validate_exact(model, effort)
-    }
-
-    pub async fn rate_limits(&self) -> Result<RateLimits, RequestError> {
-        if self.account.is_some() {
-            return crate::agent_runtime::codex::chatgpt::chatgpt_rate_limits()
-                .await
-                .map_err(RequestError::unavailable);
-        }
-        self.native.client.rate_limits().await
     }
 
     pub(crate) async fn account_lease(
@@ -383,7 +356,7 @@ impl AppServerSupervisor {
                     "approvalsReviewer": approval.reviewer,
                     "cwd": cwd,
                     "runtimeWorkspaceRoots": runtime_workspace_roots,
-                    "modelProvider": "openai",
+                    "modelProvider": crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
                     // Only thread metadata is read here. History is paged
                     // separately so its size never reaches the frame limit.
                     "excludeTurns": true,
@@ -604,7 +577,7 @@ impl AppServerSupervisor {
     }
 
     pub(crate) fn runtime_namespace(&self) -> String {
-        format!("codex-0-147-0-epoch-{}", self.epoch)
+        format!("{}{}", super::NAMESPACE, self.epoch)
     }
 
     /// Projects a bound thread's events. A session's previous thread stops
