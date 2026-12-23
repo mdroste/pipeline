@@ -2,6 +2,7 @@
 
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub(crate) struct ToolBudget {
@@ -801,31 +802,8 @@ pub(crate) async fn execute_native_tool(
             if let Some(count) = count {
                 let _ = staged.page_count.set(count);
             }
-            // The size of a run's own page images, which costs a model about a
-            // third of the viewer's. Only a page with tiny print needs more.
-            let (image, has_next) = match count.filter(|_| !large) {
-                Some(count) if page > u64::from(count) => {
-                    return Err(format!("PDF page {page} is not available"));
-                }
-                Some(count) => (
-                    crate::pipeline::extract::render_retained_pdf_page(
-                        &staged.path,
-                        &output,
-                        page as u32,
-                    )?,
-                    page < u64::from(count.min(crate::pipeline::extract::MAX_RENDERED_PDF_PAGES)),
-                ),
-                None => {
-                    let preview = crate::pipeline::extract::render_pdf_page_span(
-                        &staged.path,
-                        &output,
-                        page as u32,
-                        crate::pipeline::extract::PreviewSpan::Single,
-                        count,
-                    )?;
-                    (output.join(&preview.name), preview.has_next)
-                }
-            };
+            let (image, has_next) =
+                render_page_view(&staged.path, &output, page as u32, large, count)?;
             let bytes = read_bytes_limited(&image, MAX_PDF_PAGE_IMAGE_BYTES)?;
             Ok((staged, bytes.len(), ToolResult::ImageBatch {
                 metadata: serde_json::json!({"page":page,"has_next":has_next,"next_page":has_next.then_some(page+1),"instruction":"Call ReadPdfPage with file_path and page to inspect another page."}).to_string(),
@@ -862,6 +840,38 @@ pub(crate) async fn execute_native_tool(
         &OPENAI_MEDIA_POLICY,
     )
     .await
+}
+
+/// One page for a model to look at, and whether another follows it. A page has
+/// the size of a run's own page images, which costs a model about a third of the
+/// viewer's. Only a page with tiny print needs the large one.
+///
+/// `count` is `None` without `pdfinfo`, which the installers don't bundle. Only
+/// the next page itself then shows that there is one.
+fn render_page_view(
+    pdf: &Path,
+    out_dir: &Path,
+    page: u32,
+    large: bool,
+    count: Option<u32>,
+) -> Result<(PathBuf, bool), String> {
+    use crate::pipeline::extract::{
+        render_pdf_page_span, render_retained_pdf_page, PreviewSpan, MAX_RENDERED_PDF_PAGES,
+    };
+    if count.is_some_and(|count| page > count) {
+        return Err(format!("PDF page {page} is not available"));
+    }
+    if large {
+        let preview = render_pdf_page_span(pdf, out_dir, page, PreviewSpan::Single, count)?;
+        return Ok((out_dir.join(&preview.name), preview.has_next));
+    }
+    let image = render_retained_pdf_page(pdf, out_dir, page)?;
+    let has_next = page < MAX_RENDERED_PDF_PAGES
+        && match count {
+            Some(count) => page < count,
+            None => render_retained_pdf_page(pdf, &out_dir.join("next"), page + 1).is_ok(),
+        };
+    Ok((image, has_next))
 }
 
 #[cfg(test)]

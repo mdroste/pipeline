@@ -288,6 +288,9 @@ pub fn render_retained_pdf_page(
     )?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("Wrong page range") {
+            return Err(format!("PDF page {page} is not available"));
+        }
         return Err(format!(
             "pdftoppm failed to render page {page}: {}",
             stderr.trim()

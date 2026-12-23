@@ -2,14 +2,25 @@ use super::*;
 
 /// A one-page PDF padded with comment lines to `padding` bytes.
 fn padded_pdf(padding: usize) -> Vec<u8> {
+    pdf_of(1, padding)
+}
+
+/// A PDF of `pages` letter pages, padded with comment lines to `padding` bytes.
+fn pdf_of(pages: usize, padding: usize) -> Vec<u8> {
     let stream = "BT /F1 18 Tf 72 720 Td (Page) Tj ET\n";
-    let objects = [
+    let kids: Vec<_> = (0..pages).map(|page| format!("{} 0 R", page + 5)).collect();
+    let mut objects = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".to_string(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+            kids.join(" ")
+        ),
         format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
     ];
+    objects.extend((0..pages).map(|_| {
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 3 0 R >>".to_string()
+    }));
     let mut pdf = "%PDF-1.4\n".to_string();
     let line = format!("%{}\n", "x".repeat(1022));
     while pdf.len() < padding {
@@ -74,6 +85,35 @@ fn jpeg_width(bytes: &[u8]) -> u32 {
         at += 2 + length;
     }
     panic!("not a JPEG");
+}
+
+/// The installers bundle no `pdfinfo`, so the size and the end of the document
+/// can't depend on a page count.
+#[test]
+fn a_page_view_is_the_same_with_and_without_a_page_count() {
+    if std::process::Command::new("pdftoppm")
+        .arg("-v")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("paper.pdf");
+    std::fs::write(&path, pdf_of(2, 0)).unwrap();
+    for (name, count) in [("counted", Some(2)), ("uncounted", None)] {
+        let view = |page: u32, large: bool| {
+            let out = root.path().join(format!("{name}-{page}-{large}"));
+            render_page_view(&path, &out, page, large, count)
+                .map(|(image, next)| (jpeg_width(&std::fs::read(image).unwrap()), next))
+        };
+        assert_eq!(view(1, false), Ok((1_020, true)), "{name}");
+        assert_eq!(view(2, false), Ok((1_020, false)), "{name}");
+        let (width, next) = view(1, true).unwrap();
+        assert!(width > 1_800 && next, "{name}: {width}");
+        let past = view(3, false).unwrap_err();
+        assert!(past.contains("not available"), "{name}: {past}");
+    }
 }
 
 /// Reviewers open dozens of pages, so a page arrives at the size of a run's

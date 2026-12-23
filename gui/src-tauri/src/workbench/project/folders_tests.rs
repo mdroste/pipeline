@@ -200,12 +200,7 @@ fn the_assistant_is_told_of_the_other_folders_only_when_there_are_some() {
     let session = chat(&t, "inspect");
     let with = research::resolve_harness(&t.f.store, &session).unwrap();
     assert!(with.developer_instructions.contains("@Code at "));
-    let code = t
-        .code
-        .canonicalize()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let code = crate::file_viewer::display_path(&t.code.canonicalize().unwrap());
     assert_eq!(with.readable_folders, std::slice::from_ref(&code));
     let config = with.codex_config();
     let grants = &config[format!("permissions.{}.filesystem", with.permission_profile)];
