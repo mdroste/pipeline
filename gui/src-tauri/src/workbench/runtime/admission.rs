@@ -869,7 +869,7 @@ mod tests {
                 request_id: json!(5),
                 method: "item/commandExecution/requestApproval".into(),
                 params: json!({"threadId":"remembered-thread","turnId":"turn","itemId":"item",
-                    "command":"make tables","cwd":"/project"}),
+                    "command":"make tables","cwd":std::env::temp_dir()}),
             };
             let shown = serde_json::to_value(with_session(request)).unwrap();
             assert_eq!(shown["canRemember"], expected, "{origin:?}");
