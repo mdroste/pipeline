@@ -6,7 +6,7 @@
 //! has given up on a call.
 use super::{
     research::EffectiveHarness,
-    runtime::run_store,
+    runtime::{run_store, RuntimeKind},
     store::{Store, WorkbenchError, WorkbenchResult},
     turn_loop::TurnEvents,
 };
@@ -388,7 +388,8 @@ async fn on_chatgpt(context: &Context) -> WorkbenchResult<bool> {
     let (session, binding) = (context.session.clone(), context.binding.clone());
     run_store(move |store| {
         Ok(store.active_binding(&session)?.is_some_and(|active| {
-            active.id == binding && super::codex::reopens(&active.runtime_namespace)
+            active.id == binding
+                && RuntimeKind::of_namespace(&active.runtime_namespace) == Some(RuntimeKind::Codex)
         }))
     })
     .await

@@ -113,7 +113,7 @@ pub(super) fn recent_results(store: &Store, session: &str, most: usize) -> Workb
 /// including one after a restore or project move, needs the app's transcript.
 /// So does a thread Codex can no longer reopen.
 fn resumable_codex(binding: &SessionBinding, fingerprint: &str) -> bool {
-    super::codex::reopens(&binding.runtime_namespace)
+    super::runtime::kind::codex_reopens(&binding.runtime_namespace)
         && binding.harness_fingerprint.as_deref() == Some(fingerprint)
 }
 
@@ -176,7 +176,10 @@ fn turn_context_within(
 
 /// The assistant that wrote a saved message. Codex items carry no runtime.
 fn speaker(payload: &Value) -> &'static str {
-    super::second::speaker(payload["runtime"].as_str().unwrap_or("codex"))
+    super::second::speaker(
+        super::runtime::kind::chosen_connection(payload)
+            .unwrap_or(crate::connections::ConnectionId::Chatgpt),
+    )
 }
 
 /// An exclusive cursor excludes the entire first turn, including its answer.

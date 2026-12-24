@@ -24,7 +24,7 @@ fn submission(store: &Store, session: &str, item_thread: &str) -> LocalSubmissio
     let prepared = crate::workbench::research::prepare_turn(store, session).unwrap();
     LocalSubmission {
         session: session.into(),
-        namespace: crate::workbench::api::NAMESPACE,
+        namespace: crate::workbench::runtime::kind::API_NAMESPACE,
         thread: "api-thread".into(),
         turn: "api-turn".into(),
         client_submission: "submission".into(),

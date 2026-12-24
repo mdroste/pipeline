@@ -34,6 +34,7 @@ mod wsl;
 
 use super::chat_approval::Mode;
 use super::research::PreparedHarness;
+use super::runtime::kind::{CLAUDE_NAMESPACE, CLAUDE_THREAD};
 use super::runtime::{run_store, RuntimeCommandError, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::{persist_and_publish, TurnEvents, UnsavedText};
@@ -42,7 +43,6 @@ use serde_json::{json, Value};
 use std::sync::{Mutex, OnceLock};
 use tokio::sync::watch;
 
-pub(crate) const NAMESPACE: &str = "claude-local-v1";
 struct Running {
     thread: String,
     turn: String,
@@ -55,19 +55,6 @@ struct Running {
 static RUNNING: OnceLock<Mutex<Vec<Running>>> = OnceLock::new();
 fn running() -> &'static Mutex<Vec<Running>> {
     RUNNING.get_or_init(Default::default)
-}
-
-pub(crate) fn selected(overrides: &Value) -> WorkbenchResult<bool> {
-    match overrides.get("runtime") {
-        None => Ok(false),
-        Some(Value::String(value)) if value == "codex" => Ok(false),
-        Some(Value::String(value)) if matches!(value.as_str(), "claude" | "claude-code-api") => {
-            Ok(true)
-        }
-        _ => Err(WorkbenchError::invalid(
-            "Choose ChatGPT or Claude Code for this conversation",
-        )),
-    }
 }
 
 pub(crate) fn error(message: impl Into<String>) -> RuntimeCommandError {
@@ -246,12 +233,12 @@ pub(crate) async fn submit(
     let fingerprint = prepared.effective.fingerprint.clone();
     let thread = binding
         .filter(|b| {
-            b.runtime_namespace == NAMESPACE
+            b.runtime_namespace == CLAUDE_NAMESPACE
                 && b.harness_fingerprint.as_deref() == Some(&fingerprint)
         })
         .map(|b| b.provider_thread_id)
-        .unwrap_or(format!("claude-{}", protocol::identity()?));
-    let id = format!("claude-turn-{}", protocol::identity()?);
+        .unwrap_or(format!("{CLAUDE_THREAD}{}", protocol::identity()?));
+    let id = format!("{CLAUDE_THREAD}turn-{}", protocol::identity()?);
     let mut turn = Turn {
         epoch,
         thread: thread.clone(),
@@ -269,7 +256,7 @@ pub(crate) async fn submit(
     let lease = super::runtime::local_submission::turn_lease(&session).await?;
     let submission = super::runtime::local_submission::LocalSubmission {
         session,
-        namespace: NAMESPACE,
+        namespace: CLAUDE_NAMESPACE,
         thread: thread.clone(),
         turn: id.clone(),
         client_submission: request.client_submission_id.clone(),
@@ -454,7 +441,7 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
     let snapshot = store.conversation_snapshot(&session)?;
     let Some(binding) = snapshot
         .active_binding
-        .filter(|b| b.runtime_namespace == NAMESPACE)
+        .filter(|b| b.runtime_namespace == CLAUDE_NAMESPACE)
     else {
         return Ok(false);
     };

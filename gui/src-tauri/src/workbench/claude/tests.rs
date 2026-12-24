@@ -7,7 +7,7 @@ fn success_marks_only_the_last_answer_final_without_duplicate_transcript_items()
         let f = fixture();
         let bound = f
             .store
-            .bind_session(&f.session, NAMESPACE, "claude-thread")
+            .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-thread")
             .unwrap();
         f.store
             .record_turn_submission(&bound.id, "submission", "claude-turn")
@@ -56,7 +56,7 @@ fn failed_claude_result_never_promotes_partial_json_to_a_final_answer() {
     let f = fixture();
     let bound = f
         .store
-        .bind_session(&f.session, NAMESPACE, "claude-thread")
+        .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-thread")
         .unwrap();
     f.store
         .record_turn_submission(&bound.id, "submission", "claude-turn")
@@ -145,21 +145,12 @@ fn select(f: &Fixture, mode: &str) {
 }
 
 #[test]
-fn claude_selection_is_explicit_and_rejects_unknown_values() {
-    assert!(!selected(&json!({})).unwrap());
-    assert!(!selected(&json!({"runtime":"codex"})).unwrap());
-    assert!(selected(&json!({"runtime":"claude"})).unwrap());
-    assert!(selected(&json!({"runtime":"other"})).is_err());
-    assert!(selected(&json!({"runtime":false})).is_err());
-}
-
-#[test]
 fn claude_recovery_keeps_history_and_interrupts_without_replay() {
     let f = fixture();
     select(&f, "inspect");
     let binding = f
         .store
-        .bind_session(&f.session, NAMESPACE, "claude-test")
+        .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-test")
         .unwrap();
     f.store
         .record_turn_submission(&binding.id, "submission", "turn")
@@ -428,7 +419,9 @@ pub(super) fn recorded_turn(label: &str) -> Turn {
         .id;
     let thread = format!("claude-thread-{label}");
     let id = format!("claude-turn-{label}");
-    let bound = store.bind_session(&session, NAMESPACE, &thread).unwrap();
+    let bound = store
+        .bind_session(&session, CLAUDE_NAMESPACE, &thread)
+        .unwrap();
     store
         .record_turn_submission(&bound.id, &format!("submission-{label}"), &id)
         .unwrap();
@@ -611,7 +604,9 @@ async fn stop_before_the_worker_writes_keeps_the_saved_message() {
     assert_eq!(result, Err("interrupted".to_string()));
     let thread = turn.thread.clone();
     let snapshot = run_store(move |store| {
-        let session = store.session_for_thread(NAMESPACE, &thread)?.unwrap();
+        let session = store
+            .session_for_thread(CLAUDE_NAMESPACE, &thread)?
+            .unwrap();
         store.conversation_snapshot(&session)
     })
     .await
@@ -676,7 +671,7 @@ async fn a_tool_mistake_goes_back_to_claude_as_a_failed_result() {
         id: "claude-turn".into(),
         binding: f
             .store
-            .bind_session(&f.session, NAMESPACE, "claude-thread")
+            .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-thread")
             .unwrap()
             .id,
         model: None,

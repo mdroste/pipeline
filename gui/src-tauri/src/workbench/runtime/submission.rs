@@ -1,5 +1,6 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
 use super::codex::ensure_event_bridge;
+use super::kind::{chosen_connection, claude_sign_in};
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
     clear_sent_draft, close_active_connection, conversation_available, finish_turn_setup,
@@ -309,7 +310,8 @@ pub(crate) async fn submit_turn(
         } else {
             kept_approval_mode(origin, saved_mode)
         };
-        if let Some(provider) = crate::workbench::api::selected(&runtime)? {
+        let chosen = chosen_connection(&runtime)?;
+        if let Some(provider) = chosen.api() {
             return crate::workbench::api::submit(
                 desktop(app)?,
                 request,
@@ -323,11 +325,7 @@ pub(crate) async fn submit_turn(
             )
             .await;
         }
-        if crate::workbench::claude::selected(&runtime)? {
-            let auth_mode = crate::agent_runtime::claude::AuthMode::from_runtime(
-                runtime["runtime"].as_str().unwrap_or("claude"),
-            )
-            .map_err(WorkbenchError::invalid)?;
+        if let Some(auth_mode) = claude_sign_in(chosen) {
             crate::usage_allowance::claude_dispatch(auth_mode).map_err(WorkbenchError::invalid)?;
             return crate::workbench::claude::submit(
                 desktop(app)?,

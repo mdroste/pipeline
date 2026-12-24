@@ -132,17 +132,9 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
         permission_profile: Some(effective.permission_profile),
         preset_id: Some(effective.preset.id),
         follows: false,
-        connection_id: Some(
-            crate::connections::ConnectionId::from_runtime(
-                snapshot
-                    .session
-                    .overrides
-                    .get("runtime")
-                    .and_then(Value::as_str)
-                    .unwrap_or("codex"),
-            )
-            .map_err(WorkbenchError::invalid)?,
-        ),
+        connection_id: Some(super::runtime::kind::chosen_connection(
+            &snapshot.session.overrides,
+        )?),
         root_identity: super::store::root_identity(&root)?,
         runtime_root: root.to_string_lossy().into_owned(),
     })

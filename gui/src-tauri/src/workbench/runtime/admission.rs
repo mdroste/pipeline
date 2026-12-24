@@ -825,7 +825,7 @@ mod tests {
             let (_stop, stopped) = tokio::sync::watch::channel(false);
             let mut request = send(&session, &format!("submission-queued-{automated}"), "Next");
             request.queued = (!automated).then(|| super::super::QueuedTurn {
-                runtime: "codex".into(),
+                connection: crate::connections::ConnectionId::Chatgpt,
                 workspace_id: None,
             });
             let binding =

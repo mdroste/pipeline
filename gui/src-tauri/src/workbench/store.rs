@@ -212,18 +212,10 @@ fn validate_overrides(overrides: &Value) -> WorkbenchResult<String> {
         ));
     }
     if let Some(runtime) = overrides.get("runtime") {
-        if !matches!(
-            runtime.as_str(),
-            Some(
-                "codex"
-                    | "claude"
-                    | "claude-code-api"
-                    | "openai-api"
-                    | "anthropic-api"
-                    | "google-api"
-                    | "local"
-            )
-        ) {
+        if !runtime
+            .as_str()
+            .is_some_and(|runtime| crate::connections::ConnectionId::from_runtime(runtime).is_ok())
+        {
             return Err(WorkbenchError::invalid(
                 "Choose an available conversation provider",
             ));

@@ -107,8 +107,8 @@ fn retired_bindings_and_project_moves_keep_app_owned_history() {
 fn provider_switches_use_history_and_new_sessions_have_an_empty_history() {
     let (_temp, store, id) = fixture();
     for runtime in [
-        crate::workbench::claude::NAMESPACE,
-        crate::workbench::api::NAMESPACE,
+        crate::workbench::runtime::kind::CLAUDE_NAMESPACE,
+        crate::workbench::runtime::kind::API_NAMESPACE,
     ] {
         store.bind_session(&id, runtime, runtime).unwrap();
         assert!(context(&store, &id)

@@ -1,4 +1,6 @@
 //! Application-owned turn contracts. Wire names remain stable.
+use super::kind::chosen_connection;
+use crate::connections::ConnectionId;
 use crate::workbench::store::WorkbenchError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -57,7 +59,7 @@ pub struct SendTurnRequest {
 #[derive(Debug, Clone)]
 pub struct QueuedTurn {
     /// The connection and project it was written for. It goes to no other.
-    pub(crate) runtime: String,
+    pub(crate) connection: ConnectionId,
     pub(crate) workspace_id: Option<String>,
 }
 
@@ -148,13 +150,14 @@ impl SendTurnRequest {
     /// Draft acknowledgement and working-copy preparation may advance the
     /// revision after admission. Recheck the exact routing fields at dispatch.
     pub(crate) fn check_primary(&self, saved: &Value) -> Result<(), WorkbenchError> {
+        let connection = chosen_connection(saved)?;
         if let Some(queued) = &self.queued {
-            if queued.runtime != saved["runtime"].as_str().unwrap_or("codex") {
+            if queued.connection != connection {
                 return Err(WorkbenchError::conflict(QUEUED_FOR_ANOTHER));
             }
         }
         if let Some(primary) = &self.expected_primary {
-            if primary.runtime != saved["runtime"].as_str().unwrap_or("codex")
+            if ConnectionId::from_runtime(&primary.runtime) != Ok(connection)
                 || self.model.as_deref().unwrap_or_default()
                     != saved["model"].as_str().unwrap_or_default()
                 || self.effort.as_deref().unwrap_or_default()

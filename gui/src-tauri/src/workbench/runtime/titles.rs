@@ -1,5 +1,6 @@
 //! Conversation title commands and provider dispatch.
 
+use super::kind::{chosen_connection, claude_sign_in, API_NAMESPACE, CLAUDE_NAMESPACE};
 use super::{ensure_event_bridge, run_store, RuntimeCommandError};
 use crate::workbench::{
     api, claude, codex,
@@ -30,7 +31,8 @@ pub(crate) async fn request_session_title(
     let overrides =
         run_store(move |store| Ok(store.session_snapshot(&selected_session)?.session.overrides))
             .await?;
-    let runtime = if let Some(provider) = api::selected(&overrides)? {
+    let connection = chosen_connection(&overrides)?;
+    let runtime = if let Some(provider) = connection.api() {
         TitleRuntime::Api {
             epoch: api::next_epoch(),
             connection: Box::new(
@@ -39,13 +41,10 @@ pub(crate) async fn request_session_title(
                     .map_err(api::error)?,
             ),
         }
-    } else if claude::selected(&overrides)? {
+    } else if let Some(auth_mode) = claude_sign_in(connection) {
         TitleRuntime::Claude {
             epoch: claude::fresh_epoch(),
-            auth_mode: crate::agent_runtime::claude::AuthMode::from_runtime(
-                overrides["runtime"].as_str().unwrap_or("claude"),
-            )
-            .map_err(claude::error)?,
+            auth_mode,
         }
     } else {
         let supervisor = codex::supervisor_manager().connect().await?;
@@ -83,8 +82,8 @@ impl TitleRuntime {
     fn namespace(&self) -> String {
         match self {
             Self::Codex(supervisor) => supervisor.runtime_namespace(),
-            Self::Claude { .. } => claude::NAMESPACE.to_string(),
-            Self::Api { .. } => api::NAMESPACE.to_string(),
+            Self::Claude { .. } => CLAUDE_NAMESPACE.to_string(),
+            Self::Api { .. } => API_NAMESPACE.to_string(),
         }
     }
 

@@ -3,12 +3,13 @@
 //! turns; storage owns bounded workers; codex owns submission and event
 //! reconciliation; local_submission owns API and Claude turn bookkeeping;
 //! steering adds a message to a running turn; queued sends the messages that
-//! wait for one.
+//! wait for one; kind says which runtime a conversation or a saved name is.
 //! Providers never import IPC wrappers.
 pub(crate) mod admission;
 pub(crate) mod chat_approval;
 pub(crate) mod codex;
 pub(crate) mod contracts;
+pub(crate) mod kind;
 pub(crate) mod limits;
 pub(crate) mod local_submission;
 pub(crate) mod queued;
@@ -35,6 +36,7 @@ pub(crate) use contracts::{
     QueuedTurn, ResolveServerRequest, RuntimeCommandError, SecondKind, SecondTurn, SendTurnRequest,
     SendTurnResult, QUEUED_FOR_ANOTHER,
 };
+pub(crate) use kind::RuntimeKind;
 pub(crate) use limits::usage_resets_at;
 pub(crate) use session_state::clear_sent_draft;
 pub(crate) use steering::steer_turn;

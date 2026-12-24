@@ -2,6 +2,7 @@
 //! Only request fingerprints are stored. Each grant also binds to the
 //! executing conversation's harness fingerprint and working directory.
 
+use super::runtime::{kind::chosen_connection, RuntimeKind};
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -30,12 +31,12 @@ impl Mode {
     /// without questions. API and local connections have no reviewer, so a
     /// conversation that had one asks the researcher instead.
     pub(crate) fn chosen(overrides: &Value) -> WorkbenchResult<Self> {
-        let api = super::api::selected(overrides)?.is_some();
+        let runtime = RuntimeKind::of(chosen_connection(overrides)?);
         Ok(match Self::parse(&overrides["approvalMode"]) {
-            Some(Self::Auto) if api => Self::Ask,
+            Some(Self::Auto) if runtime == RuntimeKind::Api => Self::Ask,
             Some(mode) => mode,
-            None if api || super::claude::selected(overrides)? => Self::Sandbox,
-            None => Self::default(),
+            None if runtime == RuntimeKind::Codex => Self::default(),
+            None => Self::Sandbox,
         })
     }
 

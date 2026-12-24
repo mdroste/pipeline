@@ -1,17 +1,6 @@
-//! Conversation selection and device snapshot loading. Shared resolution takes
-//! this snapshot directly and never reads Review run settings.
+//! Device settings for one conversation request. Shared resolution takes this
+//! snapshot directly and never reads Review run settings.
 use super::*;
-pub(crate) fn selected(overrides: &Value) -> WorkbenchResult<Option<Provider>> {
-    let runtime = match overrides.get("runtime") {
-        None => return Ok(None),
-        Some(Value::String(runtime)) => runtime,
-        _ => return Err(WorkbenchError::invalid("Choose a connection.")),
-    };
-    crate::connections::ConnectionId::from_runtime(runtime)
-        .map(|connection| connection.api())
-        .map_err(WorkbenchError::invalid)
-}
-
 pub(crate) async fn load(
     provider: Provider,
     model: Option<&str>,
@@ -25,8 +14,8 @@ pub(crate) async fn load(
 pub async fn workbench_api_model_catalog(
     runtime: String,
 ) -> Result<crate::connections::models::ModelCatalog, String> {
-    let provider = selected(&json!({"runtime":runtime}))
-        .map_err(|e| e.message)?
+    let provider = crate::connections::ConnectionId::from_runtime(&runtime)?
+        .api()
         .ok_or("Choose an API connection")?;
     let settings = crate::settings::load_persisted_required()?;
     let catalog = crate::model_catalog::choices(provider.connection(), &settings, false).await?;

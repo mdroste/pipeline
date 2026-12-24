@@ -27,7 +27,6 @@ mod tests;
 mod tool_budget_tests;
 use crate::agent_runtime::api::wire;
 pub(crate) use crate::connections::{ApiConnection as Connection, ApiProvider as Provider};
-pub(crate) use config::selected;
 pub(crate) use drive::{side_call, title};
 use std::sync::atomic::{AtomicU64, Ordering};
 static EPOCH: AtomicU64 = AtomicU64::new(1 << 42);
@@ -40,6 +39,7 @@ fn identity() -> WorkbenchResult<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 use super::research::PreparedHarness;
+use super::runtime::kind::{API_NAMESPACE, API_THREAD};
 use super::runtime::{run_store, RuntimeCommandError, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::{persist_and_publish, TurnEvents, UnsavedText};
@@ -48,7 +48,6 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::watch;
 
-pub(crate) const NAMESPACE: &str = "api-local-v1";
 /// Tool results of earlier answers that a turn may carry.
 const RESULTS_BYTES: usize = 32 * 1024;
 struct Running {
@@ -220,12 +219,12 @@ pub(crate) async fn submit(
     let fingerprint = prepared.effective.fingerprint.clone();
     let thread = binding
         .filter(|b| {
-            b.runtime_namespace == NAMESPACE
+            b.runtime_namespace == API_NAMESPACE
                 && b.harness_fingerprint.as_deref() == Some(&fingerprint)
         })
         .map(|b| b.provider_thread_id)
-        .unwrap_or(format!("api-{}", identity()?));
-    let id = format!("api-turn-{}", identity()?);
+        .unwrap_or(format!("{API_THREAD}{}", identity()?));
+    let id = format!("{API_THREAD}turn-{}", identity()?);
     let mut turn = Turn {
         epoch,
         thread: thread.clone(),
@@ -244,7 +243,7 @@ pub(crate) async fn submit(
     let lease = super::runtime::local_submission::turn_lease(&session).await?;
     let submission = super::runtime::local_submission::LocalSubmission {
         session,
-        namespace: NAMESPACE,
+        namespace: API_NAMESPACE,
         thread: thread.clone(),
         turn: id.clone(),
         client_submission: request.client_submission_id.clone(),
@@ -428,7 +427,7 @@ pub(crate) fn reconcile(store: Store, session: String) -> WorkbenchResult<bool> 
     let snapshot = store.conversation_snapshot(&session)?;
     let Some(binding) = snapshot
         .active_binding
-        .filter(|b| b.runtime_namespace == NAMESPACE)
+        .filter(|b| b.runtime_namespace == API_NAMESPACE)
     else {
         return Ok(false);
     };

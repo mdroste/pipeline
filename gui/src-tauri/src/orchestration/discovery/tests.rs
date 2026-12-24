@@ -707,7 +707,7 @@ async fn a_turn_lost_in_a_restart_can_be_retried_without_charging_the_closed_tim
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, mut p, child, _) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    let (w, mut p, child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
     let session = child.scope.session_id.clone().unwrap();
     let submission = format!("task-{}", child.progress.receipts["action"].operation);
     after_restart(&c, &mut p);
@@ -774,7 +774,8 @@ async fn retry_readopts_the_paper_conversation_after_a_failed_author_turn() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, mut p, mut child, thread) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    let (w, mut p, mut child, thread) =
+        author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
     let session = child.scope.session_id.clone().unwrap();
     let binding = w.active_binding(&session).unwrap().unwrap();
     w.project_codex_event(
@@ -956,7 +957,7 @@ async fn a_running_action_polls_without_writing_a_revision_or_event() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (_w, mut p, _child, _) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    let (_w, mut p, _child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
     let revision = p.run.revision;
     let events = storage::events(&c.store, &p.run.id, 0).unwrap().len();
     for _ in 0..3 {
@@ -977,7 +978,7 @@ async fn a_reply_too_long_to_use_gets_a_repair_turn_and_keeps_its_cursor() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (_w, mut p, child, _) = author_turn(&c, crate::workbench::api::NAMESPACE);
+    let (_w, mut p, child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
     let reply = json!({"state":"completed","replyTooLong":true,"cursor":"turn:completed","text":"Part of it"});
     c.complete(&child.id, "action", Ok(reply)).await.unwrap();
     let failed = c.store.get(&child.id).unwrap();

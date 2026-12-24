@@ -7,7 +7,7 @@
 //! next message. A refusal here is always a definite non-send, so the caller
 //! can keep the message. Anything else is uncertain and is never sent again.
 use super::submission::TURN_NOT_SENT;
-use super::{turns, RuntimeCommandError, TurnOrigin};
+use super::{turns, RuntimeCommandError, RuntimeKind, TurnOrigin};
 use crate::workbench::store::WorkbenchError;
 
 fn not_sent(message: impl Into<String>) -> RuntimeCommandError {
@@ -52,23 +52,27 @@ pub(crate) async fn steer_turn(
     message_id: &str,
 ) -> Result<String, RuntimeCommandError> {
     let (thread, turn) = target(session_id)?;
-    if thread.starts_with("api-") {
-        let added = crate::workbench::api::add_message(&thread, &turn, text).map_err(not_sent)?;
-        added
-            .record(app)
-            .await
-            .map_err(|message| WorkbenchError::worker(message, false))?;
-        return Ok(turn);
-    }
-    if thread.starts_with("claude-") {
-        let added = crate::workbench::claude::add_message(&thread, &turn, text)
-            .await
-            .map_err(not_sent)?;
-        added
-            .record(app)
-            .await
-            .map_err(|message| WorkbenchError::worker(message, false))?;
-        return Ok(turn);
+    match RuntimeKind::of_thread(&thread) {
+        RuntimeKind::Api => {
+            let added =
+                crate::workbench::api::add_message(&thread, &turn, text).map_err(not_sent)?;
+            added
+                .record(app)
+                .await
+                .map_err(|message| WorkbenchError::worker(message, false))?;
+            return Ok(turn);
+        }
+        RuntimeKind::Claude => {
+            let added = crate::workbench::claude::add_message(&thread, &turn, text)
+                .await
+                .map_err(not_sent)?;
+            added
+                .record(app)
+                .await
+                .map_err(|message| WorkbenchError::worker(message, false))?;
+            return Ok(turn);
+        }
+        RuntimeKind::Codex => {}
     }
     let supervisor = super::codex::thread_supervisor(&thread)
         .await

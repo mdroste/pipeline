@@ -88,7 +88,11 @@ fn steer(w: &workbench::Store, scope: &Scope) {
     let session = scope.session_id.as_deref().unwrap();
     let thread = format!("thread-{}", store::id());
     let binding = w
-        .bind_session(session, crate::workbench::api::NAMESPACE, &thread)
+        .bind_session(
+            session,
+            crate::workbench::runtime::kind::API_NAMESPACE,
+            &thread,
+        )
         .unwrap();
     w.record_turn_submission(&binding.id, "researcher-steer", "steer")
         .unwrap();

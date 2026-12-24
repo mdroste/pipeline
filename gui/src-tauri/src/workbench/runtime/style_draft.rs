@@ -5,6 +5,7 @@
 //! use it. `draft_text` also serves passage revisions, whose reply
 //! `passage_replacement` reads however the model wrapped its JSON.
 
+use super::kind::{chosen_connection, claude_sign_in};
 use super::{ensure_event_bridge, RuntimeCommandError};
 use crate::researcher::{self, Passage, MAX_NOTE_BYTES};
 use crate::workbench::{api, claude, codex};
@@ -192,18 +193,15 @@ pub(crate) async fn draft_text(
     let overrides = overrides.unwrap_or_else(|| serde_json::json!({}));
     let model = overrides["model"].as_str().map(str::to_owned);
     let effort = overrides["effort"].as_str().map(str::to_owned);
-    let raw = if let Some(provider) = api::selected(&overrides)? {
+    let connection = chosen_connection(&overrides)?;
+    let raw = if let Some(provider) = connection.api() {
         let connection = api::config::load(provider, model.as_deref(), effort.as_deref())
             .await
             .map_err(api::error)?;
         api::side_call(&connection, instructions, &prompt, DRAFT_TIMEOUT)
             .await
             .map_err(api::error)?
-    } else if claude::selected(&overrides)? {
-        let auth_mode = crate::agent_runtime::claude::AuthMode::from_runtime(
-            overrides["runtime"].as_str().unwrap_or("claude"),
-        )
-        .map_err(claude::error)?;
+    } else if let Some(auth_mode) = claude_sign_in(connection) {
         // The chosen model, then the account's own.
         let models = [model.as_deref(), None];
         let models = if model.is_some() {

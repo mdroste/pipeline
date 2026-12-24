@@ -113,7 +113,11 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
             Kind::Workspace => {
                 let thread = format!("test-{op}");
                 let b = w
-                    .bind_session(&session, crate::workbench::api::NAMESPACE, &thread)
+                    .bind_session(
+                        &session,
+                        crate::workbench::runtime::kind::API_NAMESPACE,
+                        &thread,
+                    )
                     .unwrap();
                 w.record_turn_submission(&b.id, &format!("task-{op}"), "turn")
                     .unwrap();

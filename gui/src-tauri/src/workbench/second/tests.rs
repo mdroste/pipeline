@@ -185,7 +185,11 @@ fn an_independent_answer_does_not_see_the_first_models_answer() {
 fn history_names_the_model_that_wrote_each_answer() {
     let (_temp, store, id) = fixture(chosen());
     let binding = store
-        .bind_session(&id, crate::workbench::claude::NAMESPACE, "claude-thread")
+        .bind_session(
+            &id,
+            crate::workbench::runtime::kind::CLAUDE_NAMESPACE,
+            "claude-thread",
+        )
         .unwrap();
     say(
         &store,

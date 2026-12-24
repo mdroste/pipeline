@@ -10,7 +10,9 @@ use super::{
     FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_CONTEXT_BYTES, MAX_FIELD_CONVENTIONS_BYTES,
     MAX_INSTRUCTIONS_BYTES, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
+use crate::connections::ConnectionId;
 use crate::workbench::project::conversation_copy;
+use crate::workbench::runtime::{kind::chosen_connection, RuntimeKind};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Map, Value};
 
@@ -259,15 +261,13 @@ fn resolve(
         enabled.push(OWN_WRITING.to_string());
     }
     let own_writing = own_writing.filter(|_| enabled.iter().any(|m| m == OWN_WRITING));
+    let connection = chosen_connection(&snapshot.session.overrides)?;
     // A local server may reject function calling, so it gets the passages
     // without the tools to read further.
     let writing_tools = own_writing
         .as_ref()
         .is_some_and(|(_, writing)| !writing.examples.is_empty())
-        && !matches!(
-            crate::workbench::api::selected(&snapshot.session.overrides)?,
-            Some(crate::connections::ApiProvider::Local)
-        );
+        && connection != ConnectionId::Local;
     let (mut context_preview, mut context_truncated) =
         if enabled.iter().any(|module| module == "paper_context") {
             context_for_session(
@@ -311,22 +311,15 @@ fn resolve(
     } else {
         WORKSPACE_PREAMBLE.to_string()
     };
-    match snapshot
-        .session
-        .overrides
-        .get("runtime")
-        .and_then(Value::as_str)
-    {
-        Some("claude" | "claude-code-api") => {
+    match RuntimeKind::of(connection) {
+        RuntimeKind::Claude => {
             developer = developer.replace(
                 "Preserve Codex base instructions.",
                 "Preserve Claude Code base instructions.",
             )
         }
-        Some("openai-api" | "anthropic-api" | "google-api" | "local") => {
-            developer = developer.replace("Preserve Codex base instructions. ", "")
-        }
-        _ => {}
+        RuntimeKind::Api => developer = developer.replace("Preserve Codex base instructions. ", ""),
+        RuntimeKind::Codex => {}
     }
     let mut sections = vec![InstructionSection {
         id: "preamble".to_string(),
@@ -638,10 +631,6 @@ fn resolve(
         project_checkpoint_id: None,
         readable_folders: Vec::new(),
     };
-    let connection = snapshot.session.overrides["runtime"]
-        .as_str()
-        .and_then(|runtime| crate::connections::ConnectionId::from_runtime(runtime).ok())
-        .unwrap_or(crate::connections::ConnectionId::Chatgpt);
     let conversation_tools = crate::workbench::conversation_tools::catalog(&effective, connection);
     effective.dynamic_tools.extend(conversation_tools);
     if writing_tools {
@@ -649,7 +638,7 @@ fn resolve(
             .dynamic_tools
             .extend(crate::workbench::conversation_tools::writing_catalog());
     }
-    let provider = crate::workbench::api::selected(&snapshot.session.overrides)?;
+    let provider = connection.api();
     // A local model not known to use tools is shown none when its turn starts
     // (`api/guidance.rs`).
     let folder_commands = private_folder;
@@ -677,7 +666,7 @@ fn resolve(
     })?;
     // API provider changes retire their binding and invalidate pinned automations;
     // retain the subscription fingerprint format for existing conversations.
-    if let Some(provider) = crate::workbench::api::selected(&snapshot.session.overrides)? {
+    if let Some(provider) = provider {
         fingerprint_body.extend_from_slice(provider.runtime().as_bytes());
     }
     // A fresh copy must start a successor native thread with transferred history,

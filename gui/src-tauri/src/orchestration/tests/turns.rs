@@ -4,7 +4,10 @@ use super::coordinator::coordinator_fixture;
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::orchestration::commands::control;
-use crate::workbench::{api, runtime, store as workspace, tasks};
+use crate::workbench::{
+    runtime::{self, kind},
+    store as workspace, tasks,
+};
 use std::time::Duration;
 
 /// A prepared automation with its Workspace step started and its turn accepted.
@@ -77,7 +80,7 @@ async fn a_failed_turn_leaves_the_automation_able_to_retry_and_says_why() {
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
     end_turn(
         &w,
         &session,
@@ -106,7 +109,7 @@ async fn retry_after_a_step_lost_its_result_takes_up_that_steps_own_turn() {
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
     // The result was lost and the turn is still open, as after a crash.
     m.complete(&run.id, "ask", Err("Action worker stopped".into()))
         .await
@@ -128,7 +131,7 @@ async fn retry_never_takes_up_a_turn_the_automation_did_not_send() {
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
     end_turn(&w, &session, "turn-1", "interrupted", Value::Null);
     let binding = w.active_binding(&session).unwrap().unwrap();
     w.record_turn_submission(&binding.id, "researcher-message", "turn-2")
@@ -170,7 +173,7 @@ async fn a_turn_the_step_stopped_keeps_the_reason_it_was_stopped() {
     ] {
         m.stopping
             .store(quitting, std::sync::atomic::Ordering::Release);
-        let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+        let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
         end_turn(&w, &session, "turn-1", "interrupted", Value::Null);
         m.complete(&run.id, "ask", Err(error.into())).await.unwrap();
         let run = m.store.get(&run.id).unwrap();
@@ -188,7 +191,7 @@ async fn a_turn_the_step_stopped_keeps_the_reason_it_was_stopped() {
     m.stopping
         .store(false, std::sync::atomic::Ordering::Release);
     // A turn that records why it ended keeps that reason.
-    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
     end_turn(
         &w,
         &session,
@@ -210,7 +213,7 @@ async fn check_saved_results_settles_a_plain_automations_lost_turn() {
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
     m.complete(&run.id, "ask", Err("Action worker stopped".into()))
         .await
         .unwrap();
@@ -254,7 +257,7 @@ async fn a_turn_ending_with_no_reason_says_so_in_plain_words() {
             "This step's conversation turn was interrupted. No reason was recorded.",
         ),
     ] {
-        let (run, session, _) = started_step(&w, &m, api::NAMESPACE).await;
+        let (run, session, _) = started_step(&w, &m, kind::API_NAMESPACE).await;
         end_turn(&w, &session, "turn-1", status, error);
         let value = outcome(&w, &run, &session);
         assert_eq!(adapters::failure_message(&value), expected);
@@ -288,7 +291,7 @@ async fn a_turn_whose_connection_ended_is_settled_instead_of_waiting_for_the_tim
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, thread) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, thread) = started_step(&w, &m, kind::API_NAMESPACE).await;
     let ended = tokio::time::timeout(
         Duration::from_secs(5),
         wait_for_turn(&run, &session, &thread, NO_GRACE),
@@ -326,7 +329,7 @@ async fn a_turn_with_a_live_owner_is_left_alone() {
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
-    let (run, session, thread) = started_step(&w, &m, api::NAMESPACE).await;
+    let (run, session, thread) = started_step(&w, &m, kind::API_NAMESPACE).await;
     runtime::turns::run_test_turn(&session, 1, &thread, "turn-1");
     let waited = tokio::time::timeout(
         Duration::from_millis(700),
@@ -516,7 +519,9 @@ async fn a_follow_up_goes_out_after_the_conversation_was_used() {
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
     let (run, session) = follow_up(&w, &m).await;
-    let binding = w.bind_session(&session, api::NAMESPACE, "used").unwrap();
+    let binding = w
+        .bind_session(&session, kind::API_NAMESPACE, "used")
+        .unwrap();
     w.record_turn_submission(&binding.id, "researcher-message", "turn-1")
         .unwrap();
     end_turn(&w, &session, "turn-1", "completed", Value::Null);

@@ -12,9 +12,10 @@
 //! own history, which includes what the second model said.
 
 use super::research::{resolve_harness_as, EffectiveHarness};
-use super::runtime::{SecondKind, SecondTurn};
+use super::runtime::{kind::chosen_connection, RuntimeKind, SecondKind, SecondTurn};
 use super::store::{Store, TranscriptCursor, WorkbenchError, WorkbenchResult};
 use super::transcript_text::transcript_text;
+use crate::connections::ConnectionId;
 use rusqlite::{params, OptionalExtension as _};
 use serde_json::{json, Value};
 
@@ -32,13 +33,15 @@ const TURN_MARK: &str = "secondTurn";
 const MAX_QUOTED_BYTES: usize = 48 * 1024;
 
 /// The name a model is called in history and instructions.
-pub(crate) fn speaker(runtime: &str) -> &'static str {
-    match runtime {
-        "claude" | "claude-code-api" | "anthropic-api" => "Claude",
-        "openai-api" => "OpenAI",
-        "google-api" => "Gemini",
-        "local" => "Local model",
-        _ => "ChatGPT",
+pub(crate) fn speaker(connection: ConnectionId) -> &'static str {
+    match connection {
+        ConnectionId::ClaudeCode | ConnectionId::ClaudeCodeApi | ConnectionId::AnthropicApi => {
+            "Claude"
+        }
+        ConnectionId::OpenAiApi => "OpenAI",
+        ConnectionId::GeminiApi => "Gemini",
+        ConnectionId::Local => "Local model",
+        ConnectionId::Chatgpt => "ChatGPT",
     }
 }
 
@@ -48,13 +51,13 @@ fn invalid(message: &str) -> WorkbenchError {
 
 /// The conversation's saved settings as its second model's turn sees them.
 fn turn_overrides(saved: Value) -> WorkbenchResult<Value> {
-    let first = saved["runtime"].as_str().unwrap_or("codex").to_owned();
+    let first = chosen_connection(&saved)?;
     let chosen = saved[SETTING].clone();
     let runtime = chosen["runtime"]
         .as_str()
         .ok_or_else(|| invalid("Choose a second model for this conversation first."))?;
-    crate::connections::ConnectionId::from_runtime(runtime).map_err(WorkbenchError::invalid)?;
-    if runtime == first {
+    let second = ConnectionId::from_runtime(runtime).map_err(WorkbenchError::invalid)?;
+    if second == first {
         return Err(invalid(
             "The second model must use a different connection from the conversation's model.",
         ));
@@ -124,7 +127,7 @@ pub(crate) fn prepare(
         ));
     }
     let saved = store.session_snapshot(session_id)?.session.overrides;
-    let first = speaker(saved["runtime"].as_str().unwrap_or("codex"));
+    let first = speaker(chosen_connection(&saved)?);
     let chosen = saved[SETTING].clone();
     turn.overrides = turn_overrides(saved)?;
     // A queued send can outlive a change in another window or a failed save.
@@ -138,7 +141,7 @@ pub(crate) fn prepare(
             "The second model changed. Choose it again before sending.",
         ));
     }
-    let own = speaker(turn.overrides["runtime"].as_str().unwrap_or_default());
+    let own = speaker(chosen_connection(&turn.overrides)?);
     turn.instructions = match turn.kind {
         SecondKind::Opinion => {
             let (question, answer, first) = subject(store, session_id, turn.subject_item_id.as_deref())?;
@@ -236,13 +239,13 @@ fn subject(
         transcript_text(&serde_json::from_str(&payload).unwrap_or(Value::Null)).map(bounded)
     };
     let payload: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
-    let author = match payload["runtime"].as_str() {
-        Some(runtime) if crate::connections::ConnectionId::from_runtime(runtime).is_ok() => {
-            speaker(runtime)
-        }
-        _ if namespace == super::claude::NAMESPACE => "Claude",
-        _ if namespace.starts_with("codex-") => "ChatGPT",
-        _ => "the assistant",
+    let author = match payload["runtime"].as_str().map(ConnectionId::from_runtime) {
+        Some(Ok(connection)) => speaker(connection),
+        _ => match RuntimeKind::of_namespace(&namespace) {
+            Some(RuntimeKind::Claude) => "Claude",
+            Some(RuntimeKind::Codex) => "ChatGPT",
+            Some(RuntimeKind::Api) | None => "the assistant",
+        },
     };
     let answer = transcript_text(&payload)
         .map(bounded)

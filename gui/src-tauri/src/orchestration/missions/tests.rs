@@ -950,7 +950,11 @@ fn lost_turn(s: &Store, mut m: Mission) -> (crate::workbench::store::Store, Miss
     let operation = store::id();
     let thread = format!("thread-{operation}");
     let binding = w
-        .bind_session(&source, crate::workbench::api::NAMESPACE, &thread)
+        .bind_session(
+            &source,
+            crate::workbench::runtime::kind::API_NAMESPACE,
+            &thread,
+        )
         .unwrap();
     w.record_turn_submission(&binding.id, &format!("task-{operation}"), "turn-1")
         .unwrap();

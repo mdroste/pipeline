@@ -37,7 +37,7 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
             .record
             .id;
         let bound = store
-            .bind_session(&session, NAMESPACE, "api-thread")
+            .bind_session(&session, API_NAMESPACE, "api-thread")
             .unwrap();
         store
             .record_turn_submission(&bound.id, "submission", "api-turn")
@@ -99,30 +99,6 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
             2
         );
     }
-}
-
-#[test]
-fn provider_selection_is_explicit_and_legacy_defaults_remain() {
-    for (runtime, expected) in [
-        ("openai-api", Provider::OpenAi),
-        ("anthropic-api", Provider::Anthropic),
-        ("google-api", Provider::Google),
-        ("local", Provider::Local),
-    ] {
-        assert_eq!(
-            selected(&json!({"runtime":runtime})).unwrap(),
-            Some(expected)
-        );
-    }
-    for value in [
-        json!({}),
-        json!({"runtime":"codex"}),
-        json!({"runtime":"claude"}),
-    ] {
-        assert_eq!(selected(&value).unwrap(), None);
-    }
-    assert!(selected(&json!({"runtime":"unknown"})).is_err());
-    assert!(selected(&json!({"runtime":null})).is_err());
 }
 
 pub(super) fn connection(provider: Provider) -> Connection {
@@ -365,7 +341,7 @@ async fn a_length_stop_saves_the_partial_reply_and_never_runs_its_tool_calls() {
             .record
             .id;
         let bound = store
-            .bind_session(&session, NAMESPACE, "api-thread")
+            .bind_session(&session, API_NAMESPACE, "api-thread")
             .unwrap();
         store
             .record_turn_submission(&bound.id, "submission", "api-turn")
@@ -694,7 +670,9 @@ fn recovery_interrupts_api_turn_without_replay_and_preserves_history() {
         .unwrap()
         .record
         .id;
-    let binding = store.bind_session(&session, NAMESPACE, "api-test").unwrap();
+    let binding = store
+        .bind_session(&session, API_NAMESPACE, "api-test")
+        .unwrap();
     store
         .record_turn_submission(&binding.id, "submission", "api-turn-test")
         .unwrap();
@@ -769,7 +747,9 @@ pub(super) fn scripted_turn(label: &str) -> (Store, String, Turn) {
         .id;
     let thread = format!("api-thread-{label}");
     let id = format!("api-turn-{label}");
-    let bound = store.bind_session(&session, NAMESPACE, &thread).unwrap();
+    let bound = store
+        .bind_session(&session, API_NAMESPACE, &thread)
+        .unwrap();
     store
         .record_turn_submission(&bound.id, &format!("submission-{label}"), &id)
         .unwrap();

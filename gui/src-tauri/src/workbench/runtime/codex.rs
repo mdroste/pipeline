@@ -15,6 +15,7 @@ pub(crate) use requests::validate_pending_request;
 pub(crate) use requests::{claim_pending_request, validate_server_response};
 use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
+use super::kind::{chosen_connection, codex_reopens, RuntimeKind};
 use super::{
     announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
     record_ending, record_stop, run_store, spawn_title_generation, stop_connection_tools,
@@ -135,34 +136,22 @@ pub(crate) async fn interrupt_runtime_turn(
 ) -> Result<(), crate::workbench::codex::RequestError> {
     // Whatever it was waiting to be allowed can no longer be allowed.
     crate::workbench::host_requests::withdraw_turn(&thread_id, &turn_id);
-    if thread_id.starts_with("api-") {
-        return crate::workbench::api::interrupt(&thread_id, &turn_id);
-    }
-    if thread_id.starts_with("claude-") {
-        let result = crate::workbench::claude::interrupt(&thread_id, &turn_id);
-        let _ = run_store(move |store| {
-            crate::workbench::research::cancel_executions_for_provider_turn(
-                &store, &thread_id, &turn_id,
-            )
-        })
-        .await;
-        return result;
-    }
-    // The turn is stopped on its own conversation's connection. No other
-    // conversation's turn, tools or local jobs are touched.
-    let result = match thread_supervisor(&thread_id).await {
-        Some(supervisor) => supervisor.interrupt_turn(&thread_id, &turn_id).await,
-        None => Err(crate::workbench::codex::RequestError::invalid(
-            "This response is no longer running",
-        )),
+    let result = match RuntimeKind::of_thread(&thread_id) {
+        // Its worker stops its own local jobs as it ends.
+        RuntimeKind::Api => return crate::workbench::api::interrupt(&thread_id, &turn_id),
+        RuntimeKind::Claude => crate::workbench::claude::interrupt(&thread_id, &turn_id),
+        // The turn is stopped on its own conversation's connection. No other
+        // conversation's turn, tools or local jobs are touched.
+        RuntimeKind::Codex => match thread_supervisor(&thread_id).await {
+            Some(supervisor) => supervisor.interrupt_turn(&thread_id, &turn_id).await,
+            None => Err(crate::workbench::codex::RequestError::invalid(
+                "This response is no longer running",
+            )),
+        },
     };
-    let cancellation_thread = thread_id.clone();
-    let cancellation_turn = turn_id.clone();
     let _ = run_store(move |store| {
         crate::workbench::research::cancel_executions_for_provider_turn(
-            &store,
-            &cancellation_thread,
-            &cancellation_turn,
+            &store, &thread_id, &turn_id,
         )
     })
     .await;
@@ -174,17 +163,14 @@ pub(crate) async fn interrupt_runtime_turn(
 pub(crate) async fn reconcile_local_session(session_id: String) -> WorkbenchResult<bool> {
     run_store(move |store| {
         let snapshot = store.session_snapshot(&session_id)?;
-        let api = crate::workbench::api::selected(&snapshot.session.overrides)?.is_some();
-        let claude = !api && crate::workbench::claude::selected(&snapshot.session.overrides)?;
-        let binding = store.active_binding(&session_id)?;
-        match binding.as_ref().map(|b| b.runtime_namespace.as_str()) {
-            Some(crate::workbench::api::NAMESPACE) => {
-                crate::workbench::api::reconcile(store, session_id)
-            }
-            Some(crate::workbench::claude::NAMESPACE) => {
-                crate::workbench::claude::reconcile(store, session_id)
-            }
-            _ => Ok(api || claude),
+        let chosen = RuntimeKind::of(chosen_connection(&snapshot.session.overrides)?);
+        let bound = store
+            .active_binding(&session_id)?
+            .and_then(|binding| RuntimeKind::of_namespace(&binding.runtime_namespace));
+        match bound {
+            Some(RuntimeKind::Api) => crate::workbench::api::reconcile(store, session_id),
+            Some(RuntimeKind::Claude) => crate::workbench::claude::reconcile(store, session_id),
+            Some(RuntimeKind::Codex) | None => Ok(chosen != RuntimeKind::Codex),
         }
     })
     .await
@@ -239,10 +225,7 @@ async fn close_retired_turns(session_id: String) -> Result<bool, RuntimeCommandE
     Ok(run_store(move |store| {
         let mut closed = false;
         for (binding, namespace, thread) in store.retired_bindings_with_open_turns(&session_id)? {
-            if matches!(
-                namespace.as_str(),
-                crate::workbench::api::NAMESPACE | crate::workbench::claude::NAMESPACE
-            ) {
+            if RuntimeKind::in_process(&namespace) {
                 continue;
             }
             closed |= close_unowned_turns(&store, &session_id, &binding, &thread)?;
@@ -281,12 +264,10 @@ async fn settle_abandoned_turns(
     session_id: String,
 ) -> Result<bool, RuntimeCommandError> {
     let abandoned = run_store(move |store| {
-        let Some(binding) = store.active_binding(&session_id)?.filter(|binding| {
-            !matches!(
-                binding.runtime_namespace.as_str(),
-                crate::workbench::api::NAMESPACE | crate::workbench::claude::NAMESPACE
-            )
-        }) else {
+        let Some(binding) = store
+            .active_binding(&session_id)?
+            .filter(|binding| !RuntimeKind::in_process(&binding.runtime_namespace))
+        else {
             return Ok(None);
         };
         let open = store.open_provider_turns(&binding.id)?;
@@ -378,9 +359,7 @@ async fn reconcile_codex_thread(
     .map_err(RuntimeCommandError::from)?;
     // A thread Codex can't reopen still has its open turns read and closed by
     // the caller.
-    let Some(binding) =
-        binding.filter(|binding| crate::workbench::codex::reopens(&binding.runtime_namespace))
-    else {
+    let Some(binding) = binding.filter(|binding| codex_reopens(&binding.runtime_namespace)) else {
         return Ok(false);
     };
     let Some(approval_mode) = [Mode::Ask, Mode::Auto, Mode::Sandbox]
