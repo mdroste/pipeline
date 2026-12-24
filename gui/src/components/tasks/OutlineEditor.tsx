@@ -257,15 +257,12 @@ function StepEditor({
       {(step.kind === "paperSearch" || step.kind === "digest") && (
         <label className="task-field">
           Days to look back
-          <input
+          <NumberField
             className="ui-input"
-            type="number"
             min={1}
             max={step.kind === "digest" ? 31 : 90}
             value={step.days ?? 7}
-            onChange={(event) =>
-              set({ days: Math.max(1, Math.round(Number(event.target.value))) })
-            }
+            onChange={(days) => set({ days })}
           />
         </label>
       )}

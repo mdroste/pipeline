@@ -4,9 +4,12 @@ import {
   describeTrigger,
   intervalUnit,
   localZone as zone,
+  presetOf,
+  SCHEDULE_PRESETS,
   scheduledTime,
   schedulePreset,
   zoneLabel,
+  type SchedulePreset,
 } from "./schedulePresentation";
 import { type Trigger } from "../../lib/taskTypes";
 import {
@@ -15,8 +18,21 @@ import {
   readLocalDateTime,
 } from "../../lib/localDateTime";
 import { NumberField } from "./NumberField";
+import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import { EventTiming, eventNote, startingEvent } from "./EventTiming";
+
+/** The one choice under When. Repeat covers both saved forms of a repeating
+ * trigger, a fixed interval and a calendar. */
+type Start = "now" | "once" | "repeat" | "event";
+const STARTS: { value: Start; label: string }[] = [
+  { value: "now", label: "Now" },
+  { value: "once", label: "Once" },
+  { value: "repeat", label: "Repeat" },
+  { value: "event", label: "After an event" },
+];
+const startOf = ({ kind }: Trigger): Start =>
+  kind === "interval" || kind === "calendar" ? "repeat" : kind;
 
 export function Timing({
   value,
@@ -91,71 +107,55 @@ export function Timing({
       current = false;
     };
   }, [value]);
+  const start = startOf(value);
+  const repeat = (preset: SchedulePreset) => {
+    const next = schedulePreset(
+      preset,
+      value.kind === "calendar" ? value.timezone : zone(),
+    );
+    if (next.kind === "interval") setUnit(3600);
+    // Another set of days keeps the time of day already chosen.
+    onChange(
+      next.kind === "calendar" && value.kind === "calendar"
+        ? { ...next, hour: value.hour, minute: value.minute }
+        : next,
+    );
+  };
+  const choose = (next: Start) => {
+    if (next === "repeat") repeat("weekdays");
+    else if (next === "event") onChange(startingEvent);
+    else if (next === "once")
+      onChange({ kind: "once", at: Math.floor(Date.now() / 1000) + 3600 });
+    else onChange({ kind: "now" });
+  };
   return (
     <fieldset className="task-timing">
       <legend className={legendHidden ? "sr-only" : undefined}>When</legend>
-      <div className="task-actions" aria-label="Schedule presets">
-        {(["hourly", "daily", "weekdays", "weekly"] as const).map((preset) => (
-          <button
-            type="button"
-            className="ui-button ui-button--sm"
-            key={preset}
-            onClick={() => {
-              const next = schedulePreset(
-                preset,
-                value.kind === "calendar" ? value.timezone : zone(),
-              );
-              if (next.kind === "interval") setUnit(3600);
-              onChange(next);
-            }}
-          >
-            {
-              {
-                hourly: "Hourly",
-                daily: "Daily",
-                weekdays: "Weekdays",
-                weekly: "Weekly",
-              }[preset]
-            }
-          </button>
-        ))}
-      </div>
-      <div className="task-timing-fields">
-        <Select<Trigger["kind"]>
-          label="Start rule"
-          value={value.kind}
-          onChange={(kind) => {
-            const now = Math.floor(Date.now() / 1000);
-            onChange(
-              kind === "once"
-                ? { kind: "once", at: now + 3600 }
-                : kind === "interval"
-                  ? { kind: "interval", seconds: 86400, anchor: now + 86400 }
-                  : kind === "calendar"
-                    ? {
-                        kind: "calendar",
-                        timezone: zone(),
-                        hour: 9,
-                        minute: 0,
-                        weekdays: [0, 1, 2, 3, 4],
-                      }
-                    : kind === "event"
-                      ? startingEvent
-                      : { kind: "now" },
-            );
-          }}
-          options={[
-            ...(recurringOnly
-              ? []
-              : [
-                  { value: "now" as const, label: "Now" },
-                  { value: "once" as const, label: "Later" },
-                ]),
-            { value: "interval", label: "At an interval" },
-            { value: "calendar", label: "On a schedule" },
-            { value: "event", label: "When something happens" },
-          ]}
+      <div className="task-timing-choices">
+        <SegmentedControl<Start>
+          label="When it starts"
+          value={start}
+          onChange={choose}
+          options={
+            recurringOnly
+              ? STARTS.filter(
+                  ({ value }) => value !== "now" && value !== "once",
+                )
+              : STARTS
+          }
         />
+        {start === "repeat" && (
+          <SegmentedControl<SchedulePreset | "custom">
+            label="How often"
+            value={presetOf(value)}
+            onChange={(preset) => {
+              if (preset !== "custom") repeat(preset);
+            }}
+            options={[...SCHEDULE_PRESETS]}
+          />
+        )}
+      </div>
+      <div className="task-timing-fields" hidden={start === "now"}>
         {value.kind === "event" && (
           <EventTiming
             value={value}

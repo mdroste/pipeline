@@ -70,7 +70,8 @@ pub struct Change {
     pub untracked: bool,
     /// Who committed changes to it in the period, newest first.
     pub authors: Vec<String>,
-    /// Where in a TeX file the lines changed, by their line now.
+    /// Where in a file a paper can be written in the lines changed, by their
+    /// line now.
     pub hunks: Vec<Hunk>,
 }
 
@@ -260,9 +261,14 @@ fn parse_hunks(diff: &str) -> BTreeMap<String, Vec<Hunk>> {
     found
 }
 
-fn is_tex(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".tex") || lower.ends_with(".ltx")
+/// Whether a paper can be written in this file, so that its changes are named
+/// by section.
+fn holds_sections(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["tex", "ltx", "qmd", "rmd", "md"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
 }
 
 /// The configured author. The read guard's config listing answers in place of
@@ -376,7 +382,8 @@ fn log(git: &Git, extra: &[&str], limit: usize, identity: &Identity) -> Vec<Comm
         .unwrap_or_default()
 }
 
-/// What `diff_args` changes, file by file, with TeX hunks located.
+/// What `diff_args` changes, file by file, with the hunks of the files a
+/// paper can be written in located.
 fn changes(git: &Git, diff_args: &[&str]) -> Vec<Change> {
     let mut args = vec!["diff", "--numstat", "-z", "--no-renames", "--relative"];
     args.extend_from_slice(diff_args);
@@ -385,17 +392,17 @@ fn changes(git: &Git, diff_args: &[&str]) -> Vec<Change> {
         .read_listing(&args)
         .map(|output| parse_numstat(&output))
         .unwrap_or_default();
-    let tex: Vec<&FileStat> = stats
+    let written: Vec<&FileStat> = stats
         .iter()
-        .filter(|stat| is_tex(&stat.path) && stat.added.is_some())
+        .filter(|stat| holds_sections(&stat.path) && stat.added.is_some())
         .take(MAX_HUNK_FILES)
         .collect();
-    let lines: u64 = tex
+    let lines: u64 = written
         .iter()
         .map(|stat| u64::from(stat.added.unwrap_or(0)) + u64::from(stat.removed.unwrap_or(0)))
         .sum();
     let mut hunks = BTreeMap::new();
-    if !tex.is_empty() && lines <= MAX_DIFF_LINES {
+    if !written.is_empty() && lines <= MAX_DIFF_LINES {
         let mut args = vec![
             "diff",
             "-U0",
@@ -408,7 +415,7 @@ fn changes(git: &Git, diff_args: &[&str]) -> Vec<Change> {
         ];
         args.extend_from_slice(diff_args);
         args.push("--");
-        args.extend(tex.iter().map(|stat| stat.path.as_str()));
+        args.extend(written.iter().map(|stat| stat.path.as_str()));
         // A diff over Git's capture limit only loses its line positions.
         if let Ok(diff) = git.read(&args) {
             hunks = parse_hunks(&String::from_utf8_lossy(&diff));
@@ -451,9 +458,23 @@ fn seconds(moment: &str) -> WorkbenchResult<i64> {
         .map_err(|_| WorkbenchError::invalid("Unknown moment"))
 }
 
+/// Whether the file at `path` changed at or after `since`. A file that is gone
+/// is dated by the folder it was in, which changed when the file was removed.
+fn changed_after(root: &Path, path: &str, since: std::time::SystemTime) -> bool {
+    root.join(path)
+        .ancestors()
+        .take_while(|place| place.starts_with(root))
+        .find_map(|place| std::fs::symlink_metadata(place).ok())
+        .and_then(|found| found.modified().ok())
+        // A file system without times leaves nothing to rule it out.
+        .is_none_or(|modified| modified >= since)
+}
+
 /// What changed in `root` since `since`, an RFC 3339 time.
 pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
     let moment = seconds(since)?;
+    let visit = std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(u64::try_from(moment).unwrap_or_default());
     let at = format!("@{moment}");
     let mut view = HistorySince {
         since: since.to_owned(),
@@ -530,6 +551,13 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
             .cloned()
             .unwrap_or_default();
     }
+    // The comparison is with the working tree, so it holds every edit not yet
+    // committed, however old. Those made before the visit are not new.
+    view.changes.retain(|change| {
+        !change.uncommitted
+            || committed_by.contains_key(change.path.as_str())
+            || changed_after(root, &change.path, visit)
+    });
     // New files Git does not track yet are changes too, with no line counts.
     if let Ok(output) = git.read_listing(&[
         "ls-files",
@@ -539,9 +567,11 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
         "--",
         ".",
     ]) {
-        let untracked: Vec<&[u8]> = output
+        let untracked: Vec<String> = output
             .split(|byte| *byte == 0)
             .filter(|path| !path.is_empty())
+            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .filter(|path| changed_after(root, path, visit))
             .collect();
         view.truncated |= untracked.len() > MAX_UNTRACKED;
         view.changes.extend(
@@ -549,7 +579,7 @@ pub fn since_at(root: &Path, since: &str) -> WorkbenchResult<HistorySince> {
                 .into_iter()
                 .take(MAX_UNTRACKED)
                 .map(|path| Change {
-                    path: String::from_utf8_lossy(path).into_owned(),
+                    path,
                     uncommitted: true,
                     untracked: true,
                     ..Change::default()

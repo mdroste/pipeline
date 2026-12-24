@@ -63,6 +63,19 @@ pub struct FileStamp {
     pub size: u64,
     pub modified_ms: i64,
 }
+impl FileStamp {
+    /// The path could not be checked, which says nothing about the file.
+    pub(super) fn unavailable(path: String, reason: String) -> Self {
+        Self {
+            unavailable: Some(reason),
+            path,
+            kind: None,
+            stamp: None,
+            size: 0,
+            modified_ms: 0,
+        }
+    }
+}
 
 fn kind_label(kind: EntryKind) -> &'static str {
     match kind {
@@ -280,7 +293,43 @@ pub(super) fn move_entry(store: &Store, ws: &str, from: &str, to: &str) -> Workb
     super::agent_locks::carry_through_move(store, ws, from, to, || {
         SafeRoot::open(&root(store, ws)?)?.move_entry(from, to)
     })?;
+    // The entry has moved, so failing to carry its comments can't undo that.
+    if let Ok(conn) = store.connection() {
+        let _ = carry_comments(&conn, ws, from, to);
+    }
     Ok(json!({ "from": from, "to": to }))
+}
+/// Takes the comments on a moved file, or on files in a moved folder, along.
+/// Their key is what the reader makes in `passageReview.ts`: `source:` and a
+/// JSON list of the task copy, null for the project itself, and the path.
+fn carry_comments(
+    conn: &rusqlite::Connection,
+    ws: &str,
+    from: &str,
+    to: &str,
+) -> rusqlite::Result<()> {
+    const SOURCE: &str = "source:";
+    let keys: Vec<String> = conn
+        .prepare("SELECT DISTINCT document_key FROM passage_comments WHERE workspace_id=?1 AND document_key LIKE 'source:%'")?
+        .query_map([ws], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for key in keys {
+        let Ok((None, path)) =
+            serde_json::from_str::<(Option<String>, String)>(&key[SOURCE.len()..])
+        else {
+            continue;
+        };
+        let moved = match path.strip_prefix(from) {
+            Some("") => to.to_string(),
+            Some(rest) if rest.starts_with('/') => format!("{to}{rest}"),
+            _ => continue,
+        };
+        conn.execute(
+            "UPDATE passage_comments SET document_key=?3 WHERE workspace_id=?1 AND document_key=?2",
+            rusqlite::params![ws, key, format!("{SOURCE}{}", json!([null, moved]))],
+        )?;
+    }
+    Ok(())
 }
 /// Copy one file from elsewhere on this computer into the project, as a
 /// reversible edit. The researcher chose `source` in a dialog or by dropping it.
@@ -313,7 +362,14 @@ pub(super) fn import_file(
             "Files added here are limited to 32 MB",
         ));
     }
-    super::assistant_files::create_file(store, ws, None, &path, &bytes)?;
+    super::assistant_files::create_file(
+        store,
+        ws,
+        None,
+        &path,
+        &bytes,
+        super::tasks::Author::Researcher,
+    )?;
     Ok(json!({ "path": path }))
 }
 /// Send one entry to the system Trash. Nothing here deletes permanently: when

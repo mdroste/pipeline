@@ -108,16 +108,19 @@ pub async fn workbench_version_control_action(
     } else {
         None
     };
-    let result = run_git(move || {
+    let (result, arrived) = run_git(move || {
         // Held by the worker: a dropped await must not free them while Git runs.
         let _held = (turn, project);
-        version_control::perform(&root, action)
+        let mut arrived = None;
+        let result = version_control::perform(&root, action, &mut arrived);
+        Ok((result, arrived))
     })
     .await?;
-    if let Some(arrived) = &result.arrived {
+    // Before the result: a pull can fail after its fetch brought these.
+    if let Some(arrived) = &arrived {
         crate::workbench::project::events::commits_arrived(&notified, arrived);
     }
-    Ok(result)
+    result
 }
 
 #[tauri::command]

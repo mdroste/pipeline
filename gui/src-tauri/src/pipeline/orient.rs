@@ -341,6 +341,7 @@ async fn build_indexed_orientation_map(
     } else {
         settings.orientation_effort(&provider)
     };
+    let effort = crate::pipeline::call::thinking_for(app, "Orientation", &resolution, effort);
     let timeout = settings.step_timeout_secs.max(60);
     let mut initial = None;
     let mut targeted_files = None;
@@ -413,12 +414,19 @@ async fn build_indexed_orientation_map(
                 }
                 last_error = format!("provider call failed: {error}");
                 if attempt < MAX_RETRIES {
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!("WARNING: orientation call failed ({error}); retrying")
-                        }),
+                    crate::pipeline::logging::emit(
+                        app,
+                        format!("WARNING: orientation call failed ({error}); retrying"),
                     );
+                    super::provider_error::wait_out_throttling(
+                        app,
+                        "Document overview",
+                        Some("orientation"),
+                        &error,
+                        attempt as u32,
+                        MAX_RETRIES as u32,
+                    )
+                    .await?;
                 }
                 continue;
             }

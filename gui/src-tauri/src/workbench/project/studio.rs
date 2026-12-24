@@ -1,5 +1,6 @@
 //! Typed, optional manuscript, review, result and source work surfaces.
 use super::*;
+mod build_messages;
 mod context;
 mod literature;
 mod manuscript;
@@ -9,12 +10,15 @@ mod synctex_paths;
 mod tex_inputs;
 pub(crate) use tex_inputs::refresh_manuscript_inputs;
 mod theory;
+mod zotero_import;
+pub use build_messages::*;
 pub use context::*;
 pub use literature::*;
 pub use manuscript::*;
 pub use results::*;
 pub use review::*;
 pub use theory::*;
+pub use zotero_import::*;
 #[cfg(test)]
 mod tests;
 
@@ -183,9 +187,17 @@ pub struct StudioMutation {
 }
 
 pub fn studio_mutate(store: &Store, request: StudioMutation) -> WorkbenchResult<Value> {
+    studio_mutate_as(store, tasks::Author::Researcher, request)
+}
+/// `studio_mutate` for `author`, whom a file it saves directly is recorded for.
+pub(super) fn studio_mutate_as(
+    store: &Store,
+    author: tasks::Author,
+    request: StudioMutation,
+) -> WorkbenchResult<Value> {
     scope(store, &request.workspace_id)?;
     valid_id(&request.operation_id)?;
-    let _guard = lock(store, &request.workspace_id)?;
+    let _guard = lock_waiting(store, &request.workspace_id)?;
     let receipt = match super::operations::begin(
         store,
         &request.operation_id,
@@ -264,7 +276,14 @@ pub fn studio_mutate(store: &Store, request: StudioMutation) -> WorkbenchResult<
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(base64)
                 .map_err(err)?;
-            super::assistant_files::create_file(store, ws, checkpoint_id.as_deref(), &path, &bytes)?
+            super::assistant_files::create_file(
+                store,
+                ws,
+                checkpoint_id.as_deref(),
+                &path,
+                &bytes,
+                author,
+            )?
         }
         StudioAction::SaveText {
             checkpoint_id,
@@ -278,6 +297,7 @@ pub fn studio_mutate(store: &Store, request: StudioMutation) -> WorkbenchResult<
             &path,
             &expected_hash,
             &content,
+            author,
         )?,
         StudioAction::SaveBuild {
             id,
@@ -626,7 +646,7 @@ pub fn stage_publication_files(
     files_to_write: Vec<(String, Option<String>, Vec<u8>)>,
 ) -> WorkbenchResult<Value> {
     scope(store, ws)?;
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     if files_to_write.len() > 100
         || files_to_write.iter().map(|f| f.2.len()).sum::<usize>() > 64 * 1024 * 1024
     {

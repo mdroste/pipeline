@@ -128,6 +128,21 @@ pub fn set_baseline(
     Ok(())
 }
 
+/// Settles a record that stays on this computer: whatever its revisions in
+/// Dropbox say is neither applied here, waited for, nor answered.
+pub fn settle(
+    connection: &Connection,
+    (kind, id): &Entity,
+    heads: &[Meta],
+    before: Option<&Baseline>,
+) -> WorkbenchResult<()> {
+    let ids = heads.iter().map(|head| head.id.clone()).collect::<Vec<_>>();
+    if before.is_some_and(|b| b.heads == ids && b.hash == *NULL_HASH) {
+        return Ok(());
+    }
+    set_baseline(connection, kind, id, &Value::Null, &ids)
+}
+
 pub fn baselines(
     connection: &Connection,
     persist: bool,
@@ -193,6 +208,24 @@ pub fn prune(connection: &Connection, id: &str, remote: bool) -> WorkbenchResult
         .execute("DELETE FROM sync_versions WHERE id=?1", [id])
         .map_err(err)?;
     Ok(())
+}
+
+/// Current revisions of `kinds` this computer holds but hasn't applied, such as
+/// documents whose files hadn't arrived.
+pub fn unapplied(connection: &Connection, kinds: &[&str]) -> WorkbenchResult<Vec<Version>> {
+    let mut result = Vec::new();
+    for kind in kinds {
+        let mut statement = connection
+            .prepare("SELECT v.id FROM sync_versions v LEFT JOIN sync_applied a ON a.kind=v.kind AND a.entity_id=v.entity_id WHERE v.kind=?1 AND (a.heads_json IS NULL OR instr(a.heads_json,v.id)=0) AND NOT EXISTS(SELECT 1 FROM sync_versions later WHERE later.kind=v.kind AND later.entity_id=v.entity_id AND instr(later.parents_json,v.id)>0)")
+            .map_err(err)?;
+        let ids = statement
+            .query_map([kind], |r| r.get::<_, String>(0))
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        result.extend(load(connection, &ids)?.into_values());
+    }
+    Ok(result)
 }
 
 /// Revision ids already handled: stored or deliberately forgotten.
@@ -368,7 +401,10 @@ pub fn summarize(
         {
             pending_push(
                 &mut pending,
-                format!("Waiting for Dropbox history: {kind} · {id}"),
+                format!(
+                    "Waiting for Dropbox history: {}",
+                    records::title(&kind, &Value::Null, &id)
+                ),
             );
             continue;
         }
@@ -393,11 +429,12 @@ pub fn summarize(
                     .map(|v| v.value.clone())
                     .unwrap_or_default();
                 conflicts.push(Conflict {
-                    title: records::title(
+                    title: records::described(
+                        connection,
                         &kind,
                         if local.is_null() { &first } else { &local },
                         &id,
-                    ),
+                    )?,
                     kind,
                     entity_id: id,
                     heads: ids,
@@ -405,11 +442,12 @@ pub fn summarize(
                 });
             }
         } else if !heads[0].deleted() && pending.len() < MAX_PENDING {
-            let title = load(connection, &ids)?
-                .values()
+            let value = load(connection, &ids)?
+                .into_values()
                 .next()
-                .map(|v| records::title(&kind, &v.value, &id))
-                .unwrap_or_else(|| format!("{kind} · {id}"));
+                .map(|v| v.value)
+                .unwrap_or_default();
+            let title = records::described(connection, &kind, &value, &id)?;
             pending_push(
                 &mut pending,
                 format!("Waiting for document contents or linked records: {title}"),

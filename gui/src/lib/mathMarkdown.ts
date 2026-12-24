@@ -3,8 +3,10 @@
 // digit ("$5-$8"). A sign after a word or number is a currency unless math
 // follows it ("US$ and A$", against `Smith$^{1}$`). Inner spaces alone cannot
 // decide this, because PDF extraction writes real math as `$ ^{*} $`, and math
-// may wrap within a paragraph.
-const DOLLAR_MATH_SOURCE = String.raw`(?<![\\$])\$(?!\$)(?!\d[^$\n]*\(\d{4}\$)(?!(?<=[A-Za-z0-9/^]\$)(?:\s(?![\^_\\{])|[).,;:\]]))(?!\d(?:\\.|[^$\\])*(?:\s\$|\$\d))(?:\\.|[^$\\])+\$`;
+// may wrap within a paragraph. Words between two spaced signs are a sentence:
+// "(in $) and rent (in $)". Exports follow the same rule in `math.rs`, and both
+// are held to `tests/fixtures/math/inline-dollars.json`.
+const DOLLAR_MATH_SOURCE = String.raw`(?<![\\$])\$(?!\$)(?!\d[^$\n]*\(\d{4}\$)(?!(?<=[A-Za-z0-9/^]\$)(?:\s(?![\^_\\{])|[).,;:\]]))(?!\d(?:\\.|[^$\\])*(?:\s\$|\$\d))(?!\s+\d(?:\\.|[^$\\])*\$\s+\d)(?!(?=[^$\\^_={}+<>]*\$)(?=\s|[^$]*\s\$)[^$]*?[A-Za-z]{2}\s+[A-Za-z]{2})(?:\\.|[^$\\])+\$`;
 const DOLLAR_MATH_AT = new RegExp(DOLLAR_MATH_SOURCE, "y");
 const PLAIN_TEXT_MATH_RE = new RegExp(
   String.raw`\$\$[\s\S]*?\$\$|` + DOLLAR_MATH_SOURCE,

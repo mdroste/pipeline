@@ -84,8 +84,8 @@ function HarnessModulesEditor({
           ))}
         </div>
         <p className="mt-1 text-ui-meta text-ink-muted">
-          Choose a group of sources, tools, and research panels, or switch them
-          individually below.
+          Choose a group of sources and tools, or switch them individually
+          below.
         </p>
       </div>
 

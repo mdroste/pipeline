@@ -4,6 +4,7 @@
 
 import type { CatchUpInput } from "../project-map/catchup";
 import type { HistorySince, ProjectMap } from "../project-map/types";
+import { changedPaths } from "../projectSelection";
 import type { ProjectHome } from "../projectTypes";
 import { listedRunStatus, runFinished } from "../reportPresentation";
 import { time } from "./presentation";
@@ -39,10 +40,17 @@ export function catchUpInput({
     executions: data.executions,
     sessions,
     notes: data.notes,
-    edits: data.changes.map((change) => ({
-      capturedAt: change.body.capturedAt,
-      state: change.body.state,
-    })),
+    // Every Edit conversation has a copy; only one that changed a file counts.
+    edits: data.changes
+      .filter(
+        ({ body }) =>
+          body.state === "accepted" ||
+          (body.state !== "isolated" && changedPaths(body).length > 0),
+      )
+      .map((change) => ({
+        capturedAt: change.body.capturedAt,
+        state: change.body.state,
+      })),
     versions: data.papers.flatMap((item) =>
       !item.paper.archived && item.revision
         ? [

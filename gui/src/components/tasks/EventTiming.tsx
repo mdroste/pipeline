@@ -8,7 +8,7 @@ type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
 export const DEFAULT_FILE_PATTERN = "output/**";
 
-/** The event schedule a new choice of "When something happens" starts from. */
+/** The event schedule a new choice of "After an event" starts from. */
 export const startingEvent: EventTrigger = {
   kind: "event",
   on: { event: "build", outcome: "any" },
@@ -24,7 +24,7 @@ function match(event: string, previous: EventMatch): EventMatch {
   return { event: "build", outcome };
 }
 
-/** The **When something happens** fields: what to wait for, and how long to
+/** The **After an event** fields: what to wait for, and how long to
  * wait after the first event so that a burst starts one run. */
 export function EventTiming({
   value,
@@ -172,7 +172,7 @@ export function EventTiming({
 export function eventNote(on: EventMatch) {
   const source =
     on.event === "files"
-      ? "Changes count when Pipeline checks the project folder: every 30 seconds if that check is on, when you come back to Pipeline, and on Refresh file list."
+      ? "Pipeline checks the project folder about every 30 seconds."
       : on.event === "commits"
         ? "New commits count when you choose Check GitHub, Check for updates, or Pull. Pipeline never checks on its own."
         : on.event === "build"

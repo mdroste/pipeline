@@ -64,6 +64,186 @@ pub(super) fn number(text: &str) -> Option<Number> {
     })
 }
 
+/// The rows of a grid by name, so a row of one reading can be found in
+/// another. `earlier.ts` holds the same rule for the comparison on screen.
+pub(super) struct Rows<'a> {
+    pub grid: &'a Grid,
+    /// For each row, the heading above it, such as `Panel A`: the last row
+    /// that holds a label or one text cell and nothing else.
+    panels: Vec<&'a str>,
+    /// For each column, all that heads it.
+    headings: Vec<String>,
+    /// The rows of each label and line, in order.
+    named: HashMap<(&'a str, usize), Vec<usize>>,
+}
+
+/// Where a row of another reading is in this one.
+#[derive(Debug, PartialEq)]
+pub(super) enum Place {
+    At(usize),
+    /// Rows of its name are here, and nothing says which it was.
+    Unclear,
+    Gone,
+}
+
+impl<'a> Rows<'a> {
+    pub(super) fn new(grid: &'a Grid) -> Self {
+        let mut panel = "";
+        let mut panels = Vec::with_capacity(grid.rows.len());
+        let mut named: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
+        for (at, row) in grid.rows.iter().enumerate() {
+            let mut filled = row.cells.iter().filter(|cell| !cell.is_empty());
+            match (filled.next(), filled.next()) {
+                (None, _) if row.line == 0 => panel = row.label.as_str(),
+                (Some(only), None) if row.line > 0 && only.contains(char::is_alphabetic) => {
+                    panel = only.as_str();
+                }
+                _ => {}
+            }
+            panels.push(panel);
+            named.entry((&row.label, row.line)).or_default().push(at);
+        }
+        Rows {
+            grid,
+            panels,
+            headings: headings(grid),
+            named,
+        }
+    }
+
+    /// How many lines the labelled row that row `at` belongs to has.
+    fn lines(&self, at: usize) -> usize {
+        let first = at - self.grid.rows[at].line.min(at);
+        self.grid.rows[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(line, row)| row.line == *line)
+            .count()
+    }
+
+    /// The rows named like `row`.
+    fn like<'b>(&'b self, row: &'b Row) -> &'b [usize] {
+        self.named
+            .get(&(row.label.as_str(), row.line))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Where row `at` of `other` is here. A name both hold once is that row.
+    /// One that repeats is told apart by its panel, then by its order there. A
+    /// row that went from one panel to another is another row, and a line
+    /// under a row that has more or fewer of them now may be another line.
+    pub(super) fn find(&self, other: &Rows<'_>, at: usize) -> Place {
+        let row = &other.grid.rows[at];
+        let (here, there) = (self.like(row), other.like(row));
+        if here.is_empty() {
+            return Place::Gone;
+        }
+        let same_lines = |found: usize| match row.line {
+            0 => Place::At(found),
+            _ if self.lines(found) == other.lines(at) => Place::At(found),
+            _ => Place::Unclear,
+        };
+        let panel = other.panels[at];
+        if let ([only], [_]) = (here, there) {
+            let now = self.panels[*only];
+            let moved =
+                now != panel && (self.panels.contains(&panel) || other.panels.contains(&now));
+            return match moved {
+                true => Place::Unclear,
+                false => same_lines(*only),
+            };
+        }
+        let here: Vec<usize> = here
+            .iter()
+            .copied()
+            .filter(|at| self.panels[*at] == panel)
+            .collect();
+        let there: Vec<usize> = there
+            .iter()
+            .copied()
+            .filter(|at| other.panels[*at] == panel)
+            .collect();
+        match there.iter().position(|place| *place == at) {
+            Some(place) if here.len() == there.len() => same_lines(here[place]),
+            _ => Place::Unclear,
+        }
+    }
+
+    /// Where column `at` of `other` is here. Where the headings are not the
+    /// same, a column is the one of its heading, and `None` when that does not
+    /// say: `(1)` heads the first column whatever it holds.
+    pub(super) fn column(&self, other: &Rows<'_>, at: usize) -> Option<usize> {
+        if self.headings == other.headings {
+            return Some(at);
+        }
+        let heading = other.headings.get(at)?;
+        let only = |headings: &[String]| {
+            let mut places = (0..headings.len()).filter(|at| headings[*at] == *heading);
+            places.next().filter(|_| places.next().is_none())
+        };
+        only(&other.headings)
+            .and(only(&self.headings))
+            .filter(|_| heading.contains(char::is_alphabetic))
+    }
+
+    /// The row's name for a reader: with its panel when the label repeats.
+    pub(super) fn name(&self, at: usize) -> String {
+        let row = &self.grid.rows[at];
+        let panel = self.panels[at];
+        let mut name = row.label.clone();
+        if self.like(row).len() > 1 && !panel.is_empty() && panel != row.label {
+            name = format!("{panel}, {name}");
+        }
+        if row.line > 0 {
+            name.push_str(&format!(", line {}", row.line + 1));
+        }
+        name
+    }
+}
+
+/// What heads each column: its heading, and the text above the first row of
+/// numbers when a label starts those rows. A column's number, `(1)`, counts
+/// only when it is all there is.
+fn headings(grid: &Grid) -> Vec<String> {
+    let counted = |cell: &str| {
+        cell.strip_prefix('(')
+            .and_then(|cell| cell.strip_suffix(')'))
+            .is_some_and(|cell| !cell.is_empty() && cell.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let above: Vec<&Row> = grid
+        .rows
+        .iter()
+        .take_while(|row| {
+            row.cells
+                .iter()
+                .all(|cell| counted(cell) || number(cell).is_none())
+        })
+        .collect();
+    grid.columns
+        .iter()
+        .enumerate()
+        .map(|(at, column)| {
+            let unnamed = *column == format!("column {}", at + 1);
+            let words: Vec<&str> = (!unnamed)
+                .then_some(column.as_str())
+                .into_iter()
+                .chain(
+                    above
+                        .iter()
+                        .filter_map(|row| Some(row.cells.get(at)?.as_str())),
+                )
+                .flat_map(str::split_whitespace)
+                .collect();
+            let named: Vec<&str> = words
+                .iter()
+                .copied()
+                .filter(|word| !counted(word))
+                .collect();
+            if named.is_empty() { words } else { named }.join(" ")
+        })
+        .collect()
+}
+
 const MAX_ROWS: usize = 400;
 const MAX_COLUMNS: usize = 40;
 
@@ -99,15 +279,25 @@ fn split_outside_braces<'a>(text: &'a str, separator: &str) -> Vec<&'a str> {
 fn cell(source: &str) -> (String, usize) {
     static MULTI: OnceLock<Regex> = OnceLock::new();
     static MARKS: OnceLock<Regex> = OnceLock::new();
+    static RULES: OnceLock<Regex> = OnceLock::new();
     let mut source = source.trim();
     let mut span = 1;
-    if let Some(found) = regex(&MULTI, r"^\\multicolumn\s*\{\s*(\d+)\s*\}").captures(source) {
-        span = found[1].parse().unwrap_or(1).clamp(1, MAX_COLUMNS);
-        let after = found.get(0).expect("match").end();
-        // `{c}` then the content.
-        if let Some((_, next)) = tex::braced(source, after) {
-            if let Some((inside, _)) = tex::braced(source, next) {
-                source = inside;
+    // Most cells are numbers, and start with no command.
+    if source.starts_with('\\') {
+        // The rule above a row is written at the start of its first cell.
+        let rules = regex(
+            &RULES,
+            r"^(?:\s*\\(?:hline|toprule|midrule|addlinespace\s*(?:\[[^\]]*\])?|cmidrule\s*(?:\([^)]*\))?\s*\{[^{}]*\}|cline\s*\{[^{}]*\}))+",
+        );
+        source = source[rules.find(source).map_or(0, |found| found.end())..].trim();
+        if let Some(found) = regex(&MULTI, r"^\\multicolumn\s*\{\s*(\d+)\s*\}").captures(source) {
+            span = found[1].parse().unwrap_or(1).clamp(1, MAX_COLUMNS);
+            let after = found.get(0).expect("match").end();
+            // `{c}` then the content.
+            if let Some((_, next)) = tex::braced(source, after) {
+                if let Some((inside, _)) = tex::braced(source, next) {
+                    source = inside;
+                }
             }
         }
     }

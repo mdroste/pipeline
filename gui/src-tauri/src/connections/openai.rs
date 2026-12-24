@@ -3,8 +3,7 @@
 //! newer than this file gets what every family since GPT-5.6 has accepted, so
 //! that a tier can move to a new release without an app update.
 
-/// Every thinking level, lowest first.
-const LADDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+use super::thinking::{nearest, LADDER};
 
 /// The version in a name such as `gpt-6.2-sol`: (6, 2).
 fn version(model: &str) -> Option<(u32, u32)> {
@@ -45,18 +44,9 @@ fn can_skip_thinking(model: &str) -> bool {
         .any(|name| model.starts_with(name))
 }
 
-/// The level to send for the one chosen: itself when the model lists it, else
-/// the nearest one below, so a level saved for another model can't fail the
-/// call. Choosing some thinking never turns it off.
+/// The level to send for the one chosen.
 pub(crate) fn effort(model: &str, chosen: &str) -> Option<&'static str> {
-    let rank = |level: &str| LADDER.iter().position(|step| *step == level);
-    let wanted = rank(chosen)?;
-    let mut levels = efforts(model)
-        .iter()
-        .copied()
-        .filter(|level| *level != "none" || chosen == "none");
-    let lowest = levels.clone().next();
-    levels.rfind(|level| rank(level) <= Some(wanted)).or(lowest)
+    nearest(efforts(model).iter().copied(), chosen)
 }
 
 /// Whether a prompt can mark where its reusable part ends. These models cache

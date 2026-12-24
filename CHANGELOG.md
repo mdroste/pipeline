@@ -5,6 +5,42 @@ public release was not tracked as a stable release series.
 
 ## Unreleased
 
+- Find the models you already have. **Settings → Models** now lists what you
+  downloaded with Ollama and LM Studio, with each model's size and whether it uses
+  tools and reads images. Choose one without typing an address, start the app from
+  the same place, and use models from both apps in one review.
+- Run a model without another app, on a Mac with Apple silicon or on Linux.
+  **Set up** downloads the engine once. It also runs the models already in LM
+  Studio's folder.
+- Get a model from Hugging Face. **Get a model…** searches it or takes a link,
+  suggests a version that fits your computer, and can pause and resume the
+  download. **Check this model** tries whether it can find a fact, use a tool,
+  and keep a format.
+- Keep a local model from freezing your computer. Pipeline measures a model it runs
+  itself before loading it, refuses one there is no room for, and unloads it when
+  other apps need the memory.
+- Load an LM Studio model with room for a whole paper. **Context size** now applies
+  to LM Studio too.
+- Wait less for a review on a local model. Reviewers now share one reading of your
+  document instead of each reading it again. In a test with ten reviewers, 85% of
+  the text was reused. Steps take turns, and waiting no longer uses up their time.
+- See about how long a local review will take before you start it, and whether the
+  document is too long for the model. Pipeline learns the model's speed as you use
+  it, and can keep your computer awake during the review.
+- Choose **Ask before changes** with an API or local model. It asks before each
+  command and before each change to your project's own files.
+- Add to a reply while an API or local model works. **Send now** used to wait for
+  the reply to end.
+- Continue a long conversation with an API or local model without losing its start.
+  The model summarizes the older messages when they no longer fit, and the file
+  names, links, and DOIs in them are kept exactly.
+- Get more from local models in conversations. They can run commands in a
+  conversation with no project, small slips in a tool call are corrected, and a
+  model that repeats one call is asked for its answer.
+- Manage local models from the command line with `pipeline-cli models`.
+
+## 1.8.5 — 2026-12-23
+
 - Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares
   page images the way the model expects and no longer fails a page over one
   unreadable character. On a Mac or Linux, an installed parser keeps working until
@@ -14,38 +50,6 @@ public release was not tracked as a stable release series.
   incomplete. **Automatic** used to send them to your model as if the parser had
   never been installed. The review now stops, and **Settings → Reviews → PDF
   extraction** shows the parser as **Damaged** with a **Repair** button.
-- Fix reviews on a local or custom server that could finish without opening your
-  document. Current versions of llama.cpp refused a setting Pipeline sent, and
-  Pipeline then took away the model's access to files and carried on. The model
-  could make up its answer, and the report was still marked complete. Steps now
-  keep that access, and stop with a reason if the server refuses it.
-- Stop Ollama from silently dropping the start of a long document. A review could
-  be written from its last pages, or from none of it. Reviews now stop and give
-  both lengths, and conversations leave out their oldest parts instead. Choose how
-  much Ollama reads at once with **Context size** in **Settings → Models**.
-- See what a local model can do before you choose it. The model lists say whether it
-  uses tools and reads images, how large it is, and whether Ollama would send your
-  text to another computer.
-- Choose a thinking level for Gemini and local models in **New review** and in
-  **Review models**. Changing the model no longer drops the level.
-- Find the models you already have. **Settings → Models** now lists what you
-  downloaded with Ollama and LM Studio, with each model's size and whether it uses
-  tools and reads images. Choose one without typing an address, start the app from
-  the same place, and use models from both apps in one review.
-- Load an LM Studio model with room for a whole paper. **Context size** now applies
-  to LM Studio too.
-- Wait less for a review on a local model. Reviewers now share one reading of your
-  document instead of each reading it again. In a test with ten reviewers, 85% of
-  the text was reused. Steps take turns, and waiting no longer uses up their time.
-- See about how long a local review will take before you start it, and whether the
-  document is too long for the model. Pipeline learns the model's speed as you use
-  it, and can keep your computer awake during the review.
-- Say in the report when a local model never opened the document it was given.
-- Find a local model by its name without `:latest`, and work with servers that
-  leave out parts of a tool call.
-
-## 1.8.4 — 2026-12-22
-
 - Show what the assistant may really do under the message box. New conversations
   could say **Work freely** or **Ask before changes** while the assistant could
   only read, until you opened **Access**.
@@ -67,15 +71,238 @@ public release was not tracked as a stable release series.
   windows, such as search and project settings, had the same problem.
 - Open the ChatGPT sign-in page again if your browser starts without it. Firefox
   could lose the page when it installed an update as it opened.
-- Find more of what sounds like AI with **Deslopify**. Four searches now read your
-  whole document, each for a different kind of sentence: defensive writing, staged
-  writing, needless jargon, and commentary. One reader looking for everything
-  missed most of the short, staged ones.
-- Catch a caveat your document repeats in several sections. The mark says which
-  page already explains it.
+- See which paragraphs of your draft read as AI with **Deslopify**. It now judges
+  every paragraph, where it used to list sentences and miss most of the rest. The
+  report counts them by section, and **Paper** shows them shaded in your text.
+- Know whether the model can tell. Each Deslopify review also gives it passages
+  written by people and by AI. If it gets too many wrong, the review gives no
+  verdicts and asks you to choose a stronger model.
+- Start with **Cuts**, one list of the sentences you can delete, or rewrite a
+  paragraph yourself. **Write my own** opens the whole paragraph with the numbers,
+  citations, and formulas it has to keep, and ticks each off as you write.
+  Suggested wording is labeled **Written by AI**.
+- Rewrite a paragraph in the LaTeX of your project. After a review of a PDF,
+  choose **Use LaTeX from a project…**, and **Write my own** opens the paragraph
+  as your file has it. **Apply to LaTeX…** puts your wording in and lists any
+  citation, number, or formula it no longer has.
+- Fix **Apply to LaTeX…** changing the wrong one of two identical sentences, and
+  leaving the footnote of a sentence you cut on the sentence before it.
+- See why a sentence needs work from a shorter list of habits, such as a caveat
+  that changes nothing or a sentence that repeats another page.
+- Get suggestions closer to your own voice. **Match my writing** starts with your
+  oldest marked papers. Without any, it follows only the paragraphs of your draft
+  that have no clear signs of AI.
+- Go back to your own words. Add an **Earlier draft** to a Deslopify review, and a
+  paragraph that was written over offers the version it replaced.
+- Compare the verdicts with Pangram's. After a **Pangram Check** of the same file,
+  **Paper** can show Pangram's label on each paragraph.
+- Disclose the AI wording you use. **Details** counts the sentences that have it
+  and drafts one you can copy into your paper.
 - Follow a Deslopify review in three steps instead of eight. Each row of a
   running review says what it covers, such as **Sentences 1–12**, in place of
   “Item 001”.
+- Fix reviews on a local or custom server that could finish without opening your
+  document. Current versions of llama.cpp refused a setting Pipeline sent, and
+  Pipeline then took away the model's access to files and carried on. The model
+  could make up its answer, and the report was still marked complete. Steps now
+  keep that access, and stop with a reason if the server refuses it.
+- Stop Ollama from silently dropping the start of a long document. A review could
+  be written from its last pages, or from none of it. Reviews now stop and give
+  both lengths, and conversations leave out their oldest parts instead. Choose how
+  much Ollama reads at once with **Context size** in **Settings → Models**.
+- See what a local model can do before you choose it. The model lists say whether it
+  uses tools and reads images, how large it is, and whether Ollama would send your
+  text to another computer.
+- Choose a thinking level for Gemini and local models in **New review** and in
+  **Review models**. Changing the model no longer drops the level.
+- Say in the report when a local model never opened the document it was given.
+- Find a local model by its name without `:latest`, and work with servers that
+  leave out parts of a tool call.
+- Choose when an automation starts from one row: **Now**, **Once**, **Repeat**, or
+  **After an event**. The hourly, daily, weekday, and weekly choices are under
+  **Repeat**. The list of automations now filters by a project you pick, instead of
+  text you type.
+- Give a project's page more room. The section's name no longer repeats beside its
+  tabs, and lines that restated a tab are gone.
+- Keep a button's tooltip off the menu it opens, and drop the empty band under the
+  messages you send.
+- See each report under its workflow's name, such as **Grant Proposal Review**.
+  Every saved and exported report was titled "Referee Report". Reports you
+  already have keep their title.
+- Read a custom workflow's scores and checklists as headings and tables. A final
+  step that answered in fields put raw JSON in the report.
+- Find a workflow's own report at the start of **Word** and **HTML** exports,
+  before its findings. **Revision Response Check** put its table of referee
+  comments last, and HTML folded it away. Word also lists findings from most to
+  least serious without repeating category headings.
+- Ask before Pipeline's own tools edit, create, or download a project file when
+  **Access** is **Ask before changes** and **File changes** is **Direct edits**.
+  The request shows the change, and nothing is written until you choose **Allow
+  once**. A message you queue now follows the same **Access** as one you send.
+- See everything sent with a message in **What the assistant sees**: your
+  background, conventions, and writing, and only the tools that are on.
+- Get asked before quitting stops running reviews, conversations, automations, or
+  local jobs, or discards a review you're setting up. ⌘Q on a Mac used to skip
+  the question even with unsaved changes.
+- Close the open file or conversation tab with ⌘W, or Ctrl+W on Windows and
+  Linux. With no tab open, Pipeline hides its window or asks before it quits.
+- Find reviews that were waiting when Pipeline closed listed at the next start,
+  with **Set up again** for each.
+- Stop F5 and Ctrl+R from reloading Pipeline on Windows and Linux, which lost
+  whatever a page had not saved.
+- Stop **Pull**, branch switches, and **Abort** before they write over files Git
+  isn't tracking. Pipeline names the files so you can move them first. **Abort**
+  also stops before it deletes new files you staged, or edits made during a
+  rebase.
+- Keep each branch's remote destination to that branch. A draft could be
+  published to a remote you had chosen for another branch. With more than one
+  remote, Pipeline asks where a new branch should go.
+- List a branch once for each remote that has it, and follow the one you choose.
+- Keep files you unchecked for a commit, and your unsent commit message, after
+  Pipeline restarts. An unchecked file also stays out when it is renamed or
+  moved outside Pipeline.
+- Fix a save, commit, or connection sometimes being refused because another
+  operation was in progress when none was.
+- Save a draft as a new file when the file you were editing was moved or deleted.
+  Every button offered there used to fail.
+- Fix a new review finding taking over an unrelated earlier one on the **Revision
+  list**, with its decision and note. Lists already mixed this way are separated
+  when the match is clear.
+- Fix research backups stopping at a file name Windows can't use, or at an edit
+  accepted only in part. Pipeline leaves such files out and names them.
+- Leave a cut out of **Apply to LaTeX** when the sentence's citation or index entry
+  would pass to the sentence before it, and never change a similar sentence when
+  the right one is gone.
+- Keep wording typed under **Write my own** when you change the filter, decide
+  another mark, or leave the review.
+- Send queued messages when the response completes, even if you've opened another
+  conversation or page. Several go out one at a time, what you're typing stays as
+  it is, and a message that couldn't be sent says why.
+- Keep the other conversation's draft when you queue a message and switch away
+  before it is saved.
+- Hold queued messages whenever you choose **Stop**, even if the response finishes
+  at the same moment.
+- Stop an automation for you when a step's answer was cut off by a limit, instead
+  of passing it on as finished.
+- Show the assistant your folder as it is now. An Edit conversation used to keep
+  reading the project as it was when its review copy was made.
+- Accept an edit one file at a time. The other files stay ready to accept.
+- Keep working when a project holds links, online-only files, or files over
+  32 MB. The review copy leaves them out, and **Assistant edits** lists them.
+- Keep automations set to **Review copy** out of your project folder. Each
+  scheduled run keeps its edits in a copy of its own for you to review, and
+  accepting or discarding edits no longer stops the automations that use the
+  conversation.
+- List your own saves under **Your saves** in **Assistant edits**, with **Undo**,
+  instead of as assistant edits in **Journal**, Overview, and **Action items**.
+- Offer **Retry**, **Change model**, and **Open model settings** after a failed
+  Claude Code or API response, and in conversations with more than one response.
+- Show the new version of an open file in **Artifacts** when the assistant changes
+  it, and open links to files in a project's other folders.
+- End a long response with a summary of what remains instead of failing at a
+  limit.
+- Let the assistant run a command you have tested by its script's path, and say
+  when a changed script needs your approval.
+- Say when a conversation's folder isn't on this computer instead of working in an
+  empty one.
+- Keep a file's own line endings in assistant edits and in text you paste.
+- Stop marking a table behind its script for good after you commit a script that
+  gave the same result, and mark it behind when you pull a coauthor's change to
+  the script. When times can't tell, such as in a new clone, the project map says
+  **Not compared**.
+- Read papers that use `subfiles`, tables shown through a macro, `restatable`
+  statements, and numbers written as mathematics in the project map.
+- Compare a changed number with its own panel's cell in a table with panels.
+- Recognize more ways to write a table or figure in Stata, R, and Python, and list
+  only files a script writes under “Outputs the paper does not show.”
+- Stop taking a response letter or an old draft as the paper.
+- Stop reporting references in commented-out text, labels with an option, and
+  Quarto panel references as undefined.
+- Check citations in Quarto and Markdown papers, and keep checking when one entry
+  in a `.bib` file is flawed.
+- Count every changed file in “Since your last visit,” and leave out older
+  uncommitted work after **Mark seen**.
+- Show Stata dates as dates, and open CSV files separated by semicolons or tabs in
+  columns.
+- Refuse a paid Pangram Check when a two-column PDF's columns were mixed together.
+  Word footnotes are now sent on their own, and text in table cells is left out.
+- Typeset formulas from Full Parser documents in exported PDFs, and keep their
+  backslashes in Word and web exports.
+- Accept a correct quotation that runs over a page break.
+- Recognize headings in Word documents made in other languages, list each Word
+  table once, and list figures and tables of papers with multi-line equations.
+- Find phrases that cross a line when you search a document.
+- Prepare a review of a project document that is a LaTeX folder. It always failed.
+- Keep comments with a file you rename, and list comments made on an earlier PDF
+  after a new build.
+- Keep a review's finished steps when you resume it after an update, except
+  Pipeline checks that changed and the steps after them. Pipeline names any steps
+  it must run again and asks first.
+- Offer **Resume unfinished steps** and **Open saved outputs** as soon as a review
+  fails or is stopped, and still say why it failed after a restart.
+- Use both reports when two models' reports can't be combined, and say so.
+- Wait out a brief rate limit while a review is planned, and leave paused PDF
+  parsing out of a review's time limit.
+- Count every file a LaTeX project includes in a review's estimate, and warn when
+  a review may need more requests than your model-call limit.
+- Compare a report only with an earlier draft reviewed by the same workflow, and
+  find it for project documents too.
+- Keep every document of the latest batch on **Batch reviews**, failed ones too.
+- Make `pipeline-cli batch` wait while a review runs in the app.
+- Send each review step a thinking level its model offers instead of failing.
+- Keep permission for automations when you sign in to ChatGPT again. Reviews and
+  automations wait for a sign-in left open in the browser.
+- Name the reason a LaTeX build failed, including errors in the bibliography or a
+  package, and settle citations in one build with XeLaTeX and LuaLaTeX.
+- Build papers with EPS figures. TeX may run only its own short list of
+  converters.
+- Keep a Files session's variables when you choose **Stop** in Python. Stata can't
+  do this, so its button says **Stop session**.
+- Run do-files that contain `macro drop _all` or `log close _all`, or have a space
+  in their name.
+- Run the whole command with **Run selection / line**, including lines continued
+  with `///`, and work inside loops and functions.
+- Import modules beside a Python script in Files, and show output as it is
+  printed.
+- Open a script's saved command with **Run…** instead of adding a second one, and
+  delete commands you no longer need.
+- Continue **Bring N up to date** when one script writes the next one's input, and
+  stop if anything else changes a file after you review the plan.
+- Notice changes for “When files change” schedules on any page and with the
+  window closed.
+- Save, accept edits, and commit while Pipeline checks the project folder. These
+  could be refused for a moment.
+- Stop downloading online-only Dropbox, iCloud, or OneDrive files when a project's
+  folder is checked.
+- Send a follow-up set for later on time, even if you used the conversation
+  meanwhile or added a note.
+- Try an automation's step again by itself when ChatGPT couldn't be reached.
+- List automations waiting for your answer under **Needs you**, and keep
+  investigations and discoveries paused when you pause them.
+- Run the first items of **For each item** up to its maximum and say how many were
+  left out.
+- Ask for the inputs an imported automation's prompts use, and ask before you
+  leave a schedule with unsaved changes.
+- Sync file locks between your computers. Settings lists the research that stays
+  on one computer.
+- Stop syncing with **Stop syncing on this computer…**, for a changed Dropbox
+  account or a deleted sync folder, and join again later.
+- Keep projects and conversations usable while a large library syncs.
+- Remove a folder from a project on every computer once the edits waiting there
+  are settled, and keep both computers working when they added the same folder.
+- Choose **Delete here too** when a conversation was deleted on another computer.
+- Keep your Dashboard when you move the research data folder.
+- Leave papers dated in the future out of **New papers** and **Citations**.
+  **Citations** follows your 400 most cited works instead of your 50 newest.
+- Include all of a project's folders in **Code runs**, **Commits**, **Weekly
+  review**, and **Needs attention**.
+- Keep search fast with tens of thousands of project files.
+- Add references imported from Zotero to the end of your `.bib` file, skipping
+  ones already there.
+- Show the newer text of a note changed elsewhere before you replace it.
+- Keep the minimize, maximize, and close buttons working on Windows while a dialog
+  is open, and bring back the open window when you start Pipeline again on Windows
+  or Linux.
 
 ## 1.8.4 — 2026-12-22
 

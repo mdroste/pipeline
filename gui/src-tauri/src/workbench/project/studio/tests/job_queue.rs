@@ -738,7 +738,9 @@ async fn an_idle_files_session_lets_jobs_edits_and_locks_go_ahead() {
             session_id: session.id.clone(),
             expected_revision: session.revision,
             operation_id: "idle-console-edit".into(),
-            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            overrides: Some(
+                json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
+            ),
             draft: None,
             title: None,
             archived: None,

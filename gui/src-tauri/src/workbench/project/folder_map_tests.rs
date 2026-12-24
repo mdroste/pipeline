@@ -281,11 +281,23 @@ fn compares_commit_times_and_says_when_a_clone_is_shallow() {
     }
 
     let reading = read(&origin, None, None).unwrap();
+    // They cannot say whether the script was run again with the same result.
     let state = &reading.view.map.exhibits[0].state;
     assert_eq!(
-        (state.state.as_str(), state.basis.as_deref()),
-        ("behind_script", Some("git"))
+        (
+            state.state.as_str(),
+            state.because.as_deref(),
+            state.basis.as_deref()
+        ),
+        ("unknown", Some("code/make.do"), Some("git"))
     );
+    let found = checks(&origin, &reading);
+    let behind = found
+        .checks
+        .iter()
+        .find(|check| check.id == "behind")
+        .unwrap();
+    assert_eq!(behind.status, "unknown");
     let said_shallow = |reading: &FolderReading| {
         reading
             .view
@@ -311,6 +323,103 @@ fn compares_commit_times_and_says_when_a_clone_is_shallow() {
     );
     let shallow = read(&temp.path().join("shallow"), None, None).unwrap();
     assert!(said_shallow(&shallow));
+    assert_eq!(shallow.view.map.exhibits[0].state.state, "unknown");
+}
+
+#[test]
+fn a_table_committed_before_its_script_changed_is_never_current() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let commit = |date: &str, message: &str| {
+        git(root, date, &["add", "."]);
+        git(root, date, &["commit", "-q", "-m", message]);
+    };
+    let script = |text: &str| {
+        let code = format!("* {text}\nesttab using \"output/t1.tex\", replace\n");
+        write(root, "code/make.do", &code);
+    };
+    let state = || {
+        let map = read(root, None, None).unwrap().view.map;
+        map.exhibits[0].state.state.clone()
+    };
+    project(root);
+    git(root, "2026-11-01T10:00:00Z", &["init", "-q", "-b", "main"]);
+    commit("2026-11-01T10:00:00Z", "Paper");
+    git(root, "2026-11-01T10:00:00Z", &["branch", "coauthor"]);
+    write(root, "output/t1.tex", &table("0.260"));
+    commit("2026-11-05T10:00:00Z", "Table");
+    script("clustered");
+    commit("2026-11-06T10:00:00Z", "Script");
+    git(root, "2026-11-06T10:00:00Z", &["switch", "-q", "coauthor"]);
+    write(root, "paper/notes.txt", "Notes");
+    commit("2026-11-07T10:00:00Z", "Notes");
+
+    // A rebase writes both files, and dates both commits, in one moment.
+    git(root, "2026-11-08T10:00:00Z", &["switch", "-q", "main"]);
+    git(root, "2026-11-08T10:00:00Z", &["rebase", "-q", "coauthor"]);
+    assert_eq!(state(), "unknown");
+    write(root, "output/t1.tex", &table("0.270"));
+    commit("2026-11-09T10:00:00Z", "Table again");
+
+    // A coauthor's change dated before the table reaches it by a merge.
+    git(root, "2026-11-09T10:00:00Z", &["switch", "-q", "coauthor"]);
+    script("clustered, with controls");
+    commit("2026-11-08T12:00:00Z", "Controls");
+    let merge = ["merge", "-q", "-X", "theirs", "-m", "Merge", "coauthor"];
+    git(root, "2026-11-10T10:00:00Z", &["switch", "-q", "main"]);
+    assert_eq!(state(), "current");
+    git(root, "2026-11-10T10:00:00Z", &merge);
+    for path in ["code/make.do", "output/t1.tex"] {
+        age(root, path, 5);
+    }
+    assert_eq!(state(), "unknown");
+
+    // Made with it, and committed; then an edit to the script is discarded.
+    write(root, "output/t1.tex", &table("0.280"));
+    commit("2026-11-11T10:00:00Z", "Table with controls");
+    age(root, "output/t1.tex", 60);
+    script("an idea");
+    assert_eq!(state(), "behind_script");
+    git(root, "2026-11-12T10:00:00Z", &["restore", "code/make.do"]);
+    assert_eq!(state(), "current");
+}
+
+#[test]
+fn a_built_pdf_is_dated_by_its_commit_after_a_checkout() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    project(root);
+    let commit = |date: &str, paths: &[&str]| {
+        let mut add = vec!["add", "--"];
+        add.extend(paths);
+        git(root, date, &add);
+        git(root, date, &["commit", "-q", "-m", "Work"]);
+    };
+    git(root, "2026-11-01T10:00:00Z", &["init", "-q"]);
+    commit(
+        "2026-11-01T10:00:00Z",
+        &["code", "output", "paper/main.tex"],
+    );
+    commit("2026-11-02T10:00:00Z", &["paper"]);
+    // The checkout wrote the PDF before the source.
+    age(root, "paper/main.pdf", 6);
+    for path in ["code/make.do", "output/t1.tex", "paper/main.tex"] {
+        age(root, path, 5);
+    }
+    let built = read(root, None, None).unwrap().view.built.unwrap();
+    assert_eq!(built.behind, None);
+    assert_eq!(built.built_ms, Some(1_793_613_600_000));
+
+    // The source was committed again, and the PDF was not.
+    write(
+        root,
+        "paper/main.tex",
+        &PAPER.replace("Main result", "Result"),
+    );
+    commit("2026-11-03T10:00:00Z", &["paper/main.tex"]);
+    age(root, "paper/main.tex", 5);
+    let built = read(root, None, None).unwrap().view.built.unwrap();
+    assert_eq!(built.behind.as_deref(), Some("paper/main.tex"));
 }
 
 #[test]

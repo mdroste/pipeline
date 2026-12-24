@@ -6,6 +6,8 @@
 //! deeper Tauri/orchestration stack, while boxed futures keep task-local
 //! logging scopes from embedding (and duplicating) the full dispatcher state.
 
+mod local_turn;
+
 use super::cli_process::{mark_call_deadline, with_call_deadline};
 use super::providers::call_llm;
 use super::providers::LlmOverrides;
@@ -444,6 +446,42 @@ fn timeout_outcome(
     }
 }
 
+/// The thinking level to send a model for the one chosen. A level that came
+/// with another model, such as the default one, must not end the step.
+pub(crate) fn thinking_for(
+    app: &crate::emit::EventBus,
+    label: &str,
+    resolution: &crate::model_catalog::ResolvedModel,
+    chosen: String,
+) -> String {
+    let wanted = chosen.trim();
+    // A Gemini request carries only a level this build knows for the model, so
+    // that decides here too, and what is recorded is what was sent.
+    let gemini = resolution.connection == Some(crate::connections::ConnectionId::GeminiApi);
+    let listed = if gemini {
+        crate::connections::thinking::google_efforts(&resolution.resolved_model)
+    } else {
+        resolution.supported_efforts.clone()
+    };
+    if wanted.is_empty()
+        || (listed.is_empty() && !gemini)
+        || listed.iter().any(|level| level == wanted)
+    {
+        return chosen;
+    }
+    let sent = crate::connections::thinking::nearest(listed.iter().map(String::as_str), wanted)
+        .unwrap_or_default();
+    super::logging::emit(
+        app,
+        format!(
+            "{label}: {} doesn't list {wanted} thinking; using {}",
+            resolution.resolved_model,
+            if sent.is_empty() { "its default" } else { sent }
+        ),
+    );
+    sent.to_string()
+}
+
 fn emit_usage_limit_event(
     request: &OwnedRequest,
     provider: &str,
@@ -452,9 +490,15 @@ fn emit_usage_limit_event(
     fallback_provider: Option<&str>,
     fallback_model: Option<&str>,
 ) {
+    // An API key and a plan from the same provider run out separately.
+    let connection = |provider: &str| {
+        crate::connections::ConnectionId::for_review(provider, &request.settings).ok()
+    };
     let _ = request.app.emit_event(
         "pipeline:provider-limit",
         serde_json::json!({
+            "connection": connection(provider),
+            "fallback_connection": fallback_provider.and_then(connection),
             "pass_key": request.pass_key,
             "label": request.log_label,
             "provider": provider,
@@ -502,74 +546,6 @@ fn announce_usage_fallback(
         None,
     );
     Ok(())
-}
-
-/// A call's turn with a model on this computer.
-struct LocalTurn {
-    _turn: crate::model_calls::Turn,
-    _awake: Option<Arc<crate::local_models::keep_awake::Awake>>,
-    timeout_secs: u64,
-}
-
-/// Waits in line for a model on this computer, or returns nothing for a call
-/// that goes elsewhere. As with a slot, the wait comes before the call's own
-/// time limit, which is longer for a model known to be slow.
-async fn wait_for_local_turn(
-    request: &OwnedRequest,
-    provider: &str,
-    model: Option<&str>,
-) -> std::result::Result<Option<LocalTurn>, String> {
-    use crate::connections::{local_apps, local_server};
-    use crate::model_calls::Place;
-    if provider != "local" {
-        return Ok(None);
-    }
-    let settings = &request.settings;
-    let model = model.filter(|model| !model.trim().is_empty());
-    let model = model.unwrap_or(&settings.local_model).trim();
-    // An app that isn't running is the call's own error to report.
-    let Ok((server, _)) = local_apps::route(settings, model).await else {
-        return Ok(None);
-    };
-    let Some(at_once) = local_server::at_once(&server).await else {
-        return Ok(None);
-    };
-    let shared = request.shared_context.as_ref();
-    // What a server must see unchanged to reuse the document it has read.
-    let kind = format!(
-        "{} {model} {:?} {:?}",
-        shared.map_or("", |context| context.key()),
-        request.effort,
-        request.tools
-    );
-    let root = local_server::root(&server.local_base_url);
-    let turn = match crate::model_calls::line(root, at_once, &kind) {
-        Place::Now(turn) => turn,
-        Place::Waiting(told) => {
-            super::logging::emit(
-                &request.app,
-                format!(
-                    "{}: waiting for the model on this computer to finish another step",
-                    request.log_label
-                ),
-            );
-            crate::cancellation::await_or_cancel(told, Some(&request.pass_key))
-                .await?
-                .map_err(|_| "The wait for the local model ended unexpectedly.".to_owned())?
-        }
-    };
-    let bytes = request.prompt.len() + shared.map_or(0, |context| context.bytes());
-    Ok(Some(LocalTurn {
-        _turn: turn,
-        _awake: settings
-            .local_keep_awake
-            .then(crate::local_models::keep_awake::hold),
-        timeout_secs: crate::local_models::speed::time_limit(
-            request.timeout_secs,
-            &local_apps::measured_as(settings, model),
-            bytes as u64 / 3,
-        ),
-    }))
 }
 
 /// Waits for one of the app's model-call slots. The wait comes before the
@@ -631,7 +607,7 @@ async fn execute_inner(request: OwnedRequest) -> Result {
             usage_limit_fallback: None,
         };
         let model = request.command_model.as_deref();
-        let local = match wait_for_local_turn(&request, primary_provider, model).await {
+        let local = match local_turn::wait(&request, primary_provider, model).await {
             Ok(local) => local,
             Err(error) => return stopped(error),
         };
@@ -758,9 +734,14 @@ async fn execute_inner(request: OwnedRequest) -> Result {
                 };
             }
         };
-        let effort = request
-            .settings
-            .usage_limit_fallback_effort(fallback_provider);
+        let effort = thinking_for(
+            &request.app,
+            &request.log_label,
+            &resolution,
+            request
+                .settings
+                .usage_limit_fallback_effort(fallback_provider),
+        );
         let model_policy = resolution.selection.label();
         // Never surface the CLI Automatic placeholder: name the expected model
         // and who picks it.
@@ -778,7 +759,7 @@ async fn execute_inner(request: OwnedRequest) -> Result {
 
         // A model on this computer may be busy with another step of the review.
         let model = resolution.command_model.as_deref();
-        let backup_turn = match wait_for_local_turn(&request, fallback_provider, model).await {
+        let backup_turn = match local_turn::wait(&request, fallback_provider, model).await {
             Ok(turn) => turn,
             Err(error) => {
                 return Result {
@@ -915,6 +896,67 @@ mod tests {
         let values = events.0.lock().unwrap();
         assert_eq!(values.len(), 1);
         assert_eq!(values[0]["status"], "fallback_blocked");
+        assert_eq!(values[0]["connection"], "claude");
+        assert_eq!(values[0]["fallback_connection"], "openai-api");
+    }
+
+    #[test]
+    fn a_stage_model_gets_a_thinking_level_it_lists() {
+        let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let mut resolution: crate::model_catalog::ResolvedModel =
+            serde_json::from_value(serde_json::json!({
+                "selection": {"mode": "pinned", "model": "mini"},
+                "command_model": "mini", "resolved_model": "mini",
+                "transport": "cli", "source": "test", "catalog_updated_at": "",
+                "supported_efforts": ["low", "medium", "high"],
+            }))
+            .unwrap();
+        let sent = |resolution: &_, chosen: &str| {
+            thinking_for(&app, "Follow-up", resolution, chosen.to_string())
+        };
+        // The default model's Max, inherited by a stage on a smaller model.
+        assert_eq!(sent(&resolution, "max"), "high");
+        assert_eq!(sent(&resolution, "low"), "low");
+        assert_eq!(sent(&resolution, ""), "");
+        resolution.supported_efforts.clear();
+        assert_eq!(sent(&resolution, "max"), "max", "unknown levels are kept");
+    }
+
+    #[test]
+    fn a_level_changed_for_a_model_is_named_in_the_run_log() {
+        #[derive(Default)]
+        struct Events(std::sync::Mutex<Vec<String>>);
+        impl crate::emit::Events for Events {
+            fn emit_event(
+                &self,
+                _: &str,
+                payload: serde_json::Value,
+            ) -> std::result::Result<(), crate::emit::EmitError> {
+                self.0.lock().unwrap().push(payload.to_string());
+                Ok(())
+            }
+        }
+        let events = Arc::new(Events::default());
+        let app: crate::emit::EventBus = events.clone();
+        let sent = |model: &str, chosen: &str| {
+            let resolution: crate::model_catalog::ResolvedModel =
+                serde_json::from_value(serde_json::json!({
+                    "connection": "google-api",
+                    "selection": {"mode": "pinned", "model": model},
+                    "command_model": model, "resolved_model": model,
+                    "transport": "api", "source": "test", "catalog_updated_at": "",
+                    "supported_efforts": [],
+                }))
+                .unwrap();
+            thinking_for(&app, "Referee", &resolution, chosen.to_string())
+        };
+        assert_eq!(sent("gemini-3-pro-preview", "low"), "low");
+        assert!(events.0.lock().unwrap().is_empty());
+        assert_eq!(sent("gemini-3-pro-preview", "medium"), "low");
+        assert!(events.0.lock().unwrap()[0].contains("using low"));
+        // The request leaves the level out for a model this build doesn't know.
+        assert_eq!(sent("gemini-9-new", "medium"), "");
+        assert!(events.0.lock().unwrap()[1].contains("using its default"));
     }
 
     fn empty_result() -> Result {

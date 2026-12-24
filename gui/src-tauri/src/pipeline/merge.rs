@@ -43,12 +43,12 @@ pub async fn close_merge_responses(
             (None, None) => (AttemptStatus::Accepted, response.accepted),
         };
         if let Err(error) = response.capture.finish(status, reason).await {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                app,
+                format!(
                     "WARNING: could not classify merge response for {}: {error}",
                     response.merge_group
-                )}),
+                ),
             );
         }
     }
@@ -107,8 +107,9 @@ fn group_outputs(outputs: Vec<StepOutput>) -> Vec<(String, Vec<StepOutput>)> {
 /// For groups with multiple agents, runs a parallel merge LLM call using
 /// the merge prompt template. Single-agent outputs pass through unchanged.
 ///
-/// When a merge fails, falls back to concatenated original agent outputs
-/// rather than silently dropping the step.
+/// A failed merge is tried again as a step is. When it still fails, falls back
+/// to concatenated original agent outputs, with a note for the report, rather
+/// than silently dropping the step.
 ///
 /// Returns one StepOutput per step, in original config order. Each valid merge
 /// response's journal entry is returned open for the caller to close with
@@ -326,230 +327,278 @@ pub async fn merge_step_outputs(
                 return Err(early_error(error));
             }
             let model_policy = resolution.selection.label();
-            let call = super::call::execute(super::call::Request {
-                author_note: author_note.as_deref(),
-                app: &app_handle,
-                pass_key: &merge_key_done,
-                log_label: &log_label,
-                prompt: &prompt,
-                system_prompt: None,
-                tools: &[],
-                output_schema: Some(&terminal_schema),
-                timeout_secs: timeout,
-                agent: Some(&provider),
-                cwd: None,
-                read_dirs: &[],
-                write_dir: None,
-                command_model: resolution.command_model.as_deref(),
-                display_model: &resolution.resolved_model,
-                model_policy: &model_policy,
-                effort: &effort,
-                settings: &run_settings,
-                shared_context: None,
-                correction: None,
-            })
-            .await;
-            let fallback = call.usage_limit_fallback.as_ref();
-            let primary_usage = fallback.map_or(call.usage, |value| value.primary_usage);
-            let primary_duration =
-                fallback.map_or(call.duration_secs, |value| value.primary_duration_secs);
-            let mut response_capture = match call.output.as_ref() {
-                Ok(raw_text) => match super::response_journal::capture(
-                    response_root.as_deref(),
-                    &merge_key_done,
-                    1,
-                    "terminal",
-                    raw_text,
-                )
-                .await
-                {
-                    Ok(capture) => capture,
-                    Err(error) => {
-                        let _ = app_handle.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({ "line": format!(
-                                "WARNING: could not preserve merge response for {base_id}: {error}"
-                            )}),
-                        );
-                        None
-                    }
-                },
-                Err(_) => None,
-            };
-            let merge_call = call_record(
-                if fallback.is_some() {
-                    "usage_limit_primary_merge"
-                } else {
-                    "merge"
-                },
-                &provider,
-                &provider,
-                &resolution,
-                call.reported_model.as_deref(),
-                &effort,
-                primary_duration,
-                primary_usage,
-            );
-            let fallback_merge_call =
-                fallback.map(|fallback| fallback_record("usage_limit_fallback_merge", fallback));
-            if let Some(error) = cancellation_error() {
-                if let Some(capture) = response_capture.take() {
-                    if let Err(journal_error) = capture
-                        .finish(super::response_journal::AttemptStatus::Ignored, &error)
-                        .await
+            let effort = super::call::thinking_for(&app_handle, &log_label, &resolution, effort);
+            let mut attempt = 0;
+            let mut attempt_prompt = std::borrow::Cow::Borrowed(prompt.as_str());
+            // What tries that brought no usable report spent.
+            let mut spent = crate::pipeline::logging::CallUsage::default();
+            let mut spent_secs = 0u64;
+            let mut spent_calls = Vec::new();
+            loop {
+                let call = super::call::execute(super::call::Request {
+                    author_note: author_note.as_deref(),
+                    app: &app_handle,
+                    pass_key: &merge_key_done,
+                    log_label: &log_label,
+                    prompt: &attempt_prompt,
+                    system_prompt: None,
+                    tools: &[],
+                    output_schema: Some(&terminal_schema),
+                    timeout_secs: timeout,
+                    agent: Some(&provider),
+                    cwd: None,
+                    read_dirs: &[],
+                    write_dir: None,
+                    command_model: resolution.command_model.as_deref(),
+                    display_model: &resolution.resolved_model,
+                    model_policy: &model_policy,
+                    effort: &effort,
+                    settings: &run_settings,
+                    shared_context: None,
+                    correction: None,
+                })
+                .await;
+                let fallback = call.usage_limit_fallback.as_ref();
+                let primary_usage = fallback.map_or(call.usage, |value| value.primary_usage);
+                let primary_duration =
+                    fallback.map_or(call.duration_secs, |value| value.primary_duration_secs);
+                let mut response_capture = match call.output.as_ref() {
+                    Ok(raw_text) => match super::response_journal::capture(
+                        response_root.as_deref(),
+                        &merge_key_done,
+                        attempt + 1,
+                        "terminal",
+                        raw_text,
+                    )
+                    .await
                     {
-                        let _ = app_handle.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({ "line": format!(
-                                "WARNING: could not classify cancelled merge response for {base_id}: {journal_error}"
-                            )}),
-                        );
-                    }
-                }
-                let _ = app_handle.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({ "name": merge_key_done, "status": "error" }),
-                );
-                return Err((
-                    idx,
-                    error,
-                    call.usage,
-                    call.duration_secs,
-                    failed_merge_records(merge_call, fallback),
-                ));
-            }
-            match call.output {
-                Ok(raw_text) => {
-                    let report = match crate::pipeline::structured::canonicalize(
-                        &terminal_schema,
-                        &raw_text,
-                    ) {
-                        Err(error) => Err((
-                            super::response_journal::AttemptStatus::RejectedSchema,
-                            error,
-                        )),
-                        Ok(canonical) if output_schema.is_some() => Ok(canonical),
-                        Ok(canonical) => crate::output::extract_text_artifact(&canonical)
-                            .map(|report| normalize_math_delimiters(&report))
-                            .map_err(|error| {
-                                (
-                                    super::response_journal::AttemptStatus::RejectedContent,
-                                    error,
-                                )
-                            }),
-                    };
-                    let report = match report {
-                        Ok(report) => report,
-                        Err((rejection_status, error)) => {
-                            let rejection_reason = error.clone();
-                            if let Some(capture) = response_capture.take() {
-                                if let Err(journal_error) =
-                                    capture.finish(rejection_status, &rejection_reason).await
-                                {
-                                    let _ = app_handle.emit_event(
-                                        "pipeline:log",
-                                        serde_json::json!({ "line": format!(
-                                            "WARNING: could not classify rejected merge response for {base_id}: {journal_error}"
-                                        )}),
-                                    );
-                                }
-                            }
-                            let _ = app_handle.emit_event(
-                                "pipeline:pass",
-                                serde_json::json!({ "name": merge_key_done, "status": "error" }),
-                            );
-                            return Err((
-                                idx,
+                        Ok(capture) => capture,
+                        Err(error) => {
+                            crate::pipeline::logging::emit(
+                                &app_handle,
                                 format!(
-                                    "Merge for {base_id} returned an invalid artifact: {error}"
-                                ),
-                                call.usage,
-                                call.duration_secs,
-                                failed_merge_records(merge_call, fallback),
-                            ));
+                                "WARNING: could not preserve merge response for {base_id}: {error}"
+                            ),
+                            );
+                            None
                         }
-                    };
-                    // The caller closes this entry once it knows whether the
-                    // merged report is kept.
-                    let response = response_capture.take().map(|capture| OpenMergeResponse {
-                        merge_group: base_id.clone(),
-                        capture,
-                        accepted: if output_schema.is_some() {
-                            "Validated and canonicalized native structured output."
-                        } else {
-                            "Validated and extracted a schema-backed text artifact."
-                        },
-                    });
-                    let _ = app_handle.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": merge_key_done, "status": "done" }),
-                    );
-                    let mut calls = original_calls;
-                    calls.push(merge_call);
-                    calls.extend(fallback_merge_call);
-                    let effective_provider = fallback
-                        .map(|value| value.provider.clone())
-                        .unwrap_or_else(|| provider.clone());
-                    let effective_resolution = fallback
-                        .map(|value| value.resolution.clone())
-                        .unwrap_or_else(|| resolution.clone());
-                    let (effective_model, _) = super::provenance::recorded_model(
-                        &effective_provider,
-                        &effective_resolution,
-                        fallback.map_or(call.reported_model.as_deref(), |value| {
-                            value.reported_model.as_deref()
-                        }),
-                    );
-                    Ok((
-                        idx,
-                        StepOutput {
-                            step_id: base_id,
-                            step_label: topic,
-                            fan_out_item,
-                            phase: "parallel".to_string(),
-                            provider: effective_provider,
-                            agent: agents_joined,
-                            raw_text: report,
-                            structured_json: output_schema.is_some(),
-                            duration_secs: original_duration.saturating_add(call.duration_secs),
-                            input_tokens: original_input.saturating_add(call.usage.input_tokens),
-                            output_tokens: original_output.saturating_add(call.usage.output_tokens),
-                            cached_input_tokens: original_cached
-                                .saturating_add(call.usage.cached_input_tokens),
-                            cache_write_input_tokens: original_cache_write
-                                .saturating_add(call.usage.cache_write_input_tokens),
-                            model_round_trips: original_model_round_trips
-                                .saturating_add(call.usage.model_round_trips),
-                            tool_calls: {
-                                let mut total = original_tool_calls;
-                                total.add_counts(call.usage.tool_calls);
-                                total
-                            },
-                            attempt_count: original_attempts.saturating_add(1),
-                            model: effective_model,
-                            model_transport: effective_resolution.transport,
-                            model_policy: effective_resolution.selection.label(),
-                            model_source: effective_resolution.source,
-                            model_catalog_updated_at: effective_resolution.catalog_updated_at,
-                            calls,
-                            ..Default::default()
-                        },
-                        response,
-                    ))
-                }
-                Err(e) => {
+                    },
+                    Err(_) => None,
+                };
+                let merge_call = call_record(
+                    if fallback.is_some() {
+                        "usage_limit_primary_merge"
+                    } else {
+                        "merge"
+                    },
+                    &provider,
+                    &provider,
+                    &resolution,
+                    call.reported_model.as_deref(),
+                    &effort,
+                    primary_duration,
+                    primary_usage,
+                );
+                let fallback_merge_call = fallback
+                    .map(|fallback| fallback_record("usage_limit_fallback_merge", fallback));
+                if let Some(error) = cancellation_error() {
+                    if let Some(capture) = response_capture.take() {
+                        if let Err(journal_error) = capture
+                            .finish(super::response_journal::AttemptStatus::Ignored, &error)
+                            .await
+                        {
+                            crate::pipeline::logging::emit(
+                                &app_handle,
+                                format!(
+                                    "WARNING: could not classify cancelled merge response for {base_id}: {journal_error}"
+                                ),
+                            );
+                        }
+                    }
                     let _ = app_handle.emit_event(
                         "pipeline:pass",
                         serde_json::json!({ "name": merge_key_done, "status": "error" }),
                     );
-                    Err((
-                        idx,
-                        format!("Merge for {base_id} failed: {e}"),
-                        call.usage,
-                        call.duration_secs,
-                        failed_merge_records(merge_call, fallback),
-                    ))
+                    spent.add_usage(call.usage);
+                    spent_calls.extend(failed_merge_records(merge_call, fallback));
+                    let secs = spent_secs.saturating_add(call.duration_secs);
+                    return Err((idx, error, spent, secs, spent_calls));
                 }
+                let (failure, rejection) = 'outcome: {
+                    match call.output {
+                        Ok(raw_text) => {
+                            let report = match crate::pipeline::structured::canonicalize(
+                                &terminal_schema,
+                                &raw_text,
+                            ) {
+                                Err(error) => Err((
+                                    super::response_journal::AttemptStatus::RejectedSchema,
+                                    error,
+                                )),
+                                Ok(canonical) if output_schema.is_some() => Ok(canonical),
+                                Ok(canonical) => crate::output::extract_text_artifact(&canonical)
+                                    .map(|report| normalize_math_delimiters(&report))
+                                    .map_err(|error| {
+                                        (
+                                            super::response_journal::AttemptStatus::RejectedContent,
+                                            error,
+                                        )
+                                    }),
+                            };
+                            let report = match report {
+                                Ok(report) => report,
+                                Err((rejection_status, error)) => {
+                                    let rejection_reason = error.clone();
+                                    if let Some(capture) = response_capture.take() {
+                                        if let Err(journal_error) = capture
+                                            .finish(rejection_status, &rejection_reason)
+                                            .await
+                                        {
+                                            crate::pipeline::logging::emit(
+                                                &app_handle,
+                                                format!(
+                                                    "WARNING: could not classify rejected merge response for {base_id}: {journal_error}"
+                                                ),
+                                            );
+                                        }
+                                    }
+                                    break 'outcome (
+                                        format!(
+                                    "Merge for {base_id} returned an invalid artifact: {error}"
+                                ),
+                                        Some(rejection_reason),
+                                    );
+                                }
+                            };
+                            // The caller closes this entry once it knows whether the
+                            // merged report is kept.
+                            let response =
+                                response_capture.take().map(|capture| OpenMergeResponse {
+                                    merge_group: base_id.clone(),
+                                    capture,
+                                    accepted: if output_schema.is_some() {
+                                        "Validated and canonicalized native structured output."
+                                    } else {
+                                        "Validated and extracted a schema-backed text artifact."
+                                    },
+                                });
+                            let _ = app_handle.emit_event(
+                                "pipeline:pass",
+                                serde_json::json!({ "name": merge_key_done, "status": "done" }),
+                            );
+                            let mut calls = original_calls;
+                            calls.extend(spent_calls);
+                            calls.push(merge_call);
+                            calls.extend(fallback_merge_call);
+                            spent.add_usage(call.usage);
+                            let merge_secs = spent_secs.saturating_add(call.duration_secs);
+                            let effective_provider = fallback
+                                .map(|value| value.provider.clone())
+                                .unwrap_or_else(|| provider.clone());
+                            let effective_resolution = fallback
+                                .map(|value| value.resolution.clone())
+                                .unwrap_or_else(|| resolution.clone());
+                            let (effective_model, _) = super::provenance::recorded_model(
+                                &effective_provider,
+                                &effective_resolution,
+                                fallback.map_or(call.reported_model.as_deref(), |value| {
+                                    value.reported_model.as_deref()
+                                }),
+                            );
+                            return Ok((
+                                idx,
+                                StepOutput {
+                                    step_id: base_id,
+                                    step_label: topic,
+                                    fan_out_item,
+                                    phase: "parallel".to_string(),
+                                    provider: effective_provider,
+                                    agent: agents_joined,
+                                    raw_text: report,
+                                    structured_json: output_schema.is_some(),
+                                    duration_secs: original_duration.saturating_add(merge_secs),
+                                    input_tokens: original_input.saturating_add(spent.input_tokens),
+                                    output_tokens: original_output
+                                        .saturating_add(spent.output_tokens),
+                                    cached_input_tokens: original_cached
+                                        .saturating_add(spent.cached_input_tokens),
+                                    cache_write_input_tokens: original_cache_write
+                                        .saturating_add(spent.cache_write_input_tokens),
+                                    model_round_trips: original_model_round_trips
+                                        .saturating_add(spent.model_round_trips),
+                                    tool_calls: {
+                                        let mut total = original_tool_calls;
+                                        total.add_counts(spent.tool_calls);
+                                        total
+                                    },
+                                    attempt_count: original_attempts.saturating_add(attempt + 1),
+                                    model: effective_model,
+                                    model_transport: effective_resolution.transport,
+                                    model_policy: effective_resolution.selection.label(),
+                                    model_source: effective_resolution.source,
+                                    model_catalog_updated_at: effective_resolution
+                                        .catalog_updated_at,
+                                    calls,
+                                    ..Default::default()
+                                },
+                                response,
+                            ));
+                        }
+                        Err(e) => (format!("Merge for {base_id} failed: {e}"), None),
+                    }
+                };
+                spent.add_usage(call.usage);
+                spent_secs = spent_secs.saturating_add(call.duration_secs);
+                spent_calls.extend(failed_merge_records(merge_call, fallback));
+                let stops = rejection.is_none()
+                    && (super::provider_error::Failure::from_legacy(&failure).stops_retries()
+                        || super::review_budget::stopped(&failure));
+                if stops || attempt >= run_settings.max_retries {
+                    let _ = app_handle.emit_event(
+                        "pipeline:pass",
+                        serde_json::json!({ "name": merge_key_done, "status": "error" }),
+                    );
+                    return Err((idx, failure, spent, spent_secs, spent_calls));
+                }
+                crate::pipeline::logging::emit(
+                    &app_handle,
+                    format!(
+                        "{log_label}: retry {}/{} after failure: {failure}",
+                        attempt + 1,
+                        run_settings.max_retries
+                    ),
+                );
+                let ready = match rejection {
+                    Some(reason) => {
+                        let mut corrected = prompt.clone();
+                        crate::safety::push_str_limited(
+                            &mut corrected,
+                            &format!("\n\nRETRY NOTICE:\nThe previous response was rejected: {reason}\nReturn the complete merged report again and satisfy the supplied response schema."),
+                            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+                            "Merge retry prompt",
+                        )
+                        .map(|()| attempt_prompt = corrected.into())
+                    }
+                    None => {
+                        super::provider_error::wait_out_throttling(
+                            &app_handle,
+                            &log_label,
+                            Some(&merge_key_done),
+                            &failure,
+                            attempt,
+                            run_settings.max_retries,
+                        )
+                        .await
+                    }
+                };
+                if let Err(error) = ready {
+                    let _ = app_handle.emit_event(
+                        "pipeline:pass",
+                        serde_json::json!({ "name": merge_key_done, "status": "error" }),
+                    );
+                    return Err((idx, error, spent, spent_secs, spent_calls));
+                }
+                attempt += 1;
             }
         });
         task_groups.insert(task.id(), (idx, merge_key));
@@ -622,6 +671,13 @@ pub async fn merge_step_outputs(
     })
 }
 
+/// The report's note about reports that could not be combined.
+pub(super) fn kept_apart_note(label: &str) -> String {
+    format!(
+        "The models' separate reports for '{label}' could not be combined, so each one was used as it was."
+    )
+}
+
 /// Replaces each failed merge with its group's concatenated agent outputs,
 /// so no step's analyses are lost. Fails only when every merge failed.
 fn use_unmerged_outputs(
@@ -632,10 +688,7 @@ fn use_unmerged_outputs(
 ) -> Result<(), String> {
     let total = results.len();
     for (idx, err, merge_usage, merge_duration_secs, merge_calls) in errors {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!("WARNING: merge failed: {err}") }),
-        );
+        crate::pipeline::logging::emit(app, format!("WARNING: merge failed: {err}"));
         // Fall back to concatenated original outputs instead of losing data
         if *idx < total {
             if let Some(original_outputs) = originals[*idx].take() {
@@ -735,9 +788,12 @@ fn use_unmerged_outputs(
                     step_id: base_id,
                     step_label: topic,
                     fan_out_item,
-                    coverage_note: err
-                        .find(super::executor::budget::BUDGET_STOP_PREFIX)
-                        .map(|i| err[i..].to_string()),
+                    coverage_note: Some(
+                        match err.find(super::executor::budget::BUDGET_STOP_PREFIX) {
+                            Some(start) => err[start..].to_string(),
+                            None => kept_apart_note(&original_outputs[0].step_label),
+                        },
+                    ),
                     phase: "parallel".to_string(),
                     agent: agents_joined,
                     raw_text: combined_text,
@@ -752,12 +808,12 @@ fn use_unmerged_outputs(
                     calls,
                     ..Default::default()
                 });
-                let _ = app.emit_event(
-                    "pipeline:log",
-                    serde_json::json!({ "line": format!(
+                crate::pipeline::logging::emit(
+                    app,
+                    format!(
                         "INFO: Using unmerged agent outputs for step '{}'",
                         results[*idx].as_ref().unwrap().step_label
-                    )}),
+                    ),
                 );
             }
         }
@@ -844,6 +900,96 @@ mod tests {
         assert!(merged[0].raw_text.contains("first analysis"));
         assert!(merged[0].raw_text.contains("second analysis"));
         assert_eq!(merged[1].step_id, "summary");
+    }
+
+    async fn merged_by(
+        replies: &[serde_json::Value],
+        schema: Option<serde_json::Value>,
+    ) -> (Vec<StepOutput>, Vec<serde_json::Value>) {
+        let replies = replies
+            .iter()
+            .map(|content| {
+                let body = serde_json::json!({
+                    "choices":[{"finish_reason":"stop","message":{"role":"assistant","content":content.to_string()}}],
+                    "usage":{"prompt_tokens":6,"completion_tokens":3}
+                });
+                (200, body)
+            })
+            .collect();
+        let (url, server) = crate::pipeline::api_common::web_tests::server(replies).await;
+        let settings = crate::settings::Settings {
+            preferred_provider: "local".into(),
+            local_base_url: url,
+            local_model: "fixture".into(),
+            max_retries: 1,
+            ..Default::default()
+        };
+        let unit = |agent: &str| StepOutput {
+            step_id: format!("claims/{agent}"),
+            step_label: "Claims".into(),
+            merge_group: "claims".into(),
+            agent: agent.into(),
+            raw_text: format!("{agent} analysis"),
+            ..Default::default()
+        };
+        let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let run = crate::run_scope::ActiveScope::begin("merge-retry-test");
+        let merged = crate::run_scope::scoped(
+            run.scope().clone(),
+            merge_step_outputs(
+                &app,
+                vec![unit("claude"), unit("codex")],
+                &MergeConfig {
+                    prompt: "{topic} {agent_reports}".into(),
+                    agents: vec!["local".into()],
+                    ..Default::default()
+                },
+                &Arc::new(Semaphore::new(1)),
+                None,
+                &settings,
+                &schema
+                    .map(|schema| BTreeMap::from([("claims".to_string(), schema)]))
+                    .unwrap_or_default(),
+                None,
+            ),
+        )
+        .await
+        .unwrap();
+        (merged.outputs, server.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_refused_merge_is_corrected_before_its_reports_are_kept_apart() {
+        let schema = serde_json::json!({"type":"object","required":["findings"],
+            "properties":{"findings":{"type":"array","items":{"type":"string"}}}});
+        let wrong = serde_json::json!({"findings":"one"});
+        let right = serde_json::json!({"findings":["one"]});
+        let (merged, requests) =
+            merged_by(&[wrong.clone(), right.clone()], Some(schema.clone())).await;
+        let roles = |output: &StepOutput| -> Vec<String> {
+            output.calls.iter().map(|call| call.role.clone()).collect()
+        };
+        assert_eq!(merged.len(), 1);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&merged[0].raw_text).unwrap(),
+            right
+        );
+        assert!(merged[0].coverage_note.is_none());
+        assert_eq!(roles(&merged[0])[2..], ["failed_merge", "merge"]);
+        assert_eq!(merged[0].output_tokens, 6, "both tries were paid for");
+        assert!(!requests[0].to_string().contains("RETRY NOTICE"));
+        assert!(requests[1].to_string().contains("RETRY NOTICE"));
+
+        let (merged, requests) = merged_by(&[wrong.clone(), wrong], Some(schema)).await;
+        assert_eq!(requests.len(), 2, "one retry, as Settings say");
+        assert_eq!(roles(&merged[0])[2..], ["failed_merge", "failed_merge"]);
+        assert!(merged[0].raw_text.contains("claude analysis"));
+        assert!(merged[0].raw_text.contains("codex analysis"));
+        assert!(merged[0]
+            .coverage_note
+            .as_deref()
+            .unwrap()
+            .contains("'Claims' could not be combined"));
     }
 
     #[test]

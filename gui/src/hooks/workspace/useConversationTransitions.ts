@@ -55,6 +55,7 @@ export type WorkbenchEventBridge = Pick<
   | "setModels"
   | "setNotice"
   | "setPendingUser"
+  | "setQueueRevision"
   | "setRequests"
   | "setStream"
   | "setSubmissionOwner"
@@ -100,6 +101,7 @@ export function useConversationTransitions({
   setModels,
   setNotice,
   setPendingUser,
+  setQueueRevision,
   setRequests,
   setStream,
   setSubmissionOwner,
@@ -440,6 +442,12 @@ export function useConversationTransitions({
       }
 
       if (
+        payload.kind === "queueChanged" &&
+        payload.sessionId === sessionRef.current
+      )
+        setQueueRevision((revision) => revision + 1);
+
+      if (
         payload.kind === "sessionTitleUpdated" &&
         typeof payload.sessionId === "string"
       )
@@ -608,6 +616,7 @@ export function useConversationTransitions({
       setError,
       setFileChanges,
       setPendingUser,
+      setQueueRevision,
       setRequests,
       setStream,
       setWarnings,

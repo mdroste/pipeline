@@ -6,6 +6,7 @@
  * keeps exactly the size it was given. Layouts saved before sizes were
  * explicit let a lone half-width section fill its row; reading one marks
  * those sections wide once, so the page looks as it did. */
+import { invoke } from "@tauri-apps/api/core";
 import type { IconName } from "../../ui/icons";
 import { storageClient } from "../../lib/storageClient";
 
@@ -53,6 +54,10 @@ export type Tile = {
     query: string;
   };
 };
+/** Whether a section shows only some of its items. A paper search's terms are
+ * its subject, not a filter to clear. */
+export const isFiltered = (item: Tile) =>
+  !!(item.runFilter || item.archived || (item.query && item.kind !== "papers"));
 export type Board = {
   id: string;
   name: string;
@@ -127,11 +132,28 @@ export function move<T>(items: T[], from: number, to: number) {
     copy.splice(to, 0, ...copy.splice(from, 1));
   return copy;
 }
+/** Where this computer keeps the Dashboard: under the identity in the research
+ * data folder, so that moving the folder keeps it. A Dashboard saved under the
+ * folder's path, as before, is adopted by the first library opened there and
+ * left where it was; another library in that folder later has its own. */
 export async function dashboardKey() {
   const location = await storageClient.location();
   if (!location.activeDirectory)
     throw Error(location.error || "Research data folder unavailable.");
-  return "pipeline.dashboard.v1." + location.activeDirectory;
+  const earlier = "pipeline.dashboard.v1." + location.activeDirectory;
+  const library = await invoke<string>("dashboard_library");
+  if (!library) return earlier;
+  const key = "pipeline.dashboard.v1.library:" + library;
+  const adopter = earlier + ".library";
+  if ((localStorage.getItem(adopter) ?? library) !== library) return key;
+  for (const part of ["", ".plan"]) {
+    const saved = localStorage.getItem(earlier + part);
+    if (saved === null) continue;
+    if (localStorage.getItem(key + part) === null)
+      localStorage.setItem(key + part, saved);
+    localStorage.setItem(adopter, library);
+  }
+  return key;
 }
 export function readLayout(key: string): Layout {
   const raw = localStorage.getItem(key);

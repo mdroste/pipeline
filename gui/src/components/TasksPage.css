@@ -298,6 +298,17 @@
   font-size: var(--ui-text-label);
   font-weight: 600;
 }
+.task-timing-choices {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+}
+.task-timing-choices + .task-timing-fields:not([hidden]) {
+  margin-top: var(--ui-space-3);
+}
+.task-timing-fields[hidden] {
+  display: none;
+}
 .task-timing-fields {
   display: flex;
   gap: var(--ui-space-2);
@@ -311,6 +322,7 @@
 }
 .task-timing-fields label {
   margin: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: var(--ui-space-2);
@@ -519,8 +531,6 @@
   font-size: var(--ui-text-meta);
   font-weight: 600;
   color: var(--ui-muted);
-  text-transform: uppercase;
-  letter-spacing: var(--ui-tracking-label);
 }
 .task-condition {
   display: grid;

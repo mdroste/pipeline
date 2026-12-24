@@ -10,8 +10,8 @@ mod report;
 
 pub use calls::{StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
 pub use edits::{
-    DocumentEdit, EditBrief, EditChange, EditChoice, EditQuestion, EditSection, EditSet,
-    EditVersion, RepeatedSentence, RetainedPassage,
+    DocumentEdit, EditBrief, EditChange, EditChoice, EditQuestion, EditReading, EditSection,
+    EditSet, EditVersion, ReadParagraph, ReaderTest, RepeatedSentence, RetainedPassage, Verdict,
 };
 pub use extraction::ExtractionResult;
 pub use findings::{

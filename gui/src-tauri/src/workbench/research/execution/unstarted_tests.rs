@@ -571,3 +571,86 @@ fn authorizing_and_running_hash_inputs_only_where_needed() {
     assert!(refused.refused_before_launch);
     assert!(String::from_utf8_lossy(&refused.stderr).contains("Declared inputs changed"));
 }
+
+#[test]
+fn an_assistant_names_a_command_by_its_script_or_learns_which_there_are() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    std::fs::create_dir_all(root.join("analysis")).unwrap();
+    std::fs::write(root.join("analysis/main.py"), "print(1)").unwrap();
+    std::fs::write(root.join("clean.py"), "print(2)").unwrap();
+    let store = Store::open_at(&temp.path().join("store")).unwrap();
+    let ws = store
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Named".into(),
+            root: Some(root.to_string_lossy().into_owned()),
+            operation_id: "create".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let save = |name: &str, script: &str| {
+        save_execution_profile(
+            &store,
+            SaveExecutionProfileRequest {
+                profile_id: None,
+                workspace_id: ws.clone(),
+                name: name.into(),
+                adapter: "python".into(),
+                argv: vec!["python3".into(), script.into()],
+                cwd: root.to_string_lossy().into_owned(),
+                environment: json!({}),
+                inputs: vec![],
+                outputs: vec![],
+                timeout_seconds: 5,
+                expected_revision: None,
+                operation_id: format!("profile-{}", name.len()),
+            },
+        )
+        .unwrap()
+        .id
+    };
+    let find = |wanted: &str| tested_command(&store, &ws, wanted);
+    assert!(find("main.py")
+        .unwrap_err()
+        .message
+        .contains("no tested commands"));
+    let main = save("Main results", "analysis/main.py");
+    save("Clean", "clean.py");
+    let untested = find("analysis/main.py").unwrap_err().message;
+    assert!(
+        untested.contains("Main results has not passed its test"),
+        "{untested}"
+    );
+    let passed = |id: &str| {
+        let c = store.connection().unwrap();
+        c.execute(
+            "UPDATE execution_profiles SET test_status='passed' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+    };
+    passed(&main);
+    for wanted in [
+        "analysis/main.py",
+        "./analysis/main.py",
+        "analysis\\main.py",
+        "main results",
+        main.as_str(),
+    ] {
+        assert_eq!(find(wanted).unwrap().id, main, "{wanted}");
+    }
+    let listed = find("tables.py").unwrap_err().message;
+    assert!(listed.contains("Main results, script analysis/main.py") && listed.contains(&main));
+    assert!(
+        !listed.contains("Clean"),
+        "only tested commands are offered"
+    );
+    let again = save("Main results, quick", "analysis/main.py");
+    passed(&again);
+    let several = find("analysis/main.py").unwrap_err().message;
+    assert!(
+        several.contains(&main) && several.contains(&again),
+        "{several}"
+    );
+}

@@ -151,6 +151,26 @@ fn attention_and_next_steps_exclude_completed_tasks_and_prefer_work_over_deferre
     let result = project_index(&store).unwrap();
     assert_eq!(result[0].next_task.as_ref().unwrap().id, "work");
     assert_eq!(result[0].interrupted_edits, 1);
+    assert_eq!(result[0].interrupted_folder.as_ref(), Some(&ws));
+
+    // An edit cut off in the project's other folder needs the same attention.
+    let code = workspace(&store, "code");
+    connection
+        .execute(
+            "UPDATE workspaces SET parent_id=?1 WHERE id=?2",
+            [&ws, &code],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE project_records SET workspace_id=?1, body_json='{\"state\":\"applying\"}' WHERE id='recovery'",
+            [&code],
+        )
+        .unwrap();
+    let result = project_index(&store).unwrap();
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].interrupted_edits, 1);
+    assert_eq!(result[0].interrupted_folder, Some(code));
 }
 
 #[test]

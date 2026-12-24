@@ -124,6 +124,7 @@ pub(in crate::workbench::project) fn resume_update(
             )?;
         }
         copy.clear_claim(path, &change.claim)?;
+        c.newer_in_folder.retain(|newer| newer != path);
         c.base.insert(path.clone(), change.base);
         c.proposed.insert(path.clone(), change.proposal);
     }

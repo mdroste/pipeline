@@ -17,6 +17,7 @@ import {
   type FileMode,
 } from "../../lib/fileKinds";
 import { confirmDialog, notify } from "../DialogService";
+import { copyText } from "../../lib/clipboard";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import {
@@ -38,7 +39,7 @@ import SplitView from "../SplitView";
 import SourceDiff from "./SourceDiff";
 import type { ReferenceNavigation } from "./useReferenceNavigation";
 import SourceEditor from "./SourceEditor";
-import type { Buffer } from "./useFileBuffers";
+import { isStranded, type Buffer } from "./useFileBuffers";
 import type { FilePassage } from "./FileWorkspace";
 import type { PdfSelection } from "./PdfReader";
 import MediaViewer from "./viewers/MediaViewer";
@@ -146,6 +147,8 @@ export default function FilePane({
   const canEdit = file.editable && editing;
   const kind = fileKind(file);
   const dirty = buffer.draft !== file.text;
+  /** The file is gone, so its draft can only become a new file. */
+  const stranded = isStranded(buffer);
   const artifact = useArtifactRun(adapter.artifactSessionId, file);
   const modes = availableModes(file);
   const mode = chosen && modes.includes(chosen) ? chosen : defaultMode(file);
@@ -325,11 +328,16 @@ export default function FilePane({
   };
   const discard = async () => {
     if (
-      await confirmDialog(`Discard your unsaved draft of ${file.path}?`, {
-        title: "Discard unsaved draft?",
-        confirmLabel: "Discard changes",
-        destructive: true,
-      })
+      await confirmDialog(
+        stranded
+          ? `Discard your unsaved draft of ${file.path}? The file was moved or deleted, so this text can't be brought back.`
+          : `Discard your unsaved draft of ${file.path}?`,
+        {
+          title: "Discard unsaved draft?",
+          confirmLabel: "Discard changes",
+          destructive: true,
+        },
+      )
     )
       onDiscard();
   };
@@ -497,17 +505,31 @@ export default function FilePane({
             <Button size="sm" variant="quiet" onClick={() => void discard()}>
               Discard draft
             </Button>
-            <Tooltip label="Save (⌘S or Ctrl+S)">
+            {stranded && !adapter.saveNew ? (
               <Button
                 size="sm"
                 variant="primary"
-                disabled={saving !== null}
-                aria-keyshortcuts="Meta+S Control+S"
-                onClick={onSave}
+                onClick={() => void copyText(buffer.draft, "draft")}
               >
-                {saving === location.path ? "Saving…" : "Save"}
+                Copy draft
               </Button>
-            </Tooltip>
+            ) : (
+              <Tooltip label="Save (⌘S or Ctrl+S)">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={saving !== null}
+                  aria-keyshortcuts="Meta+S Control+S"
+                  onClick={onSave}
+                >
+                  {saving === location.path
+                    ? "Saving…"
+                    : stranded
+                      ? "Save as a new file…"
+                      : "Save"}
+                </Button>
+              </Tooltip>
+            )}
           </>
         )}
         <IconButton
@@ -527,12 +549,14 @@ export default function FilePane({
           anchorRef={menuButton}
           label="More file actions"
         >
-          {file.editable && dirty && (
+          {file.editable && dirty && !stranded && (
             <MenuItem disabled={saving !== null} onSelect={onCompare}>
               Compare with current file
             </MenuItem>
           )}
-          <MenuItem onSelect={() => void reload()}>Reload</MenuItem>
+          {!stranded && (
+            <MenuItem onSelect={() => void reload()}>Reload</MenuItem>
+          )}
           {(onOpenInFiles ||
             adapter.openCopyWith ||
             adapter.external ||
@@ -606,18 +630,20 @@ export default function FilePane({
             role="status"
             className="file-pane-notice"
             action={
-              <>
-                <Button
-                  size="sm"
-                  disabled={saving !== null}
-                  onClick={onCompare}
-                >
-                  Compare with current file
-                </Button>
-                <Button size="sm" onClick={() => void reload()}>
-                  Reload
-                </Button>
-              </>
+              !stranded && (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={saving !== null}
+                    onClick={onCompare}
+                  >
+                    Compare with current file
+                  </Button>
+                  <Button size="sm" onClick={() => void reload()}>
+                    Reload
+                  </Button>
+                </>
+              )
             }
           >
             {buffer.status}

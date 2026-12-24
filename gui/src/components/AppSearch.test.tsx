@@ -155,6 +155,19 @@ it("finds projects, project views, and automations through the router", async ()
   expect(handlers.onClose).toHaveBeenCalled();
 });
 
+it("reaches each page of one kind with the arrow keys", async () => {
+  const user = userEvent.setup();
+  render(<AppSearch {...props()} />);
+  await user.type(
+    await screen.findByRole("combobox", { name: "Search Pipeline" }),
+    "recurring{ArrowDown}{Enter}",
+  );
+  expect(mocks.navigate).toHaveBeenCalledWith({
+    page: "tasks",
+    view: "scheduled",
+  });
+});
+
 it("opens conversations and reviews through their own paths", async () => {
   const handlers = props();
   const user = userEvent.setup();

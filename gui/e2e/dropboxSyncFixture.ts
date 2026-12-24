@@ -93,6 +93,26 @@ export function dropboxSyncFixture(active: boolean) {
       }
       return status;
     },
+    workbench_sync_publish: () => ({
+      published: 0,
+      remaining: 0,
+      unpublished: 0,
+      computers: status.computers ?? [],
+      lastSyncAt: status.config?.lastSyncAt ?? null,
+    }),
+    workbench_sync_stop: () => {
+      status.config = null;
+      return status;
+    },
+    workbench_sync_forget_computer: ({ deviceId }: { deviceId: string }) => {
+      status.computers = status.computers?.filter(
+        (computer) => computer.deviceId !== deviceId,
+      );
+      status.devices = status.devices.filter(
+        (device) => device.deviceId !== deviceId,
+      );
+      return status;
+    },
     workbench_sync_read_version: ({ versionId }: { versionId: string }) =>
       versionId === "layout"
         ? {

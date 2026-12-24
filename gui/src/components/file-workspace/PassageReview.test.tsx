@@ -1,7 +1,14 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, afterEach, it, vi, expect } from "vitest";
 import PassageReview, { ReviewSheet } from "./PassageReview";
 import {
+  findOnPages,
   reviewClient,
   sourceAnchor,
   type Comment,
@@ -44,6 +51,49 @@ it("opens the selection, drafts wording from guidance, and applies only after re
   expect(apply).toHaveBeenCalledWith(
     text.slice(0, anchor.start) + "It is 3%." + text.slice(anchor.end),
   );
+});
+it("lists comments made on an earlier PDF by themselves, without their old place", async () => {
+  const comment = (id: string, earlier?: boolean): Comment => ({
+    id,
+    body: `Comment ${id}`,
+    anchor: { page: 3, quote: "It may be 2%.", region: [0.1, 0.1, 0.2, 0.2] },
+    earlier,
+  });
+  vi.spyOn(reviewClient, "list").mockResolvedValue([
+    comment("now"),
+    comment("before", true),
+  ]);
+  const reveal = vi.fn();
+  render(
+    <ReviewSheet
+      document={{ ...doc, key: "pdf-bytes:b" }}
+      selection={null}
+      onReveal={reveal}
+      onClose={() => {}}
+    />,
+  );
+  await screen.findByText("All comments (1)");
+  const earlier = screen.getByRole("region", {
+    name: "Comments from earlier versions",
+  });
+  expect(within(earlier).getByText("Comment before")).toBeVisible();
+  fireEvent.click(
+    within(earlier).getByRole("button", { name: "Show passage" }),
+  );
+  expect(reveal).toHaveBeenCalledWith({
+    page: 3,
+    quote: "It may be 2%.",
+    region: null,
+  });
+});
+it("finds the page a passage moved to", async () => {
+  const pages = ["Start", "A new page", "It may\nbe 2%. End"];
+  const read = async (page: number) => pages[page - 1];
+  const at = (quote: string, page: number) =>
+    findOnPages({ page, quote, region: null }, pages.length, read);
+  expect((await at("It may be 2%.", 2)).page).toBe(3);
+  expect((await at("Gone.", 2)).page).toBe(2);
+  expect((await at("Gone.", 9)).page).toBe(3);
 });
 it("rejects a changed editor buffer after a proposal is opened", async () => {
   const apply = vi.fn(),

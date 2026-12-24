@@ -90,6 +90,49 @@ pub fn is_non_retryable_error(error: &str) -> bool {
     .any(|marker| error.contains(marker))
 }
 
+/// Waits before each retry of a throttled call. Provider rate windows last
+/// about a minute, outlasting a CLI's own retries, so an immediate retry only
+/// spends the attempt. The call keeps its worker slot, which also eases the
+/// pressure that caused the throttling.
+const THROTTLE_RETRY_WAIT_SECS: [u64; 2] = [60, 120];
+
+pub(crate) fn throttle_retry_wait(
+    error: &str,
+    attempt: u32,
+    max_retries: u32,
+) -> Option<std::time::Duration> {
+    if attempt >= max_retries || !Failure::from_legacy(error).is_throttled() {
+        return None;
+    }
+    let index = (attempt as usize).min(THROTTLE_RETRY_WAIT_SECS.len() - 1);
+    Some(std::time::Duration::from_secs(
+        THROTTLE_RETRY_WAIT_SECS[index],
+    ))
+}
+
+/// Waits, before another try, when a call failed because the provider is
+/// limiting requests. Ends early with an error when the run or pass stops.
+pub(crate) async fn wait_out_throttling(
+    app: &crate::emit::EventBus,
+    label: &str,
+    pass_key: Option<&str>,
+    error: &str,
+    attempt: u32,
+    max_retries: u32,
+) -> Result<(), String> {
+    if let Some(wait) = throttle_retry_wait(error, attempt, max_retries) {
+        super::logging::emit(
+            app,
+            format!(
+                "{label}: provider is limiting requests; waiting {}s before retrying",
+                wait.as_secs()
+            ),
+        );
+        crate::cancellation::await_or_cancel(tokio::time::sleep(wait), pass_key).await?;
+    }
+    Ok(())
+}
+
 /// Compatibility classification at the provider-string boundary. Display text
 /// stays untouched; policies use named facts instead of repeating marker scans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +210,30 @@ impl std::fmt::Display for Failure<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stopping_ends_a_wait_for_a_busy_provider() {
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        for whole_review in [false, true] {
+            let run = crate::run_scope::ActiveScope::begin(format!("busy-wait-{whole_review}"));
+            let scope = run.scope().clone();
+            let error = "status: 429 Too Many Requests";
+            let wait = wait_out_throttling(&app, "Merge", Some("merge/s"), error, 0, 1);
+            let stop = async {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                if whole_review {
+                    scope.request_cancel();
+                } else {
+                    scope.cancel_pass("merge/s");
+                }
+            };
+            let both = async { tokio::join!(wait, stop).0 };
+            let ended = crate::run_scope::scoped(scope.clone(), both);
+            let limit = std::time::Duration::from_secs(20);
+            let ended = tokio::time::timeout(limit, ended).await.expect("no wait");
+            assert!(ended.is_err());
+        }
+    }
 
     #[test]
     fn recognizes_throttling_but_not_plan_exhaustion_or_other_failures() {

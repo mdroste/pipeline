@@ -1,6 +1,7 @@
-/* The standard project page: one quiet line on what the page is for, then flat
-   sections divided by hairlines. Sections stay flat, so a page reads top to
-   bottom instead of as a stack of boxes. A section inside a section is a box. */
+/* The standard project page: flat sections divided by hairlines, under an
+   optional line on what the page is for. Sections stay flat, so a page reads
+   top to bottom instead of as a stack of boxes. A section inside a section is
+   a box. */
 .project-page {
   flex: 1;
   min-width: 0;
@@ -21,7 +22,7 @@
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-normal);
 }
-/* The page's one header: what the view is for, then its primary action. */
+/* The page's one header: its line, if it has one, then its primary action. */
 .project-page-head {
   display: flex;
   flex-wrap: wrap;
@@ -68,13 +69,28 @@ details.project-section > summary::marker {
   font-size: var(--ui-text-body);
   font-weight: 600;
 }
-.project-page-hint + .project-section,
-.project-page-hint + div > .project-section:first-child,
-.project-page-hint + div > :first-child > .project-section:first-child,
+/* The first section starts the page, so it draws no line above itself. */
+.project-page-body > .project-section:first-child,
+.project-page-body > :first-child > .project-section:first-child,
+.project-page-body > :first-child > :first-child > .project-section:first-child,
+.project-panel .workspace-research-content > .project-section:first-child,
+.project-panel
+  .workspace-research-content
+  > :first-child
+  > .project-section:first-child,
 .project-page-head + .project-section,
 .project-page-head + div > .project-section:first-child,
 .project-page-head + div > :first-child > .project-section:first-child {
   border-top: 0;
+}
+/* Sections side by side at the top of a page. */
+.project-section-row > .project-section:first-child {
+  border-top: 0;
+}
+@media (min-width: 1024px) {
+  .project-section-row > .project-section {
+    border-top: 0;
+  }
 }
 .project-section .project-section {
   padding: var(--ui-space-3) var(--ui-space-4);
@@ -101,13 +117,8 @@ details.project-section > summary::marker {
   width: 100%;
   max-width: 67.5rem;
   margin: 0 auto;
-  padding: var(--ui-space-1) var(--ui-page-gutter) var(--ui-space-8);
-}
-.project-panel > * > .project-page-hint {
-  width: 100%;
-  max-width: 67.5rem;
-  margin: 0 auto;
-  padding: var(--ui-space-4) var(--ui-page-gutter) var(--ui-space-3);
+  padding: var(--ui-workspace-top, 1rem) var(--ui-workspace-gutter, 1rem)
+    var(--ui-space-8);
 }
 @container project-page (max-width: 36rem) {
   .project-page-body {

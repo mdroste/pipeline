@@ -20,7 +20,8 @@ pub(super) use execute::settle_turn;
 use execute::{bounded_output, MAX_ACTION_OUTPUT};
 pub(super) use prepare::flatten;
 pub use prepare::{
-    available, prepare, refuse_repeated_edits, repin_checks, saves_changed_file, task_binding,
+    available, check_misses_edits, prepare, prepare_with, refuse_repeated_edits, repin_checks,
+    saves_changed_file, task_binding, working_folder, CHECK_MISSES_EDITS,
 };
 pub use preview::output_preview;
 pub(super) use preview::{failure_message, oversized_reply, terminal_failure};

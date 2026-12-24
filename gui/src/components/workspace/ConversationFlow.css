@@ -184,6 +184,29 @@
     opacity: 1;
   }
 }
+/* On your own messages they float over the bubble's lower edge, so a short
+   question keeps a short bubble. A touch screen shows them all the time, so
+   there they stay inside the bubble. */
+@media (hover: hover) {
+  .workspace-message--user {
+    position: relative;
+  }
+  .workspace-message--user > .workspace-copy-actions {
+    position: absolute;
+    right: var(--ui-space-2);
+    bottom: 0;
+    z-index: 1;
+    width: max-content;
+    max-width: 20rem;
+    margin: 0;
+    padding: var(--ui-space-0-5);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-raised);
+    box-shadow: var(--ui-shadow-1);
+    transform: translateY(50%);
+  }
+}
 
 /* The message a search or the outline opened. */
 .workspace-message[data-selected] {

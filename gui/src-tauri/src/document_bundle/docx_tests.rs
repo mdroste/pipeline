@@ -403,6 +403,69 @@ fn an_ordinary_document_extracts_to_exactly_the_same_markdown() {
 }
 
 #[test]
+fn headings_are_found_whatever_language_word_named_their_style_in() {
+    let heading = |style: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let body = |first: &str, second: &str| {
+        document(
+            &[
+                heading(first, "Daten"),
+                paragraph("The survey is yearly."),
+                heading(second, "Sample"),
+            ]
+            .concat(),
+        )
+    };
+    let styles = |first: &str, second: &str| {
+        format!(
+            concat!(
+                r#"<w:styles {namespaces}>"#,
+                r#"<w:style w:type="paragraph" w:default="1" w:styleId="Standard"><w:name w:val="Normal"/></w:style>"#,
+                r#"<w:style w:type="paragraph" w:styleId="{first}"><w:name w:val="heading 1"/><w:basedOn w:val="Standard"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>"#,
+                r#"<w:style w:type="paragraph" w:styleId="{second}"><w:name w:val="heading 2"/><w:basedOn w:val="Standard"/></w:style>"#,
+                r#"<w:style w:type="paragraph" w:styleId="Eigene"><w:name w:val="Paper section"/><w:basedOn w:val="{first}"/></w:style>"#,
+                r#"<w:style w:type="paragraph" w:styleId="Inhalt"><w:name w:val="TOC Heading"/><w:basedOn w:val="{first}"/><w:pPr><w:outlineLvl w:val="9"/></w:pPr></w:style>"#,
+                r#"</w:styles>"#,
+            ),
+            namespaces = NAMESPACES,
+            first = first,
+            second = second,
+        )
+    };
+    let read = |document: String, styles: String| {
+        let directory = tempfile::tempdir().unwrap();
+        let path = write_docx(
+            directory.path(),
+            &[("word/document.xml", document), ("word/styles.xml", styles)],
+        );
+        docx_text_and_identity(&path).unwrap()
+    };
+    let (english, identity) = read(body("Heading1", "Heading2"), styles("Heading1", "Heading2"));
+    assert_eq!(english, "# Daten\n\nThe survey is yearly.\n\n## Sample\n\n");
+    assert_eq!(identity, english);
+    let (german, identity) = read(
+        body("berschrift1", "berschrift2"),
+        styles("berschrift1", "berschrift2"),
+    );
+    assert_eq!(german, english);
+    // Reviews that read this file before still know it by the same text.
+    assert_eq!(identity, "Daten\n\nThe survey is yearly.\n\nSample\n\n");
+    let (own, _) = read(
+        body("Eigene", "Inhalt"),
+        styles("berschrift1", "berschrift2"),
+    );
+    assert_eq!(own, "# Daten\n\nThe survey is yearly.\n\nSample\n\n");
+    let direct = document(concat!(
+        r#"<w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>Results</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:outlineLvl w:val="9"/></w:pPr><w:r><w:t>Text.</w:t></w:r></w:p>"#,
+    ));
+    assert_eq!(read(direct, String::new()).0, "## Results\n\nText.\n\n");
+}
+
+#[test]
 fn a_word_bundle_records_the_bytes_of_the_file_it_read() {
     use sha2::{Digest, Sha256};
     let directory = tempfile::tempdir().unwrap();
@@ -435,4 +498,79 @@ fn a_word_bundle_records_the_bytes_of_the_file_it_read() {
     let older: DocumentBundle = serde_json::from_value(older).unwrap();
     assert_eq!(older.origins[0].sha256, None);
     assert!(!serde_json::to_string(&older).unwrap().contains("sha256"));
+}
+
+#[test]
+fn prose_leaves_out_table_entries_and_loses_nothing_else() {
+    let long = "The first line cut the trip to the port. ".repeat(6);
+    let inner = table(&[
+        vec![cell(&paragraph("Inner a")), cell(&paragraph("Inner b"))],
+        vec![cell(&paragraph("0.11")), cell(&paragraph("0.12"))],
+    ]);
+    let body = [
+        paragraph("Opening of the paper."),
+        // A template's abstract beside its keywords, with data inside it.
+        table(&[vec![
+            cell(&paragraph("Keywords")),
+            cell(
+                &[
+                    paragraph(long.trim()),
+                    inner.clone(),
+                    paragraph("After it."),
+                ]
+                .concat(),
+            ),
+        ]]),
+        // Data around data.
+        table(&[
+            vec![cell(&paragraph("District")), cell(&paragraph("Women"))],
+            vec![
+                cell(&paragraph("Harbor")),
+                cell(&[inner, paragraph("1,204")].concat()),
+            ],
+        ]),
+        // A box of two paragraphs, and one with a text box in it.
+        table(&[vec![cell(
+            &[paragraph("Box title"), paragraph("Buses run late.")].concat(),
+        )]]),
+        table(&[vec![cell(&format!(
+            "<w:p>{}</w:p>",
+            text_box("Boxed words.")
+        ))]]),
+        paragraph("Buses run late."),
+    ]
+    .concat();
+    let footnotes = format!(
+        r#"<w:footnotes {NAMESPACES}>{}</w:footnotes>"#,
+        ["Buses run late.", "Buses run late.", "Wages rose."]
+            .iter()
+            .enumerate()
+            .map(|(id, note)| format!(
+                r#"<w:footnote w:id="{id}">{}</w:footnote>"#,
+                paragraph(note)
+            ))
+            .collect::<String>()
+    );
+    let prose = docx_text::prose(&extract_parts(&[
+        ("word/document.xml", document(&body)),
+        ("word/footnotes.xml", footnotes),
+    ]));
+    let lines: Vec<&str> = prose.lines().filter(|line| !line.is_empty()).collect();
+    assert_eq!(
+        lines,
+        [
+            "Opening of the paper.",
+            "Keywords",
+            long.trim(),
+            "After it.",
+            "Box title",
+            "Buses run late.",
+            "Boxed words.",
+            "Buses run late.",
+            "# Footnotes",
+            "$ ^{1} $ Buses run late.",
+            "$ ^{2} $ Buses run late.",
+            "$ ^{3} $ Wages rose.",
+        ]
+    );
 }

@@ -75,6 +75,33 @@ export function runDropboxSync(
 ) {
   return exclusive(quiet, () => syncOnce(resolution, quiet));
 }
+/** Reloads the lists that show what other computers may have changed. */
+function announceChanges() {
+  appEvents.emit("conversations-changed", {});
+  appEvents.emit("projects-changed", {});
+  const workspaceId = localStorage.getItem("pipeline.workspace.workspaceId");
+  if (!workspaceId) return;
+  appEvents.emit("project-folders-changed", { workspaceId });
+  appEvents.emit("project-notes-changed", { workspaceId });
+}
+/** Writes everything there is to send, a batch at a time. */
+async function writeChanges(status: SyncStatus) {
+  for (;;) {
+    const sent = await dropboxSyncClient.publish();
+    status = {
+      ...status,
+      config: status.config && {
+        ...status.config,
+        lastSyncAt: sent.lastSyncAt,
+      },
+      published: status.published + sent.published,
+      unpublished: sent.remaining,
+      computers: sent.computers,
+    };
+    update({ status });
+    if (!sent.remaining) return status;
+  }
+}
 async function syncOnce(resolution: SyncResolution | null, quiet: boolean) {
   try {
     flushDrafts();
@@ -87,8 +114,8 @@ async function syncOnce(resolution: SyncResolution | null, quiet: boolean) {
       error: "",
       incoming: state.incoming || status.received > 0,
     });
-    if (status.received) appEvents.emit("conversations-changed", {});
-    return status;
+    if (status.received) announceChanges();
+    return await writeChanges(status);
   } catch (cause) {
     // Busy native work is a temporary deferral for the background timer.
     const message = workbenchErrorMessage(cause);
@@ -104,12 +131,17 @@ async function syncOnce(resolution: SyncResolution | null, quiet: boolean) {
     if (!quiet) throw cause;
   }
 }
-export async function configureDropboxSync(
+export const configureDropboxSync = (
   request: Parameters<typeof dropboxSyncClient.configure>[0],
-) {
+) => changeSettings(() => dropboxSyncClient.configure(request));
+export const stopDropboxSync = () =>
+  changeSettings(() => dropboxSyncClient.stop());
+export const forgetSyncComputer = (deviceId: string) =>
+  changeSettings(() => dropboxSyncClient.forgetComputer(deviceId));
+async function changeSettings(work: () => Promise<SyncStatus>) {
   const status = await exclusive(false, async () => {
     try {
-      return await dropboxSyncClient.configure(request);
+      return await work();
     } catch (cause) {
       // A question for the researcher, asked by the caller; not a failure.
       if (!isExistingLibrary(cause))

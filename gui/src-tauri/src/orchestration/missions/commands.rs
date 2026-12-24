@@ -114,6 +114,7 @@ pub async fn mission_prepare(app: tauri::AppHandle, request: Prepare) -> Result<
         methods: Vec::new(),
         selected_methods: methods,
         active_child: None,
+        retry_at: None,
         child_ids: Vec::new(),
         stop_outcome: None,
         phase: Phase::Plan,
@@ -236,27 +237,9 @@ pub async fn mission_control(
         }
         "pause" if matches!(m.state.as_str(), "queued" | "running" | "waiting") => {
             if let Some(id) = m.active_child.clone() {
-                coordinator
-                    .db(move |s| {
-                        let mut child = s.get(&id)?;
-                        if child.state == "queued"
-                            && !child
-                                .progress
-                                .receipts
-                                .values()
-                                .any(|r| r.state == "running")
-                        {
-                            child.state = "paused".into();
-                            s.save(
-                                &mut child,
-                                "missionPause",
-                                "Owning automation paused queued work",
-                            )?;
-                        }
-                        Ok(())
-                    })
-                    .await?;
+                coordinator.db(move |s| super::pause_child(&s, &id)).await?;
             }
+            m.retry_at = None;
             m.state = "paused".into();
             m.reason =
                 "Paused; active work may finish, and no next investigation will start".into();
@@ -268,6 +251,12 @@ pub async fn mission_control(
             if m.state == "waiting" {
                 previous = m.state.clone();
             }
+        }
+        "tryNow" if m.state == "running" && m.retry_at.is_some() => {
+            let id = m.active_child.clone().ok_or("No action to try again")?;
+            m.reason = coordinator.db(move |s| super::hurry_child(&s, &id)).await?;
+            m.retry_at = None;
+            m.due_at = Some(now() + 60);
         }
         "stop" if !m.terminal() && m.state != "stopping" => {
             m.reason =
@@ -469,7 +458,8 @@ pub(super) async fn retry(coordinator: &Coordinator, m: &mut Mission) -> Result<
     refresh_checks(&mut next).await?;
     if let Some(name) = refused_selection(&next) {
         return Err(format!(
-            "'{name}' changed and needs your approval. Approve it in the project's Results view and retry, or choose Reconsider the agenda."
+            "'{name}' changed and needs your approval. {}. Then retry, or choose Reconsider the agenda.",
+            super::super::APPROVE_CHECK
         ));
     }
     *m = next;

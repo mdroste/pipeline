@@ -344,3 +344,31 @@ export function blankStep(kind: Step["kind"], existing: Set<string>): Step {
       };
   }
 }
+
+const INPUT_REFERENCE = /\{\{input:([a-zA-Z0-9_-]+)(?:#[^}]*)?\}\}/g;
+
+/** The named inputs a definition's steps can't run without, as
+ *  `required_inputs` in orchestration/definition.rs finds them. `item` and
+ *  `index` come from the enclosing For each item, and `event` from the timing. */
+export function namedInputs(steps: Step[], given: string[] = []): string[] {
+  const needed = new Set<string>();
+  const optional = new Set<string>();
+  const visit = (node: unknown, fallback: boolean) => {
+    if (Array.isArray(node)) return node.forEach((one) => visit(one, fallback));
+    if (!node || typeof node !== "object") return;
+    const value = node as Record<string, unknown>;
+    if (value.kind === "literal") return;
+    // A step that waits for input has the same kind, and no key.
+    if (value.kind === "input" && typeof value.key === "string")
+      return void (fallback ? optional : needed).add(value.key);
+    if (value.kind === "workspace" && typeof value.prompt === "string")
+      for (const match of value.prompt.matchAll(INPUT_REFERENCE))
+        needed.add(match[1]);
+    const loose =
+      fallback || value.op === "exists" || value.kind === "firstAvailable";
+    Object.values(value).forEach((one) => visit(one, loose));
+  };
+  visit(steps, false);
+  const known = new Set(["item", "index", ...given, ...optional]);
+  return [...needed].filter((name) => !known.has(name)).sort();
+}

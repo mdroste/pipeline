@@ -201,6 +201,64 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
     pdfOnly || chosen || (src && offset !== null && props.onApply);
   const [host] = useState(() => props.host);
   const matchesLabel = useId();
+  const current = comments.filter((c) => !c.earlier);
+  // The place marked on an earlier PDF means nothing on this one.
+  const earlier = comments
+    .filter((c) => c.earlier)
+    .map((c) =>
+      "page" in c.anchor
+        ? {
+            ...c,
+            anchor: {
+              page: c.anchor.page,
+              quote: c.anchor.quote,
+              region: null,
+            },
+          }
+        : c,
+    );
+  const card = (c: Comment) => (
+    <article
+      key={c.id}
+      className="review-comment"
+      data-active={activeId === c.id}
+    >
+      <strong>{location(c.anchor)}</strong>
+      {c.anchor.quote && <blockquote>{c.anchor.quote}</blockquote>}
+      <p>{c.body}</p>
+      {c.replacement != null && (
+        <div>
+          <strong>Proposed wording</strong>
+          <pre>{c.replacement || "(Delete passage)"}</pre>
+        </div>
+      )}
+      <div className="review-actions">
+        {!props.readOnly && (
+          <Button
+            size="sm"
+            variant="quiet"
+            disabled={busy || revising}
+            onClick={() => {
+              select(c.anchor, c.body, c.id);
+            }}
+          >
+            Use as guidance
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="quiet"
+          disabled={busy || revising}
+          onClick={() => {
+            props.onReveal(c.anchor);
+            onClose();
+          }}
+        >
+          Show passage
+        </Button>
+      </div>
+    </article>
+  );
   return createPortal(
     <div className={host ? "passage-host" : "fixed inset-0 z-ui-pane-overlay"}>
       <Sheet open onClose={onClose} title="Comments" width={480}>
@@ -542,56 +600,21 @@ export function ReviewSheet(props: Props & { onClose: () => void }) {
             </Notice>
           )}
           <section aria-label="Saved comments">
-            <h3>All comments{loaded && " (" + comments.length + ")"}</h3>
+            <h3>All comments{loaded && " (" + current.length + ")"}</h3>
             {!loaded && !failure && (
               <Skeleton label="Loading comments…" lines={2} />
             )}
             {loaded && !comments.length && (
               <EmptyState compact title="No comments yet." />
             )}
-            {comments.map((c) => (
-              <article
-                key={c.id}
-                className="review-comment"
-                data-active={activeId === c.id}
-              >
-                <strong>{location(c.anchor)}</strong>
-                {c.anchor.quote && <blockquote>{c.anchor.quote}</blockquote>}
-                <p>{c.body}</p>
-                {c.replacement != null && (
-                  <div>
-                    <strong>Proposed wording</strong>
-                    <pre>{c.replacement || "(Delete passage)"}</pre>
-                  </div>
-                )}
-                <div className="review-actions">
-                  {!props.readOnly && (
-                    <Button
-                      size="sm"
-                      variant="quiet"
-                      disabled={busy || revising}
-                      onClick={() => {
-                        select(c.anchor, c.body, c.id);
-                      }}
-                    >
-                      Use as guidance
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    disabled={busy || revising}
-                    onClick={() => {
-                      props.onReveal(c.anchor);
-                      onClose();
-                    }}
-                  >
-                    Show passage
-                  </Button>
-                </div>
-              </article>
-            ))}
+            {current.map(card)}
           </section>
+          {earlier.length > 0 && (
+            <section aria-label="Comments from earlier versions">
+              <h3>From earlier versions ({earlier.length})</h3>
+              {earlier.map(card)}
+            </section>
+          )}
         </div>
       </Sheet>
     </div>,

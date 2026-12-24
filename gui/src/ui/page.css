@@ -198,11 +198,10 @@
   justify-content: center;
   gap: var(--ui-space-2);
 }
-/* Real tabs take the soft fill of .ui-tabs; filters keep the raised chip. */
+/* Real tabs take the soft fill of .ui-tabs; filters keep the raised chip. The
+   toolbar around them draws the one hairline. */
 .ui-page .ui-page-tabs[role="tablist"] {
   gap: var(--ui-space-0-5);
-  padding-block: var(--ui-space-1);
-  border-bottom: 1px solid var(--ui-border);
 }
 .ui-page .ui-page-tabs[role="tablist"] button {
   min-height: var(--ui-control-height-sm);

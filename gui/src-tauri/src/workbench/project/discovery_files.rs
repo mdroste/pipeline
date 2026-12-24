@@ -18,7 +18,7 @@ pub(super) fn mutate(
         .workspace_id
         .as_deref()
         .ok_or_else(|| WorkbenchError::invalid("Select a project"))?;
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     if !matches!(
         super::super::discovery::role_policy(store, session)?,
         Some((true, _))

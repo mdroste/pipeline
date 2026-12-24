@@ -2,7 +2,8 @@
 //! its `user` frames, and a page image Pipeline returned isn't output the model
 //! wrote, so it can't be what ends a turn. Only those results are let off, and
 //! only up to the bytes Pipeline actually sent, so a process that claims more
-//! still meets the limit. Frames aren't kept: one is in memory at a time.
+//! still meets the limit. A frame counts when the turn takes it up; `output`
+//! bounds the few it reads ahead while a tool works.
 
 use serde_json::Value;
 use std::collections::HashSet;
@@ -14,7 +15,7 @@ const ECHO_COPIES: usize = 2;
 const ECHO_ENVELOPE: usize = 4096;
 const PIPELINE_TOOLS: &str = "mcp__pipeline__";
 /// More than a turn's control request budget allows.
-const TRACKED_CALLS: usize = 256;
+const TRACKED_CALLS: usize = 512;
 
 pub(super) struct OutputBudget {
     limit: usize,

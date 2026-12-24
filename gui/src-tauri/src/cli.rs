@@ -62,6 +62,7 @@ pub fn run(args: Vec<String>) -> ! {
     };
 
     crate::env::initialize_resources(None);
+    crate::agent_runtime::codex::chatgpt::run_from_command_line();
     let rt = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -77,6 +78,8 @@ pub fn run(args: Vec<String>) -> ! {
         crate::pipeline::codex_server::shutdown().await;
         crate::local_models::lm_studio::shutdown().await;
         crate::local_models::engine::stop();
+        // After the runtimes that read its token.
+        crate::agent_runtime::codex::chatgpt::shutdown().await;
         code
     });
     std::process::exit(output_exit_code(code));

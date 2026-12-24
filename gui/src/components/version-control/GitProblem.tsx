@@ -8,9 +8,16 @@ import ReportIssueLink from "../ReportIssueLink";
 const BITBUCKET_TOKENS =
   "https://id.atlassian.com/manage-profile/security/api-tokens";
 
-/** Codes from workbench::project::version_control::errors. The host turned this
- * computer away, so there is no bug to report. */
-const REFUSALS = ["git_sign_in", "git_ssh_key", "git_ssh_moved"];
+/** Codes from workbench::project::version_control. The host turned this computer
+ * away, or Pipeline kept files that aren't in Git or a branch with no destination,
+ * so there is no bug to report. */
+const REFUSALS = [
+  "git_sign_in",
+  "git_ssh_key",
+  "git_ssh_moved",
+  "git_files_in_the_way",
+  "git_no_destination",
+];
 
 /** Shows a `command` in the message as code. */
 const withCommands = (message: string) =>

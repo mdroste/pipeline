@@ -109,9 +109,6 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
         return;
       if (active || submissionIn(sessionId) || contextBusy) return;
       const running = submissionRef.current;
-      // A send still being dispatched holds the composer it came from. One in
-      // another conversation runs on its own and never holds this one.
-      if (submittingRef.current && !running) return;
       // The page follows its newest send; an earlier one keeps running in its
       // own conversation. One adopted after a reload is the host's to follow.
       if (running && !running.adopted)

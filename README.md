@@ -1,7 +1,7 @@
 # Pipeline
 
 [![CI](https://github.com/mdroste/pipeline/actions/workflows/build.yml/badge.svg)](https://github.com/mdroste/pipeline/actions/workflows/build.yml)
-[![Version 1.8.4](https://img.shields.io/badge/version-1.8.4-blue)](CHANGELOG.md)
+[![Version 1.8.5](https://img.shields.io/badge/version-1.8.5-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/github/license/mdroste/pipeline)](LICENSE)
 [![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)](#install)
 [![Windows](https://img.shields.io/badge/Windows-0078D4)](#install)
@@ -26,8 +26,8 @@ and sources, so you can examine the reasoning behind a finding and assess it
 yourself.
 
 Choose **New review** from Home, select your paper, and choose **Paper Review**.
-Check the model and extraction settings, then choose **Start review** to inspect
-the plan. Choose **Start review** to run it.
+Check the model and extraction settings, then choose **Start review**. To see
+the plan first, choose **Details**.
 
 You can review papers or slides in PDF, Microsoft Word, or LaTeX source format.
 Pipeline can use your selected AI model to read PDFs. You can also install
@@ -35,8 +35,8 @@ PaddleOCR from **Settings → Reviews**. It typically extracts equations and
 tables more accurately than Claude, ChatGPT, or Gemini.
 
 **Slide Review** and **Grant Proposal Review** cover presentations and
-proposals, and **Deslopify** marks sentences that sound like a language model
-and offers other ways to put them.
+proposals, and **Deslopify** finds the paragraphs that read as AI and offers ways
+to cut or reword them.
 
 You can annotate findings, compare reviews, and track comments across drafts.
 See the [review guide](docs/reviews.md).
@@ -44,13 +44,12 @@ See the [review guide](docs/reviews.md).
 ## Research projects
 
 A project keeps related conversations and research material together. Create one
-from **Projects** and attach a folder containing your manuscripts and code, or
-begin by collecting sources and notes.
+from **Projects** and choose the folder that holds your manuscripts and code.
 
 In each conversation, you choose the material and tools available to the
 assistant. You can give it instructions and run LaTeX, Stata, R, or Python
-commands. Edit conversations work on a separate copy of the project; **Review
-edits** lets you inspect and accept changes.
+commands. Edit conversations work on a separate copy of the project;
+**Assistant edits** lets you inspect and accept changes.
 
 Automations connect these activities. For example, **Review and revise** links a
 review to a conversation that works on revisions. Open **Automations** to choose
@@ -75,7 +74,7 @@ Open **Settings → Models** to connect a model provider:
 | ChatGPT subscription | Install [Codex](https://github.com/openai/codex), then choose **Continue with ChatGPT** |
 | Claude subscription | Install [Claude Code](https://code.claude.com/docs/en/setup), then run `claude auth login` |
 | OpenAI, Anthropic, or Google API | Enter an API key |
-| Local or custom model | Enter an OpenAI-compatible server URL and model |
+| Local or custom model | Choose a model you have in LM Studio or Ollama, get one from Hugging Face, or enter a server’s URL |
 
 Choose a model with the selector below the conversation’s message box. Subscription
 use counts against your plan. Tool and command support depends on the connection

@@ -83,6 +83,32 @@ fn pdftotext_output(path: &Path) -> Result<String, String> {
     Ok(text.into_owned())
 }
 
+/// The number of pages, from the form feed `pdftotext` ends each page with.
+/// A page without text has one too.
+pub(in crate::pipeline::extract) fn pdftotext_page_count(path: &Path) -> Result<u32, String> {
+    let staging = tempfile::Builder::new()
+        .prefix("pipeline_pdf_page_count_")
+        .tempdir()
+        .map_err(|error| format!("Failed to create private PDF input directory: {error}"))?;
+    let staged = stage_pdf_input(path, staging.path())?;
+    let bin = find_command("pdftotext").ok_or("pdftotext not found on PATH")?;
+    let mut command = bin.command([staged.as_os_str(), std::ffi::OsStr::new("-")]);
+    let output = crate::process::run_bounded(
+        &mut command,
+        std::time::Duration::from_secs(15),
+        crate::pipeline::claude::MAX_STDOUT_BYTES,
+    )?;
+    let pages = output
+        .stdout
+        .iter()
+        .filter(|byte| **byte == b'\x0c')
+        .count();
+    if !output.status.success() || output.stdout_truncated || pages == 0 {
+        return Err("pdftotext could not count the pages".into());
+    }
+    u32::try_from(pages).map_err(|error| error.to_string())
+}
+
 pub(in crate::pipeline::extract) fn find_command(
     name: &str,
 ) -> Option<crate::deps::ResolvedCommand> {

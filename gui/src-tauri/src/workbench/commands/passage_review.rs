@@ -20,9 +20,55 @@ const COMMENTS: &str = "
         ))
     ORDER BY 4,1";
 
+/// Comments on the same document's earlier PDFs. Every build writes new bytes,
+/// even of unchanged text, so without these a rebuild would empty the list. A
+/// build that belongs to no document files each PDF as a document of its own;
+/// its configuration says which ones are the same paper.
+const EARLIER_COMMENTS: &str = "
+    WITH pdfs AS (
+        SELECT pr.id, pr.paper_id, pr.captured_at, 'pdf-bytes:' || json_extract(pr.dependency_manifest_json,'$.files[0].contentHash') AS bytes
+        FROM paper_revisions pr JOIN papers p ON p.id=pr.paper_id
+        WHERE p.workspace_id=?1 AND pr.input_kind='pdf'
+    ),
+    shown AS (SELECT * FROM pdfs WHERE ?2 IN ('revision:' || id, bytes)),
+    builds AS (
+        SELECT json_extract(b.body_json,'$.pdf.revision.id') AS revision, e.profile_id AS profile
+        FROM project_records b JOIN research_executions e ON e.id=json_extract(b.body_json,'$.executionId')
+        WHERE b.workspace_id=?1 AND b.kind='build' AND json_extract(b.body_json,'$.recordType')='receipt'
+    ),
+    versions AS (
+        SELECT id, bytes FROM pdfs
+        WHERE captured_at < (SELECT MAX(captured_at) FROM shown)
+        AND (paper_id IN (SELECT paper_id FROM shown) OR id IN (
+            SELECT revision FROM builds WHERE profile IN (
+                SELECT profile FROM builds WHERE revision IN (SELECT id FROM shown)
+            )
+        ))
+    )
+    SELECT id, anchor_json, body, created_at, replacement FROM passage_comments
+    WHERE workspace_id=?1
+    AND (document_key IN (SELECT bytes FROM versions) OR document_key IN (SELECT 'revision:' || id FROM versions))
+    UNION ALL
+    SELECT id, json_extract(body_json,'$.selection'), json_extract(body_json,'$.body'), updated_at, NULL
+    FROM project_records WHERE workspace_id=?1 AND kind='anchor'
+    AND json_extract(body_json,'$.selection.page') IS NOT NULL
+    AND json_extract(body_json,'$.selection.revisionId') IN (SELECT id FROM versions)
+    ORDER BY 4,1";
+
 fn comments(conn: &Connection, ws: &str, key: &str) -> WorkbenchResult<Vec<Value>> {
+    let mut found = listed(conn, COMMENTS, ws, key)?;
+    for mut comment in listed(conn, EARLIER_COMMENTS, ws, key)? {
+        if !found.iter().any(|current| current["id"] == comment["id"]) {
+            comment["earlier"] = json!(true);
+            found.push(comment);
+        }
+    }
+    Ok(found)
+}
+
+fn listed(conn: &Connection, sql: &str, ws: &str, key: &str) -> WorkbenchResult<Vec<Value>> {
     let storage = |e| WorkbenchError::storage("Could not load comments", e);
-    let mut stmt = conn.prepare(COMMENTS).map_err(storage)?;
+    let mut stmt = conn.prepare(sql).map_err(storage)?;
     let rows = stmt
         .query_map(params![ws, key], |row| {
             Ok((
@@ -164,11 +210,12 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE workspaces(id TEXT PRIMARY KEY);
             CREATE TABLE papers(id TEXT,workspace_id TEXT);
-            CREATE TABLE paper_revisions(id TEXT,paper_id TEXT,input_kind TEXT,dependency_manifest_json TEXT);
+            CREATE TABLE paper_revisions(id TEXT,paper_id TEXT,input_kind TEXT,dependency_manifest_json TEXT,captured_at TEXT);
+            CREATE TABLE research_executions(id TEXT,profile_id TEXT);
             CREATE TABLE project_records(id TEXT,workspace_id TEXT,kind TEXT,body_json TEXT,updated_at TEXT);
             INSERT INTO workspaces VALUES ('w'),('other');
             INSERT INTO papers VALUES('p','w');
-            INSERT INTO paper_revisions VALUES('r','p','pdf','{\"files\":[{\"contentHash\":\"bytes\"}]}');
+            INSERT INTO paper_revisions VALUES('r','p','pdf','{\"files\":[{\"contentHash\":\"bytes\"}]}','1');
             INSERT INTO project_records VALUES('a','w','anchor','{\"body\":\"Earlier\",\"selection\":{\"revisionId\":\"r\",\"page\":1,\"quote\":\"First\"}}','2026');").unwrap();
         db.execute_batch(include_str!("../migrations/038_passage_comments.sql"))
             .unwrap();
@@ -176,6 +223,7 @@ mod tests {
             ("b", "w", "pdf-bytes:bytes"),
             ("c", "other", "pdf-bytes:bytes"),
             ("d", "w", "pdf-bytes:else"),
+            ("e", "w", "pdf-bytes:rebuilt"),
         ] {
             db.execute("INSERT INTO passage_comments(id,workspace_id,document_key,anchor_json,body) VALUES(?1,?2,?3,'{}','Comment')",params![id,ws,key]).unwrap();
         }
@@ -183,5 +231,45 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().any(|r| r["body"] == "Earlier"));
         assert!(rows.iter().any(|r| r["id"] == "b"));
+        // A rebuild has other bytes and keeps the comments made on this PDF.
+        db.execute_batch("INSERT INTO paper_revisions VALUES('r2','p','pdf','{\"files\":[{\"contentHash\":\"rebuilt\"}]}','2');")
+            .unwrap();
+        let listed = |key: &str| -> Vec<(String, bool)> {
+            comments(&db, "w", key)
+                .unwrap()
+                .iter()
+                .map(|r| (r["id"].as_str().unwrap().into(), r["earlier"] == true))
+                .collect()
+        };
+        let named = |rows: &[(&str, bool)]| -> Vec<(String, bool)> {
+            rows.iter()
+                .map(|(id, earlier)| ((*id).into(), *earlier))
+                .collect()
+        };
+        assert_eq!(
+            listed("pdf-bytes:rebuilt"),
+            named(&[("e", false), ("a", true), ("b", true)])
+        );
+        // The first PDF, opened again, has nothing earlier than itself.
+        assert_eq!(
+            listed("pdf-bytes:bytes"),
+            named(&[("a", false), ("b", false)])
+        );
+        // Builds without a document are the same paper when one configuration
+        // made them.
+        for (build, profile) in [("3", "one"), ("4", "two"), ("5", "one")] {
+            db.execute_batch(&format!(
+                "INSERT INTO papers VALUES('p{build}','w');
+                 INSERT INTO paper_revisions VALUES('r{build}','p{build}','pdf','{{\"files\":[{{\"contentHash\":\"b{build}\"}}]}}','{build}');
+                 INSERT INTO research_executions VALUES('x{build}','{profile}');
+                 INSERT INTO project_records VALUES('build_x{build}','w','build','{{\"recordType\":\"receipt\",\"executionId\":\"x{build}\",\"pdf\":{{\"revision\":{{\"id\":\"r{build}\"}}}}}}','2026');
+                 INSERT INTO passage_comments(id,workspace_id,document_key,anchor_json,body) VALUES('c{build}','w','pdf-bytes:b{build}','{{}}','Comment');"
+            ))
+            .unwrap();
+        }
+        assert_eq!(
+            listed("pdf-bytes:b5"),
+            named(&[("c5", false), ("c3", true)])
+        );
     }
 }

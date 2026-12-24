@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { allowAutomations } from "./chatgptNotes";
+import { allowAutomations, allowBefore } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -106,12 +106,14 @@ export const taskClient = {
     action: string,
     correctedPapers?: Record<string, string>,
   ) =>
-    invoke<TaskRun>("task_control", {
-      id: run.id,
-      revision: run.revision,
-      action,
-      ...(correctedPapers === undefined ? {} : { correctedPapers }),
-    }),
+    allowBefore(action).then(() =>
+      invoke<TaskRun>("task_control", {
+        id: run.id,
+        revision: run.revision,
+        action,
+        ...(correctedPapers === undefined ? {} : { correctedPapers }),
+      }),
+    ),
   input: (id: string, address: string, value: Json, operationId: string) =>
     invoke<TaskRun>("task_input", { id, address, value, operationId }),
   schedules: () => invoke<Schedule[]>("task_schedules"),
@@ -172,7 +174,12 @@ export const taskClient = {
   proposals: (sessionId: string) =>
     invoke<TaskProposal[]>("task_proposals", { sessionId }),
   prepareProposal: (sessionId: string, proposalId: string) =>
-    invoke<{ id: string }>("task_prepare_proposal", { sessionId, proposalId }),
+    allowAutomations().then(() =>
+      invoke<{ id: string }>("task_prepare_proposal", {
+        sessionId,
+        proposalId,
+      }),
+    ),
   chains: () => invoke<{ id: string; chain: Chain }[]>("task_saved_chains"),
   saveChain: (chain: Chain) => invoke<string>("task_save_chain", { chain }),
   validate: (json: string) => invoke<Chain>("task_validate_chain", { json }),

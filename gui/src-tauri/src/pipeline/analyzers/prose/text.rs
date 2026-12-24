@@ -172,12 +172,50 @@ fn ends_sentence(text: &str) -> bool {
         .ends_with(['.', '!', '?', ':'])
 }
 
+/// Where the document's own text starts in the view of it that steps read.
+/// Pipeline's description of the document comes before, with a line of its own
+/// under the heading.
+pub(super) fn start(source: &str) -> usize {
+    source.find(DOCUMENT_START).map_or(0, |at| {
+        let rest = at + DOCUMENT_START.len();
+        source[rest..].trim_start().find('\n').map_or(rest, |line| {
+            source.len() - source[rest..].trim_start().len() + line + 1
+        })
+    })
+}
+
 /// The words of a list item after its mark, or `None` for any other line.
-fn item(line: &str) -> Option<&str> {
-    ["- ", "• "]
-        .iter()
-        .find_map(|mark| line.strip_prefix(mark))
+/// `beside` has the lines of text above and below it.
+fn item<'a>(line: &'a str, beside: [&str; 2]) -> Option<&'a str> {
+    // One "* " alone marks an author or a significance level.
+    let listed = |mark: &str| {
+        !matches!(mark, "* " | "+ ") || beside.iter().any(|line| line.starts_with(mark))
+    };
+    ["- ", "• ", "* ", "+ "]
+        .into_iter()
+        .find_map(|mark| line.strip_prefix(mark).filter(|_| listed(mark)))
         .map(str::trim_start)
+}
+
+/// The lines of `source` that are fenced code, fences included. A fence that
+/// nothing closes is no code.
+fn fenced(source: &str) -> std::collections::HashSet<usize> {
+    let mut found = std::collections::HashSet::new();
+    let mut open: Option<(usize, (u8, usize))> = None;
+    for (index, line) in source.lines().enumerate() {
+        let Some(fence) = crate::output::fence_marker(line) else {
+            continue;
+        };
+        match open {
+            None => open = Some((index, fence)),
+            Some((start, (mark, count))) if fence.0 == mark && fence.1 >= count => {
+                found.extend(start..=index);
+                open = None;
+            }
+            Some(_) => {}
+        }
+    }
+    found
 }
 
 /// A Markdown heading on one line.
@@ -398,13 +436,7 @@ impl Reader {
     }
 
     fn read(mut self, source: &str) -> Document {
-        // The explanatory line under the start heading is Pipeline's own.
-        self.document.start = source.find(DOCUMENT_START).map_or(0, |at| {
-            let rest = at + DOCUMENT_START.len();
-            source[rest..].trim_start().find('\n').map_or(rest, |line| {
-                source.len() - source[rest..].trim_start().len() + line + 1
-            })
-        });
+        self.document.start = start(source);
         self.document.end = source.len();
         let from = self.document.start;
         match latex::read(&source[from..]) {
@@ -447,16 +479,32 @@ impl Reader {
     /// Reads `source`, which starts at `offset` in the document.
     fn lines(&mut self, source: &str, mut offset: usize) {
         let mut paragraph = Paragraph::default();
-        for line in source.split_inclusive('\n') {
+        // In LaTeX, marks like these open a quotation.
+        let code = if self.latex {
+            Default::default()
+        } else {
+            fenced(source)
+        };
+        let lines: Vec<&str> = source.lines().map(str::trim).collect();
+        for (index, line) in source.split_inclusive('\n').enumerate() {
             let start = offset;
             offset += line.len();
+            if code.contains(&index) {
+                self.finish(std::mem::take(&mut paragraph));
+                continue;
+            }
             let mut trimmed = line.trim();
             let mark = page_mark(trimmed);
             let heading = heading(trimmed, start);
             if mark.is_none() && heading.is_none() && !trimmed.is_empty() {
                 let mut indent = line.len() - line.trim_start().len();
                 let text = !paragraph.text.starts_with(['<', '|', '`']);
-                if let Some(words) = item(trimmed).filter(|_| text && !self.latex) {
+                let beside = [
+                    lines[..index].iter().rev().find(|line| !line.is_empty()),
+                    lines[index + 1..].iter().find(|line| !line.is_empty()),
+                ]
+                .map(|line| line.copied().unwrap_or_default());
+                if let Some(words) = item(trimmed, beside).filter(|_| text && !self.latex) {
                     self.finish(std::mem::take(&mut paragraph));
                     paragraph.item = true;
                     indent += trimmed.len() - words.len();
@@ -478,5 +526,30 @@ impl Reader {
         }
         self.finish(paragraph);
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_is_not_prose_and_star_bullets_are() {
+        let source = "# Data\n\nWe read the survey as sent.\n\n```python\nimport pandas\n\n# Load data\nframe = pandas.read_csv(path)\n```\n\nThe survey has two parts.\n\n* Wages come from the first part.\n* Hours come from the second part.\n\n## Sample\n\n* Significant at the 10 percent level.\n\nA lone fence hides nothing below.\n\n```\n\nThe rest is read as before.\n";
+        let document = Document::read(source);
+        let headings: Vec<_> = document.headings.iter().map(|h| h.text.as_str()).collect();
+        assert_eq!(headings, ["Data", "Sample"]);
+        let sentences: Vec<_> = document.sentences.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(
+            sentences,
+            [
+                "We read the survey as sent.",
+                "The survey has two parts.",
+                "Wages come from the first part.",
+                "Hours come from the second part.",
+                "A lone fence hides nothing below.",
+                "The rest is read as before.",
+            ]
+        );
     }
 }

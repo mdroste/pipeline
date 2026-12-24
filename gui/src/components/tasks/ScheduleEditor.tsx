@@ -1,7 +1,7 @@
 /** Editing a schedule in place, with the parts setup has: its name and steps,
  * when it runs, and its limits. The conversation stays, because its
  * permissions are what the schedule was approved with. */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import type { Schedule, SessionChoice } from "../../lib/taskTypes";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
@@ -18,10 +18,13 @@ export default function ScheduleEditor({
   schedule,
   onSaved,
   onClose,
+  onDirtyChange,
 }: {
   schedule: Schedule;
   onSaved: () => void;
   onClose: () => void;
+  /** Whether leaving would lose edits. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [chain, setChain] = useState({
     ...schedule.chain,
@@ -55,6 +58,16 @@ export default function ScheduleEditor({
   const stepsChanged =
     JSON.stringify(chain) !==
     JSON.stringify({ ...schedule.chain, name: schedule.name });
+  const dirty =
+    stepsChanged ||
+    afterFailure !== (schedule.afterFailure ?? "wait") ||
+    JSON.stringify(trigger) !== JSON.stringify(schedule.trigger);
+  const report = useRef(onDirtyChange);
+  useLayoutEffect(() => {
+    report.current = onDirtyChange;
+  });
+  useEffect(() => report.current?.(dirty), [dirty]);
+  useEffect(() => () => report.current?.(false), []);
   async function save() {
     setBusy(true);
     setError("");

@@ -161,15 +161,16 @@ export default function ConversationArtifacts({
           expectedHash: file.hash,
           content,
         }),
+      stat: (paths) =>
+        conversationClient.statConversationFiles(sessionId, paths),
       release: releaseFileStream,
       external: (path) =>
         conversationClient.openConversationFile(sessionId, path),
       openCopyWith: (path) =>
         conversationClient.openConversationFileWith(sessionId, path),
-      ...(scope?.listing
+      ...(privateFolder
         ? {
             list: async (directory: string) => {
-              if (!directory) return scope.listing!;
               const { listing } =
                 await conversationClient.listConversationFiles(
                   sessionId,
@@ -181,7 +182,7 @@ export default function ConversationArtifacts({
           }
         : {}),
     }),
-    [sessionId, root, scope],
+    [sessionId, root, privateFolder],
   );
   const parsedMessages = useRef(new Map<string, string[]>());
   const recent = useMemo(
@@ -197,9 +198,7 @@ export default function ConversationArtifacts({
   );
   const before = history ? history.next : snapshot.olderCursor;
   const projectId =
-    !snapshot.session.overrides?.projectCheckpointId &&
-    root &&
-    root === (snapshot.folder ?? snapshot.workspace)?.root
+    root && root === (snapshot.folder ?? snapshot.workspace)?.root
       ? (snapshot.workspace?.id ?? null)
       : null;
   const openInFiles = (file: FileLocation) => {

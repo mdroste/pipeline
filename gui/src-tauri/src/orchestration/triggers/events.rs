@@ -198,6 +198,14 @@ impl EventMatch {
 }
 
 impl ProjectNotice {
+    /// The earliest any of these changes can have happened. A file's time can be
+    /// before the interval when an earlier check didn't reach it or couldn't
+    /// read it.
+    pub fn earliest_ms(&self) -> u64 {
+        let times = self.paths.iter().filter_map(|p| self.modified_ms.get(p));
+        times.copied().chain(self.scan_from_ms).min().unwrap_or(0)
+    }
+
     /// This notice without the files last modified from `from_ms` to `to_ms`,
     /// the time one of a schedule's own runs was in progress. A file that is
     /// gone may have been removed any time since the preceding scan.

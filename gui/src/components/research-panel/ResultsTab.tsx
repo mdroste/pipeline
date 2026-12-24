@@ -4,8 +4,10 @@ import CommandReview, { rememberApproval } from "../CommandReview";
 import { useEffect, useId, useRef, useState } from "react";
 import ExecutionArguments from "./ExecutionArguments";
 import ExecutionEvidence from "./ExecutionEvidence";
-import { scriptSetup } from "../../lib/analysisSetup";
+import { profileFor, scriptSetup } from "../../lib/analysisSetup";
+import { confirmDialog } from "../DialogService";
 import { projectClient } from "../../lib/projectClient";
+import { taskClient } from "../../lib/taskClient";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { parseArgvText } from "../../lib/argvText";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -115,15 +117,20 @@ export default function ResultsTab({
           profile.inputs.includes(initialScript.path),
       )
     : profiles;
-  useEffect(() => {
+  const newSetup = () => {
+    setEditing(null);
     if (!initialScript) return;
     const setup = scriptSetup(initialScript.path, guessPlatform());
-    setEditing(null);
     setProfileName(initialScript.path);
     setAdapter(setup.adapter);
     setArgv(JSON.stringify(setup.argv));
     setInputs(initialScript.path);
     setOutputs(setup.outputs.join("\n"));
+    setTimeoutText(String(TIMEOUT_DEFAULT));
+  };
+  useEffect(() => {
+    if (!initialScript) return;
+    newSetup();
     setHostPreview(null);
   }, [initialScript]);
   const editProfile = (profile: ExecutionProfile) => {
@@ -134,6 +141,51 @@ export default function ResultsTab({
     setInputs(profile.inputs.join("\n"));
     setOutputs(profile.outputs.join("\n"));
     setTimeoutText(String(profile.timeoutSeconds));
+  };
+  // A script that is already set up opens with its setup, once the saved ones
+  // have been read. Saving a second one would leave two that both run it.
+  const opened = useRef<typeof initialScript>(undefined);
+  useEffect(() => {
+    if (!initialScript || opened.current === initialScript) return;
+    const saved = profileFor(profiles, initialScript.path);
+    if (!saved) return;
+    opened.current = initialScript;
+    editProfile(saved);
+  }, [initialScript, profiles]);
+  const remove = async (profile: ExecutionProfile) => {
+    // An automation keeps the setup's ID in its steps or in what starts it.
+    const using = await taskClient.schedules().then(
+      (all) =>
+        all
+          .filter((item) =>
+            JSON.stringify(item).includes(JSON.stringify(profile.id)),
+          )
+          .map((item) => `“${item.name}”`),
+      () => null,
+    );
+    const effect =
+      using === null
+        ? " An automation that uses it will need another command."
+        : using.length === 0
+          ? ""
+          : using.length === 1
+            ? ` The automation ${using[0]} uses it and will need another command.`
+            : ` These automations use it and will need another command: ${using.join(", ")}.`;
+    const confirmed = await confirmDialog(`Its past runs are kept.${effect}`, {
+      title: `Delete ${profile.name}?`,
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    await act(async () => {
+      await executionClient.deleteExecutionProfile({
+        workspaceId,
+        profileId: profile.id,
+        operationId: operation("profile-delete"),
+      });
+      if (editing?.id === profile.id) newSetup();
+      if (hostPreview?.preview.profileId === profile.id) setHostPreview(null);
+    });
   };
   const reviewedProfile = hostPreview
     ? profiles.find((p) => p.id === hostPreview.preview.profileId)
@@ -160,7 +212,7 @@ export default function ResultsTab({
     <div className="space-y-4">
       <section hidden={resultsView === "runs"} className="space-y-2">
         <h3 className="ui-section-label">
-          {editing ? `Edit ${editing.name}` : "New execution profile"}
+          {editing ? `Edit ${editing.name}` : "New command"}
         </h3>
         <TextField
           label="Profile name"
@@ -256,7 +308,10 @@ export default function ResultsTab({
                       JSON.stringify([
                         "/bin/zsh",
                         "-lic",
-                        'stata -q -b do "' + initialScript.path + '"',
+                        // Stata needs quotes of its own around a space.
+                        /\s/.test(initialScript.path)
+                          ? `stata -q -b do '"${initialScript.path}"'`
+                          : `stata -q -b do "${initialScript.path}"`,
                       ]),
                     )
                 : undefined
@@ -303,7 +358,7 @@ export default function ResultsTab({
                   `Enter a time limit from 1 to ${TIMEOUT_MAX.toLocaleString()} seconds.`,
                 );
               const parsed = parseArgvText(argv);
-              await executionClient.saveExecutionProfile({
+              const saved = await executionClient.saveExecutionProfile({
                 profileId: editing?.id ?? null,
                 workspaceId,
                 name: profileName,
@@ -317,15 +372,16 @@ export default function ResultsTab({
                 expectedRevision: editing?.revision ?? null,
                 operationId: operation("profile"),
               });
-              setEditing(null);
+              opened.current = initialScript;
+              setEditing(initialScript ? saved : null);
             })
           }
         >
           {editing ? "Save changes" : "Save profile"}
         </Button>
         {editing && (
-          <Button className="ml-2" onClick={() => setEditing(null)}>
-            Cancel
+          <Button className="ml-2" onClick={newSetup}>
+            {initialScript ? "New command" : "Cancel"}
           </Button>
         )}
         {!workspace?.root && (
@@ -393,6 +449,13 @@ export default function ResultsTab({
                   onClick={() => editProfile(profile)}
                 >
                   Edit
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void remove(profile)}
+                >
+                  Delete
                 </Button>
               </div>
             </div>

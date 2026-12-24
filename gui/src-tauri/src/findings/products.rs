@@ -95,6 +95,8 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
         })
         .collect();
 
+    let readable_report =
+        readable_report(config, outputs, &primary_step_id, findings.as_ref()).unwrap_or_default();
     let product_version = findings
         .as_ref()
         .map(|findings| findings.schema_version)
@@ -107,7 +109,33 @@ pub fn build_run_products(config: &PipelineConfig, outputs: &[StepOutput]) -> Ru
         named,
         edits: None,
         pangram: None,
+        readable_report,
     }
+}
+
+/// The main step's answer as Markdown, when it is a record that nothing else
+/// presents: not the findings, and without a view its own step rendered.
+fn readable_report(
+    config: &PipelineConfig,
+    outputs: &[StepOutput],
+    primary_step_id: &str,
+    findings: Option<&FindingSet>,
+) -> Option<String> {
+    let output = declared_output(outputs, primary_step_id)?;
+    if !output.structured_json
+        || output.rendered_markdown.is_some()
+        || findings.is_some_and(|set| base_step_id(&set.source_step_id) == primary_step_id)
+    {
+        return None;
+    }
+    let value: Value = serde_json::from_str(&output.raw_text).ok()?;
+    let schema = config
+        .steps
+        .iter()
+        .find(|step| step.id == primary_step_id)
+        .and_then(|step| step.output_schema.as_ref())
+        .and_then(|schema| crate::pipeline::structured::resolve_schema_reference(schema).ok());
+    Some(crate::output::render_structured(&value, schema.as_ref()))
 }
 
 /// Populate products for an old report without consulting mutable profile
@@ -133,9 +161,7 @@ pub fn ensure_legacy_products(report: &mut PipelineReport) {
         primary_step_id,
         findings,
         validation_dispositions: Vec::new(),
-        named: Vec::new(),
-        edits: None,
-        pangram: None,
+        ..Default::default()
     };
 }
 

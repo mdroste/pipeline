@@ -303,7 +303,9 @@ fn a_commit_the_researcher_chooses_keeps_the_repositorys_filters() {
         summary: "Second draft".into(),
         description: None,
     };
-    run(&git, action, &cancel, &|_| Ok(())).map(|_| ()).unwrap();
+    run(&git, action, &cancel, &|_| Ok(()), &mut None)
+        .map(|_| ())
+        .unwrap();
     assert!(f.marker.exists());
 }
 
@@ -423,7 +425,7 @@ fn a_missing_object_in_a_partial_clone_starts_no_fetch() {
 fn check_for_updates(f: &Folder) -> WorkbenchResult<()> {
     let git = Git::open(&f.root).unwrap();
     let cancel = AtomicBool::new(false);
-    run(&git, Action::Fetch, &cancel, &|_| Ok(())).map(|_| ())
+    run(&git, Action::Fetch, &cancel, &|_| Ok(()), &mut None).map(|_| ())
 }
 
 /// Both fetch routes, which must agree: Check GitHub on the overview, and Check
@@ -588,7 +590,7 @@ fn pull_fetches_under_the_guard_and_merges_with_the_repositorys_filters() {
     );
     let git = Git::open(&f.root).unwrap();
     let cancel = AtomicBool::new(false);
-    run(&git, Action::Pull, &cancel, &|_| Ok(()))
+    run(&git, Action::Pull, &cancel, &|_| Ok(()), &mut None)
         .map(|_| ())
         .unwrap();
     assert_eq!(
@@ -629,7 +631,7 @@ fn a_failed_fetch_in_an_ordinary_folder_gives_no_such_advice() {
 fn pull(f: &Folder) -> WorkbenchResult<()> {
     let git = Git::open(&f.root).unwrap();
     let cancel = AtomicBool::new(false);
-    run(&git, Action::Pull, &cancel, &|_| Ok(())).map(|_| ())
+    run(&git, Action::Pull, &cancel, &|_| Ok(()), &mut None).map(|_| ())
 }
 
 /// `origin` as a remote group, whose members each name the marker's program.

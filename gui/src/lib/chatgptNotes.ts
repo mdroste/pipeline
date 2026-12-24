@@ -3,6 +3,7 @@
  * now uses it, and that automations may use it while they are away. Each
  * account remembers its own answers, so neither appears twice.
  */
+import { invoke } from "@tauri-apps/api/core";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import { confirmDialog, notify } from "../components/DialogService";
 import {
@@ -24,9 +25,15 @@ const unseen = (
 
 let welcoming = false;
 
-/** After a first sign-in. Safe to call with every status that arrives. */
-export async function welcomeToPlan(status: AccountStatus | null) {
-  if (welcoming || !unseen(status, "welcome")) return;
+/** After a sign-in. Safe to call with every status that arrives. */
+export async function afterSignIn(status: AccountStatus | null) {
+  if (welcoming) return;
+  await welcomeToPlan(status);
+  await allowSchedules(status);
+}
+
+async function welcomeToPlan(status: AccountStatus | null) {
+  if (!unseen(status, "welcome")) return;
   welcoming = true;
   try {
     await confirmDialog(
@@ -51,7 +58,42 @@ export async function welcomeToPlan(status: AccountStatus | null) {
  */
 export async function allowAutomations(): Promise<void> {
   const status = await chatgptAccountClient.status().catch(() => null);
-  if (!unseen(status, "automations")) return;
+  if (unseen(status, "automations")) await ask();
+}
+
+/** Asks before a control that puts an automation to work: one prepared for
+ * another account, or stopped for want of this permission. */
+export const allowBefore = (action: string): Promise<void> =>
+  action === "start" || action === "retry"
+    ? allowAutomations()
+    : Promise.resolve();
+
+/** The account last asked about its schedules. Not now stands until the app
+ * restarts, except where an automation is about to start. */
+let asked: string | null = null;
+
+/**
+ * For schedules set up before this account signed in. Nobody is there to ask
+ * when their next run starts.
+ */
+export async function allowSchedules(
+  known?: AccountStatus | null,
+): Promise<void> {
+  const status =
+    known ?? (await chatgptAccountClient.status().catch(() => null));
+  const account = status?.account?.email ?? "";
+  if (!unseen(status, "automations") || asked === account) return;
+  const schedules = await invoke<
+    { enabled: boolean; scope: { connectionId?: string | null } }[]
+  >("task_schedules").catch(() => []);
+  if (asked === account) return;
+  if (!schedules?.some((s) => s.enabled && s.scope.connectionId === "codex"))
+    return;
+  asked = account;
+  await ask();
+}
+
+async function ask() {
   const allowed = await confirmDialog(
     "Automations can use your ChatGPT plan while you're away.",
     {

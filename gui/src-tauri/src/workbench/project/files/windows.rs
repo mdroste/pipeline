@@ -417,7 +417,7 @@ pub(super) fn handle_stat(file: &File) -> io::Result<EntryStat> {
 
 /// Offline, recall-on-open and recall-on-data-access: a cloud placeholder whose
 /// bytes the sync client would download on read.
-const ONLINE_ONLY: u32 = 0x1000 | 0x40000 | 0x400000;
+pub(super) const ONLINE_ONLY: u32 = 0x1000 | 0x40000 | 0x400000;
 
 /// Cloud Files placeholders are ordinary files or folders. Anything else with
 /// a reparse tag is a link or an unknown provider, which is never traversed.

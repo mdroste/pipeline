@@ -21,8 +21,7 @@ const BUILTINS: Record<
   },
   declaude: {
     category: "Writing",
-    outcome:
-      "Sentences that sound like AI wrote them, with versions to choose from.",
+    outcome: "Which paragraphs read as AI, with ways to cut or reword them.",
     inputs: "Draft document",
   },
   "pangram-check": {

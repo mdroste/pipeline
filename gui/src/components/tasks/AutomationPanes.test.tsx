@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import TasksPage from "../TasksPage";
+import { taskResults } from "./Results";
 import { template } from "../../lib/taskTemplates";
 import { type TaskRun } from "../../lib/taskTypes";
 const mocks = vi.hoisted(() => ({
@@ -190,53 +191,64 @@ it("groups Active by what each automation needs and shows when it last changed",
   ]);
 });
 
-it("lists a finished automation's saved file and review under Results", async () => {
+it("lists the final paper once, first, with its one review", async () => {
+  const paper = (hash: string) => ({
+    kind: "artifact",
+    filename: "paper.md",
+    hash,
+  });
+  // Each step's address, as the engine writes it, and what it left.
+  const done: [string, TaskRun["progress"]["outputs"][string]][] = [
+    ["draft", { answer: "The draft" }],
+    ["initialPaper", paper("one")],
+    ["reviewCycle/0/review", { runId: "r1", reviewedArtifact: paper("one") }],
+    ["reviewCycle/1/needsRevision/revise", { answer: "The second draft" }],
+    ["reviewCycle/1/needsRevision/revisedPaper", paper("two")],
+    ["reviewCycle/1/review", { runId: "r2", reviewedArtifact: paper("two") }],
+    ["result", { result: { runId: "r2", reviewedArtifact: paper("two") } }],
+  ];
   const finished: TaskRun = {
     ...run,
     state: "finished",
     scope: { ...run.scope, workspaceId: "project" },
+    chain: template("review", "Study X", "auto", 3),
     progress: {
       ...run.progress,
-      receipts: {
-        "cycle[0].revise": {
-          sequence: 1,
-          address: "cycle[0].revise",
-          stepId: "revise",
-          label: "Revise the paper",
-          state: "completed",
-          operation: "first",
-          startedAt: 10,
-          finishedAt: 11,
-          wakeAt: null,
-          output: { kind: "artifact", filename: "draft-1.md" },
-          error: null,
-        },
-        "cycle[1].revise": {
-          sequence: 2,
-          address: "cycle[1].revise",
-          stepId: "revise",
-          label: "Revise the paper",
-          state: "completed",
-          operation: "second",
-          startedAt: 12,
-          finishedAt: 13,
-          wakeAt: null,
-          output: { kind: "artifact", filename: "draft-2.md" },
-          error: null,
-        },
-      },
+      receipts: Object.fromEntries(
+        done.map(([address, output], at) => [
+          address,
+          {
+            sequence: at + 1,
+            address,
+            stepId: address.split("/").pop()!,
+            label: address,
+            state: "completed",
+            operation: `operation-${at}`,
+            startedAt: 10 + at,
+            finishedAt: 11 + at,
+            wakeAt: null,
+            output,
+            error: null,
+          },
+        ]),
+      ),
     },
   };
   showing(finished);
   const results = await screen.findByRole("region", { name: "Results" });
-  // A step that ran in a loop keeps only its latest file.
-  expect(results).toHaveTextContent("draft-2.md");
-  expect(results).not.toHaveTextContent("draft-1.md");
+  const rows = within(results).getAllByRole("listitem");
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent("paper.md");
+  expect(rows[1]).toHaveTextContent("Review · reviewCycle/1/review");
+  fireEvent.click(within(rows[0]).getByRole("button", { name: "Save as…" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "task_export_artifact",
+      expect.objectContaining({ address: "result" }),
+    ),
+  );
   expect(
-    within(results).getByRole("button", { name: "Save as…" }),
-  ).toBeInTheDocument();
-  expect(
-    within(results).getByRole("button", { name: "Show in project" }),
+    within(rows[0]).getByRole("button", { name: "Show in project" }),
   ).toBeInTheDocument();
   // Identifiers stay in Technical details.
   expect(screen.getByText("Technical details")).toBeInTheDocument();
@@ -257,4 +269,83 @@ it("returns from review to setup and reuses the prepared draft when nothing chan
   expect(
     mocks.invoke.mock.calls.filter(([command]) => command === "task_prepare"),
   ).toHaveLength(1);
+});
+
+it("keeps the result of every item in a For each item", () => {
+  const each: TaskRun = {
+    ...run,
+    state: "finished",
+    chain: {
+      ...run.chain,
+      steps: [
+        {
+          id: "each",
+          label: "Each paper",
+          kind: "forEach",
+          input: { kind: "input", key: "papers" },
+          maxItems: 8,
+          steps: [
+            { id: "read", label: "Read", kind: "workspace", prompt: "Read" },
+          ],
+        },
+      ],
+    },
+    progress: {
+      ...run.progress,
+      receipts: Object.fromEntries(
+        [0, 1].map((at) => [
+          `each/${at}/read`,
+          {
+            sequence: at + 1,
+            address: `each/${at}/read`,
+            stepId: "read",
+            label: "Read",
+            state: "completed",
+            operation: `operation-${at}`,
+            startedAt: 10,
+            finishedAt: 11,
+            wakeAt: null,
+            output: { answer: `Notes ${at + 1}` },
+            error: null,
+          },
+        ]),
+      ),
+    },
+  };
+  expect(
+    taskResults(each, vi.fn()).map(({ name, detail }) => [name, detail]),
+  ).toEqual([
+    ["Read · item 1", "Notes 1"],
+    ["Read · item 2", "Notes 2"],
+  ]);
+});
+
+it("clears away the draft that an edited setup replaced", async () => {
+  let prepared = 0;
+  const base = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args) => {
+    if (command === "task_prepare") return { ...run, id: `run-${++prepared}` };
+    if (command === "task_get") return { ...run, id: "run-1" };
+    if (command === "automation_delete") return undefined;
+    return base(command, args);
+  });
+  render(<TasksPage initialSessionId="session" />);
+  await screen.findByText("Research idea");
+  const idea = () => screen.getByLabelText("Idea or instructions");
+  fireEvent.change(idea(), { target: { value: "An idea" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit setup" }));
+  fireEvent.change(idea(), { target: { value: "A better idea" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
+  await screen.findByRole("button", { name: "Start automation" });
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith("automation_delete", {
+      kind: "task",
+      id: "run-1",
+    }),
+  );
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    "task_control",
+    expect.objectContaining({ id: "run-1", action: "stop" }),
+  );
 });

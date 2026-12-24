@@ -2,7 +2,7 @@
 //! Device credentials are resolved once per turn. Review run settings and its
 //! supervised calls never enter this runtime. Submissions are saved before HTTP;
 //! interrupted or ambiguous requests are never automatically replayed.
-pub(crate) mod approval;
+mod approval;
 mod condense;
 pub(crate) mod config;
 mod drive;
@@ -15,6 +15,8 @@ use crate::agent_runtime::api::streaming;
 mod concurrency_tests;
 #[cfg(test)]
 mod format_tests;
+#[cfg(test)]
+mod loop_tests;
 #[cfg(test)]
 mod ollama_tests;
 #[cfg(test)]
@@ -135,12 +137,13 @@ impl Turn {
         }
     }
 
-    fn reply_event(&self, round: usize, reply: &wire::Reply) -> NormalizedEvent {
+    /// `cut_off` says the turn had to answer here because it reached a limit.
+    fn reply_event(&self, round: usize, reply: &wire::Reply, cut_off: bool) -> NormalizedEvent {
         self.item_event(
             &format!("assistant-{round}"),
             "agentMessage",
             &reply.text,
-            Some(if reply.truncated {
+            Some(if reply.truncated || cut_off {
                 "incomplete"
             } else if reply.calls.is_empty() {
                 "final_answer"
@@ -172,7 +175,8 @@ pub(crate) async fn submit(
     let text = request.text.clone();
     let keeps_draft = request.keeps_draft();
     let second = request.second.clone();
-    let asks_first = asks_first && prepared.effective.capabilities.shell_write;
+    // A conversation that can only read has nothing to ask about.
+    let asks_first = asks_first && prepared.effective.mode == "edit";
     let (history, results, asks) = run_store(move |store| {
         let asks = if asks_first {
             Some(store.runtime_root(&session)?.to_string_lossy().into_owned())

@@ -25,6 +25,8 @@ import AfterFailureField from "./AfterFailure";
 import LimitFields from "./LimitFields";
 import { NumberField } from "./NumberField";
 import OutlineEditor from "./OutlineEditor";
+import { namedInputs } from "./language";
+import { discardDraft } from "../../lib/automationClient";
 import { Timing } from "./Timing";
 import PaperInput from "./PaperInput";
 import Button from "../../ui/Button";
@@ -246,8 +248,26 @@ export default function Builder({
   const chain = { ...source, name };
   // Named inputs matter only to a definition whose steps read one, such as an
   // imported file, or when values were already entered.
-  const showInputs =
-    inputs.trim() !== "{}" || JSON.stringify(chain).includes('"kind":"input"');
+  const inputNames = namedInputs(
+    chain.steps,
+    trigger.kind === "event" ? ["event"] : [],
+  );
+  const inputText =
+    inputs.trim() === "{}" && inputNames.length
+      ? JSON.stringify(
+          Object.fromEntries(inputNames.map((name) => [name, ""])),
+          null,
+          2,
+        )
+      : inputs;
+  const showInputs = inputText.trim() !== "{}";
+  const inputsValid = namedInputsValid(inputText);
+  const missing = inputsValid
+    ? inputNames.find((name) => {
+        const value = (JSON.parse(inputText) as Record<string, unknown>)[name];
+        return value == null || value === "";
+      })
+    : undefined;
   const setChain = (next: Chain) => {
     operation.current = crypto.randomUUID();
     setEdited(true);
@@ -365,13 +385,18 @@ export default function Builder({
                   message: "Add at least one step.",
                   field: "automation-steps",
                 }
-              : !namedInputsValid(inputs)
+              : !inputsValid
                 ? {
                     message:
                       'Named inputs must be a JSON object, for example {"paper": "draft.pdf"}.',
                     field: "automation-inputs",
                   }
-                : null;
+                : missing
+                  ? {
+                      message: `Add a value for “${missing}” under Named inputs.`,
+                      field: "automation-inputs",
+                    }
+                  : null;
   /** Reveals a field that may sit inside a closed disclosure, then focuses it. */
   function reveal(field: HTMLElement | null) {
     for (let open = field; open; open = open.parentElement)
@@ -429,6 +454,8 @@ export default function Builder({
       );
       // The prepared draft now holds the setup, as Ready to start.
       clearAutomationDraft(draftKey);
+      if (prepared && prepared.run.id !== run.id)
+        void discardDraft("task", prepared.run.id);
       setPrepared({ operation: preparedFor, setup, run });
       setStartError("");
       setReviewing(true);
@@ -506,7 +533,6 @@ export default function Builder({
         title={title}
         headingRef={heading}
         onChangeType={onChooseType}
-        onClose={onClose}
       />
       {!onChooseType && (
         <details className="task-disclosure">
@@ -747,7 +773,7 @@ export default function Builder({
                 label: item.chain.name,
               }))}
             />
-            <div>
+            <div className="self-end">
               <Button
                 size="sm"
                 disabled={busy || !name.trim() || !chain.steps.length}
@@ -806,13 +832,13 @@ export default function Builder({
                 className="ui-input task-code"
                 spellCheck={false}
                 rows={3}
-                aria-invalid={attempted && !namedInputsValid(inputs)}
+                aria-invalid={attempted && (!inputsValid || !!missing)}
                 aria-describedby={
                   blocked?.field === "automation-inputs"
                     ? "automation-blocked"
                     : undefined
                 }
-                value={inputs}
+                value={inputText}
                 onChange={(e) => setInputs(e.target.value)}
               />
             </label>

@@ -700,7 +700,7 @@ export default function SchemaEditorPanel({
               <div>
                 <label
                   htmlFor="artifact-schema-editor"
-                  className="text-ui-label font-semibold uppercase tracking-ui-label text-ink-muted"
+                  className="text-ui-label font-semibold text-ink-muted"
                 >
                   Portable JSON Schema
                 </label>

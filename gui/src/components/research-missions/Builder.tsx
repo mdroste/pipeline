@@ -8,6 +8,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
 import { taskClient } from "../../lib/taskClient";
+import { discardDraft } from "../../lib/automationClient";
 import { type SessionChoice } from "../../lib/taskTypes";
 import {
   missionClient,
@@ -214,6 +215,8 @@ export default function MissionBuilder({
       );
       // The prepared draft now holds the setup, as Ready to start.
       clearAutomationDraft(draftKey);
+      if (prepared && prepared.mission.id !== m.id)
+        void discardDraft("research", prepared.mission.id);
       setPrepared({ operation: draft.operationId, mission: m });
       setStartError("");
       setReviewing(true);
@@ -284,8 +287,6 @@ export default function MissionBuilder({
         title="Investigate a question"
         headingRef={heading}
         onChangeType={onChooseType}
-        onClose={onClose}
-        closeLabel="Close investigation builder"
       />
       <DraftStatus
         shown={edited}

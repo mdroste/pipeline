@@ -11,7 +11,7 @@ use std::{
 const MARKER: &str = "library-id";
 
 fn mismatch() -> WorkbenchError {
-    WorkbenchError::invalid("This folder doesn't hold this computer's sync library, or its identity is unavailable. Let Dropbox finish syncing or reconnect the original library.")
+    WorkbenchError::invalid("This folder doesn't hold this computer's sync library, or its identity is unavailable. Let Dropbox finish syncing, then try again. To use this folder instead, choose Stop syncing on this computer in Settings > Dropbox sync, then set up sync again.")
 }
 
 pub(super) fn bound(db: &Connection) -> WorkbenchResult<Option<String>> {

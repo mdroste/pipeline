@@ -66,7 +66,7 @@ export default function ProjectFolders({
   const remove = async (folder: ProjectFolder) => {
     if (
       await confirmDialog(
-        "Its files stay where they are. Conversations that work in it return to the main folder.",
+        "Its files stay where they are. Conversations that work in it return to the main folder. With Dropbox sync, it is removed from this project on your other computers too.",
         {
           title: `Remove ${folder.name} from this project?`,
           confirmLabel: "Remove folder",

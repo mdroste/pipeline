@@ -1,3 +1,4 @@
+import type { ConnectionId } from "./connections";
 import type { PipelineReport, ToolCallCounts } from "./reviewTypes";
 
 export type PassStatus = "pending" | "running" | "done" | "error" | "skipped";
@@ -121,6 +122,9 @@ export interface ProviderLimitNotice {
     | "exhausted";
   fallback_provider: string | null;
   fallback_model: string | null;
+  /** Which of a provider's accounts ran out: its plan or an API key. */
+  connection?: ConnectionId | null;
+  fallback_connection?: ConnectionId | null;
 }
 
 export interface TokenTotals {

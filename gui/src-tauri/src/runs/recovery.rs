@@ -233,7 +233,7 @@ pub(super) fn recover_resumable_run_dir(
     .unwrap_or(serde_json::Value::Null);
     let failed_steps = if checkpoint_failures.is_empty() {
         recovery_failure(manifest)
-    } else if manifest.status == "cancelled" {
+    } else if manifest.status == "cancelled" || manifest.failure.is_some() {
         // Preserve why the run stopped alongside incomplete logical-step IDs.
         let mut failures = recovery_failure(manifest);
         failures.extend(checkpoint_failures);
@@ -291,6 +291,7 @@ pub(super) fn recover_resumable_run_dir(
     let settings = crate::settings::load();
     let markdown = crate::output::render_markdown(
         &report,
+        &manifest.profile_name,
         None,
         std::time::Duration::from_secs(manifest.duration_secs),
         &settings,
@@ -357,6 +358,7 @@ pub(super) fn recover_resumable_run_dir(
         "Workflow snapshot",
         "context",
     );
+    register_run_log(manifest, dir);
     for path in checkpoints {
         let Ok(relative) = path.strip_prefix(dir) else {
             continue;
@@ -397,17 +399,73 @@ pub fn recover_stopped_run(run_id: &str) -> Result<bool, String> {
 }
 
 pub(super) fn recover_stopped_run_dir(dir: &Path) -> Result<bool, String> {
+    match stopped_manifest(dir)? {
+        Some(mut manifest) => recover_resumable_run_dir(dir, &mut manifest),
+        None => Ok(false),
+    }
+}
+
+fn stopped_manifest(dir: &Path) -> Result<Option<RunManifest>, String> {
     let json = read_utf8_at_most(
         &dir.join("manifest.json"),
         MAX_MANIFEST_BYTES,
         "Run manifest",
     )?;
-    let mut manifest = serde_json::from_str::<RunManifest>(&json)
+    let manifest = serde_json::from_str::<RunManifest>(&json)
         .map_err(|error| format!("Invalid run manifest: {error}"))?;
-    if !resumable_status(&manifest.status) {
-        return Ok(false);
+    Ok(resumable_status(&manifest.status).then_some(manifest))
+}
+
+/// Longest reason a manifest keeps. The log has the rest.
+const MAX_FAILURE_CHARS: usize = 2_000;
+
+/// Close the record of a run that ended without a report, once its writer is
+/// gone and while the caller still holds the run slot: the reason, the time it
+/// took, its log, and a report of its finished steps. A run that has a report
+/// is final and left alone.
+pub fn close_stopped_run(
+    run_id: &str,
+    reason: &str,
+    elapsed: std::time::Duration,
+) -> Result<(), String> {
+    validate_run_id(run_id)?;
+    close_stopped_run_dir(&runs_dir()?.join(run_id), reason, elapsed)
+}
+
+pub(super) fn close_stopped_run_dir(
+    dir: &Path,
+    reason: &str,
+    elapsed: std::time::Duration,
+) -> Result<(), String> {
+    if fs::symlink_metadata(dir.join("report.json")).is_ok() {
+        return Ok(());
     }
-    recover_resumable_run_dir(dir, &mut manifest)
+    let Some(mut manifest) = stopped_manifest(dir)? else {
+        return Ok(());
+    };
+    if manifest.status == "failed" {
+        manifest.failure = Some(reason.trim().chars().take(MAX_FAILURE_CHARS).collect());
+    }
+    manifest.duration_secs = elapsed.as_secs();
+    register_run_log(&mut manifest, dir);
+    write_manifest(dir, &manifest)?;
+    // A run that stopped before its document was saved has nothing to continue.
+    if captured_document_rel_path(dir, &manifest).is_ok() {
+        recover_resumable_run_dir(dir, &mut manifest)?;
+    }
+    Ok(())
+}
+
+/// Whether Resume can continue this run.
+pub fn can_resume(run_id: &str) -> bool {
+    let Ok(dir) = runs_dir().map(|root| root.join(run_id)) else {
+        return false;
+    };
+    super::load_manifest(run_id).is_ok_and(|manifest| run_has_resume_files(&dir, &manifest))
+}
+
+fn register_run_log(manifest: &mut RunManifest, dir: &Path) {
+    register_recovered_artifact(manifest, dir, "logs/run.log", "Console log", "context");
 }
 
 /// Recover runs stopped by an abort, cancellation, provider failure, or a
@@ -534,6 +592,7 @@ pub(super) fn recover_orphan_manifest(dir: &Path) -> Option<RunManifest> {
         artifacts: Vec::new(),
         page_artifacts: None,
         status: "failed".to_string(),
+        failure: None,
         duration_secs: 0,
         usage: Default::default(),
         step_count: 0,

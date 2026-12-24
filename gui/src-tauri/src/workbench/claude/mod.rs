@@ -15,10 +15,13 @@ pub(crate) mod approval;
 mod budget;
 #[cfg(all(test, unix))]
 mod concurrency_tests;
+#[cfg(all(test, unix))]
+mod file_change_tests;
 pub(crate) mod idea_team;
 mod input;
 #[cfg(all(test, unix))]
 mod input_tests;
+mod output;
 mod protocol;
 mod shell;
 #[cfg(test)]

@@ -176,5 +176,8 @@ describe("source-preserving output workflows", () => {
       rootDocument: "app.qmd",
     });
     expect(suggestBuild("main.tex").engine).toBe("latexmk");
+    const loads = (line: string) => suggestBuild("main.tex", line).engine;
+    expect(loads("\\usepackage[no-math]{amsmath, fontspec}")).toBe("xelatex");
+    expect(loads("% \\usepackage{fontspec}")).toBe("latexmk");
   });
 });

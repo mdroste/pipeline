@@ -65,6 +65,32 @@ pub struct ImportArchiveRequest {
     pub root_mappings: BTreeMap<String, Option<String>>,
 }
 
+/// What a finished backup doesn't hold, for one reason.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftOut {
+    pub reason: String,
+    /// Each item by name. Empty when the reason says it all.
+    pub items: Vec<String>,
+}
+
+impl LeftOut {
+    /// The most items a researcher is asked to read; the rest are counted.
+    const NAMED: usize = 50;
+
+    pub(super) fn named(reason: &str, mut items: Vec<String>) -> Option<Self> {
+        let more = items.len().saturating_sub(Self::NAMED);
+        if more > 0 {
+            items.truncate(Self::NAMED);
+            items.push(format!("and {more} more"));
+        }
+        (!items.is_empty()).then(|| Self {
+            reason: reason.into(),
+            items,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveReport {
@@ -75,8 +101,12 @@ pub struct ArchiveReport {
     pub bytes: u64,
     pub native_bindings_retired: usize,
     pub portability_note: String,
+    /// Records whose file was gone before the backup was made.
     #[serde(default)]
     pub omitted_files: Vec<String>,
+    /// Everything else an export left out.
+    #[serde(default)]
+    pub left_out: Vec<LeftOut>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

@@ -1,80 +1,14 @@
-//! One pending sandboxed Bash approval for each running Claude turn, so each
-//! conversation waits on its own. Dropping the waiting future, including on Stop
-//! or timeout, withdraws that turn's request and no other.
+//! Asks about each sandboxed Bash command of a Claude turn. The request waits
+//! in `host_requests`, so each conversation waits on its own, and Stop or a
+//! timeout withdraws that turn's request and no other.
 
 use super::*;
-use crate::workbench::codex::RequestError;
-use tokio::sync::oneshot;
+use crate::workbench::host_requests::{self, Answer, Request};
 
 pub(crate) const METHOD: &str = "claude/bash/requestApproval";
 
 const UNCHECKED: &str =
     "Automatic review can't check commands in this conversation, so this one needs your decision.";
-
-struct Pending {
-    epoch: u64,
-    id: Value,
-    event: NormalizedEvent,
-    decision: oneshot::Sender<bool>,
-}
-
-static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
-
-/// Every approval a Claude turn is waiting on, one for each such turn.
-pub(crate) fn pending() -> Vec<NormalizedEvent> {
-    PENDING
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .map(|pending| pending.event.clone())
-        .collect()
-}
-
-pub(crate) fn resolve(epoch: u64, id: &Value, result: Option<&Value>) -> Result<(), RequestError> {
-    let accepted = match result.and_then(|value| value["decision"].as_str()) {
-        Some("accept") => true,
-        Some("decline") => false,
-        _ => {
-            return Err(RequestError::invalid(
-                "Invalid Claude command approval decision",
-            ))
-        }
-    };
-    let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(index) = slot
-        .iter()
-        .position(|pending| pending.epoch == epoch && pending.id == *id)
-    else {
-        return Err(RequestError::invalid(
-            "Claude command approval is no longer pending",
-        ));
-    };
-    slot.swap_remove(index)
-        .decision
-        .send(accepted)
-        .map_err(|_| RequestError::invalid("Claude command approval is no longer pending"))
-}
-
-struct Waiting<'a, E: TurnEvents> {
-    events: &'a E,
-    turn: &'a Turn,
-    id: Value,
-}
-
-impl<E: TurnEvents> Drop for Waiting<'_, E> {
-    fn drop(&mut self) {
-        let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        slot.retain(|pending| pending.id != self.id);
-        drop(slot);
-        let _ = self
-            .events
-            .publish(&NormalizedEvent::ServerRequestResolved {
-                epoch: self.turn.epoch,
-                thread_id: self.turn.thread.clone(),
-                request_id: self.id.clone(),
-            });
-    }
-}
 
 pub(super) async fn answer(
     frame: &Value,
@@ -106,17 +40,13 @@ pub(super) async fn answer(
     // Automatic review could not check this command, so only a fresh decision
     // counts: it is never remembered, and a remembered one does not answer it.
     let unchecked = request["auto_mode_unchecked"] == true;
-    let id = json!(format!(
-        "claude-approval-{}",
-        protocol::identity().map_err(|e| e.message)?
-    ));
-    let event = NormalizedEvent::ServerRequest {
+    let event = Request {
         epoch: turn.epoch,
-        request_id: id.clone(),
-        method: METHOD.into(),
+        thread: &turn.thread,
+        turn: &turn.id,
+        prefix: "claude-approval",
+        method: METHOD,
         params: json!({
-            "threadId": turn.thread,
-            "turnId": turn.id,
             "command": command,
             "sandboxRoot": root,
             "inputKey": super::super::chat_approval::input_key(input),
@@ -126,38 +56,31 @@ pub(super) async fn answer(
                 input["description"].clone()
             },
             "unchecked": unchecked,
-            "availableDecisions": ["accept", "decline"],
         }),
-    };
+    }
+    .event()?;
     if super::super::runtime::has_saved_chat_approval(&event).await {
         return Ok(json!({"behavior":"allow","updatedInput":input}));
     }
-    let (decision, wait) = oneshot::channel();
-    {
-        let mut slot = PENDING.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.iter().any(|pending| pending.epoch == turn.epoch) {
-            return Err("A Claude command approval is already pending".into());
-        }
-        slot.push(Pending {
-            epoch: turn.epoch,
-            id: id.clone(),
-            event: event.clone(),
-            decision,
-        });
-    }
-    let _waiting = Waiting { events, turn, id };
-    events.publish_request(event)?;
-    if wait.await.unwrap_or(false) {
-        Ok(json!({"behavior":"allow","updatedInput":input}))
-    } else {
-        Ok(deny())
+    match host_requests::ask(events, event, 1).await? {
+        Answer::Accepted => Ok(json!({"behavior":"allow","updatedInput":input})),
+        Answer::Declined | Answer::Withdrawn | Answer::Full => Ok(deny()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::workbench::host_requests::pending;
     use crate::workbench::turn_loop::RecordedEvents;
+
+    fn resolve(
+        epoch: u64,
+        id: &Value,
+        result: Option<&Value>,
+    ) -> Result<(), crate::workbench::codex::RequestError> {
+        host_requests::resolve(epoch, METHOD, id, result)
+    }
 
     fn turn(thread: &str) -> Turn {
         Turn {

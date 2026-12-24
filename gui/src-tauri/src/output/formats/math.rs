@@ -20,6 +20,77 @@ fn escaped_at(bytes: &[u8], index: usize) -> bool {
     slashes % 2 == 1
 }
 
+/// Whether the text between two single dollar signs is math. The screen has
+/// the same rule in `mathMarkdown.ts`, and both are held to one list of cases,
+/// `gui/tests/fixtures/math/inline-dollars.json`. Spaces inside the signs say
+/// nothing by themselves: PDF extraction writes real math as `$ ^{*} $`.
+fn is_inline_math(before: &str, latex: &str, after: &str) -> bool {
+    // A sign after a word or number is a currency unless math follows it:
+    // "US$ and A$", against `Smith$^{1}$` and `Smith$ ^{1} $`.
+    let mut characters = latex.chars();
+    let first = characters.next();
+    let follows_word = before
+        .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '/' | '^'))
+        && match first {
+            Some(c) if c.is_whitespace() => {
+                !matches!(characters.next(), Some('^' | '_' | '\\' | '{'))
+            }
+            Some(c) => matches!(c, ')' | '.' | ',' | ';' | ':' | ']'),
+            None => true,
+        };
+    // Two amounts are not a pair, even when punctuation precedes the second
+    // sign, as in "$90.3M ... ($59.8M)" or "$5-$8". Numeric equations such as
+    // "$2x + 1$" and "$5$" still have a genuine closing sign.
+    let amounts = if starts_amount(latex) {
+        latex.ends_with(char::is_whitespace) || starts_amount(after)
+    } else {
+        // "$ 500 and $ 1,000"
+        starts_amount(latex.trim_start())
+            && after.starts_with(char::is_whitespace)
+            && starts_amount(after.trim_start())
+    };
+    // Words between two signs set off by spaces are a sentence: "(in $) and
+    // rent (in $)", or the price in "$ 7 per unit and $x$".
+    let spaced = latex.starts_with(char::is_whitespace) || latex.ends_with(char::is_whitespace);
+    let sentence = spaced
+        && !latex.contains(['\\', '^', '_', '=', '{', '}', '+', '<', '>'])
+        && has_phrase(latex);
+    // A price followed by a dollar-denominated vintage is prose, e.g.
+    // "$1M (1996$)"; successful TeX parsing cannot identify it.
+    let vintage = latex.starts_with(|c: char| c.is_ascii_digit())
+        && latex.rsplit_once('(').is_some_and(|(_, year)| {
+            year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit())
+        });
+    // Math can wrap within a paragraph, but a sign can't pair with one in
+    // another block, table cell, or code span.
+    let wraps_block = latex.split('\n').skip(1).any(|line| {
+        let line = line.trim_start();
+        line.is_empty()
+            || line.starts_with(['>', '|', '#', '-', '+', '*'])
+            || line.trim_start_matches(|c: char| c.is_ascii_digit()).len() < line.len()
+                && line
+                    .trim_start_matches(|c: char| c.is_ascii_digit())
+                    .starts_with(". ")
+    });
+    let line = before.rsplit('\n').next().unwrap_or_default();
+    let crosses_cell = line.trim_start().starts_with('|')
+        && latex.contains('|')
+        && latex.trim().len() < latex.len();
+    !latex.trim().is_empty()
+        && !latex.contains('`')
+        && !(follows_word || amounts || sentence || vintage || wraps_block || crosses_cell)
+}
+
+/// Whether two words of at least two letters stand side by side.
+fn has_phrase(text: &str) -> bool {
+    let letters = |c: &char| c.is_ascii_alphabetic();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        pair[0].chars().rev().take_while(letters).count() >= 2
+            && pair[1].chars().take_while(letters).count() >= 2
+    })
+}
+
 fn starts_amount(text: &str) -> bool {
     let number = text.strip_prefix(['+', '-']).unwrap_or(text);
     let number = number.strip_prefix('.').unwrap_or(number);
@@ -80,34 +151,12 @@ fn protect_math_chunk(
             let content_start = index + delimiter_len;
             if let Some(close) = math_close(source, content_start, delimiter_len) {
                 let latex = &source[content_start..close];
-                // Inline `$…$` must have non-whitespace ends and stay on one
-                // line without crossing a code span: math_close scans raw
-                // bytes, so "from $5 to $8 … `$x$`" would otherwise pair a
-                // currency `$` with a later paragraph's or code span's `$`
-                // and swallow the prose in between as an equation.
-                let valid_inline_spacing = delimiter_len == 2
-                    || (!latex.chars().next().is_some_and(char::is_whitespace)
-                        && !latex.chars().next_back().is_some_and(char::is_whitespace)
-                        && !latex.contains('\n')
-                        && !latex.contains('`'));
-                // A price followed by a dollar-denominated vintage is prose,
-                // e.g. "$1M (1996$)"; successful TeX parsing cannot identify it.
-                let currency_vintage = latex.as_bytes().first().is_some_and(u8::is_ascii_digit)
-                    && latex.rsplit_once('(').is_some_and(|(_, year)| {
-                        year.len() == 4 && year.bytes().all(|byte| byte.is_ascii_digit())
-                    });
-                // Two monetary amounts cannot delimit inline math, even
-                // when punctuation precedes the second dollar sign, as in
-                // "$90.3M ... ($59.8M)" or "$5-$8". Numeric equations such
-                // as "$2x + 1$" and "$5$" still have a genuine closing sign.
-                let currency_pair = delimiter_len == 1
-                    && starts_amount(latex)
-                    && starts_amount(&source[close + 1..]);
-                if !latex.trim().is_empty()
-                    && valid_inline_spacing
-                    && !currency_pair
-                    && !currency_vintage
-                {
+                let is_math = if delimiter_len == 2 {
+                    !latex.trim().is_empty()
+                } else {
+                    is_inline_math(&source[..index], latex, &source[close + 1..])
+                };
+                if is_math {
                     let token = format!("{token_base}{}END", protected.len());
                     protected.push(ProtectedMath {
                         token: token.clone(),
@@ -270,12 +319,38 @@ mod tests {
     }
 
     #[test]
-    fn currency_vintage_is_not_math_but_numeric_equations_are() {
-        let source = "per $1M (1996$), followed by $1+2$";
-        let (text, protected) = protect_math(source);
-        assert!(text.contains("$1M (1996$)"));
-        assert_eq!(protected.len(), 1);
-        assert_eq!(protected[0].latex, "1+2");
+    fn dollar_signs_read_as_they_do_on_screen() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            text: String,
+            math: Vec<String>,
+        }
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/math/inline-dollars.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let (text, protected) = protect_math(&case.text);
+            let found: Vec<&str> = protected.iter().map(|item| item.latex.as_str()).collect();
+            assert_eq!(found, case.math, "{}", case.text);
+            assert_eq!(
+                restore_source_math(&text, &protected, str::to_owned),
+                case.text
+            );
+        }
+    }
+
+    #[test]
+    fn a_sign_does_not_pair_with_one_in_another_block_or_cell() {
+        for source in [
+            "$a\n\nb$",
+            "- costs $x\n- and $y",
+            "> $a\n> b$",
+            "| in $ | of $ |",
+            "a `$x` and $ `b $`",
+        ] {
+            assert!(protect_math(source).1.is_empty(), "{source}");
+        }
     }
 
     #[test]

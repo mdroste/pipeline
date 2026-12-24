@@ -139,11 +139,16 @@ pub async fn workbench_repository_fetch(
     let root = run_store(move |store| repository::repository_root(&store, &workspace_id))
         .await?
         .ok_or_else(|| WorkbenchError::invalid("Attach a folder to this project first"))?;
-    let (status, arrived) = run_git(move || repository::fetch_reporting(&root)).await?;
+    let (status, arrived) = run_git(move || {
+        let mut arrived = None;
+        let status = repository::fetch_reporting(&root, &mut arrived);
+        Ok((status, arrived))
+    })
+    .await?;
     if let Some(arrived) = &arrived {
         crate::workbench::project::events::commits_arrived(&project, arrived);
     }
-    Ok(status)
+    status
 }
 #[tauri::command]
 pub async fn workbench_project_tasks(
@@ -480,7 +485,7 @@ pub async fn workbench_conversation_file_open_with(
 ) -> WorkbenchResult<()> {
     use tauri_plugin_dialog::DialogExt as _;
     let (name, bytes) = run_store(move |store| {
-        crate::workbench::project::conversation_file_bytes(&store, &session_id, &path)
+        crate::workbench::project::linked_file_bytes(&store, &session_id, &path)
     })
     .await?;
     tokio::task::spawn_blocking(move || {
@@ -545,6 +550,26 @@ pub async fn workbench_conversation_file_preview(
         crate::workbench::project::preview_conversation_file(&store, &session_id, &path)
     })
     .await
+}
+
+/// Change checks for the files the Artifacts pane has open, and its folder list.
+#[tauri::command]
+pub async fn workbench_conversation_file_stat(
+    session_id: String,
+    paths: Vec<String>,
+) -> WorkbenchResult<Vec<crate::workbench::project::FileStamp>> {
+    if paths.len() > 64 {
+        return Err(WorkbenchError::invalid("Too many paths in one check"));
+    }
+    let locations = run_store(move |store| {
+        crate::workbench::project::conversation_file_locations(&store, &session_id, paths)
+    })
+    .await?;
+    tokio::task::spawn_blocking(move || {
+        crate::workbench::project::stat_conversation_files(locations)
+    })
+    .await
+    .map_err(|error| WorkbenchError::worker(format!("File check stopped: {error}"), true))
 }
 
 #[tauri::command]
@@ -641,9 +666,16 @@ pub async fn workbench_task_session(
 #[tauri::command]
 pub async fn workbench_preview_host_execution(
     profile_id: String,
+    written_first: Option<Vec<String>>,
 ) -> WorkbenchResult<crate::workbench::research::HostExecutionPreview> {
-    run_store(move |store| crate::workbench::research::preview_host_execution(&store, &profile_id))
-        .await
+    run_store(move |store| {
+        crate::workbench::research::preview_planned_execution(
+            &store,
+            &profile_id,
+            &written_first.unwrap_or_default(),
+        )
+    })
+    .await
 }
 #[tauri::command]
 pub async fn workbench_authorize_host_execution(
@@ -654,6 +686,13 @@ pub async fn workbench_authorize_host_execution(
         crate::workbench::research::authorize_host_execution(&store, &profile_id, &fingerprint)
     })
     .await
+}
+#[tauri::command]
+pub async fn workbench_authorize_planned_execution(
+    request: crate::workbench::research::AuthorizePlannedExecutionRequest,
+) -> WorkbenchResult<crate::workbench::research::HostExecutionPreview> {
+    run_store(move |store| crate::workbench::research::authorize_planned_execution(&store, request))
+        .await
 }
 
 // Finding tools can wait on the login-shell probe, so this stays off the main thread.
@@ -705,6 +744,14 @@ pub async fn workbench_script_status(
     workspace_id: String,
 ) -> WorkbenchResult<Option<script_console::Status>> {
     tokio::task::spawn_blocking(move || script_console::progress(&workspace_id))
+        .await
+        .map_err(|e| WorkbenchError::worker(e.to_string(), true))
+}
+
+/// Looks only in standard install folders and on PATH, and starts nothing.
+#[tauri::command]
+pub async fn workbench_automatic_python() -> WorkbenchResult<Option<String>> {
+    tokio::task::spawn_blocking(crate::workbench::research::automatic_python)
         .await
         .map_err(|e| WorkbenchError::worker(e.to_string(), true))
 }

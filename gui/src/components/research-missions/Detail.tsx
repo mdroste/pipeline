@@ -12,6 +12,7 @@ import {
   DeleteButton,
   Status,
   StatusDetail,
+  OpenCommands,
 } from "../tasks/shared";
 import Results from "../tasks/Results";
 import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
@@ -183,6 +184,11 @@ export default function MissionDetail({
     }
   }
   const terminal = ["completed", "exhausted", "stopped"].includes(m.state);
+  const retrying = m.state === "running" && !!m.retryAt;
+  const asking =
+    m.state === "waiting" &&
+    m.rounds[m.rounds.length - 1]?.plan.disposition !== "waitForChange";
+  const shown = retrying ? "retrying" : asking ? "awaitingInput" : m.state;
   const unanswered = m.questions.filter((q) => q.answer === null).length;
   // Readable names for evidence, numbered in the order the record lists it.
   const evidenceNames = new Map<string, string>();
@@ -222,8 +228,8 @@ export default function MissionDetail({
     >
       <div className="task-section-heading">
         <div>
-          <Status state={m.state} />
-          <StatusDetail state={m.state} kind="research" />
+          <Status state={shown} />
+          <StatusDetail state={shown} kind="research" />
           <h2>{m.definition.name}</h2>
         </div>
         <IconButton label="Close investigation details" onClick={onClose}>
@@ -252,7 +258,7 @@ export default function MissionDetail({
             ? [
                 {
                   key: "edits",
-                  name: "Edits in the working copy",
+                  name: "Edits in a review copy",
                   detail: "Accept or discard them in Assistant edits",
                   showIn: "edits" as const,
                 },
@@ -295,8 +301,9 @@ export default function MissionDetail({
             .filter((c) => c.unavailable)
             .map((c) => c.name)
             .join(", ")}
-          . The automation won’t use this until you approve it in the project’s
-          Results view.
+          . Choose Run in Project settings → Commands, check the command, then
+          choose Authorize this command and run.{" "}
+          <OpenCommands projectId={m.workspaceId} />
         </Notice>
       )}
       <RecordedUsage id={m.id} revision={m.revision} />
@@ -308,6 +315,11 @@ export default function MissionDetail({
             onClick={() => void control("start")}
           >
             Start
+          </Button>
+        )}
+        {retrying && (
+          <Button disabled={busy} onClick={() => void control("tryNow")}>
+            Try now
           </Button>
         )}
         {["queued", "running", "waiting"].includes(m.state) && (

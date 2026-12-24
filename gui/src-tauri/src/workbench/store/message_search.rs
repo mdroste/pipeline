@@ -5,15 +5,14 @@
 //! The cursor names the message the scan stopped at, so **Search older
 //! messages** continues from there without repeating or skipping one.
 //!
-//! Matching follows document search (`research::paper_search`): the phrase as
-//! typed, ignoring ASCII case. Only the researcher's messages and the
+//! A message matches when it has the phrase as typed, ignoring ASCII case. Only the researcher's messages and the
 //! assistant's answers are read. Tool output and thinking are other item
 //! kinds, whose payloads the page query never loads, and progress commentary
 //! is left out by its phase. Archived conversations, conversations of archived
 //! projects, and research discovery roles stay out, as in the conversation
 //! list.
 
-use super::history::message_page_query;
+use super::history::searched_page_query;
 use super::*;
 use crate::workbench::transcript_text::transcript_text;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -252,6 +251,10 @@ impl Scan<'_> {
     }
 }
 
+/// What a plain second-opinion button press saves (`OPINION_REQUEST` in
+/// `secondModel.ts`). The transcript hides it.
+const OPINION_REQUEST: &str = "Second opinion on the answer above.";
+
 pub(super) struct Message {
     pub(super) speaker: MessageSpeaker,
     pub(super) runtime: Option<String>,
@@ -267,9 +270,18 @@ pub(super) fn searchable(kind: &str, payload: &str) -> Option<Message> {
     } else {
         MessageSpeaker::Assistant
     };
+    // A failed turn also saves its reason as a message, named after the turn.
+    // The transcript shows it as the failure line instead.
     if speaker == MessageSpeaker::Assistant
-        && payload.get("phase").and_then(Value::as_str) == Some("commentary")
+        && (payload.get("phase").and_then(Value::as_str) == Some("commentary")
+            || payload["id"]
+                .as_str()
+                .is_some_and(|id| id.ends_with("-error")))
     {
+        return None;
+    }
+    let text = transcript_text(&payload)?;
+    if speaker == MessageSpeaker::You && text.trim() == OPINION_REQUEST {
         return None;
     }
     Some(Message {
@@ -278,7 +290,7 @@ pub(super) fn searchable(kind: &str, payload: &str) -> Option<Message> {
             .get("runtime")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        text: transcript_text(&payload)?,
+        text,
     })
 }
 
@@ -410,10 +422,10 @@ impl Store {
         }
         let mut scan = Scan {
             newest: transaction
-                .prepare(&message_page_query(false))
+                .prepare(&searched_page_query(false))
                 .map_err(search_error)?,
             older: transaction
-                .prepare(&message_page_query(true))
+                .prepare(&searched_page_query(true))
                 .map_err(search_error)?,
             needle: &needle,
             limit: request.limit.unwrap_or(DEFAULT_HITS).clamp(1, MAX_HITS),

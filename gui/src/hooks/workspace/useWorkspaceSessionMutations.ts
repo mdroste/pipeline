@@ -1,9 +1,6 @@
 import { useState, type RefObject } from "react";
-import {
-  confirmDialog,
-  notify,
-  promptDialog,
-} from "../../components/DialogService";
+import { promptDialog } from "../../components/DialogService";
+import { deleteConversation } from "../../components/conversationActions";
 import { conversationClient } from "../../lib/workbench/conversationClient";
 import { appEvents } from "../../lib/appEvents";
 import { newOperation } from "../../lib/workspaceSessionState";
@@ -102,37 +99,9 @@ export function useWorkspaceSessionMutations({
     await refreshSessionRecord(session.id);
   };
 
-  /**
-   * Resolves true once the conversation is deleted, false if not confirmed.
-   * Local files that could not be removed are reported, not thrown: the
-   * conversation is gone either way.
-   */
+  /** Resolves true once the conversation is deleted, false if not confirmed. */
   const deleteSession = async (session: WorkbenchSession) => {
-    if (
-      !(await confirmDialog(
-        `Delete “${session.title}”? Pipeline deletes its local transcript, conversation working folder and browser profile. The provider may retain its own history. Research records stay with their project.`,
-        {
-          title: "Delete conversation",
-          confirmLabel: "Delete",
-          destructive: true,
-        },
-      ))
-    )
-      return false;
-    let cleanupError: unknown;
-    try {
-      await conversationClient.deleteSession({
-        sessionId: session.id,
-        operationId: newOperation("delete-session"),
-      });
-    } catch (cause) {
-      if (
-        (cause as { code?: string } | null)?.code !== "session_cleanup_pending"
-      )
-        throw cause;
-      cleanupError = cause;
-    }
-    appEvents.emit("conversations-changed", {});
+    if (!(await deleteConversation(session))) return false;
     const open = sessionRef.current;
     if (open === session.id) {
       setSnapshot(null);
@@ -140,8 +109,6 @@ export function useWorkspaceSessionMutations({
       setDraft("");
     }
     await reloadAfter(session, open);
-    // A toast, because the conversation opened next would clear a page error.
-    if (cleanupError) notify(workbenchErrorMessage(cleanupError));
     return true;
   };
 

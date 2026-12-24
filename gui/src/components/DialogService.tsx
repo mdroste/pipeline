@@ -5,7 +5,10 @@ import {
 } from "../lib/notificationState";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ABOVE_DIALOGS, stackDialog } from "../hooks/useModalDialog";
+import { stackDialog } from "../hooks/useModalDialog";
+import { ABOVE_DIALOGS } from "../lib/isolate";
+import { isWindows } from "../lib/platform";
+import WindowControls from "./WindowControls";
 import ReportIssueLink from "./ReportIssueLink";
 import IconButton from "../ui/IconButton";
 import { Icon } from "../ui/icons";
@@ -168,6 +171,12 @@ export default function DialogService({
       inputRef.current?.focus();
       inputRef.current?.select();
     }
+    // A long message is read from its start, but focus goes to a control below
+    // it. WebKit scrolls there in a task of its own, so this waits behind it.
+    const timer = window.setTimeout(() => {
+      dialog.scrollTop = 0;
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [request]);
 
   const asking = request !== null;
@@ -269,6 +278,10 @@ export default function DialogService({
                 </div>
               </form>
             )}
+            {/* A native modal makes the page around it inert, the window's own
+                buttons included, so it brings its own. They come last: the
+                dialog focuses its first control. */}
+            {isWindows && request && <WindowControls />}
           </dialog>
           {/* Two live regions that are always in the page, so a toast added to
               one is read even though its card and text mount together: errors

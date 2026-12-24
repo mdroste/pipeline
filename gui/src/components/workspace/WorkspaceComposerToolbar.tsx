@@ -94,7 +94,7 @@ export default function WorkspaceComposerToolbar({
           snapshot
             ? {
                 assistant: assistantLabel(runtime),
-                approvals: !isApiProvider(runtime ?? "codex"),
+                reviews: !isApiProvider(runtime ?? "codex"),
                 approvalMode: savedApprovalMode(
                   snapshot.session.overrides.approvalMode,
                   runtime,
@@ -113,9 +113,7 @@ export default function WorkspaceComposerToolbar({
                     model,
                     effort,
                     runtime,
-                    isApiProvider(runtime ?? "codex")
-                      ? undefined
-                      : next.approvalMode,
+                    next.approvalMode,
                     next.mode,
                   );
                 },

@@ -451,6 +451,24 @@ it("leaves the composer alone for a follow-up or automation preparing in this co
   followUp.unmount();
 });
 
+it("keeps another conversation's draft when a message box left meanwhile finishes an edit", async () => {
+  const { result, unmount } = await open("A");
+  act(() => result.current.persistence.editDraft("Queue this"));
+  const left = result.current.persistence.editDraft;
+  saved.B = conversation("B", "Half a thought for B");
+  await act(async () => {
+    await result.current.navigation.selectSession("B");
+  });
+  await waitFor(() =>
+    expect(result.current.persistence.draft).toBe("Half a thought for B"),
+  );
+  // Queueing clears the box it was typed in, once the message is saved.
+  act(() => left(""));
+  expect(result.current.persistence.draft).toBe("Half a thought for B");
+  expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe("");
+  unmount();
+});
+
 it("does not add Stop for an automation even with a durable running turn", async () => {
   mocks.activeTurns.mockResolvedValue([
     hostTurn({ automated: true, composer: false }),
@@ -1102,5 +1120,67 @@ it("preserves a newer durable composer draft when the host correctly refuses to 
     ),
   );
   expect(saved.A.session.draft).toBe("A newer unpublished thought");
+  unmount();
+});
+
+it("follows a queued message the host sends in the conversation on screen", async () => {
+  const { result, unmount } = await open("B");
+  const queued = {
+    sessionId: "B",
+    title: "Conversation B",
+    composer: false,
+    epoch: 2,
+  };
+  mocks.activeTurns.mockResolvedValue([
+    hostTurn({ ...queued, setup: true, threadId: null, turnId: null }),
+  ]);
+  act(() => result.current.persistence.editDraft("My next question"));
+  await emit({ epoch: 0, kind: "activeTurnChanged" });
+  await waitFor(() =>
+    expect(result.current.conversation.startingQueued).toBe(true),
+  );
+  expect(result.current.persistence.draft).toBe("My next question");
+
+  // Once it has a turn, its message and answer are this conversation's own.
+  mocks.conversationSnapshot.mockClear();
+  mocks.activeTurns.mockResolvedValue([
+    hostTurn({ ...queued, threadId: "thread-B", turnId: "turn-queued" }),
+  ]);
+  await emit({ epoch: 0, kind: "activeTurnChanged" });
+  await waitFor(() =>
+    expect(result.current.conversation.active).toEqual({
+      threadId: "thread-B",
+      turnId: "turn-queued",
+    }),
+  );
+  expect(mocks.conversationSnapshot).toHaveBeenCalledWith("B");
+  expect(result.current.conversation.startingQueued).toBe(false);
+  expect(result.current.persistence.draft).toBe("My next question");
+
+  // The queue of another conversation is not this page's.
+  const revision = result.current.conversation.queueRevision;
+  await emit({ epoch: 0, kind: "queueChanged", sessionId: "A" });
+  expect(result.current.conversation.queueRevision).toBe(revision);
+  await emit({ epoch: 0, kind: "queueChanged", sessionId: "B" });
+  expect(result.current.conversation.queueRevision).toBe(revision + 1);
+  unmount();
+});
+
+it("sends here while a queued message is on its way in another conversation", async () => {
+  mocks.activeTurns.mockResolvedValue([
+    hostTurn({ composer: false, setup: true, threadId: null, turnId: null }),
+  ]);
+  mocks.sendTurn.mockResolvedValueOnce({
+    epoch: 2,
+    threadId: "thread-B",
+    turnId: "turn-B",
+  });
+  const { result, unmount } = await open("B");
+  expect(result.current.conversation.startingQueued).toBe(false);
+  act(() => result.current.persistence.editDraft("A question for B"));
+  await act(async () => {
+    await result.current.conversation.send();
+  });
+  expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   unmount();
 });

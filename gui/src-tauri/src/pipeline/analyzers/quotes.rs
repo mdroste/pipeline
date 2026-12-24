@@ -6,7 +6,8 @@
 //! text exists where it is cited, not that the finding is correct.
 //!
 //! - `verified`: the quote occurs at its cited node, page, or source file once
-//!   whitespace is collapsed (extraction line breaks are not differences).
+//!   whitespace is collapsed (extraction line breaks are not differences). A
+//!   quote that crosses a page break occurs on both pages.
 //! - `verified_with_normalization`: it occurs there only after typographic
 //!   folding (see `fold.rs`), after LaTeX markup is removed, as ordered
 //!   segments around an ellipsis that lie close together, or without a
@@ -28,7 +29,7 @@ use serde::Serialize;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
-pub const VERIFIER_VERSION: &str = "evidence-verify-2";
+pub const VERIFIER_VERSION: &str = "evidence-verify-3";
 pub const PRODUCT_KEY: &str = "evidence_verification";
 
 pub const VERIFIED: &str = "verified";
@@ -54,6 +55,7 @@ const LINE_SLACK: u32 = 3;
 #[derive(Clone, Copy)]
 struct Piece<'a> {
     node_id: &'a str,
+    kind: &'a str,
     page: Option<u32>,
     text: &'a str,
 }
@@ -258,6 +260,7 @@ impl<'a> DocumentIndex<'a> {
             .iter()
             .map(|node| Piece {
                 node_id: node.id.as_str(),
+                kind: node.kind.as_str(),
                 page: node.page,
                 text: node.text.as_str(),
             })
@@ -270,6 +273,7 @@ impl<'a> DocumentIndex<'a> {
         Self::new(
             vec![Piece {
                 node_id: "",
+                kind: "",
                 page: None,
                 text,
             }],
@@ -302,6 +306,71 @@ impl<'a> DocumentIndex<'a> {
             .filter(|piece| piece.page == Some(page))
             .copied()
             .collect()
+    }
+
+    /// The running text of a page and of the pages beside it, for a quote
+    /// that crosses a page break. What is printed between its halves, such as
+    /// a footnote or a page number, is left out.
+    fn page_turns(&self, page: u32) -> Vec<Piece<'a>> {
+        let beside = page.saturating_sub(1)..=page.saturating_add(1);
+        let near = || {
+            self.pieces
+                .iter()
+                .filter(|piece| piece.page.is_some_and(|page| beside.contains(&page)))
+        };
+        // Such a page is one piece, with its headings and captions repeated.
+        let whole: Vec<Option<u32>> = near()
+            .filter(|piece| piece.kind == WHOLE_PAGE)
+            .map(|piece| piece.page)
+            .collect();
+        near()
+            .filter(|piece| {
+                if whole.contains(&piece.page) {
+                    piece.kind == WHOLE_PAGE
+                } else {
+                    !BESIDE_TEXT.contains(&piece.kind)
+                }
+            })
+            .map(|piece| Piece {
+                text: without_page_number(piece.text),
+                ..*piece
+            })
+            .collect()
+    }
+
+    /// Whether a match starts or ends on `page`.
+    fn touches(&self, matched: &MatchLocation, page: u32) -> bool {
+        matched.page == Some(page)
+            || self
+                .node_positions
+                .get(matched.end_node_id.as_str())
+                .is_some_and(|position| self.pieces[*position].page == Some(page))
+    }
+}
+
+/// The kind of a node that holds all of a page's text.
+const WHOLE_PAGE: &str = "page_text";
+/// Kinds of nodes printed beside the running text.
+const BESIDE_TEXT: [&str; 7] = [
+    "footnote",
+    "possible_footnote",
+    "page_header",
+    "page_footer",
+    "caption",
+    "figure",
+    "table",
+];
+
+/// A page's text up to the page number printed under it.
+fn without_page_number(text: &str) -> &str {
+    let text = text.trim_end();
+    match text.rsplit_once('\n') {
+        Some((above, last))
+            if last.trim().len() <= 4 && last.trim().bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            above
+        }
+        _ => text,
     }
 }
 
@@ -630,6 +699,19 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
             return outcome;
         }
     }
+    let cited_page = evidence
+        .page
+        .filter(|_| matches!(&cited, Some((_, "page"))));
+    if let Some(page) = cited_page.filter(|_| !node_unknown) {
+        let pieces = index.page_turns(page);
+        let touches = |matched: &MatchLocation| index.touches(matched, page);
+        let scopes = lazy_scopes(modes.len());
+        if let Some(outcome) = search(&pieces, &modes, &scopes, quote, "page", Some(&touches))
+            .filter(|outcome| outcome.matched.as_ref().is_some_and(touches))
+        {
+            return outcome;
+        }
+    }
     if let Some(mut outcome) = search(
         &index.pieces,
         &modes[..regular],
@@ -667,6 +749,7 @@ fn verify_source(
     let lower = path.to_ascii_lowercase();
     let pieces = [Piece {
         node_id: "",
+        kind: "",
         page: None,
         text: &source.text,
     }];

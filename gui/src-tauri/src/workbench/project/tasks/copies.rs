@@ -1,11 +1,15 @@
 //! Create, inspect, and retire an isolated project copy.
 
-use super::{application::ensure_no_application, Checkpoint, ResearchTask};
+use super::{
+    application::{changed, ensure_no_application},
+    refresh::Contents,
+    Author, Checkpoint, LeftOut, ResearchTask,
+};
 use crate::workbench::project::{
     blob_on, capture_inventory_at, decode, err, files,
     git_process::{capture_git, git_path, GitLimits},
-    hash, home_record, id, ignored, lock, now, put, record, root, version_control, FileEntry,
-    ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES, SCRATCH,
+    hash, home_record, id, ignored, lock_waiting, now, put, record, root, version_control,
+    FileEntry, ProjectHomeSettings, ProjectRecord, MAX_CAPTURE, MAX_FILES, SCRATCH,
 };
 use crate::workbench::{
     research,
@@ -245,6 +249,27 @@ pub(in crate::workbench::project) fn checkpoint(
     paths: Vec<String>,
     backend: &str,
 ) -> WorkbenchResult<ProjectRecord> {
+    make_copy(store, ws, task_id, paths, backend, None)
+}
+/// A conversation's own copy, of everything in the folder that fits in one. A
+/// file that can't be read joins what the copy leaves out.
+pub(in crate::workbench::project) fn conversation_checkpoint(
+    store: &Store,
+    ws: &str,
+    task_id: &str,
+    contents: Contents,
+) -> WorkbenchResult<ProjectRecord> {
+    let paths = contents.files.into_iter().map(|file| file.path).collect();
+    make_copy(store, ws, task_id, paths, "copy", Some(contents.left_out))
+}
+fn make_copy(
+    store: &Store,
+    ws: &str,
+    task_id: &str,
+    paths: Vec<String>,
+    backend: &str,
+    mut left_out: Option<Vec<LeftOut>>,
+) -> WorkbenchResult<ProjectRecord> {
     if !files::REPLACEMENT {
         return Err(WorkbenchError::invalid("Task file isolation is unavailable on this platform; safe replacement has not been qualified."));
     }
@@ -280,7 +305,14 @@ pub(in crate::workbench::project) fn checkpoint(
         if base.contains_key(&path) {
             return Err(WorkbenchError::invalid("Duplicate task path"));
         }
-        let bytes = reader.read(&path)?;
+        let bytes = match (reader.read(&path), left_out.as_mut()) {
+            (Ok(bytes), _) => bytes,
+            (Err(_), Some(left_out)) => {
+                left_out.push(LeftOut::unreadable(path));
+                continue;
+            }
+            (Err(error), None) => return Err(error),
+        };
         total += bytes.len() as u64;
         if total > MAX_CAPTURE {
             return Err(WorkbenchError::invalid(
@@ -425,7 +457,7 @@ pub(in crate::workbench::project) fn checkpoint(
         .transpose()?;
     let specification = json!({"taskId":task_id,"expectedOutputs":task.expected_outputs,"expectedChecks":task.expected_checks,"selection":selection});
     let instruction=format!("{}\nTask specification and selected source material: {}\nAccepted manuscript: {}\nAccepted baseline: {}\nOnly this task copy is writable. Review/accept its captured changes through Pipeline; do not alter the source checkout or Git metadata.",task.objective,specification,settings.manuscript_revision_id.as_deref().unwrap_or("none"),settings.baseline_execution_id.as_deref().unwrap_or("none"));
-    let saved=put(store,ws,&checkpoint_id,"checkpoint",0,&Checkpoint{copy_discarded:false,task_id:task_id.into(),backend:backend.into(),root_identity:store::root_identity(&source)?,task_root:task_root.to_string_lossy().into_owned(),task_root_identity:store::root_identity(&task_root)?,base,proposed:BTreeMap::new(),state:"isolated".into(),instruction,git:git_state,limitations:vec!["Only selected regular files were captured. Excluded or large datasets are not implicitly readable in the task.".into(),"Checks are valid only for their recorded input identities; partial acceptance needs fresh checks.".into()],checked_execution_ids:Vec::new(),captured_at:now()})?;
+    let saved=put(store,ws,&checkpoint_id,"checkpoint",0,&Checkpoint{copy_discarded:false,origin:Some(task.origin.unwrap_or(Author::Assistant)),task_id:task_id.into(),backend:backend.into(),root_identity:store::root_identity(&source)?,task_root:task_root.to_string_lossy().into_owned(),task_root_identity:store::root_identity(&task_root)?,base,proposed:BTreeMap::new(),state:"isolated".into(),instruction,git:git_state,limitations:vec!["Only selected regular files were captured. Excluded or large datasets are not implicitly readable in the task.".into(),"Checks are valid only for their recorded input identities; partial acceptance needs fresh checks.".into()],left_out:left_out.unwrap_or_default(),newer_in_folder:Vec::new(),checked_execution_ids:Vec::new(),captured_at:now()})?;
     copy.saved = true;
     Ok(saved)
 }
@@ -484,7 +516,13 @@ pub(in crate::workbench::project) fn capture_changes(
         }
     }
     c.proposed = proposed;
-    c.state = "review".into();
+    // Only an edit that changed a file waits for the researcher.
+    c.state = if changed(&c).is_empty() {
+        "isolated"
+    } else {
+        "review"
+    }
+    .into();
     c.checked_execution_ids = research::list_executions(store, ws)?
         .into_iter()
         .filter(|e| e.cwd == c.task_root && e.outcome == "completed")
@@ -518,7 +556,7 @@ pub fn task_session(
     ws: &str,
     checkpoint_id: &str,
 ) -> WorkbenchResult<store::WorkbenchSession> {
-    let _lock = lock(store, ws)?;
+    let _lock = lock_waiting(store, ws)?;
     let r = record(store, ws, checkpoint_id, "checkpoint")?;
     let c: Checkpoint = decode(&r)?;
     task_root_path(store, ws, checkpoint_id, &c)?;
@@ -563,7 +601,7 @@ pub fn session_task_root(store: &Store, ws: &str, checkpoint_id: &str) -> Workbe
     let c: Checkpoint = decode(&record(store, ws, checkpoint_id, "checkpoint")?)?;
     if !["isolated", "review"].contains(&c.state.as_str()) {
         return Err(WorkbenchError::invalid(
-            "This task has been accepted or rejected. Create a fresh task to continue editing.",
+            "This conversation works on one edit, which has been accepted or discarded. Start a new conversation to keep editing.",
         ));
     }
     task_root_path(store, ws, checkpoint_id, &c)

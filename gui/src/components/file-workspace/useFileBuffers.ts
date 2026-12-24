@@ -16,6 +16,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FileAdapter, FilePreview } from "../../lib/fileWorkspaceClient";
 import { movedPath } from "../../lib/fileTree";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import {
+  alreadyExists,
+  hasOwnDraft,
+  isFileMissing,
+  MISSING_FILE,
+  MISSING_WITH_DRAFT,
+} from "./draftOfMissingFile";
+
+export const CHANGED_ON_DISK =
+  "The file changed on disk. Compare with the current file to keep your draft, or reload to discard it.";
 
 export interface Buffer {
   file: FilePreview;
@@ -34,6 +44,10 @@ const RETAINED_CLEAN = 12;
 
 export const isDirty = (buffer: Buffer) =>
   buffer.file.editable && buffer.draft !== buffer.file.text;
+
+/** A draft with no file left to save it to. */
+export const isStranded = (buffer: Buffer) =>
+  buffer.missing === true && isDirty(buffer);
 
 /** Retained drafts are owned by the shared repository, including memory fallback. */
 export const unsavedDraftPaths = (adapterId: string) => {
@@ -122,8 +136,7 @@ export function useFileBuffers({
   /** The retained draft of a file that is gone, as a buffer, or null. */
   const missingFileDraft = useCallback(
     (path: string, cause: unknown): Buffer | null => {
-      if ((cause as { code?: unknown } | null)?.code !== "file_missing")
-        return null;
+      if (!isFileMissing(cause)) return null;
       let retained: ReturnType<typeof readFileDraft> = null;
       try {
         retained = readFileDraft(adapter.id, path);
@@ -146,7 +159,7 @@ export function useFileBuffers({
         },
         draft: retained.draft,
         missing: true,
-        status: "This file was moved or deleted. Your draft is still open.",
+        status: MISSING_WITH_DRAFT,
       };
     },
     [adapter.id],
@@ -324,6 +337,20 @@ export function useFileBuffers({
     },
     [adapter.id, commit],
   );
+  /** Notes that an open file is gone when that is why `cause` happened, so the
+   * pane offers what still works. */
+  const noteMissing = useCallback(
+    (path: string, cause: unknown) => {
+      if (!isFileMissing(cause) || !latest.current[path]) return false;
+      update(path, (old) => ({
+        ...old,
+        missing: true,
+        status: isDirty(old) ? MISSING_WITH_DRAFT : MISSING_FILE,
+      }));
+      return true;
+    },
+    [update],
+  );
   const save = async (path: string, replacement?: string) => {
     const buffer = latest.current[path];
     if (!buffer || !adapter.save || !buffer.file.editable || saving) return;
@@ -360,6 +387,7 @@ export function useFileBuffers({
       return latest.current[path]?.draft === text;
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict") {
+        if (!alive.current || noteMissing(path, e)) return;
         setError(`Couldn't save ${path}. ${workbenchErrorMessage(e)}`);
         return;
       }
@@ -372,7 +400,7 @@ export function useFileBuffers({
         release(current);
         changed = current.hash !== buffer.file.hash;
       } catch (readError) {
-        if (alive.current)
+        if (alive.current && !noteMissing(path, readError))
           setError(
             `Couldn't check ${path} on disk. ${workbenchErrorMessage(readError)}`,
           );
@@ -409,8 +437,116 @@ export function useFileBuffers({
       }));
       onConflict(path);
     } catch (e) {
-      if (alive.current)
+      if (alive.current && !noteMissing(path, e))
         setError(`Couldn't read ${path}. ${workbenchErrorMessage(e)}`);
+    }
+  };
+  /** The file of a stranded draft may be back. If so its usual actions work. */
+  const recheckMissing = async (path: string) => {
+    const current = await adapter.read(path).catch(() => undefined);
+    const buffer = latest.current[path];
+    if (!current || !alive.current || !buffer?.missing) {
+      release(current);
+      return false;
+    }
+    const saved = current.text === buffer.draft;
+    if (saved || current.hash === buffer.file.hash) {
+      release(buffer.file);
+      update(path, (old) => ({
+        ...old,
+        file: current,
+        missing: false,
+        stale: false,
+        status: saved ? "Saved" : "",
+      }));
+    } else {
+      release(current);
+      update(path, (old) => ({
+        ...old,
+        file: { ...old.file, stamp: current.stamp },
+        missing: false,
+        stale: true,
+        status: CHANGED_ON_DISK,
+      }));
+    }
+    return true;
+  };
+  /** Saves a draft whose file came back while the researcher chose its old name. If
+   * the file changed meanwhile, the pane says so and the draft waits. */
+  const saveReturned = async (path: string) => {
+    const buffer = latest.current[path];
+    if (buffer && !buffer.missing && !buffer.stale && isDirty(buffer))
+      await save(path);
+  };
+  /**
+   * Save a stranded draft as a new file. The draft stays where it is until the
+   * new file holds it. `follow` then carries the open tab, and the draft with
+   * whatever was typed meanwhile, to the new path.
+   */
+  const saveAsNew = async (
+    path: string,
+    target: string,
+    follow: (from: string, to: string) => void,
+  ) => {
+    const buffer = latest.current[path];
+    if (!buffer || !adapter.saveNew || !buffer.file.editable || saving) return;
+    if (target === path && !buffer.missing) return saveReturned(path);
+    if (target !== path) {
+      const other = latest.current[target];
+      if (
+        (other && isDirty(other)) ||
+        unsavedDraftPaths(adapter.id).includes(target)
+      )
+        return setError(hasOwnDraft(target));
+    }
+    setSaving(path);
+    setError("");
+    const text = buffer.draft;
+    try {
+      const hash = await adapter.saveNew(target, text);
+      const read = await adapter.read(target).catch(() => undefined);
+      const current = alive.current && read?.hash === hash ? read : undefined;
+      if (!current) release(read);
+      if (!alive.current) return;
+      if (target !== path) {
+        release(latest.current[target]?.file);
+        follow(path, target);
+      }
+      update(target, (old) => ({
+        ...old,
+        file: current ?? {
+          ...old.file,
+          hash,
+          text,
+          bytes: new TextEncoder().encode(text).length,
+        },
+        missing: false,
+        stale: false,
+        status: "Saved",
+      }));
+      retain(latest.current);
+      onSaved?.();
+    } catch (e) {
+      const taken = await adapter.read(target).then(
+        (file) => {
+          release(file);
+          return true;
+        },
+        () => false,
+      );
+      if (!alive.current) return;
+      if (target === path && taken) {
+        await recheckMissing(path);
+        return saveReturned(path);
+      }
+      const { message } = (e ?? {}) as { message?: unknown };
+      setError(
+        taken
+          ? alreadyExists(target)
+          : `Couldn't save ${target}. ${workbenchErrorMessage({ message })}`,
+      );
+    } finally {
+      setSaving(null);
     }
   };
   /** Tabs not read since a restart hold their drafts only in storage. */
@@ -485,6 +621,8 @@ export function useFileBuffers({
     evict,
     update,
     save,
+    saveAsNew,
+    noteMissing,
     compareWithCurrent,
     remap,
     forget,

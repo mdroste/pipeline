@@ -84,6 +84,7 @@ async fn ollama_is_recognized_with_the_window_it_is_running() {
             window: Some(32_768),
             requested_window: None,
             thinks: Some(true),
+            tools: Some(true),
             ..Default::default()
         }
     );

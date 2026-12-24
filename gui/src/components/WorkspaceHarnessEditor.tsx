@@ -35,6 +35,7 @@ import {
   compactAccessSummary,
   compactModuleSummary,
   describePreset,
+  modulesForCopy,
 } from "./harness-editor/harnessHelpers";
 import ReportIssueLink from "./ReportIssueLink";
 import Button from "../ui/Button";
@@ -307,7 +308,7 @@ export default function WorkspaceHarnessEditor({
           source.baseInstructions == null
             ? { mode: "codexDefault" }
             : { mode: "replace", text: source.baseInstructions },
-        modules: [...source.modules],
+        modules: modulesForCopy(catalog, source),
         operationId: operation("restore-preset"),
       });
     });

@@ -10,6 +10,9 @@ use super::store::{now, Result, TaskRun};
 use super::{adapters, discovery, missions, state, Coordinator};
 use serde_json::Value;
 
+/// The event for a step that asks the researcher something. Only this one is
+/// announced: other branches go on starting steps while the question waits.
+pub(super) const INPUT_REQUESTED: &str = "inputRequested";
 /// Why a run stopped when Pipeline quit while one of its steps was running.
 pub(crate) const QUIT_DURING_STEP: &str = "Pipeline quit while this step was running.";
 
@@ -103,13 +106,11 @@ impl Coordinator {
             self.stop_children(&run.id);
         }
         self.notify();
-        let needs_input =
-            kind == "stepStarted" && run.progress.receipts.values().any(|r| r.state == "input");
         if announce
             && !mission_owned
             && (matches!(kind, "finished" | "attention" | "deadline" | "budget")
                 || run.state == "attention"
-                || needs_input)
+                || kind == INPUT_REQUESTED)
         {
             // The shell applies notification preferences to this notice,
             // including when the main window is hidden in background mode.
@@ -228,6 +229,18 @@ impl Coordinator {
                     }
                     _ => {}
                 }
+            }
+        }
+        // A step that will run again waits for Resume once whoever manages this run
+        // was paused, even if that was while the step was at work.
+        let again = cause.is_some()
+            || result
+                .as_ref()
+                .is_err_and(|error| error.starts_with("task_busy:"));
+        if again && ["queued", "running", "waiting"].contains(&run.state.as_str()) {
+            let id = run.id.clone();
+            if self.db(move |s| missions::owner_paused(&s, &id)).await? {
+                run.state = "paused".into();
             }
         }
         // It did nothing, so it waits and runs again without anyone's help.

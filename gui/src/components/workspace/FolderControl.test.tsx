@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import FolderControl from "./FolderControl";
+import { appEvents } from "../../lib/appEvents";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -73,6 +74,26 @@ describe("Works in", () => {
       folderId: "c",
     });
     expect(onSnapshot).toHaveBeenCalledOnce();
+  });
+
+  it("says when the conversation's folder is not on this computer", async () => {
+    const user = userEvent.setup();
+    const opened = vi.fn();
+    const off = appEvents.on("workspace-destination", opened);
+    show("d");
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Works in: data, not found on this computer",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Go to Project settings" }),
+    );
+    expect(opened).toHaveBeenCalledWith({
+      workspaceId: "p",
+      tab: "project-settings",
+    });
+    off();
   });
 
   it("names the main folder by leaving it out", async () => {

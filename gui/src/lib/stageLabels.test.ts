@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STAGE_LABELS, stageLabel } from "./stageLabels";
+import { STAGE_LABELS, sharedPrefix, stageLabel } from "./stageLabels";
 
 describe("stage labels", () => {
   it("names each stage once, whatever the executor called it", () => {
@@ -48,6 +48,21 @@ describe("stage labels", () => {
           executorLabel: "Parallel agent wave",
         }),
       ).toBe("Edit the prose");
+  });
+
+  it("shares a name among the steps that read for Deslopify", () => {
+    const label = (id: string) =>
+      stageLabel("dispatching", {
+        stepIds: [id],
+        stepLabels: ["Its own name"],
+      });
+    expect(label("declaude_find_read")).toBe("Read");
+    expect(label("declaude_find_habits")).toBe("Read");
+    // The one search of the 1.8.4 workflow.
+    expect(label("declaude_find")).toBe("Its own name");
+    expect(sharedPrefix("synthesizing", ["declaude_find_read"])).toBe(
+      undefined,
+    );
   });
 
   it("follows the input the extracting stage reads", () => {

@@ -125,10 +125,11 @@ pub(crate) fn body(
     body
 }
 
-/// Asks for an answer without tools. The tools stay in the request, because
-/// Anthropic refuses one whose earlier tool calls have no tools beside them.
-pub(crate) fn without_calls(provider: Provider, body: &mut Value) {
-    if body["tools"].is_null() {
+/// Turns tool calls off for a request that has to answer. The tools stay
+/// declared, because the conversation it sends holds earlier calls to them.
+pub(crate) fn turn_tools_off(provider: Provider, body: &mut Value) {
+    // Providers reject a tool choice on a request without tools.
+    if body.get("tools").is_none() {
         return;
     }
     match provider {
@@ -138,6 +139,39 @@ pub(crate) fn without_calls(provider: Provider, body: &mut Value) {
         }
         Provider::OpenAi | Provider::Local => body["tool_choice"] = json!("none"),
     }
+}
+
+/// Adds Pipeline's own note after the newest tool results, which must lead the
+/// message they are in.
+pub(crate) fn append_note(provider: Provider, messages: &mut Vec<Value>, note: &str) {
+    let (part, field) = match provider {
+        // The developer's message, not the user's: that would start a new
+        // turn, which ends the model's use of its earlier thinking.
+        Provider::OpenAi => return messages.push(responses::message("developer", note)),
+        Provider::Local => {
+            // Some models' chat formats refuse a user message here.
+            if let Some(result) = messages.last_mut().filter(|last| last["role"] == "tool") {
+                if let Some(said) = result["content"].as_str() {
+                    result["content"] = json!(format!("{said}\n\n{note}"));
+                    return;
+                }
+            }
+            return messages.push(json!({"role":"user","content":note}));
+        }
+        Provider::Anthropic => (json!({"type":"text","text":note}), "content"),
+        Provider::Google => (json!({"text":note}), "parts"),
+    };
+    if let Some(parts) = messages
+        .last_mut()
+        .filter(|message| message["role"] == "user")
+        .and_then(|message| message.get_mut(field))
+        .and_then(Value::as_array_mut)
+    {
+        return parts.push(part);
+    }
+    let mut message = json!({"role":"user"});
+    message[field] = json!([part]);
+    messages.push(message);
 }
 
 pub(crate) fn encoded(value: &Value) -> usize {
@@ -574,7 +608,7 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
         Provider::OpenAi => parse_responses(value),
         _ => parse_message(provider, value),
     }?;
-    validate(reply)
+    validate(provider, reply)
 }
 
 fn parse_responses(value: Value) -> Result<Reply, String> {
@@ -711,6 +745,13 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
                 arguments,
             });
         }
+        for call in message["tool_calls"].as_array_mut().into_iter().flatten() {
+            let function = &mut call["function"];
+            function["arguments"] = json!(super::repair::repeated(
+                function["name"].as_str().unwrap_or_default(),
+                function["arguments"].as_str().unwrap_or_default(),
+            ));
+        }
     } else {
         // A Gemini reply that spent its whole limit on thinking has no parts.
         let no_parts = Vec::new();
@@ -758,7 +799,9 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
 }
 
 /// What every reply must satisfy before its text or calls are used.
-fn validate(reply: Reply) -> Result<Reply, String> {
+/// Only a local model's arguments may still be text, which its tool refuses.
+fn validate(provider: Provider, reply: Reply) -> Result<Reply, String> {
+    let local = provider == Provider::Local;
     let calls = &reply.calls;
     if calls.len() > 128
         || calls.iter().any(|c| {
@@ -766,7 +809,7 @@ fn validate(reply: Reply) -> Result<Reply, String> {
                 || c.id.len() > 512
                 || c.name.is_empty()
                 || c.name.len() > 200
-                || !c.arguments.is_object()
+                || !(c.arguments.is_object() || c.arguments.is_string() && local)
                 || encoded(&c.arguments) > 256 * 1024
         })
     {

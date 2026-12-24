@@ -7,7 +7,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 47;
+pub const CURRENT_SCHEMA_VERSION: u32 = 49;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -608,7 +608,7 @@ pub(crate) use views::RuntimeFileOwner;
 mod workspaces;
 
 mod folders;
-pub(crate) use folders::{split_folder_path, SESSION_FOLDER};
+pub(crate) use folders::{detach as detach_folder, split_folder_path, SESSION_FOLDER};
 pub use folders::{AddFolderRequest, FolderRequest, ProjectFolder};
 
 mod roots;

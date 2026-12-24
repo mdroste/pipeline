@@ -3,15 +3,15 @@ use super::*;
 
 #[test]
 fn reads_the_newest_commit_of_each_path() {
-    let log =
-        b"\x011700000200\0\npaper/main.tex\0code/a.do\0\0\x011700000100\0\ncode/a.do\0out/t1.tex\0";
-    let times = commits(log);
-    assert_eq!(times["paper/main.tex"], 1_700_000_200_000);
-    assert_eq!(times["code/a.do"], 1_700_000_200_000);
-    assert_eq!(times["out/t1.tex"], 1_700_000_100_000);
-    assert_eq!(times.len(), 3);
-    assert!(commits(b"").is_empty());
-    assert!(commits(b"stray\0").is_empty());
+    let log = b"\x011700000200 c3 b2 a9\0\npaper/main.tex\0code/a.do\0\0\x011700000100 b2 \0\ncode/a.do\0out/t1.tex\0";
+    let Commits { paths, parents } = commits(log);
+    assert_eq!(paths["paper/main.tex"], (1_700_000_200_000, 0));
+    assert_eq!(paths["code/a.do"], (1_700_000_200_000, 0));
+    assert_eq!(paths["out/t1.tex"], (1_700_000_100_000, 1));
+    assert_eq!(paths.len(), 3);
+    assert_eq!(parents, [vec![1], vec![]]);
+    assert!(commits(b"").paths.is_empty());
+    assert!(commits(b"stray\0").paths.is_empty());
 }
 
 #[test]
@@ -356,20 +356,19 @@ fn a_file_past_the_listing_limit_is_not_called_missing() {
 \section{Results}
 Tables~\ref{tab:main} and~\ref{tab:more}.
 \begin{table}\caption{Main result}\label{tab:main}
-\input{../analysis/t1}
+\input{../tables/t1}
 \end{table}
 \begin{table}\caption{More}\label{tab:more}
-\input{../analysis/t2}
+\input{../tables/t2}
 \end{table}
 \end{document}
 ";
     write(&f.root, "paper/main.tex", paper);
-    write(&f.root, "analysis/t1.tex", &table("0.250"));
-    // Folders are listed from the end of the alphabet, so a data folder
-    // this large fills the listing before `analysis` is reached.
-    fs::create_dir(f.root.join("data")).unwrap();
+    write(&f.root, "tables/t1.tex", &table("0.250"));
+    // As many sources as a listing holds, in a folder read before `tables`.
+    fs::create_dir(f.root.join("source")).unwrap();
     for at in 0..super::super::super::MAX_FILES {
-        fs::write(f.root.join(format!("data/{at}.csv")), "").unwrap();
+        fs::write(f.root.join(format!("source/{at}.bib")), "").unwrap();
     }
 
     let view = inspect(&f.store, &f.ws).unwrap();
@@ -388,17 +387,15 @@ Tables~\ref{tab:main} and~\ref{tab:more}.
         .map(|file| (file.path.as_str(), file.exists))
         .collect();
     // The first is on disk past the cut; the second is not on disk at all.
-    assert_eq!(
-        shown,
-        [("analysis/t1.tex", true), ("analysis/t2.tex", false)]
-    );
+    assert_eq!(shown, [("tables/t1.tex", true), ("tables/t2.tex", false)]);
     let states: Vec<&str> = view
         .map
         .exhibits
         .iter()
         .map(|exhibit| exhibit.state.state.as_str())
         .collect();
-    assert_eq!(states, ["not_in_code", "missing"]);
+    // Its script may be past the cut too.
+    assert_eq!(states, ["unknown", "missing"]);
     let found = checks::from_map(&view.map);
     let missing = found
         .iter()
@@ -406,4 +403,45 @@ Tables~\ref{tab:main} and~\ref{tab:more}.
         .unwrap();
     assert_eq!(missing.evidence.len(), 1);
     assert_eq!(missing.evidence[0].exhibit.as_deref(), Some("e2"));
+}
+
+#[test]
+fn a_large_data_folder_does_not_hide_the_code() {
+    let f = super::super::super::test_support::fixture();
+    write(
+        &f.root,
+        "scripts/make.do",
+        "esttab using \"output/t1.tex\", replace\n",
+    );
+    write(&f.root, "paper/main.tex", PAPER);
+    write(&f.root, "output/t1.tex", &table("0.250"));
+    fs::create_dir(f.root.join("data")).unwrap();
+    for at in 0..super::super::super::MAX_FILES + 100 {
+        fs::write(f.root.join(format!("data/{at}.csv")), "").unwrap();
+    }
+    let state = || {
+        let view = inspect(&f.store, &f.ws).unwrap();
+        let notes = &view.map.coverage.notes;
+        assert!(notes.iter().any(|note| note == DATA_CUT));
+        let table = &view.map.exhibits[0];
+        let script = table.files[0].producers.first();
+        (
+            table.state.state.clone(),
+            script.map(|producer| producer.script.clone()),
+        )
+    };
+    assert_eq!(state(), ("current".into(), Some("scripts/make.do".into())));
+
+    // Whether data that was left out changed is not known.
+    write(
+        &f.root,
+        "scripts/make.do",
+        "use \"data/zz.dta\"\nesttab using \"output/t1.tex\", replace\n",
+    );
+    write(&f.root, "output/t1.tex", &table("0.250"));
+    assert_eq!(state(), ("unknown".into(), Some("scripts/make.do".into())));
+
+    // Every script was seen, so a table none names is not in the code.
+    write(&f.root, "scripts/make.do", "display 1\n");
+    assert_eq!(state(), ("not_in_code".into(), None));
 }

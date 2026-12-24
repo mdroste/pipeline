@@ -349,7 +349,7 @@ async fn a_failed_comment_group_fails_the_step_and_keeps_every_groups_usage() {
     };
     let result = run_design(&settings, "failed-group-usage").await;
     assert_eq!(result.outputs.len(), 1, "only the reader produced output");
-    let [failure] = &result.failed_steps[..] else {
+    let [failure, _unstarted] = &result.failed_steps[..] else {
         panic!("{:?}", result.failed_steps);
     };
     assert_eq!(failure.step_id, "referees");
@@ -391,7 +391,7 @@ async fn a_failed_comment_group_stops_the_groups_still_running() {
     )
     .await
     .expect("a failed group must stop the others");
-    let [failure] = &result.failed_steps[..] else {
+    let [failure, _unstarted] = &result.failed_steps[..] else {
         panic!("{:?}", result.failed_steps);
     };
     assert_eq!(failure.step_id, "referees");

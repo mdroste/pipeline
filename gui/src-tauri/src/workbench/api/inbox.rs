@@ -43,6 +43,11 @@ impl Inbox {
         state.closed |= state.waiting.is_empty();
         state.closed
     }
+
+    /// Refuses what arrives from now on.
+    pub(super) fn close(&self) {
+        self.state().closed = true;
+    }
 }
 
 #[cfg(test)]

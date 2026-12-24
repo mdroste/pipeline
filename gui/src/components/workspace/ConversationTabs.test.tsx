@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import ConversationTabs from "./ConversationTabs";
+import { tabInUse } from "../app/closeTab";
 import useConversationTabs, {
   loadConversationTabs,
   neighbourTab,
@@ -244,4 +245,21 @@ it("marks every tab whose conversation is responding", () => {
   expect(
     tabs.map((tab) => Boolean(tab.querySelector(".workspace-tab-working"))),
   ).toEqual([true, false, true]);
+});
+
+it("offers the open conversation's own close button to the keyboard", () => {
+  const close = vi.fn();
+  render(
+    <ConversationTabs
+      tabs={sessions}
+      active="b"
+      working={false}
+      disabled={false}
+      onSelect={vi.fn()}
+      onClose={close}
+      onMove={vi.fn()}
+    />,
+  );
+  tabInUse(null)?.click();
+  expect(close).toHaveBeenCalledExactlyOnceWith("b");
 });

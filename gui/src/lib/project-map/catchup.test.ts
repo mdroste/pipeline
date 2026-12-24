@@ -214,6 +214,26 @@ it("falls back to the folder's file list without Git", () => {
   expect(result.sections).toEqual({});
 });
 
+it("counts every change when there are more than it lists", () => {
+  const changed = Array.from({ length: 240 }, (_, at) => `raw/file${at}.txt`);
+  const result = catchUp({
+    since,
+    now,
+    map,
+    history: null,
+    folder: { changed, added: [], removed: [] },
+  });
+  expect(result.items).toHaveLength(30);
+  expect(result.more).toBe(210);
+  expect(result.groups[0]).toMatchObject({
+    meta: "240 changes",
+    text: "Changed 240 other files.",
+  });
+  expect(catchUpPrompt(result)).toContain(
+    "- 225 more changes, not listed here",
+  );
+});
+
 it("drafts a question that asks for sources, not a stored summary", () => {
   const prompt = catchUpPrompt(catchUp({ since, now, map, history }));
   expect(prompt).toContain("this changed in the project:");

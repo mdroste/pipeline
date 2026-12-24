@@ -27,7 +27,8 @@ impl Store {
             .cloned()
             .collect();
         let expired = run.deadline_at <= now();
-        if attempts.is_empty() && !expired {
+        let spent = run.actions_spent();
+        if attempts.is_empty() && !expired && !spent {
             return Err("No failed action to retry; inspect the condition inputs".into());
         }
         let event = retry_event("Retry requested; previous attempts retained", attempts)?;
@@ -39,6 +40,10 @@ impl Store {
             // Choosing Retry is the decision to continue past the deadline. The
             // same deadline would only send the run straight back here.
             next.deadline_at = now() + next.chain.limits.deadline_hours as i64 * 3600;
+        }
+        if spent {
+            // As for the deadline, choosing Retry is the decision to go on.
+            next.progress.extra_actions += next.chain.limits.max_actions;
         }
         // Asking for a retry gives the step its automatic attempts back.
         next.progress.retries.clear();
@@ -180,6 +185,15 @@ impl Store {
 }
 
 impl TaskRun {
+    pub(crate) fn action_limit(&self) -> u32 {
+        let extra = self.progress.extra_actions;
+        self.chain.limits.max_actions.saturating_add(extra)
+    }
+
+    pub(crate) fn actions_spent(&self) -> bool {
+        self.progress.actions >= self.action_limit()
+    }
+
     /// Past its deadline a requeued run would only come straight back to
     /// attention, so continuing is left to Retry, which starts a new deadline.
     pub fn requeue_after_reconcile(&mut self) {

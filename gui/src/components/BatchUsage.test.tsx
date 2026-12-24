@@ -64,7 +64,7 @@ it("shows the same total and file-specific warning in either document order", ()
     ).toBeVisible();
     expect(
       within(table).getByRole("row", {
-        name: /API list price \$0\.500–\$4\.00 \$2\.50–\$5\.00/,
+        name: /API list price \$0\.50–\$4\.00 \$2\.50–\$5\.00/,
       }),
     ).toBeVisible();
     expect(

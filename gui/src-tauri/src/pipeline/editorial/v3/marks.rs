@@ -1,13 +1,14 @@
-//! Which of the readers' marks stand, and the batches the writers get.
+//! Which marks stand, and the batches the writers get.
+use super::verdicts::{verdicts, Verdicts};
 use super::{
-    counted, item, reports, said_elsewhere, Mark, Marked, Parts, Passage, BATCH, MAX_SENTENCES,
-    REPEATED_CAVEAT,
+    counted, habits, item, reports, said_elsewhere, Mark, Marked, Parts, Passage, BATCH,
+    MAX_SENTENCES,
 };
+use crate::models::Verdict;
 use crate::pipeline::analyzers::prose::{passages, signs_in};
 use crate::pipeline::analyzers::UpstreamReport;
 use crate::pipeline::editorial::v2::merge::Folded;
 use serde::Deserialize;
-use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -16,6 +17,8 @@ use std::sync::LazyLock;
 const FULL_BATCH: usize = 18;
 /// Unmarked passages that show how the document reads elsewhere.
 const EXAMPLES: usize = 3;
+/// With fewer of the author's own than this, they show a passage and not a voice.
+const MIN_EXAMPLES: usize = 2;
 
 #[derive(Debug, Default, Deserialize)]
 struct Found {
@@ -78,59 +81,42 @@ pub(super) fn accept(part: &[Passage], found: &FoundMark) -> Option<Mark> {
 }
 
 /// `mark`, with the pages or sections its reason names in place of paragraph
-/// numbers, which the author never sees. A repeated caveat has to name the
-/// paragraph that keeps the limit, or it is None.
-fn placed(mut mark: Mark, passages: &[Passage]) -> Option<Mark> {
+/// numbers, which the author never sees. "P90" is a percentile in many papers,
+/// so a number counts only when the paragraph itself has none like it.
+pub(super) fn placed(mut mark: Mark, passages: &[Passage]) -> Mark {
     static NUMBER: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\bP(\d+)\b").expect("valid paragraph pattern"));
+    static OPENS: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^\W*P(\d+)\b").expect("valid opening pattern"));
     let named = |found: &regex::Captures| {
         let number: usize = found[1].parse().ok()?;
         passages.get(number.checked_sub(1)?)
     };
-    if mark.pattern == REPEATED_CAVEAT {
-        let first = named(&NUMBER.captures(&mark.why)?)?.number;
-        if first == mark.paragraph {
-            return None;
-        }
-        mark.elsewhere = Some(first);
+    let percentiles = passages
+        .get(mark.paragraph - 1)
+        .is_some_and(|passage| NUMBER.is_match(&passage.text));
+    if percentiles {
+        return mark;
     }
-    let why = NUMBER.replace_all(&mark.why, |found: &regex::Captures| match named(found) {
-        Some(passage) if passage.number == mark.paragraph => "this paragraph".into(),
+    if mark.pattern == habits::SAID_ALREADY {
+        // The prompt asks for the place first. Usually it is the sentence
+        // before, and then no paragraph is named.
+        mark.elsewhere = OPENS
+            .captures(&mark.why)
+            .and_then(|found| Some(named(&found)?.number))
+            .filter(|number| *number != mark.paragraph);
+    }
+    let why = OPENS.replace(&mark.why, |found: &regex::Captures| match named(found) {
+        Some(passage) if passage.number == mark.paragraph => "This paragraph".into(),
         Some(passage) => match passage.pages.first().copied().flatten() {
-            Some(page) => format!("page {page}"),
+            Some(page) => format!("Page {page}"),
             None if !passage.section.is_empty() => format!("“{}”", passage.section),
-            None => "another paragraph".into(),
+            None => "Another paragraph".into(),
         },
-        None => "another paragraph".into(),
+        None => found[0].to_string(),
     });
-    let mut letters = why.chars();
-    mark.why = letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-        .unwrap_or_default();
-    Some(mark)
-}
-
-/// The accepted `marks`, each with the search that made it, as marks that share
-/// no sentence. What two searches both stop at is strong, whatever each says.
-fn joined(mut marks: Vec<(&str, Mark)>, passages: &[Passage]) -> Vec<Mark> {
-    marks.sort_by_key(|(_, mark)| (mark.paragraph, mark.sentences));
-    let mut kept: Vec<(&str, Mark)> = Vec::new();
-    for (search, mut mark) in marks {
-        match kept.last_mut().filter(|(_, last)| {
-            last.paragraph == mark.paragraph && mark.sentences.0 < last.sentences.1
-        }) {
-            Some((first, last)) => {
-                if *first != search {
-                    last.strong = true;
-                    mark.strong = true;
-                }
-                join(last, mark, passages);
-            }
-            None => kept.push((search, mark)),
-        }
-    }
-    kept.into_iter().map(|(_, mark)| mark).collect()
+    mark.why = why.into_owned();
+    mark
 }
 
 /// Joins `mark` to one it shares a sentence with. When the two are too long for
@@ -144,7 +130,6 @@ fn join(kept: &mut Mark, mark: Mark, passages: &[Passage]) {
         }
         return;
     }
-    let elsewhere = kept.elsewhere.or(mark.elsewhere);
     let mut words = std::mem::take(&mut kept.words);
     for more in &mark.words {
         if !words.iter().any(|known| known.contains(more.as_str())) {
@@ -155,15 +140,21 @@ fn join(kept: &mut Mark, mark: Mark, passages: &[Passage]) {
         *kept = mark;
     }
     kept.words = words;
-    kept.elsewhere = elsewhere;
     kept.sentences = (start, end);
     kept.original = passages[kept.paragraph - 1]
         .quote(&(start..end))
         .to_string();
 }
 
-/// Passages nobody marked that read most like ordinary writing.
-fn examples<'a>(passages: &'a [Passage], marks: &[Mark]) -> Vec<&'a Passage> {
+/// Passages that show the writers how the document reads elsewhere. With
+/// verdicts, only ones that read as the author's own, and none at all when
+/// there is hardly one: AI prose is no voice to follow. Without, ones nobody
+/// marked that have the fewest signs.
+fn examples<'a>(
+    passages: &'a [Passage],
+    marks: &[Mark],
+    verdicts: Option<&Verdicts>,
+) -> Vec<&'a Passage> {
     let mut plain: Vec<_> = passages
         .iter()
         .filter(|passage| {
@@ -172,22 +163,35 @@ fn examples<'a>(passages: &'a [Passage], marks: &[Mark]) -> Vec<&'a Passage> {
                 && (60..=220).contains(&passage.words())
                 && passage.text.matches('$').count() <= 4
                 && !marks.iter().any(|mark| mark.paragraph == passage.number)
+                && verdicts.is_none_or(|verdicts| verdicts.is(passage.number, Verdict::Clear))
         })
         .map(|passage| {
-            let signs: usize = (0..passage.sentences.len())
-                .map(|index| signs_in(passage.quote(&(index..index + 1))))
-                .sum();
+            // A verdict settles it. The signs only stand in for one.
+            let signs: usize = match verdicts {
+                Some(_) => 0,
+                None => (0..passage.sentences.len())
+                    .map(|index| signs_in(passage.quote(&(index..index + 1))))
+                    .sum(),
+            };
             (signs * 1_000 / passage.words(), passage)
         })
         .collect();
     plain.sort_by_key(|(signs, passage)| (*signs, passage.number));
+    if verdicts.is_some() && plain.len() < MIN_EXAMPLES {
+        return Vec::new();
+    }
     plain.truncate(EXAMPLES);
     plain.into_iter().map(|(_, passage)| passage).collect()
 }
 
 fn describe(mark: &Mark, passages: &[Passage]) -> String {
+    let (words, pattern) = if habits::known(&mark.pattern) {
+        ("Words that show it", "Habit")
+    } else {
+        ("Words that give it away", "Pattern")
+    };
     format!(
-        "## {}\nParagraph: {}\nMarked: {}\nWords that give it away: {}\nPattern: {}\nWhat it has to say: {}{}",
+        "## {}\nParagraph: {}\nMarked: {}\n{words}: {}\n{pattern}: {}\nWhat it has to say: {}{}",
         mark.id,
         passages[mark.paragraph - 1].text,
         mark.original,
@@ -204,20 +208,16 @@ pub(super) fn screen(
     limit: usize,
 ) -> Result<Marked, String> {
     let passages = passages::read(source);
+    if let Some(verdicts) = verdicts(upstream) {
+        let result = habits::marks(&verdicts, upstream, &passages);
+        return Ok(batched(result, &passages, limit, Some(&verdicts)));
+    }
     let parts = reports::<Parts>(upstream)
         .into_iter()
         .find(|(_, parts)| !parts.ranges.is_empty())
         .map(|(_, parts)| parts)
         .ok_or("The list of parts is missing")?;
-    // Every search's marks, by the search and the part it read.
-    let found: Vec<(&str, &str, Found)> = upstream
-        .iter()
-        .filter_map(|report| {
-            let found = serde_json::from_value(report.value.clone()).ok()?;
-            Some((report.step.as_str(), report.item.as_deref()?, found))
-        })
-        .collect();
-    let searches: BTreeSet<&str> = found.iter().map(|(search, ..)| *search).collect();
+    let found = reports::<Found>(upstream);
     let mut marks: Vec<Mark> = Vec::new();
     let mut result = Marked::default();
     let mut unfound = 0;
@@ -225,45 +225,39 @@ pub(super) fn screen(
         let part = passages
             .get(*start..*end)
             .ok_or("The document changed while the review was running")?;
-        let reports: Vec<_> = found.iter().filter(|(_, item, _)| item == name).collect();
-        if reports.is_empty() {
+        let Some((_, report)) = found.iter().find(|(item, _)| item == name) else {
             result.not_read.push(name.clone());
             continue;
-        }
-        let missing = searches.len().saturating_sub(reports.len());
-        if missing > 0 {
-            result.notes.push(format!(
-                "{name}: {} didn’t finish.",
-                if missing == 1 {
-                    "1 search".into()
-                } else {
-                    format!("{missing} searches")
-                }
-            ));
-        }
-        let mut accepted = Vec::new();
-        for (search, _, report) in reports {
-            for candidate in &report.marks {
-                match accept(part, candidate).and_then(|mark| placed(mark, &passages)) {
-                    Some(mark) => accepted.push((*search, mark)),
-                    None => unfound += 1,
-                }
+        };
+        let before = marks.len();
+        for candidate in &report.marks {
+            let Some(mark) = accept(part, candidate) else {
+                unfound += 1;
+                continue;
+            };
+            // A longer mark can take in several, and no sentence gets two.
+            let mut mark = mark;
+            while let Some(index) = marks[before..].iter().position(|kept| {
+                kept.paragraph == mark.paragraph
+                    && kept.sentences.0 < mark.sentences.1
+                    && mark.sentences.0 < kept.sentences.1
+            }) {
+                let mut kept = marks.remove(before + index);
+                join(&mut kept, mark, &passages);
+                mark = kept;
             }
+            marks.push(mark);
         }
-        let accepted = joined(accepted, &passages);
         result.read.push(format!(
             "{name}: {}, {} marked",
             counted(part.len(), "paragraph"),
-            accepted.len()
+            marks.len() - before
         ));
-        marks.extend(accepted);
     }
     if found.is_empty() {
         return Err("No part of the document was read".into());
     }
-    for (index, mark) in marks.iter_mut().enumerate() {
-        mark.id = format!("M{}", index + 1);
-    }
+    marks.sort_by_key(|mark| (mark.paragraph, mark.sentences));
     if unfound > 0 {
         result.notes.push(format!(
             "{} left out because the document doesn’t have what they quote.",
@@ -274,12 +268,30 @@ pub(super) fn screen(
             }
         ));
     }
+    result.marks = marks;
+    Ok(batched(result, &passages, limit, None))
+}
+
+/// `result` with its marks numbered and divided among the writers. `verdicts`
+/// says which passages read as the author's own, when a reader judged them.
+fn batched(
+    mut result: Marked,
+    passages: &[Passage],
+    limit: usize,
+    verdicts: Option<&Verdicts>,
+) -> Marked {
+    let mut marks = std::mem::take(&mut result.marks);
+    for (index, mark) in marks.iter_mut().enumerate() {
+        mark.id = format!("M{}", index + 1);
+    }
 
     // Strong marks get a writer first when there are more than all can take.
-    let size = BATCH
-        .max(marks.len().div_ceil(limit.max(1)))
-        .min(FULL_BATCH);
-    let mut order: Vec<&Mark> = marks.iter().collect();
+    let waiting = marks.iter().filter(|mark| mark.versions.is_empty()).count();
+    let size = BATCH.max(waiting.div_ceil(limit.max(1))).min(FULL_BATCH);
+    let mut order: Vec<&Mark> = marks
+        .iter()
+        .filter(|mark| mark.versions.is_empty())
+        .collect();
     order.sort_by_key(|mark| !mark.strong);
     let room = size * limit;
     if order.len() > room {
@@ -294,21 +306,26 @@ pub(super) fn screen(
         order.truncate(room);
     }
     order.sort_by_key(|mark| (mark.paragraph, mark.sentences));
-    let examples: Vec<_> = examples(&passages, &marks)
+    let examples: Vec<_> = examples(passages, &marks, verdicts)
         .into_iter()
         .map(|passage| passage.text.as_str())
         .collect();
     let mut opening = String::new();
     if !examples.is_empty() {
         opening = format!(
-            "UNMARKED PASSAGES FROM THE SAME DOCUMENT\n\n{}\n\n",
+            "{} FROM THE SAME DOCUMENT\n\n{}\n\n",
+            if verdicts.is_some() {
+                "PASSAGES"
+            } else {
+                "UNMARKED PASSAGES"
+            },
             examples.join("\n\n")
         );
     }
     result.batches = order
         .chunks(size)
         .map(|batch| {
-            let rows: Vec<_> = batch.iter().map(|mark| describe(mark, &passages)).collect();
+            let rows: Vec<_> = batch.iter().map(|mark| describe(mark, passages)).collect();
             item(
                 span(batch),
                 format!("{opening}MARKED SENTENCES\n\n{}", rows.join("\n\n")),
@@ -316,7 +333,7 @@ pub(super) fn screen(
         })
         .collect();
     result.marks = marks;
-    Ok(result)
+    result
 }
 
 /// "Sentences 1–12", as the run page names a batch.

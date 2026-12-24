@@ -8,7 +8,7 @@
  */
 import { isAutoReview, reviewStepLabel } from "./autoReview";
 import { makesOverview } from "./callsModel";
-import { providerTransport } from "./providers";
+import { effortOptions, nearestLevel, providerTransport } from "./providers";
 import type {
   ModelCatalog,
   ModelSelection,
@@ -414,6 +414,18 @@ function columnFor(columns: ReviewModelChoice[], choice: ReviewModelChoice) {
   return found < 0 ? columns.push(choice) - 1 : found;
 }
 
+/** The level a review sends `model` for `effort`, so what is shown is what
+ *  runs. A list that hasn't loaded changes nothing. */
+const levelFor = (
+  catalog: ModelCatalog | undefined,
+  model: string,
+  effort: string,
+) =>
+  nearestLevel(
+    effortOptions(catalog, model ? { mode: "pinned", model } : undefined, []),
+    effort,
+  );
+
 /** Copy the models a workflow sets into this review, from the backend's list
  *  of what each step would run on. Steps it leaves alone keep their choice. */
 export function adoptWorkflowModels(
@@ -432,10 +444,12 @@ export function adoptWorkflowModels(
         : entry.step_ids;
   for (const entry of roster) {
     if (entry.source !== "workflow" && entry.source !== "settings") continue;
+    const catalog = catalogs[entry.provider];
+    const model = modelId(entry.model, catalog);
     const column = columnFor(columns, {
       provider: entry.provider,
-      model: modelId(entry.model, catalogs[entry.provider]),
-      effort: entry.effort,
+      model,
+      effort: levelFor(catalog, model, entry.effort),
     });
     for (const id of idsOf(entry))
       chosen.set(id, [...new Set([...(chosen.get(id) ?? []), column])]);
@@ -455,10 +469,13 @@ export function adoptWorkflowModels(
   return save(next, stages, readAll(next, stages));
 }
 
-/** The stage models saved in Settings, as this review's starting choice. */
+/** The stage models saved in Settings, as this review's starting choice. A
+ *  stage's model may lack the thinking level it inherits, which only its model
+ *  list can say, as only the list knows which model a saved tier means. */
 export function settingsModels(
   settings: Settings,
   review: ReviewModelChoice,
+  catalogs: Record<string, ModelCatalog> = {},
 ): Pick<RunModelOverrides, "added_models" | "stage_models" | "step_models"> {
   const columns = [review];
   const column = (
@@ -469,11 +486,20 @@ export function settingsModels(
     const key = `${provider}:${providerTransport(settings, provider)}`;
     const selection = models?.[key] ?? models?.[provider];
     const own = provider === review.provider;
+    const catalog = catalogs[provider];
+    const model = selection
+      ? modelId(selection, catalog)
+      : own
+        ? review.model
+        : "";
+    const effort =
+      efforts?.[key] || efforts?.[provider] || (own ? review.effort : "");
+    // The review's own model at its own level is that model, not another one.
+    if (own && model === review.model && effort === review.effort) return 0;
     return columnFor(columns, {
       provider,
-      model: selection ? modelId(selection) : own ? review.model : "",
-      effort:
-        efforts?.[key] || efforts?.[provider] || (own ? review.effort : ""),
+      model,
+      effort: levelFor(catalog, model, effort),
     });
   };
   const one = (

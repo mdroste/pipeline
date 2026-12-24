@@ -406,3 +406,76 @@ fn a_folder_outside_git_has_no_history() {
     assert!(!page_at(temp.path(), 0).repository);
     assert!(since_at(temp.path(), "last Thursday").is_err());
 }
+
+#[test]
+fn uncommitted_work_from_before_the_visit_is_not_new() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    git(dir, OKAFOR, NOVEMBER, &["init", "-q"]);
+    for name in ["paper.tex", "code.R", "gone.tex"] {
+        fs::write(dir.join(name), paper(&[])).unwrap();
+    }
+    commit_all(dir, OKAFOR, NOVEMBER, "Paper");
+    let since = "2026-12-01T10:00:00Z";
+    let visit = std::time::UNIX_EPOCH
+        + std::time::Duration::from_secs(u64::try_from(seconds(since).unwrap()).unwrap());
+    let day = std::time::Duration::from_secs(86_400);
+    fs::write(dir.join("paper.tex"), paper(&[(2, "edited")])).unwrap();
+    fs::write(dir.join("notes.md"), "notes").unwrap();
+    // Also committed since the visit, with more edits on top.
+    fs::write(dir.join("code.R"), paper(&[(3, "committed")])).unwrap();
+    git(
+        dir,
+        OKAFOR,
+        DECEMBER,
+        &["commit", "-q", "-m", "Code", "code.R"],
+    );
+    fs::write(dir.join("code.R"), paper(&[(3, "edited")])).unwrap();
+    for name in ["paper.tex", "notes.md", "code.R"] {
+        let file = fs::File::options()
+            .write(true)
+            .open(dir.join(name))
+            .unwrap();
+        file.set_modified(visit - day).unwrap();
+    }
+    let changed = || -> Vec<String> {
+        let view = since_at(dir, since).unwrap();
+        view.changes.into_iter().map(|change| change.path).collect()
+    };
+    assert_eq!(changed(), ["code.R"]);
+
+    let file = fs::File::options()
+        .write(true)
+        .open(dir.join("paper.tex"))
+        .unwrap();
+    file.set_modified(visit + day).unwrap();
+    fs::remove_file(dir.join("gone.tex")).unwrap();
+    assert_eq!(changed(), ["code.R", "gone.tex", "paper.tex"]);
+}
+
+#[test]
+fn a_change_to_a_quarto_paper_says_where_it_is() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    git(dir, OKAFOR, NOVEMBER, &["init", "-q"]);
+    git(dir, OKAFOR, NOVEMBER, &["config", "user.name", OKAFOR.0]);
+    git(dir, OKAFOR, NOVEMBER, &["config", "user.email", OKAFOR.1]);
+    fs::write(dir.join("paper.qmd"), paper(&[])).unwrap();
+    fs::write(dir.join("data.csv"), paper(&[])).unwrap();
+    commit_all(dir, OKAFOR, NOVEMBER, "Start the paper");
+    fs::write(dir.join("paper.qmd"), paper(&[(7, "line seven, mine")])).unwrap();
+    fs::write(dir.join("data.csv"), paper(&[(7, "line seven, mine")])).unwrap();
+    let view = since_at(dir, "2026-12-01T00:00:00Z").unwrap();
+    let hunks = |path: &str| -> Vec<u32> {
+        view.changes
+            .iter()
+            .find(|change| change.path == path)
+            .unwrap()
+            .hunks
+            .iter()
+            .map(|hunk| hunk.line)
+            .collect()
+    };
+    assert_eq!(hunks("paper.qmd"), [7]);
+    assert!(hunks("data.csv").is_empty());
+}

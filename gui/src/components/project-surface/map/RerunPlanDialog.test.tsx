@@ -202,3 +202,93 @@ it("says when there is nothing to run instead of reading forever", async () => {
   expect(within(dialog).queryByText("Reading what would run…")).toBeNull();
   expect(within(dialog).queryByRole("listitem")).toBeNull();
 });
+
+const changed =
+  "Its command or files changed after you reviewed this plan. Close it and open it again to review them.";
+/** The second script reads a file the first one writes, which is not there
+ * until then. `refuse` stands for a change the plan did not make. */
+function linked(refuse = false) {
+  const first = "code/05_event_study.R";
+  const second = "code/06_leave_one_out.do";
+  const original = invoke.getMockImplementation()!;
+  const profile = (script: string, more: Record<string, unknown>) => ({
+    id: `p:${script}`,
+    name: script,
+    entrypoint: script,
+    argv: ["run", script],
+    outputs: [],
+    testStatus: "passed",
+    revision: 1,
+    timeoutSeconds: 600,
+    ...more,
+  });
+  const inputs = {
+    files: [
+      { path: second, contentHash: "script" },
+      { path: "data/clean.dta", missing: true },
+    ],
+  };
+  invoke.mockImplementation(
+    async (command: string, args: Record<string, unknown>) => {
+      if (command === "workbench_list_execution_profiles")
+        return [
+          profile(first, { inputs: [first], outputs: ["data/clean.dta"] }),
+          profile(second, { inputs: [second, "data/clean.dta"] }),
+        ];
+      if (
+        command === "workbench_preview_host_execution" &&
+        args.profileId === `p:${second}`
+      )
+        return {
+          profileId: args.profileId,
+          fingerprint: "reviewed",
+          command: ["run", second],
+          cwd: ".",
+          outputs: [],
+          inputs,
+          authorized: false,
+        };
+      if (command === "workbench_authorize_planned_execution") {
+        const { profileId } = args.request as { profileId: string };
+        if (refuse && profileId === `p:${second}`)
+          throw { code: "conflict", message: changed, retryable: false };
+        return { profileId, authorized: true };
+      }
+      return original(command, args);
+    },
+  );
+  return { first, second, inputs };
+}
+const runPlan = async () => {
+  render(<Page first={behindMap()} reread={(map) => map} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Authorize and run 2 scripts" }),
+  );
+  await screen.findByRole("button", { name: "Close" });
+};
+
+it("goes on when an earlier script wrote the next one's input", async () => {
+  const { first, second, inputs } = linked();
+  await runPlan();
+  expect(ran()).toEqual([`p:${first}`, `p:${second}`]);
+  expect(invoke).toHaveBeenCalledWith("workbench_preview_host_execution", {
+    profileId: `p:${second}`,
+    writtenFirst: ["data/clean.dta"],
+  });
+  // What was reviewed goes back, with the run that may have changed an input.
+  expect(invoke).toHaveBeenCalledWith("workbench_authorize_planned_execution", {
+    request: {
+      profileId: `p:${second}`,
+      fingerprint: "reviewed",
+      inputs,
+      writtenFirst: [{ path: "data/clean.dta", writtenBy: ["run1"] }],
+    },
+  });
+});
+
+it("stops at a script that changed after the plan was reviewed", async () => {
+  const { first } = linked(true);
+  await runPlan();
+  expect(ran()).toEqual([`p:${first}`]);
+  expect(screen.getByText(new RegExp(changed))).toBeVisible();
+});

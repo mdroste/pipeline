@@ -32,6 +32,10 @@ pub struct Scope {
     pub preset_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access: Option<String>,
+    /// What its project allowed the conversation beyond `access`, such as reading
+    /// its other folders. Absent on scopes saved before this was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Vec<String>>,
     #[serde(default)]
     pub profiles: BTreeMap<String, crate::commands::orchestration::PinnedReview>,
     #[serde(default)]
@@ -101,6 +105,10 @@ pub struct Schedule {
     /// What an event schedule's next run answers, while it waits to start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_event: Option<crate::orchestration::triggers::PendingEvent>,
+    /// When an event schedule began to wait: at its start, when it was resumed,
+    /// or when what it waits for changed. Files saved earlier don't start it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_since: Option<i64>,
     #[serde(default, skip_serializing_if = "AfterFailure::is_wait")]
     pub after_failure: AfterFailure,
 }

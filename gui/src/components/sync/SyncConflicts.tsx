@@ -4,6 +4,7 @@ import {
   type SyncConflict,
   type SyncResolution,
 } from "../../lib/dropboxSyncClient";
+import { deleteConversation } from "../conversationActions";
 import { confirmDialog } from "../DialogService";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
@@ -15,11 +16,14 @@ export default function SyncConflicts({
   count,
   disabled,
   onResolve,
+  onDeleted,
 }: {
   conflicts: SyncConflict[];
   count: number;
   disabled: boolean;
   onResolve: (resolution: SyncResolution) => Promise<unknown>;
+  /** A conversation was deleted here too, which a sync settles. */
+  onDeleted: () => Promise<unknown>;
 }) {
   const [details, setDetails] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -42,6 +46,15 @@ export default function SyncConflicts({
         expectedHeads: conflict.heads,
         versionId,
       });
+    } catch (cause) {
+      setError(workbenchErrorMessage(cause));
+    }
+  };
+  const deleteHere = async (conflict: SyncConflict) => {
+    try {
+      setError("");
+      const { entityId: id, title } = conflict;
+      if (await deleteConversation({ id, title })) await onDeleted();
     } catch (cause) {
       setError(workbenchErrorMessage(cause));
     }
@@ -79,12 +92,23 @@ export default function SyncConflicts({
             {conflict.title}
           </summary>
           <div className="mt-3 space-y-3">
-            <Button
-              disabled={disabled}
-              onClick={() => void resolve(conflict, null)}
-            >
-              Keep this computer
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={disabled}
+                onClick={() => void resolve(conflict, null)}
+              >
+                Keep this computer
+              </Button>
+              {conflict.kind === "sessions" &&
+                conflict.versions.every((version) => version.deleted) && (
+                  <Button
+                    disabled={disabled}
+                    onClick={() => void deleteHere(conflict)}
+                  >
+                    Delete here too
+                  </Button>
+                )}
+            </div>
             {conflict.versions.map((version) => (
               <div
                 key={version.id}

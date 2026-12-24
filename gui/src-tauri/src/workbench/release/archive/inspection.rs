@@ -16,16 +16,24 @@ use std::io::Read;
 use std::path::Path;
 
 pub(super) fn validate_manifest(manifest: &ArchiveManifest) -> WorkbenchResult<()> {
-    if manifest.format != "pipeline-workspace-research"
-        || !(1..=ARCHIVE_FORMAT_VERSION).contains(&manifest.format_version)
+    let known = manifest.format == "pipeline-workspace-research";
+    if known
+        && (manifest.format_version > ARCHIVE_FORMAT_VERSION
+            || manifest.store_schema_version > CURRENT_SCHEMA_VERSION)
+    {
+        return Err(WorkbenchError::invalid(
+            "This backup was made by a newer version of Pipeline. Update Pipeline on this computer, then restore it.",
+        ));
+    }
+    if !known
+        || manifest.format_version == 0
         || (manifest.format_version == 1 && !manifest.conversation_files.is_empty())
         || (manifest.format_version < 3 && !manifest.project_copies.is_empty())
         || (manifest.format_version < 4 && !manifest.about_you.is_empty())
         || manifest.store_schema_version == 0
-        || manifest.store_schema_version > CURRENT_SCHEMA_VERSION
     {
         return Err(WorkbenchError::invalid(
-            "Archive format or store schema is unsupported by this build",
+            "This file is not a research backup Pipeline can read",
         ));
     }
     validate_omissions(manifest)

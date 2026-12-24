@@ -53,6 +53,9 @@ impl Drop for PendingGuard<'_> {
     }
 }
 
+/// Code for a request refused because ChatGPT couldn't be reached.
+pub(crate) const CHATGPT_UNREACHABLE: &str = "chatgpt_unreachable";
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RequestError {
@@ -762,6 +765,17 @@ impl RequestError {
             rpc_code: None,
             data: None,
         }
+    }
+
+    /// What the ChatGPT account refused with. An outage has its own code: it
+    /// passes by itself, unlike a sign-in or a permission.
+    pub(crate) fn account(message: String) -> Self {
+        let unreachable = message == super::chatgpt::UNREACHABLE;
+        let mut error = Self::unavailable(message);
+        if unreachable {
+            error.code = CHATGPT_UNREACHABLE.into();
+        }
+        error
     }
 
     pub(crate) fn unavailable(message: impl Into<String>) -> Self {

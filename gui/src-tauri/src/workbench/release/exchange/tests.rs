@@ -14,6 +14,7 @@ mod plan_cost;
 mod project_folders;
 mod record_authority;
 mod streaming;
+mod whole_project;
 mod write_window;
 
 fn fixture() -> (tempfile::TempDir, Store, String, PathBuf) {
@@ -1157,44 +1158,4 @@ fn taking_an_imported_copy_refuses_one_with_no_content() {
     drop(c);
     let error = resolve_conflict(&store, &imported, &conflict.id, true).unwrap_err();
     assert!(error.message.contains("no content"), "{error:?}");
-}
-
-#[test]
-fn a_decision_to_keep_the_local_copy_is_not_asked_again() {
-    let (temp, store, ws, root) = fixture();
-    let path = decided_package(&temp, &store, &ws, &root);
-    let (imported, note) = conflicting_note(&store, &path);
-    assert_eq!(
-        import_into(&store, &path, &imported, "import-2").conflicts,
-        1
-    );
-    let conflict = list_conflicts(&store, &imported).unwrap().remove(0);
-    resolve_conflict(&store, &imported, &conflict.id, false).unwrap();
-    assert_eq!(
-        import_into(&store, &path, &imported, "import-3").conflicts,
-        0
-    );
-    assert_eq!(list_conflicts(&store, &imported).unwrap().len(), 1);
-    // A new local edit is a new question.
-    let current = research::list_notes(&store, &imported, true)
-        .unwrap()
-        .into_iter()
-        .find(|n| n.id == note)
-        .unwrap();
-    research::update_note(
-        &store,
-        research::UpdateNoteRequest {
-            note_id: note,
-            expected_revision: current.revision,
-            body: Some("Use basis points".into()),
-            state: None,
-            pinned: None,
-            operation_id: "edit-again".into(),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        import_into(&store, &path, &imported, "import-4").conflicts,
-        1
-    );
 }

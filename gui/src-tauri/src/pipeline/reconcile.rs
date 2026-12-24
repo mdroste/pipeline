@@ -142,13 +142,15 @@ What is the most important remaining issue?]"#
     let timeout = settings.step_timeout_secs.max(60);
     let output_schema = text_artifact_schema();
     let mut last_error = String::new();
+    // Why the last response was refused. A failed call brought none to correct.
+    let mut rejection = String::new();
     for attempt in 0..=settings.max_retries {
         let mut attempt_prompt = prompt.clone();
-        if attempt > 0 {
+        if !rejection.is_empty() {
             crate::safety::push_str_limited(
                 &mut attempt_prompt,
                 &format!(
-                    "\n\nRETRY NOTICE:\nThe previous response was rejected: {last_error}\n\
+                    "\n\nRETRY NOTICE:\nThe previous response was rejected: {rejection}\n\
                      Return the complete diff again and satisfy the supplied response schema."
                 ),
                 crate::safety::MAX_EXPANDED_PROMPT_BYTES,
@@ -177,6 +179,15 @@ What is the most important remaining issue?]"#
                 return Err(error)
             }
             Err(error) => {
+                super::provider_error::wait_out_throttling(
+                    app,
+                    "Revision comparison",
+                    Some("reconciliation"),
+                    &error,
+                    attempt,
+                    settings.max_retries,
+                )
+                .await?;
                 last_error = error;
                 continue;
             }
@@ -201,6 +212,7 @@ What is the most important remaining issue?]"#
             }
             Err(error) => {
                 last_error = format!("Revision reconciliation returned an invalid report: {error}");
+                rejection.clone_from(&last_error);
             }
         }
     }

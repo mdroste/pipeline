@@ -1002,7 +1002,21 @@ describe("arranging attention", () => {
       {
         id: "edit",
         revision: 1,
-        body: { state: "review", instruction: "Tighten the introduction" },
+        body: {
+          state: "review",
+          instruction: "Tighten the introduction",
+          base: {},
+          proposed: { "paper.tex": { hash: "new", executable: false } },
+        },
+      },
+      {
+        id: "unchanged",
+        body: {
+          state: "review",
+          instruction: "Changed nothing",
+          base: { "paper.tex": { hash: "same", executable: false } },
+          proposed: { "paper.tex": { hash: "same", executable: false } },
+        },
       },
       { body: { state: "isolated", instruction: "Not ready" } },
     ] as never;

@@ -6,7 +6,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import ScriptRunControls, { profileFor } from "./ScriptRunControls";
+import ScriptRunControls from "./ScriptRunControls";
+import { profileFor } from "../../lib/analysisSetup";
 import type {
   ExecutionProfile,
   ResearchExecution,
@@ -199,12 +200,10 @@ it("prefers a tested profile named for the script", () => {
     "tested",
   );
   expect(profileFor([other], "code/03_panel.do")).toBeNull();
-  expect(
-    profileFor(
-      [tested, profile({ id: "different-model" })],
-      "code/03_panel.do",
-    ),
-  ).toBeNull();
+  // Setting a script up twice leaves the setup tested last in charge.
+  const newer = profile({ id: "newer", testedAt: "2026-12-02T09:00:00Z" });
+  const older = profile({ id: "older", testedAt: "2026-12-01T09:00:00Z" });
+  expect(profileFor([older, newer], "code/03_panel.do")?.id).toBe("newer");
   expect(
     profileFor([profile({ entrypoint: null })], "code/03_panel.do"),
   ).toBeNull();

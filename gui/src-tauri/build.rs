@@ -357,10 +357,89 @@ fn generate_catalog(manifest_dir: &Path) {
         .unwrap_or_else(|error| panic!("failed to write '{}': {error}", output.display()));
 }
 
+/// The code behind each group of Pipeline checks, under `src`: a module's file
+/// and its folder, or a folder of data. A resumed review reuses a check's
+/// result only while this is unchanged, so list a module that decides what a
+/// check returns.
+const CHECK_CODE: [(&str, &[&str]); 5] = [
+    (
+        "REFERENCES",
+        &["pipeline/analyzers/references", "pipeline/analyzers/fold"],
+    ),
+    ("REPLICATION", &["pipeline/analyzers/replication", "stata"]),
+    (
+        "PAPER_CODE",
+        &["pipeline/analyzers/paper_code", "workbench/project/map"],
+    ),
+    (
+        "PROSE",
+        &[
+            "pipeline/analyzers/prose",
+            "pipeline/editorial",
+            "../prompts/declaude",
+        ],
+    ),
+    ("PANGRAM", &["pangram", "pipeline/analyzers/prose"]),
+];
+
+/// Rust and JSON files at `path`, without tests.
+fn code_files(path: &Path, found: &mut Vec<PathBuf>) {
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path).expect("a check's folder can be read") {
+            code_files(&entry.expect("a check's file can be read").path(), found);
+        }
+        return;
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let test = name.ends_with("tests.rs") || path.iter().any(|part| part == "tests");
+    if !test && (name.ends_with(".rs") || name.ends_with(".json")) {
+        found.push(path.to_path_buf());
+    }
+}
+
+/// Sets `PIPELINE_CHECK_<GROUP>` to a digest of the code in `CHECK_CODE`.
+/// Comments and indentation don't count.
+fn identify_checks(manifest_dir: &Path) {
+    use sha2::{Digest, Sha256};
+    let source = manifest_dir.join("src");
+    for (group, modules) in CHECK_CODE {
+        let mut files = Vec::new();
+        for module in modules {
+            let folder = source.join(module);
+            let file = source.join(format!("{module}.rs"));
+            assert!(
+                folder.is_dir() || file.is_file(),
+                "check code '{module}' is missing"
+            );
+            for path in [folder, file].iter().filter(|path| path.exists()) {
+                println!("cargo:rerun-if-changed={}", path.display());
+                code_files(path, &mut files);
+            }
+        }
+        files.sort();
+        let mut digest = Sha256::new();
+        for path in files {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("failed to read '{}': {error}", path.display()));
+            for line in text.lines().map(str::trim) {
+                if !line.is_empty() && !line.starts_with("//") {
+                    digest.update(line);
+                    digest.update("\n");
+                }
+            }
+        }
+        println!(
+            "cargo:rustc-env=PIPELINE_CHECK_{group}={:x}",
+            digest.finalize()
+        );
+    }
+}
+
 fn main() {
     let manifest_dir =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set"));
     generate_catalog(&manifest_dir);
+    identify_checks(&manifest_dir);
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         let source = "src/workbench/voice/macos.m";

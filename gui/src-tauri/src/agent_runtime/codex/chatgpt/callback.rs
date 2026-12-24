@@ -29,7 +29,8 @@ pub(super) enum Reply {
         code: String,
         client_id: Option<String>,
     },
-    Declined,
+    /// No code, with the reason OpenAI gave when it is one of its fixed words.
+    Refused(Option<String>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -134,7 +135,7 @@ async fn receive(mut socket: TcpStream, expected: &Expected) -> Option<Visit> {
                 "200 OK",
                 "Return to Pipeline to finish signing in. You can close this tab.",
             ),
-            Some(Visit::Reply(Reply::Declined)) => (
+            Some(Visit::Reply(Reply::Refused(_))) => (
                 "200 OK",
                 "Pipeline wasn't connected to ChatGPT. You can close this tab.",
             ),
@@ -197,7 +198,13 @@ fn parse(request: &str, expected: &Expected) -> Option<Visit> {
             code,
             client_id: only("client_id"),
         },
-        _ => Reply::Declined,
+        // Free text from outside isn't shown, only a code such as `server_error`.
+        _ => Reply::Refused(only("error").filter(|code| {
+            code.len() <= 64
+                && code
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        })),
     }))
 }
 
@@ -232,8 +239,18 @@ mod tests {
         );
         assert_eq!(
             get("/auth/callback?error=access_denied&state=abc"),
-            Some(Visit::Reply(Reply::Declined))
+            Some(Visit::Reply(Reply::Refused(Some("access_denied".into()))))
         );
+        for unexplained in [
+            "/auth/callback?state=abc",
+            "/auth/callback?error=call+0800+numbers&state=abc",
+        ] {
+            assert_eq!(
+                get(unexplained),
+                Some(Visit::Reply(Reply::Refused(None))),
+                "{unexplained}"
+            );
+        }
         for refused in [
             "/auth/callback?code=a&state=other",
             "/auth/callback?code=a",

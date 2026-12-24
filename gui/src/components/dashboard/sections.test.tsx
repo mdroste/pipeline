@@ -128,12 +128,16 @@ it("lists own deadlines with paper revision dates and keeps them on this compute
   const day = new Date();
   day.setDate(day.getDate() + 3);
   await user.type(screen.getByLabelText("Date"), ymd(day.getTime()));
+  // Every project is in view, so a date can belong to none of them.
+  expect(
+    screen.getByRole("combobox", { name: "Deadline project" }),
+  ).toHaveTextContent("No project");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("NSF report")).toBeVisible();
   expect(screen.getByText("In 3 days")).toBeVisible();
   const plan = JSON.parse(localStorage.getItem(key + ".plan")!);
   expect(plan.deadlines).toEqual([
-    expect.objectContaining({ title: "NSF report", projectId: "p0" }),
+    expect.objectContaining({ title: "NSF report", projectId: "all" }),
   ]);
   await user.click(screen.getByRole("button", { name: "Remove NSF report" }));
   expect(screen.queryByText("NSF report")).toBeNull();
@@ -442,14 +446,14 @@ it("shows new papers with arXiv's acknowledgement and switches to the weekly ran
                   },
                 ],
               },
-              updatedAt: 1,
+              updatedAt: Math.floor(Date.now() / 1000),
             }
           : {
               output: {
                 answer:
                   'Here you go: [{"id":"arXiv:2","reason":"Same design as yours"}]',
               },
-              updatedAt: 1,
+              updatedAt: Math.floor(Date.now() / 1000),
             };
       return null;
     },

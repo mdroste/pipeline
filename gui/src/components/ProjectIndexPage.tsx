@@ -17,6 +17,7 @@ import {
   saveProjectPins,
   type ProjectIndexItem,
 } from "../lib/projectIndex";
+import { appEvents } from "../lib/appEvents";
 import type { WorkspaceDestination } from "../lib/workspaceNavigation";
 import { router } from "../lib/router";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -88,6 +89,12 @@ export default function ProjectIndexPage({
     unfiled: chatFilter === "unfiled",
   });
   const [pins, setPins] = useState(loadProjectPins);
+  // The sidebar pins projects too.
+  useEffect(
+    () =>
+      appEvents.on("project-pins-changed", () => setPins(loadProjectPins())),
+    [],
+  );
   const projectMenu = useContextMenu<ProjectIndexItem>();
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState(false);
@@ -109,12 +116,13 @@ export default function ProjectIndexPage({
     }
   };
   const togglePin = (id: string) => {
-    const next = pins.includes(id)
-      ? pins.filter((pin) => pin !== id)
-      : [...pins, id];
+    const saved = loadProjectPins();
     try {
-      saveProjectPins(next);
-      setPins(next);
+      saveProjectPins(
+        pins.includes(id)
+          ? saved.filter((pin) => pin !== id)
+          : [...new Set([...saved, id])],
+      );
     } catch {
       setActionError("Couldn't save the project pin.");
     }

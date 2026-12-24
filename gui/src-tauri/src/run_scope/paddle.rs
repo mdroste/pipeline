@@ -176,9 +176,14 @@ impl Clock {
     }
 
     pub(crate) fn from_start(started: Instant) -> Self {
+        Self::of(started, &super::current())
+    }
+
+    /// The clock of `scope`, for a caller that may run outside it.
+    pub(crate) fn of(started: Instant, scope: &RunScope) -> Self {
         Self {
             started,
-            previous: super::current().paddle.paused_time(),
+            previous: scope.paddle.paused_time(),
         }
     }
 
@@ -315,6 +320,10 @@ mod tests {
             };
             let started = Instant::now() - Duration::from_secs(70);
             let _budget = crate::pipeline::review_budget::begin(&settings, started);
+            scope.freeze_settings(settings.clone());
+            lock(&scope.dispatch_budget).started = Some(Clock::from_start(started));
+            let first_call =
+                || crate::pipeline::executor::budget_dispatch::reserve(None, true).map(|_| ());
             let clock = Clock::from_start(started);
             let session = scope.paddle_session(&bus, input.path().join(".pause"));
             scope.set_paddle_paused(true).unwrap();
@@ -325,6 +334,11 @@ mod tests {
             session.finish(Ok(())).await.unwrap();
             assert!(clock.elapsed() < Duration::from_secs(10));
             crate::pipeline::review_budget::check().unwrap();
+            first_call().unwrap();
+            // Time that was not paused still counts.
+            lock(&scope.dispatch_budget).started =
+                Some(Clock::from_start(started - Duration::from_secs(60)));
+            assert!(first_call().unwrap_err().contains("time limit"));
             assert!(Clock::start().adjusted_start() <= Instant::now());
         })
         .await;

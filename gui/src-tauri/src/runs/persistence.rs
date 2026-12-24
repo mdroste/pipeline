@@ -176,7 +176,10 @@ pub(super) fn recovery_failure(manifest: &RunManifest) -> Vec<crate::models::Ste
         "failed" => (
             "__run_failed__",
             "Run failed",
-            "Pipeline failed before final report finalization",
+            manifest
+                .failure
+                .as_deref()
+                .unwrap_or("Pipeline failed before final report finalization"),
         ),
         "partial" => (
             "__run_partial__",

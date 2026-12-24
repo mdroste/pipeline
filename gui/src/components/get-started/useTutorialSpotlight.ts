@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ABOVE_DIALOGS } from "../../hooks/useModalDialog";
+import { isolate, WINDOW_CONTROLS } from "../../lib/isolate";
 
 export interface SpotlightRect {
   left: number;
@@ -11,12 +11,6 @@ export interface CoachPosition {
   left: number;
   top: number;
 }
-
-/** The window's own caption buttons; a tutorial never disables them. */
-const WINDOW_CONTROLS = "[data-window-chrome]";
-/** Title bars that move the window. Their own controls stay inert, so a press
- * on one falls through to the bar and still moves the window. */
-const DRAG_REGIONS = "[data-tauri-drag-region]";
 
 /** How long the spotlight takes to move to a new target (see ReviewTour.css). */
 const GLIDE_MS = 220;
@@ -156,45 +150,17 @@ export function useTutorialSpotlight(
     let glideUntil = 0;
     let firstTarget: HTMLElement | null = null;
     let resize: ResizeObserver | null = null;
-    let inertElements: HTMLElement[] = [];
-    const restore = () => {
-      for (const item of inertElements) item.removeAttribute("inert");
-      inertElements = [];
-    };
-    const isolate = (
-      branch: HTMLElement,
-      allowed: HTMLElement[],
-      dragRegions: HTMLElement[],
-    ) => {
-      if (allowed.includes(branch)) return;
-      if (
-        allowed.some((element) => branch.contains(element)) ||
-        dragRegions.some((element) => branch.contains(element))
-      ) {
-        for (const child of branch.children)
-          if (child instanceof HTMLElement)
-            isolate(child, allowed, dragRegions);
-      } else if (!branch.hasAttribute("inert")) {
-        branch.setAttribute("inert", "");
-        inertElements.push(branch);
-      }
-    };
+    let release: (() => void) | null = null;
     const measure = () => {
       const target = findTarget();
-      restore();
+      release?.();
       // Include the actual sidebar control in the tutorial's interaction area.
       // Free exploration unlocks the report, while the live app stays isolated.
       // The window can still be moved, minimized, maximized and closed.
       const area = selector ? (interactive ? target : null) : scope;
-      const allowed = [
+      release = isolate([
         ...(selector ? [coach.current, area] : [scope]),
         ...ownedLayers(area),
-        ...document.querySelectorAll<HTMLElement>(
-          `${WINDOW_CONTROLS}, [${ABOVE_DIALOGS}]`,
-        ),
-      ].filter((element): element is HTMLElement => element !== null);
-      isolate(document.body, allowed, [
-        ...document.querySelectorAll<HTMLElement>(DRAG_REGIONS),
       ]);
       if (target && target !== firstTarget) {
         if (firstTarget) resize?.unobserve(firstTarget);
@@ -311,7 +277,7 @@ export function useTutorialSpotlight(
       if (previousCoachHeight)
         scope.style.setProperty("--tutorial-coach-height", previousCoachHeight);
       else scope.style.removeProperty("--tutorial-coach-height");
-      restore();
+      release?.();
       cancelAnimationFrame(frame);
       mutation.disconnect();
       resize?.disconnect();

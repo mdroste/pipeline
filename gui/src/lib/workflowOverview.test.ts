@@ -52,7 +52,7 @@ describe("buildOverview", () => {
     expect(
       model.stages.map((stage) => [stage.kind, stage.number, stage.title]),
     ).toEqual([
-      ["prepare", 1, "Document bundle preparation"],
+      ["prepare", 1, "Prepare the document"],
       ["parallel", 2, "In parallel"],
       ["merge", null, "Merge"],
       ["single", 3, "Literature"],
@@ -192,15 +192,13 @@ describe("buildOverview", () => {
 });
 
 describe("preparation naming", () => {
-  it("never calls a folder input a document bundle", () => {
-    expect(preparationTitle(preparationKind(""))).toBe(
-      "Document bundle preparation",
-    );
+  it("never calls a folder input a document", () => {
+    expect(preparationTitle(preparationKind(""))).toBe("Prepare the document");
     expect(preparationTitle(preparationKind("document"))).toBe(
-      "Document bundle preparation",
+      "Prepare the document",
     );
     expect(preparationTitle(preparationKind("folder"))).toBe(
-      "Prepare source-tree inventory",
+      "Prepare the source files",
     );
     expect(preparationTitle(preparationKind("none"))).toBe(
       "Prepare review context",

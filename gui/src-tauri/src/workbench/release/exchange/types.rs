@@ -47,6 +47,13 @@ pub struct ExchangeSelection {
     pub paper_ids: Vec<String>,
     #[serde(default)]
     pub execution_ids: Vec<String>,
+    /// Every paper, and every completed run, of the project. `resolve_all`
+    /// names them, and a package's own record of its selection lists the names:
+    /// an earlier version refuses a selection with a field it doesn't know.
+    #[serde(default, skip_serializing)]
+    pub all_papers: bool,
+    #[serde(default, skip_serializing)]
+    pub all_completed_runs: bool,
     #[serde(default)]
     pub include_sources: bool,
     #[serde(default)]

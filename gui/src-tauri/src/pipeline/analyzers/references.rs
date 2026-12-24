@@ -21,12 +21,15 @@ mod bibliography;
 mod bibtex;
 mod crossref;
 mod lookups;
+mod names;
 
 use crate::document_bundle::DocumentBundle;
 use bibliography::Block;
 #[cfg(test)]
 use lookups::{best_candidate, classify, notice_flag};
 use lookups::{record_lookup_gaps, resolve, Options};
+pub use names::Limitation;
+use names::{folded, identity, specific_label};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -97,9 +100,9 @@ pub struct LocalChecks {
     /// Keys defined by `\bibitem` or a compiled `.bbl` file.
     pub compiled_entries: usize,
     /// What the check could not cover, written for the researcher.
-    pub limitations: Vec<String>,
+    pub limitations: Vec<Limitation>,
     /// What the Crossref lookups could not cover, written for the researcher.
-    pub lookup_limitations: Vec<String>,
+    pub lookup_limitations: Vec<Limitation>,
     /// Set when no lookup succeeded, saying which online checks did not run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crossref_outage: Option<String>,
@@ -373,8 +376,10 @@ fn from_bibtex(
         }
     }
     if unlisted > 0 {
-        checks.limitations.push(format!(
-            "Only the first {MAX_LISTED_REFERENCES} bibliography entries were listed. The other {unlisted} were not checked."
+        checks.limitations.push(Limitation::new(
+            "unlisted-entries",
+            "Only part of the bibliography was checked",
+            format!("Only the first {MAX_LISTED_REFERENCES} bibliography entries were listed. The other {unlisted} were not checked."),
         ));
     }
     // A compiled or written-out list holds every cited key as it stands, so
@@ -400,9 +405,10 @@ fn from_bibtex(
             .cloned()
             .collect();
     } else if !cited.is_empty() {
-        checks.limitations.push(unread_bibliography_note(
-            any_read,
-            &checks.skipped_bib_files,
+        checks.limitations.push(Limitation::new(
+            "unread-bibliography",
+            "Citations could not all be compared with a bibliography",
+            unread_bibliography_note(any_read, &checks.skipped_bib_files),
         ));
     }
     references
@@ -428,27 +434,37 @@ fn from_entries(entries: Vec<bibliography::RawEntry>) -> Vec<Reference> {
 }
 
 /// Plain statements of any part of a document's reference lists left unread.
-fn list_limitations(lists: &bibliography::Lists) -> Vec<String> {
+fn list_limitations(lists: &bibliography::Lists) -> Vec<Limitation> {
     let mut limitations = Vec::new();
     if lists.unread > 0 {
-        limitations.push(format!(
-            "{} earlier {} headed like a reference list could not be read as one, so {} not checked.",
-            lists.unread,
-            if lists.unread == 1 { "section" } else { "sections" },
-            if lists.unread == 1 { "it was" } else { "they were" },
+        limitations.push(Limitation::new(
+            "unread-list",
+            "An earlier reference list could not be read",
+            format!(
+                "{} earlier {} headed like a reference list could not be read as one, so {} not checked.",
+                lists.unread,
+                if lists.unread == 1 { "section" } else { "sections" },
+                if lists.unread == 1 { "it was" } else { "they were" },
+            ),
         ));
     }
     if lists.cut_short > 0 {
-        limitations.push(format!(
-            "{} earlier reference {} stopped at text that does not read as a reference. Any entries after that point were not checked.",
-            lists.cut_short,
-            if lists.cut_short == 1 { "list" } else { "lists" },
+        limitations.push(Limitation::new(
+            "earlier-list-cut-short",
+            "An earlier reference list was read only in part",
+            format!(
+                "{} earlier reference {} stopped at text that does not read as a reference. Any entries after that point were not checked.",
+                lists.cut_short,
+                if lists.cut_short == 1 { "list" } else { "lists" },
+            ),
         ));
     }
     if lists.last_cut_short {
-        limitations.push(
-            "The reference list ended at a heading, table, figure, caption, or equation. If the list goes on after it, the entries there were not checked.".into(),
-        );
+        limitations.push(Limitation::new(
+            "list-cut-short",
+            "The reference list may go on after the part that was read",
+            "The reference list ended at a heading, table, figure, caption, or equation. If the list goes on after it, the entries there were not checked.",
+        ));
     }
     limitations
 }
@@ -457,13 +473,10 @@ fn find_duplicates(references: &[Reference]) -> Vec<(usize, usize)> {
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut duplicates = Vec::new();
     for reference in references {
-        let identity = reference.doi.clone().unwrap_or_else(|| {
-            super::fold::fold(&reference.text, super::fold::Fold::Latex)
-                .text
-                .chars()
-                .filter(|c| c.is_alphanumeric())
-                .collect()
-        });
+        let identity = reference
+            .doi
+            .clone()
+            .unwrap_or_else(|| folded(&reference.text));
         if identity.chars().count() < 12 {
             continue;
         }
@@ -482,7 +495,7 @@ fn find_duplicates(references: &[Reference]) -> Vec<(usize, usize)> {
 fn document_references(
     bundle: Option<&DocumentBundle>,
     text: &str,
-    limitations: &mut Vec<String>,
+    limitations: &mut Vec<Limitation>,
 ) -> Vec<Reference> {
     let paragraphs = bundle.filter(|bundle| bundle.nodes.iter().any(|n| n.kind == "text_block"));
     let mut found = bibliography::Lists::default();
@@ -546,9 +559,17 @@ pub fn collect(
     }
     if references.is_empty() && checks.limitations.is_empty() && checks.uncited_entries == 0 {
         checks.limitations.push(if checks.compiled_entries > 0 {
-            "This source's bibliography was used only to confirm its citation keys. Its entries could not be read one by one, so they were not checked for duplicates, DOIs, or Crossref records.".to_string()
+            Limitation::new(
+                "unread-entries",
+                "The bibliography's entries could not be read one by one",
+                "This source's bibliography was used only to confirm its citation keys. Its entries could not be read one by one, so they were not checked for duplicates, DOIs, or Crossref records.",
+            )
         } else {
-            "No bibliography was found, so no references were checked. The check looks for a heading such as References or Bibliography followed by at least three entries.".to_string()
+            Limitation::new(
+                "no-bibliography",
+                "No bibliography was found",
+                "No bibliography was found, so no references were checked. The check looks for a heading such as References or Bibliography followed by at least three entries.",
+            )
         });
     }
     checks.duplicates = find_duplicates(&references);
@@ -626,13 +647,13 @@ fn finding(
     })
 }
 
-fn limitation_finding(index: usize, limitation: &str) -> Value {
+fn limitation_finding(limitation: &Limitation) -> Value {
     let mut item = finding(
-        format!("references-limitation-{}", index + 1),
-        "The reference check was limited".into(),
+        format!("references-limitation-{}", limitation.kind),
+        limitation.title.into(),
         "info",
         "high",
-        limitation.to_string(),
+        limitation.text.clone(),
         "Check the bibliography by hand, or supply a complete copy and run the Review again.",
         Vec::new(),
     );
@@ -641,13 +662,13 @@ fn limitation_finding(index: usize, limitation: &str) -> Value {
     item
 }
 
-fn lookup_limitation_finding(index: usize, limitation: &str) -> Value {
+fn lookup_limitation_finding(limitation: &Limitation) -> Value {
     let mut item = finding(
-        format!("references-not-checked-{}", index + 1),
-        "Some references were not checked against Crossref".into(),
+        format!("references-not-checked-{}", limitation.kind),
+        limitation.title.into(),
         "low",
         "high",
-        limitation.to_string(),
+        limitation.text.clone(),
         "Check these references by hand, or run the Review again.",
         Vec::new(),
     );
@@ -747,8 +768,8 @@ fn findings(references: &[Reference], checks: &LocalChecks) -> Vec<Value> {
                 ));
             }
             items.push(finding(
-                format!("reference-{}-{status}", reference.index),
-                format!("{} {phrase}", label(reference)),
+                format!("reference-{}-{status}", identity(reference)),
+                format!("{} {phrase}", specific_label(reference)),
                 severity,
                 confidence,
                 problem,
@@ -803,9 +824,26 @@ fn findings(references: &[Reference], checks: &LocalChecks) -> Vec<Value> {
         ));
     }
     for (first, second) in checks.duplicates.iter().take(MAX_LISTED_DUPLICATES) {
+        let pair = [first, second].map(|index| references.get(index - 1));
+        let (id, title) = match pair {
+            [Some(one), Some(other)] => {
+                let mut names = [identity(one), identity(other)];
+                names.sort();
+                let title = format!(
+                    "{} and {} appear to be the same work",
+                    specific_label(one),
+                    label(other)
+                );
+                (format!("references-duplicate-{}", names.join("-")), title)
+            }
+            _ => (
+                format!("references-duplicate-{first}-{second}"),
+                format!("References {first} and {second} appear to be the same work"),
+            ),
+        };
         items.push(finding(
-            format!("references-duplicate-{first}-{second}"),
-            format!("References {first} and {second} appear to be the same work"),
+            id,
+            title,
             "low",
             "medium",
             format!("References {first} and {second} share a DOI or identical text."),
@@ -831,11 +869,24 @@ fn findings(references: &[Reference], checks: &LocalChecks) -> Vec<Value> {
     if !checks.malformed_dois.is_empty() {
         items.push(malformed_doi_finding(references, &checks.malformed_dois));
     }
-    for (index, limitation) in checks.limitations.iter().enumerate() {
-        items.push(limitation_finding(index, limitation));
-    }
-    for (index, limitation) in checks.lookup_limitations.iter().enumerate() {
-        items.push(lookup_limitation_finding(index, limitation));
+    items.extend(checks.limitations.iter().map(limitation_finding));
+    items.extend(
+        checks
+            .lookup_limitations
+            .iter()
+            .map(lookup_limitation_finding),
+    );
+    // Two entries can share a key or their text. A report needs one ID each.
+    let mut used = std::collections::HashSet::new();
+    for item in &mut items {
+        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let mut unique = id.clone();
+        let mut copy = 2;
+        while !used.insert(unique.clone()) {
+            unique = format!("{id}-again-{copy}");
+            copy += 1;
+        }
+        item["id"] = json!(unique);
     }
     items
 }

@@ -3,6 +3,8 @@ import type { TaskRun } from "../../lib/taskTypes";
 import { connections } from "../../lib/connections";
 import { displayPath } from "../../lib/displayPath";
 import { replyCorrections } from "../../lib/taskRuns";
+import { flattenSteps } from "./language";
+import { OpenCommands } from "./shared";
 
 export default function Recovery({
   run,
@@ -21,8 +23,16 @@ export default function Recovery({
   const unfinished = Object.values(run.progress.receipts).filter((r) =>
     ["unknown", "failed"].includes(r.state),
   );
+  const steps = flattenSteps(run.chain.steps);
+  // The one way past a check that changed is to approve it on its own page.
+  const needsApproval = unfinished.some(
+    (r) => steps.find((step) => step.id === r.stepId)?.kind === "check",
+  );
   const corrections = replyCorrections(run);
   const expired = run.deadlineAt <= Date.now() / 1000;
+  const { maxActions } = run.chain.limits;
+  const spent =
+    run.progress.actions >= maxActions + (run.progress.extraActions ?? 0);
   return (
     <section className="task-attention" aria-label="Recover automation">
       <h3>Check the saved results first</h3>
@@ -48,6 +58,9 @@ export default function Recovery({
               </li>
             ))}
           </ul>
+          {needsApproval && run.scope.workspaceId && (
+            <OpenCommands projectId={run.scope.workspaceId} />
+          )}
         </>
       )}
       <details className="task-disclosure">
@@ -56,7 +69,7 @@ export default function Recovery({
           <button
             className="ui-button ui-button--sm"
             type="button"
-            disabled={busy || (!unfinished.length && !expired)}
+            disabled={busy || (!unfinished.length && !expired && !spent)}
             onClick={() => setPreview("retry")}
           >
             Review retry
@@ -101,6 +114,7 @@ export default function Recovery({
                 deadline.
               </p>
             )}
+            {spent && <p>This allows another {maxActions} assistant steps.</p>}
             {corrections.map((r) => (
               <label className="task-field" key={r.address}>
                 Corrected paper for {r.label}

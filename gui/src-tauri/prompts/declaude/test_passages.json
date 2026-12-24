@@ -1,0 +1,271 @@
+{
+  "about": "Passages of known origin that test whether a model can tell. The human ones are from economics papers whose last version predates November 2022. The others are what a language model made of a different paragraph from the same papers. Replace the model-written half with text from current models at each release, and score the whole set again before shipping it.",
+  "license": "CC BY 4.0. Authors and titles are in THIRD_PARTY_LICENSES.md.",
+  "written": "2026-12-23",
+  "passages": [
+    {
+      "text": "Finally, our work is related to the literature on uniform inference when nuisance parameters may be at or near a boundary, e.g., Andrews and Guggenberger (2009), McCloskey (2017) and Ketz (2018). While CIs with uniform asymptotic validity could in principle be computed by inverting the tests in this literature, this is often computationally prohibitive, especially when the nuisance parameter exceeds one or two dimensions. Similarly, inverting weighted average power maximizing tests such as those of Moreira and Moreira (2013) or Elliott et al. (2015) is computationally intractable for most realistic applications. In contrast, our CIs are direct and trivial to compute since they do not rely on test inversion. Moreover, our CIs are designed to have length properties that are desirable from a practical perspective without requiring the user to specify weights or tuning parameters to optimize over.",
+      "ai": false,
+      "source": "arXiv:2109.08222"
+    },
+    {
+      "text": "Game dynamics structure (e.g., endogenous cycle motion) in human subjects game experiments can be predicted by game dynamics theory. However, whether the structure can be controlled by mechanism design to a desired goal is not known. Here, using the pole assignment approach in modern control theory, we demonstrate how to control the structure in two steps: (1) Illustrate an theoretical workflow on how to design a state-depended feedback controller for desired structure; (2) Evaluate the controller by laboratory human subject game experiments and by agent-based evolutionary dynamics simulation. To our knowledge, this is the first realisation of the control of the human social game dynamics structure in theory and experiment.",
+      "ai": false,
+      "source": "arXiv:2203.06088"
+    },
+    {
+      "text": "There is ample evidence that stochastic volatility varies over time. This variation has important effects on real macroeconomic variables and helps explain empirical features of financial markets. The evidence also suggests that volatility dynamics are complicated and nonlinear. A common response has been to specify increasingly complicated parametric models of the evolution of volatility and its comovement, or correlation, with other economic variables. This raises the question of whether agents can learn or estimate such models precisely, or become confident in any one parametric model even after many observations. One might argue that this concern is unwarranted in financial markets, where high-frequency data make volatility effectively observable.[1] Real variables, however, are often observed only at low frequency, and for them there are no convincing grounds for dismissing the concern. [1] Even at high frequency, direct measurement of volatility may be badly confounded by microstructure and liquidity effects; see, e.g., Zhang et al. (2005).",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2101.12306"
+    },
+    {
+      "text": "Later on we explore a natural modification of the model: we stipulate that a consumer does not observe a firm's price until after she has acquired information. This leads to an \"informational hold-up problem,\" and in the unique equilibrium, firms mix over prices. Thus, our model generates price dispersion even when prices are not posted. Surprisingly, the qualitative results from the main setting continue to hold: explicit search costs benefit firms at the expense of consumers but information frictions may be Pareto improving.",
+      "ai": false,
+      "source": "arXiv:2104.13159"
+    },
+    {
+      "text": "Our model uses the 2020 vintage of the data, whereas participants in the Survey of Professional Forecasters (SPF) worked with the vintages available to them at the time of each forecast throughout the test period. We could replicate their information set using old vintages, but because the data would then change every period, we would have to re-estimate the model at every time step of the test set. This pseudo-out-of-sample exercise would require estimating 4600 models rather than 100 at each horizon. The benefit of the additional computation is also unclear, since we would still have to rely on 2020 vintage data for countries outside the US, for which many old vintages are difficult or impossible to find. We therefore compare our model with the SPF using the 2020 vintage. All of our baseline models, including those that produce world forecasts, are also estimated and evaluated on the 2020 vintage, so this choice allows us to compare the SPF with every baseline as well.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2203.06540"
+    },
+    {
+      "text": "The intensive margin was also the main contributor to the decrease in imports during the COVID-19 crisis: 93.3%. The reduction in the destination and product portfolio was 7.9%. Interestingly, new importers smoothed the decrease in imports by 1.2%. The intensive margin was also the main contributor to the drop in imports during the Great Recession, but with a lower percentage: 82.1%. The drop in imports by ongoing importers was larger during the Great Recession, 12.5%. As opposed to the COVID-19 crisis, imports by new importers did not compensate the loss of imports by firms that ceased to import.",
+      "ai": false,
+      "source": "arXiv:2012.01903"
+    },
+    {
+      "text": "Coe and Yeung (2019) call for additional perspectives on how regions interact with global production networks (GPNs). Yeung (2021) seeks to integrate evolutionary economic geography (EEG) and GPN research by linking the concept of related variety in EEG to that of strategic coupling in GPN research. Yeung approaches this connection from the GPN perspective and argues that more work is needed to explore it from the EEG perspective.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2204.00189"
+    },
+    {
+      "text": "The results of all the regressions are reported in table 1. The variable Watching TV (lagged) capturing the habits formed in doing this activity is always significant. Interestingly the second regression shows that Watching TV, which is a proxy of consumption, is not significant while the habits are although less than in the other regressions. Arts and entertainments (lagged) and Movies watching at the theatre (lagged) are both not significant suggesting that the habits formed in Watching TV are the main driver of the relative price index. Similar results can be obtained if we consider i) the same time series but on working days instead of weekends; ii) the same time series but looking at the whole population and not just the persons engaged in the activity; iii) the same controls but in level and not in their lagged value.",
+      "ai": false,
+      "source": "arXiv:2107.00909"
+    },
+    {
+      "text": "Remark 1 outlines a mechanism through which demand for good 2 may rise or fall after a lockdown. Section 5 examines this mechanism and the role of lockdown duration. We first complete our analysis of the decentralized equilibrium, considering an economy with two active sectors and then one with a single active sector.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2107.00909"
+    },
+    {
+      "text": "However, as far as we know, there is no contribution in the literature investigating how a change in the habits due to a lockdown may alter the consumption behavior after the pandemic. Could it be that the change in habits from old ones to new ones may lead an entire sector of the economy to disappear? If yes, how so? Could a government intervention avoid it? Could it be, instead, that the demand for goods not produced during the lockdown will expand after the pandemics? Could a change in the consumption composition push the good prices upward? Could prices rise above their pre-lockdown levels once the lockdown is over? The objective of this paper is to fill this gap in the literature and give an answer to these questions.",
+      "ai": false,
+      "source": "arXiv:2107.00909"
+    },
+    {
+      "text": "Our paper primarily contributes to the emerging literature on information and the data economy. Relative to earlier studies on the social value, sales, and property rights of information (e.g., Hirshleifer 1971, Admati and Pfleiderer 1990, Murphy 1996), recent studies focus on connecting digital information with privacy issues (e.g., Akçura and Srinivasan 2005, Casadesus-Masanell and Hervas-Drane 2015) or the nonrivalry of data and competition (e.g., Ichihashi 2020a, Easley et al. 2019). We differ by being the first to connect data usage to knowledge accumulation and endogenous growth with privacy considerations. Furthermore, our model complements studies microfounding data privacy concerns (e.g. Ichihashi 2020b, Liu et al. 2020), and is broadly consistent with empirical patterns on the correlation of data economy size with regulation, privacy issues, and declining labor income share in the United States and around the world (Karabarbounis and Neiman 2014, Tang 2019, Abis and Veldkamp 2020, Barkai 2020, Liao et al. 2020).",
+      "ai": false,
+      "source": "arXiv:2109.10028"
+    },
+    {
+      "text": "Table 4 reports the coverage probability (CP) computed across bootstrap realizations of our proposed CIs and of the standard CIs for all four treatment effects, T, C, B, and I. Table 4 also reports the expected (excess) length (E(E)L) of these CIs across the bootstrap realizations. In addition to the above DGP, we also consider a modification where the true value of the treatment effect of \"therapy\" is set equal to zero (by subtracting the point estimate in the original sample, 0.0829, from the corresponding estimates in the bootstrap iterations). The corresponding results for the effect of \"both\" treatments and the \"interaction\" effect are given in the last two columns, B0 and I0.",
+      "ai": false,
+      "source": "arXiv:2109.08222"
+    },
+    {
+      "text": "Consider a common empirical setting in which a researcher uses a linear regression to estimate the causal effect of one variable on another and observes one or more potential control variables. The researcher believes that a regression including the full set of controls does not suffer from omitted variables bias, but is uncertain whether all of them are needed to avoid it. Because unnecessary controls can make inference less informative, the researcher would prefer to leave them out. The researcher also knows that if some of these controls do influence the outcome, they must do so in a known positive or negative direction. Such knowledge is common in practice: heuristic arguments for including a control to mitigate omitted variables bias typically appeal to a known \"direction\" for the effect of the omitted variable on the outcome of interest. In this paper, we develop confidence intervals (CIs) with desirable properties for settings of this type.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2109.08222"
+    },
+    {
+      "text": "Results. The one-step ahead MSFE for the first series of the hierarchical unrestricted estimator and its GLS version are 0.5508 and 0.5810, respectively. The former significantly outperforms the latter, as confirmed with a paired sample t-test at 1% significance level. The addition of the nowcasting relation may not improve the forecast because the values of the covariances in the covariance matrix of the DGP, particularly of the first row/column, are relatively small in absolute terms. 3 The median absolute covariance in the first row/column lies at 0.0927 and the maximum is 0.2046. Moreover, it is important to point out that the running time for the estimation of the restricted version is substantially larger than for the unrestricted version. Thus, even if the covariance matrix would be denser, there is a clear trade-off between forecast accuracy and computational efficiency one needs to make.",
+      "ai": false,
+      "source": "arXiv:2102.11780"
+    },
+    {
+      "text": "A well-known and arguably undesirable feature of quadratic utility is that it may be decreasing in investor wealth. I nevertheless use it here for two reasons. First, it yields quasi-analytic solutions that help build intuition. Second, local quadratic approximations are exact in continuous-time diffusion limits. Most of the intuition from the static linear-quadratic Gaussian model in this section therefore carries over to the more general continuous-time diffusion models considered later.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2101.12306"
+    },
+    {
+      "text": "The analysis delivers results that are relevant for policy and that are absent from the traditional framework with an infinitely-lived single representative agent. The first concerns the dynamics of the economy under a specific budgetary policy regime, in which the fiscal authority gradually adjusts the stock of real government liabilities relative to the size of the economy so that it converges to a target level in the long run. The same assumption is made by Minea and Villieu (2013), Maebayashi, Hori and Futagami (2017), and Cheron et al. (2019), who study non-monetary endogenous growth models with fiscal constraints in the spirit of the Maastricht Treaty framework of the European Union. I show that stringent fiscal discipline exposes the economy to self-fulfilling deflationary (or disinflationary) paths. These paths lead to an unintended steady state with the features of a liquidity trap. As a consequence, the monetary authority cannot use its target rate to pin down a unique level of inflation on the saddle path.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2104.02753"
+    },
+    {
+      "text": "Strategic interaction among individuals or institutions with private incentives arises in many social and economic contexts. Empirical studies usually model such settings as static or dynamic games of incomplete information, and use the implications of equilibrium together with observed states and actions to infer the incentives of the players. Examples include the location choices of video retailers (Seim, 2006), the timing of commercials by radio stations (Sweeting, 2009), student and teacher effort in classrooms (Todd and Wolpin, 2018), the entry and exit of grocery stores (Grieco, 2014), and dynamic demand and supply in shipbuilding (Kalouptsidi, 2018). Popular estimators for these models begin with a reduced-form first step that estimates the equilibrium conditional choice probabilities (CCPs). Later steps then recover the structural parameters from the links between the CCPs and the parameters implied by the model. Estimators of this type have been developed for static games by Aradillas-Lopez (2010), Aradillas-López (2019), and Bajari et al. (2010), and for dynamic games by Aguirregabiria and Mira (2007), Pesendorfer and Schmidt-Dengler (2008), and Arcidiacono and Miller (2011).",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2012.00787"
+    },
+    {
+      "text": "After each case, subjects are exposed to information about the level of imbalances for the status quo process; i.e., what happens if the AI is rejected. In both of these papers, imbalances appear in both algorithmic and status-quo processes, but are lower in the algorithmic condition. A random third of subjects are shown this status quo data. For a second third, the status quo information is available only if the subjects are willing to click to view it (rather than proceeding to questions without viewing it). For the final random third, the status quo is not mentioned at all.",
+      "ai": false,
+      "source": "arXiv:2012.02393"
+    },
+    {
+      "text": "Fung (2006) proxied ICT by expenses on IT and computer data processing and examined whether ICT had a labor-saving impact on firms in the US banking industry between 1992-2002. The author rejected the presence of labor-saving effects for the technologies considered, observing that the more technology-intensive firms increased their employment. Similarly, Aubert-Tarby et al. (2018) analyzed whether digitilization in the French newspaper and magazine press industry creates or destroys jobs. Overall, they found digitalization to be associated with higher wages and a reduced probability to be laid off.",
+      "ai": false,
+      "source": "arXiv:2204.01296"
+    },
+    {
+      "text": "More recently, Dilmé (2019) studies a setting in which a seller can privately invest in the quality of its product before a buyer makes a take-it-or-leave-it offer. He shows that the seller randomizes over investment levels, a result that parallels our findings in the hidden prices portion of this paper and follows from similar logic. He also finds that changing the information structure so that the buyer observes the mean of the seller's investment policy benefits the seller, who increases both his investment and his profit at the buyer's expense. Lau (2008), Hermalin and Katz (2009), and Nguyen and Tan (2019) likewise examine various aspects of information design in the hold-up problem. Rao (2021) embeds a similar hold-up problem in a labor search model in which workers invest in human capital. When investment is hidden, the equilibrium exhibits both wage and skill dispersion, akin to the information and price dispersion in our model.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2104.13159"
+    },
+    {
+      "text": "The paper is organized as follows. Section 2 points out the paper's connections with the literature and elucidates the novel contribution of the present study. Section 3 develops the optimizing continuous time overlapping generations model and specifies the monetary policy regime. Section 4 examines global dynamics under a debt targeting fiscal policy regime. Section 5 examines global dynamics under an activist fiscal policy regime compatible with the respect of the government's intertemporal budget constraint. The concluding Section 6 sums up the main results.",
+      "ai": false,
+      "source": "arXiv:2104.02753"
+    },
+    {
+      "text": "Rather than using pollution data from monitoring stations in the four contiguous districts located in the center of the city, in this robustness check, we use pollution data from the whole city of Guangzhou, including information from districts that are further away. There are 11 districts in Guangzhou, five districts are located to the north of the center-city districts, and two districts are located to the south. Guangzhou city's total area is 7434 square kilometers. The four center-city districts' total area is 280 square kilometers.",
+      "ai": false,
+      "source": "arXiv:2204.00219"
+    },
+    {
+      "text": "Over the past five years, concern has grown about the ethical and distributional consequences of algorithmic decision-making. According to Google Trends, search interest in \"algorithmic bias\" has risen more than tenfold over this period. Algorithmic bias has prompted major regulatory initiatives, opened new lines of academic research, and entered political debate. How has this increased attention to fairness affected the adoption of artificial intelligence (AI)?",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2012.02393"
+    },
+    {
+      "text": "We develop a set of methods that combine statistical and structural models to improve prediction and causal inference. We demonstrate their effectiveness in three economic applications involving first-price auctions, dynamic models of entry and exit, and demand estimation with instrumental variables. In doing so, we establish a link between the reduced-form statistical and structural approaches to economic analysis. We expect these methods to be useful across a wide range of economic problems for which model misspecification is a serious concern.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2006.05308"
+    },
+    {
+      "text": "The last line of the table in Figure 6(a) reports the mean squared nowcast errors between GDP growth and the coincident indicators constructed from the three MF-VARs. The coincident indicator from the small MF-VAR is the most accurate; the error more than doubles for the larger MF-VARs. We also track nowcasting accuracy as the quarter progresses by constructing the coincident indicator only from the selected high-frequency variables observed in the first month (first line) or in the first two months (second line). For the small MF-VAR, which performs best, the nowcasts improve gradually as new data are released over the quarter, with the largest improvement coming when high-frequency data from the second month are added to those from the first.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2102.11780"
+    },
+    {
+      "text": "We examine the spillover effect of neighboring ports on regional industrial diversification and their economic resilience using the export data of South Korea from 2006 to 2020. First, we build two distinct product spaces of ports and port regions, and provide direct estimates of the role of neighboring ports as spillover channels spatially linked. This is in contrast to the previous literature that mainly regarded ports as transport infrastructure per se. Second, we confirm that the knowledge spillover effect from neighboring ports had a non-negligible role in sustaining regional economies during the recovery after the economic crisis but its power has weakened recently due to a loosened global value chain.",
+      "ai": false,
+      "source": "arXiv:2204.00189"
+    },
+    {
+      "text": "Moving from machine learning models to economics models, autoregressive models have been the workhorse forecasting models since the late 1930s Diebold (1998), Walker (1931)). Even the machine learning models maintain an autoregressive structure in its inputs. Despite its simplicity and age, the model is still used among practitioners and as a baseline in many papers (Watson, 2001). One advancement in forecasting stems from the greater adoption of structural or pseudo-structural time series models like the Smets-Wouters DSGE models (Smets and Wouters, 2007). While DSGE forecasting is widely used in the literature, they are competitive with – but often times no better than – a simple AR(2), with more bespoke DSGE models performing poorer (Edge, Kiley and Laforte, 2010). However, the use of DSGE models for counterfactual analysis is an important and unique benefit of these models. The final economic baseline is the factor model (Stock and Watson, 2002a), which attempts to use a large cross-section of data resulting in a more comprehensive picture of the economy to perform forecasting.",
+      "ai": false,
+      "source": "arXiv:2203.06540"
+    },
+    {
+      "text": "The result is plotted in Figure 1b. Under the causal assumption that prices are exogenous to the consumers, (3) represents a reduced-form estimate of the individual demand curve. The model appears to fit the data quite well. However, once we extrapolate beyond the observed ranges of prices, its predictions become very bad (Figure 1c). On the other hand, structurally estimating the parameters of model (1) would yield a demand curve that has both internal and external validity (Figure 1c). This is not surprising as (1) describes the true data-generating mechanism. In practice, given two competing models, the (reduced-form) statistical model (3) and the structural model (1), we may not know which one is correctly specified. The DRSS resolves this issue by combining the two models and providing a consistent estimate as long as one of them is correctly specified. Figure 1d plots the DRSS fit. In this case, the DRSS estimator is able to \"pick up\" the right model and hews closely to the true structural fit.",
+      "ai": false,
+      "source": "arXiv:2006.05308"
+    },
+    {
+      "text": "The reader should be careful to distinguish a submission fee from an entry fee. A submission fee is optional: a contestant decides whether to pay it after the randomization is realized and the outcome of her effort is observed. An entry fee, by contrast, is mandatory and must be paid before participation, when the outcome of effort is still unknown. The two fees also affect competition differently. In contests with endogenous entry, an entry fee makes competition less intense, which leads contestants to exert more effort and may benefit the principal.[4] The submission fee studied in this paper has the opposite effect: it intensifies competition. [4] For contests with endogenous entry, see, e.g., Fu et al. (2015), Liu and Lu (2019), and Ginzburg (2021), who study how entry costs and prize structures shape participation decisions and subsequent effort levels.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2108.13506"
+    },
+    {
+      "text": "He first substitutes the interest rate rule for the nominal rate in the Fisher equation, eliminating the nominal rate and implying a correlation between expected and current inflation. He then substitutes the lump-sum tax rule into the stock-flow accounting equation for public debt. Eliminating both policy instruments leaves two dynamic equations, one for predetermined public debt and one for forward-looking inflation. He writes, \"A sufficient condition for a unique saddle-path equilibrium is that one root of the system lies inside the unit circle and one root lies outside [Blanchard and Kahn (1980)]\". Only at this point can we infer that he treats both the nominal funds rate and lump-sum taxes as forward-looking. He offers no explanation for this assumption.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2012.02806"
+    },
+    {
+      "text": "This paper investigates stochastic continuous time contests with a twist: the designer requires that contest participants incur some cost to submit their entries. When the designer wishes to maximize the (expected) performance of the top performer, a strictly positive submission fee is optimal. When the designer wishes to maximize total (expected) performance, either the highest submission fee or the lowest submission fee is optimal.",
+      "ai": false,
+      "source": "arXiv:2108.13506"
+    },
+    {
+      "text": "The clear progress of the past decade raises a natural question from an engineering perspective. Can we control the dynamical structure of the system? We take up this question here. To our knowledge, no previous study has achieved such control. Our aim is to provide a simple, transparent example. We first design a control mechanism and then verify its effectiveness in laboratory game experiments with human participants.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2203.06088"
+    },
+    {
+      "text": "Thus there exists well-documented contextual variation in (prosocial) norms, and we argue that norms applying to the provision of incentives for behaving prosocially are no exception. That is, we deem it plausible that norms vary across incentive types and cultural contexts, and that this has reputational effects which in turn influence behavior. Akin to experimental investigations of the effects of norms on prosocial behavior (36), we aimed to test the relationship between norms (regarding incentives) and real-world prosocial behavior. Instead of simply assuming that people want to be perceived as prosocial or as intrinsically motivated as possible (as formalized for example in 25), we propose to explicitly take social norms into account.",
+      "ai": false,
+      "source": "arXiv:2104.13652"
+    },
+    {
+      "text": "Using different firm-level measures of ICT use, Pantea et al. (2017), Atasoy et al. (2016), and Gaggl and Wright (2017) obtained similar results for EU countries and Turkey. Their estimates of the effects of ICT on employment in small and medium-sized enterprises (SMEs) were either statistically insignificant or positive. Gaggl and Wright (2017) also found that ICT adoption was associated with changes in the mix of tasks workers performed. Biagi and Falk (2017) and Ivus and Boland (2015) found no statistically significant effect of ICT on employment in European industries and Canadian regions, respectively. In French cities, Behaghel and Moschion (2016) found no evidence that ICT diffusion increased the probability of dismissal and only weak evidence of greater job instability among high school dropouts. In a descriptive historical analysis, Borland and Coelli (2017) documented a decline in routine work consistent with historical patterns. They found no noteworthy association between ICT diffusion and changes in employment.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2204.01296"
+    },
+    {
+      "text": "Aguirregabiria and Mira (2019) studied static games with incomplete information when players' private information are independent conditional on some unobserved heterogeneity known to all players but not measured in the sample. To identify the full model in its generality, they treated equilibrium selection as a component in the game-level unobserved heterogeneity. They proposed an eigendecomposition method to recover conditional choice probabilities (CCPs) given unobserved heterogeneity, and then used exclusion restrictions similar to Bajari et al. (2010) to identify players' ex post payoff functions from these CCPs.",
+      "ai": false,
+      "source": "arXiv:2012.00787"
+    },
+    {
+      "text": "If one follows the analogy with a Stackelberg dynamic game, there are two predetermined variables: the private sector's public debt and the policy maker's funds rate. Two roots of the system lie inside the unit circle and satisfy Blanchard and Kahn's (1980) determinacy condition. The dynamic system implies locally stable dynamics in the space of the two policy target variables which has two dimensions, see Chatelain and Ralf (2020a) solution of Leeper's (1991) policy transmission mechanism.",
+      "ai": false,
+      "source": "arXiv:2012.02806"
+    },
+    {
+      "text": "Unlike R&D-specific labor, data are produced endogenously through consumption, which is itself endogenous. A larger supply of data raises variety innovation, which in turn spurs consumption (e.g., in the BGP) and further relaxes the constraint on data generation. This feedback is absent for labor and capital, because consumption is typically decoupled from the exogenous evolution of population size or from growth in the potential capital to be allocated.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2109.10028"
+    },
+    {
+      "text": "The preference formulations developed in this paper can potentially be applied to a variety of other settings. One possibility is to examine their effect in a with moral hazard and endogenous investment, similar to DeMarzo et al. (2012) or Bolton et al. (2013), and derive simultaneous implications for corporate investment and asset pricing. Another possibility would be to apply them to the problem of stress testing, where a bank regulator attempts to control the risk-taking of a bank without full confidence in a particular risk model. A third possibility would be to study a consumption-savings problem and investigate the impact of volatility ambiguity on precautionary savings. 10 I am grateful to an anonymous referee for this suggestion. I leave these and other extensions to future research.",
+      "ai": false,
+      "source": "arXiv:2101.12306"
+    },
+    {
+      "text": "We surveyed specialists at national blood collection agencies across Europe about their countries' policies on incentives for blood donors. In telephone interviews or written replies, respondents described the types of incentives offered in their country and reported their monetary value. Because donors commonly receive small gifts such as T-shirts and mugs, we asked respondents to exclude incentives of little value. We thus focus exclusively on high-value, nonsymbolic incentives. For the Czech Republic, France, and the Netherlands, we drew our data from a recent study of blood donor incentives worldwide (49).",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2104.13652"
+    },
+    {
+      "text": "The remainder of this paper is structured as follows. Section 2 introduces the MF-VAR with hierarchically structured parameters and defines the nowcasting causality relations. Section 3 describes the regularized estimation procedure for MF-VARs and nowcasting causality. Section 4 presents the results of the simulation study, and Section 5 turns to the empirical application to the U.S. economy. Section 6 concludes. Additional results are available in the online appendix.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2102.11780"
+    },
+    {
+      "text": "Most recent studies find that improvements in port infrastructure and logistics performance promote regional economic growth, although the relationship between port activity and the regional economy may vary across regions and over time. Evidence on spatial spillovers from neighboring ports is mixed. Some studies document only a broad correlation between regional growth and activity at neighboring ports, leaving the dynamics of this two-way relationship largely unexplained. One reason is that most empirical studies rely on aggregate measures of port activity or infrastructure, such as annual port traffic, cargo throughput, or the efficiency of port infrastructure (Ducruet and Itoh, 2016).",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2204.00189"
+    },
+    {
+      "text": "We extend the baseline model to examine the effects of announcing the duration of a lockdown. In this extension, households know with certainty how long the lockdown will last and can adjust their consumption in advance. Our numerical results indicate that when its duration is known in advance, a long lockdown is less likely to trigger the shutdown of a production sector after the lockdown ends.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2107.00909"
+    },
+    {
+      "text": "Is spillover effect from a port helpful for a region that has the port to diversify their industry? If so, between spillover from a port (source from outside of a region) and other related industries within the region (source from inside of a region), which one is the prime knowledge source of industrial diversification of a sub-national region? Do the spillover effects change during the economic crisis?",
+      "ai": false,
+      "source": "arXiv:2204.00189"
+    },
+    {
+      "text": "The results for the composite index differ from those for PM10 mainly in the magnitude of the estimated effect. In Equation (1), which excludes interactions with maternal education, the change in birth weight associated with a one standard deviation increase in the composite index is 1.8 times its PM10 counterpart. When the interactions are included, however, the protective effect of a college education is weaker for the composite index than for PM10. These two facts offset each other: a larger overall effect is combined with a smaller degree of protection. As a result, the college premium in birth weight, measured in grams, is nearly identical over the marginal distributions of the composite index and PM10.",
+      "ai": true,
+      "writer": "claude-opus-5-6",
+      "source": "arXiv:2204.00219"
+    },
+    {
+      "text": "First, we vary the degree of sparsity of the autoregressive parameters in simulation study 1. Figure 9 demonstrates that the MSE of the hierarchical estimator stays relatively constant when the degree of sparsity decreases. Only for the fully dense DGP, we observe a small increase in MSE. The hierarchical estimator with equal weights does not suffer from this. Hence, if one expects a dense DGP or variable selection is not the main priority, the hierarchical estimator with equal weight can be used. On the other hand, if one expects a sparse DGP or seeks parsimonious models to facilitate interpretation, more aggressive shrinkage can be enforced via the hierarchical estimator with proposed weights.",
+      "ai": false,
+      "source": "arXiv:2102.11780"
+    },
+    {
+      "text": "In terms of asset prices, my model predicts that the equity premium and credit yield spread are state-dependent and generally higher for firms closer to default. This is consistent with the literature on characteristic-based asset pricing (Daniel and Titman (1997), Daniel and Titman (1998)) as well as Friewald et al. (2014) who find that firm's equity premium and credit spread are positively correlated.",
+      "ai": false,
+      "source": "arXiv:2101.12306"
+    },
+    {
+      "text": "As discussed in the introduction, the COVID-19 crisis took the form of a supply crisis in Spain, exposing some Spanish firms' reliance on a small number of importers. For each Spanish goods importer in 2019, de Lucio et al. (2020a) counted the countries from which the firm sourced each product, defined at the eight-digit level of the Combined Nomenclature. The median Spanish importer sourced a given product from just one country. China was the most common sole source (26%), followed by Germany (12%) and Italy (11%). Firms that sourced their imports from a single country accounted for 19% of Spain's total goods imports in 2019.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2012.01903"
+    },
+    {
+      "text": "We also propose a computationally trivial way to select the subset of controls that yields the largest reduction in expected (excess) length under the intersection principle. We show that the coverage probability of the intersected confidence interval (CI) attains its minimum at the boundary of the restricted parameter space. This result allows users to compute the smallest CI endpoints that ensure correct coverage uniformly over the parameter space. We simplify the calculation by providing the results of response surface regressions, thereby avoiding a conservative Bonferroni correction. Users need only combine the reported response surface coefficients with one or two empirical correlation parameters, depending on whether the CI is one- or two-sided. With these inputs, they can calculate the endpoints immediately. We also provide a Stata package through the SSC archive that computes the CIs automatically.² ² The package is called \"ssci\". Matlab code is available on our webpage.",
+      "ai": true,
+      "writer": "gpt-6.3-astra",
+      "source": "arXiv:2109.08222"
+    }
+  ]
+}

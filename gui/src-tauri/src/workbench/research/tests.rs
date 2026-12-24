@@ -958,6 +958,108 @@ fn paper_search_counts_lines_from_one_hit_to_the_next() {
     );
 }
 
+#[test]
+fn paper_search_finds_a_phrase_that_the_page_broke() {
+    let fixture = fixture();
+    let paper_path = fixture.root.join("notes.txt");
+    let text = "We use clustered standard   errors at the\n   county level for employ-\n   ment. \u{c9}COLE.\n";
+    fs::write(&paper_path, text).unwrap();
+    let paper = import_paper(
+        &fixture.store,
+        ImportPaperRequest {
+            workspace_id: fixture.workspace_id.clone(),
+            paper_id: None,
+            title: "Notes".into(),
+            role: "other".into(),
+            document_type: None,
+            path: paper_path.to_string_lossy().into_owned(),
+            operation_id: "notes".into(),
+        },
+    )
+    .unwrap();
+    let revision = paper.revision.unwrap().id;
+    let found = |query: &str| {
+        paper_search(&fixture.store, &fixture.workspace_id, &revision, query, 20)
+            .unwrap()
+            .into_iter()
+            .map(|hit| (hit.line, text[hit.start..hit.end].to_string()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        found("Clustered standard errors at the county level"),
+        [(
+            1,
+            "clustered standard   errors at the\n   county level".to_string()
+        )]
+    );
+    assert_eq!(found("employment"), [(2, "employ-\n   ment".to_string())]);
+    assert_eq!(found("\u{e9}cole"), [(3, "\u{c9}COLE".to_string())]);
+    assert!(found("clustered errors").is_empty());
+}
+
+#[test]
+fn a_folders_text_starts_with_the_paper_and_ends_with_its_references() {
+    let fixture = fixture();
+    let document = |body: &str| {
+        format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
+    };
+    let main = document("\\input{sections/intro}\\input{sections/data}\\include{appendix}");
+    let short = document(&format!("{}\\input{{z}}", "Buses. ".repeat(60)));
+    let long = document(&"Proofs. ".repeat(300));
+    for (folder, files, order, note) in [
+        (
+            "paper",
+            vec![
+                ("README.md", "readme text"),
+                ("appendix.tex", "appendix text"),
+                ("biblio.bib", "@article{k,title={Filler}}"),
+                ("old_draft.tex", "draft text"),
+                ("sections/data.tex", "data text"),
+                ("sections/intro.tex", "intro text"),
+                ("main.tex", &main),
+            ],
+            "main.tex sections/intro.tex sections/data.tex appendix.tex old_draft.tex README.md biblio.bib",
+            "starting with main.tex",
+        ),
+        // Two files could be the paper.
+        (
+            "two",
+            vec![("appendix.tex", long.as_str()), ("main.tex", &short), ("z.tex", "z text")],
+            "main.tex z.tex appendix.tex",
+            "could be the paper: main.tex, appendix.tex",
+        ),
+    ] {
+        let tree = fixture.root.join(folder);
+        fs::create_dir_all(tree.join("sections")).unwrap();
+        for (name, text) in files {
+            fs::write(tree.join(name), text).unwrap();
+        }
+        let paper = import_paper(
+            &fixture.store,
+            ImportPaperRequest {
+                workspace_id: fixture.workspace_id.clone(),
+                paper_id: None,
+                title: "Tree".into(),
+                role: "manuscript".into(),
+                document_type: None,
+                path: tree.to_string_lossy().into_owned(),
+                operation_id: folder.into(),
+            },
+        )
+        .unwrap();
+        let revision = paper.revision.unwrap();
+        let text = fs::read_to_string(revision.text_reference.unwrap()).unwrap();
+        let names: Vec<_> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("===== ")?.strip_suffix(" ====="))
+            .map(|name| name.replace('\\', "/"))
+            .collect();
+        assert_eq!(names.join(" "), order);
+        let notes = revision.extraction["qualityNotes"].to_string();
+        assert!(notes.contains(note), "{notes}");
+    }
+}
+
 fn bound_scope(fixture: &Fixture) -> (crate::orchestration::store::Scope, String) {
     let binding = crate::workbench::tasks::binding(&fixture.store, &fixture.session_id).unwrap();
     let scope = crate::orchestration::store::Scope {
@@ -1032,7 +1134,8 @@ fn retry_readopts_a_cursor_moved_by_a_steering_message() {
         )
         .unwrap();
     assert!(refresh_scope(&fixture.store, &scope, &authority).is_err());
-    assert!(refresh_source_scope(&fixture.store, &scope, &authority).is_err());
+    // A discovery only reads its source conversation, so using it is fine.
+    assert!(refresh_source_scope(&fixture.store, &scope, &authority).is_ok());
     let adopted = readopt_scope(&fixture.store, &scope, &authority, true).unwrap();
     assert_ne!(adopted.session_cursor, scope.session_cursor);
     assert!(refresh_scope(&fixture.store, &adopted, &authority).is_ok());

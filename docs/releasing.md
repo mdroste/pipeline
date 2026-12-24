@@ -53,7 +53,10 @@ produce an AppImage.
    version. Keep Tauri's version sourced from `gui/package.json` and the app
    identifier `com.pipeline.report`. Preserve historical release notes,
    compatibility statements, dependency versions, and deliberately different
-   versions in update tests.
+   versions in update tests. Resumed reviews reuse steps that an earlier version
+   finished. If this version builds prompts or reads responses so differently
+   that those results can't be used, raise `REVISION` in
+   `commands/run_contract.rs`.
 2. Update the [changelog](../CHANGELOG.md), the guides, and the notices. Run
    every check in [Contributing](../.github/CONTRIBUTING.md). Run **Dependency
    advisories** on the release commit and review what it reports. A new advisory
@@ -234,6 +237,12 @@ Before you publish, test the candidate by hand:
   local/custom server. Run real conversations and reviews through each,
   including supported tool calls, image inputs, and approvals. Check model
   selection, thinking controls, provider switching, and API key errors.
+- When a new model has come out, or the Deslopify reading prompt, its cutoff, or
+  its test passages have changed, run
+  `node scripts/deslopify-benchmark.mjs --set <folder>` on your own account. It
+  has to pass. The header of the script says what the folder holds. Replace the
+  AI-written half of `gui/src-tauri/prompts/declaude/test_passages.json` with
+  text from current models, and check the habits in `habits.json` that are due.
 - On macOS, try **Voice chat** with microphone and speech recognition access
   denied, then granted. Ask two questions in one conversation. Check that
   the microphone turns off during replies and when you switch conversations.
@@ -311,6 +320,17 @@ Before you publish, test the candidate by hand:
   cancellation, and idle CPU and memory on each platform. Include streamed API
   tool calls and a custom server that returns a complete JSON reply.
 - Stop a running Stata job and confirm its processes are cleaned up.
+- With one review running and another queued, close the window, and on macOS
+  also press Command+Q. Each should ask once. Confirm, reopen Pipeline, and check
+  that it names the queued review and starts nothing. Turn on **Keep running when
+  the window closes** and confirm that closing the window asks nothing.
+- On macOS, open a page that can't answer, such as one paused in the debugger of a
+  development build, and press Command+Q twice, three seconds apart. The second
+  press should quit.
+- With two file tabs and a conversation open, press Command+W on macOS and Ctrl+W
+  on Windows and Linux until every tab is closed. The next press should ask before
+  it quits, even with nothing running. On Windows and Linux, press F5,
+  Ctrl+R, and Ctrl+P on a page with unsaved settings. Nothing should reload or print.
 - Quit the packaged app at each point in the crash and recovery table in
   [Architecture](architecture.md#crash-and-recovery), and confirm it
   recovers.

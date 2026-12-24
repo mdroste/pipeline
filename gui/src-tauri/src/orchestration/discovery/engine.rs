@@ -2,7 +2,7 @@
 use super::{
     super::store::{hash, now, Result},
     model::*,
-    validate,
+    prompts, validate,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -218,6 +218,7 @@ pub fn consume(
             validate::orientation(&value)?;
             let acquire =
                 p.run.definition.acquire_literature && !value.literature_queries.is_empty();
+            p.run.specialists = prompts::specialists(&value);
             p.run.orientation = Some(value);
             ready(
                 p,

@@ -58,6 +58,60 @@ fn edited() -> ReportExport {
     )
 }
 
+#[test]
+fn a_paragraph_in_the_authors_wording_goes_out_without_its_reading_or_its_latex() {
+    use crate::models::{DocumentEdit, EditChoice, EditSet};
+    let set = EditSet {
+        edits: vec![DocumentEdit {
+            id: "P4".into(),
+            title: "Reads as AI".into(),
+            original: "Attendance rises in smaller classes.".into(),
+            reason: "Every sentence restates the one before it.".into(),
+            whole: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let written = |text: &str, source: Option<&str>| {
+        let made = ReportExport::default().with_edits(
+            &set,
+            &[EditChoice {
+                edit: "P4".into(),
+                text: Some(text.into()),
+                source: source.map(str::to_string),
+                ..Default::default()
+            }],
+        );
+        let finding = made.findings[0].clone();
+        assert!(finding.body.is_empty());
+        let note = finding.note_paragraphs(None);
+        assert!(
+            note.len() == 2 && note[1].starts_with("Suggested: "),
+            "{note:?}"
+        );
+        finding.evidence[0].suggestion.clone().unwrap()
+    };
+    // Typed for a PDF, it is the text itself.
+    assert_eq!(written("Pay is 5% of \\ref.", None), "Pay is 5% of \\ref.");
+    for (latex, printed) in [
+        (
+            "Pay rose by \\$5 and hours by 2\\% \\citep[p.~3]{lee}, as Table~\\ref{tab:pay} shows.",
+            "Pay rose by $5 and hours by 2% [lee], as Table [tab:pay] shows.",
+        ),
+        (
+            "We \\emph{do} keep $\\hat{\\beta}_{1}$ here.\\footnote{We use \\textbf{all} of $x_{1}$.} So we stop.",
+            "We do keep $\\hat{\\beta}_{1}$ here. (We use all of $x_{1}$.) So we stop.",
+        ),
+        (
+            "Attendance is high.\n% ask Anna: is this still true?\nIt rose by 5\\% \\citep{lee}.",
+            "Attendance is high. It rose by 5% [lee].",
+        ),
+        ("The ``cap'' costs \\$5 or \\$6.", "The “cap” costs $5 or $6."),
+    ] {
+        assert_eq!(written(latex, Some("Attendance rises.")), printed);
+    }
+}
+
 fn finding(
     number: usize,
     title: &str,
@@ -92,6 +146,8 @@ fn export_with(findings: Vec<ExportFinding>) -> ReportExport {
             status: "Done".to_string(),
         },
         findings,
+        grouped: true,
+        report_first: false,
         report_markdown: "# Referee Report\n\nFull text.".to_string(),
         quality: crate::models::ReportQuality {
             schema_version: 1,
@@ -228,4 +284,73 @@ fn verification_labels_cover_every_host_status_and_default_to_not_checked() {
     assert!(Verification::ALL
         .iter()
         .all(|state| !state.label().is_empty()));
+}
+
+/// A run whose main step writes its own report and another lists the findings.
+fn separate_report(markdown: &str) -> ReportExport {
+    let finding = |id: &str, category: &str, priority: &str| crate::models::Finding {
+        id: id.into(),
+        title: format!("Title {id}"),
+        category: category.into(),
+        priority: priority.into(),
+        body: "Body.".into(),
+        ..Default::default()
+    };
+    let report: crate::models::PipelineReport = serde_json::from_value(serde_json::json!({
+        "orientation": null, "step_outputs": [], "report_date": "2026-12-21", "paper_hash": "h",
+        "products": crate::models::RunProducts {
+            schema_version: 1,
+            primary_step_id: "answer".into(),
+            findings: Some(crate::models::FindingSet {
+                schema_version: 1,
+                source_step_id: "ledger/claude".into(),
+                by_importance: true,
+                findings: vec![
+                    finding("a", "Data", "high"),
+                    finding("b", "Prose", "high"),
+                    finding("c", "Data", "low"),
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }))
+    .unwrap();
+    ReportExport::from_report(&report, markdown, ReportMetadata::default())
+}
+
+#[test]
+fn a_report_of_its_own_comes_before_the_findings() {
+    let export = separate_report("## Every comment\n\nAnswered.");
+    let html = render_html_report(&export);
+    let at = |text: &str| html.find(text).unwrap_or_else(|| panic!("{text}: {html}"));
+    assert!(at("Every comment") < at(r#"id="findings-heading">Findings</h2>"#));
+    assert!(!html.contains("Complete report text"));
+    assert_eq!(html.matches("id=\"quality-heading\"").count(), 1);
+
+    let word = docx_text(&render_docx_report(&export).unwrap());
+    let at = |text: &str| word.find(text).unwrap_or_else(|| panic!("{text}: {word}"));
+    assert!(at("Every comment") < at("Title a"));
+    assert_eq!(word.matches("Every comment").count(), 1);
+    assert_eq!(word.matches("Quality and limitations").count(), 1);
+    assert!(!word.contains("Full report"));
+}
+
+#[test]
+fn a_category_is_a_label_in_findings_listed_by_importance() {
+    let export = separate_report("Answered.");
+    assert!(!export.grouped);
+    let word = docx_text(&render_docx_report(&export).unwrap());
+    assert!(word.contains("Severity: High · Data"), "{word}");
+    assert!(word.contains("Severity: High · Prose"), "{word}");
+    // Two "Data" findings on either side of "Prose" would repeat a heading.
+    assert!(!word.lines().any(|line| line.trim() == "Data"), "{word}");
+}
+
+#[test]
+fn findings_a_report_already_lists_are_named_for_what_they_add() {
+    let export = separate_report("## Coverage\n\n**#1. Title a** (high · Data)\n\nBody.");
+    assert!(export.report_lists_findings());
+    assert!(render_html_report(&export).contains("Findings with quote checks"));
+    assert!(!separate_report("**#1 priority.** Fix it.").report_lists_findings());
 }

@@ -11,6 +11,8 @@ pub(super) struct AnalyzerInputs<'a> {
     pub source_path: &'a str,
     pub crossref_api: &'a str,
     pub extra_input_sources: &'a std::collections::HashMap<String, String>,
+    /// The extracted text of each named document, by key.
+    pub extra_inputs: &'a std::collections::HashMap<String, String>,
     /// The workflow's steps, for the limit of a step that fans out over this
     /// one.
     pub steps: &'a [StepConfig],
@@ -98,9 +100,9 @@ pub(super) async fn run_analyzer_step(
     );
     if let Some(info) = analyzers::registry::find(&spec.id, spec.version) {
         let network = analyzers::registry::uses_network(info, &spec.options);
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "{}: running on this computer{}",
                 info.label,
                 if network {
@@ -108,7 +110,7 @@ pub(super) async fn run_analyzer_step(
                 } else {
                     String::new()
                 }
-            ) }),
+            ),
         );
     }
     let started = std::time::Instant::now();
@@ -123,6 +125,7 @@ pub(super) async fn run_analyzer_step(
                 source_path: inputs.source_path,
                 crossref_api: inputs.crossref_api,
                 named_sources: inputs.extra_input_sources,
+                named_texts: inputs.extra_inputs,
                 upstream: &upstream,
                 fan_out_limit: fan_out_limit(step, inputs.steps),
                 run: inputs.run,
@@ -184,9 +187,9 @@ pub(super) async fn analyzer_result(
         "pipeline:pass",
         serde_json::json!({"name": step.id, "status": "error"}),
     );
-    let _ = app.emit_event(
-        "pipeline:log",
-        serde_json::json!({ "line": format!("WARNING: check '{}' failed: {error}", step.label) }),
+    crate::pipeline::logging::emit(
+        app,
+        format!("WARNING: check '{}' failed: {error}", step.label),
     );
     Ok(Err(StepFailure {
         step_id: step.id.clone(),

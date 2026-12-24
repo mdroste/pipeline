@@ -182,7 +182,6 @@ pub fn read(
             main,
             tables: kept.tables,
             dismissed: kept.dismissed,
-            ask_shallow: true,
             ..Inputs::default()
         },
     )
@@ -234,7 +233,7 @@ pub fn checks(root: &Path, reading: &FolderReading) -> FolderChecks {
         found.retain(|check| check.id != "numbers");
     }
     if !map.scripts.is_empty() {
-        let options = serde_json::json!({});
+        let options = serde_json::json!({ "main_script": map.roles.main_script });
         match crate::pipeline::analyzers::replication::run(root, &options) {
             Ok(report) => found.extend(checks::from_replication(&report)),
             Err(message) => found.push(checks::unread("replication", message)),

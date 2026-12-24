@@ -1,12 +1,14 @@
 //! Consistent research snapshots and portable archive publication.
 
 use super::format::{
-    ArchiveManifest, ArchiveReport, BlobManifest, ExportArchiveRequest, ARCHIVE_FORMAT_VERSION,
-    MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES, MAX_MANIFEST_BYTES,
+    ArchiveManifest, ArchiveReport, BlobManifest, ExportArchiveRequest, LeftOut,
+    ARCHIVE_FORMAT_VERSION, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES,
+    MAX_MANIFEST_BYTES,
 };
 use super::omissions::{
     archived_references, make_references_portable, missing_files, missing_files_error, FILE_COLUMNS,
 };
+use super::saved_files::{LeftOutFiles, SavedFiles};
 use super::transcripts::stage_transcripts;
 use super::{
     about_you, conversation_files, copy_and_hash, now, project_copies, validate_absolute_file,
@@ -160,6 +162,31 @@ fn reclaim_free_pages(snapshot: &Connection) -> WorkbenchResult<()> {
         .map_err(|error| WorkbenchError::storage("Failed to compact archive snapshot", error))
 }
 
+/// What a later restore should know: the note, and the files it won't bring back
+/// to a document or an edit that otherwise looks whole.
+fn archived_note(note: &str, saved: &LeftOutFiles, edits: &[String]) -> String {
+    const NAMED: usize = 10;
+    let mut archived = note.to_string();
+    for (what, items) in [
+        ("Files left out of saved document folders", &saved.files[..]),
+        ("Documents left out with every file", &saved.documents[..]),
+        ("Working copies of finished edits that were left out", edits),
+    ] {
+        if items.is_empty() {
+            continue;
+        }
+        let names = items[..items.len().min(NAMED)].join("; ");
+        archived.push_str(&format!(
+            "\n\n{what}, because other computers can't use their names: {names}"
+        ));
+        if items.len() > NAMED {
+            archived.push_str(&format!("; and {} more", items.len() - NAMED));
+        }
+        archived.push('.');
+    }
+    archived
+}
+
 pub fn export_archive(
     store: &Store,
     request: ExportArchiveRequest,
@@ -233,7 +260,10 @@ pub fn export_archive_without(
     let logical_blob_root = "workspace://blobs";
     // Restore refuses a reference with no file in the archive, so a backup that
     // kept one quietly could never be used. Stop before any file is read.
-    let missing = missing_files(&snapshot, &archived_references(&blob_root, &blob_files)?)?;
+    let missing = missing_files(
+        &snapshot,
+        &archived_references(&blob_root, blob_files.iter())?,
+    )?;
     let unapproved = missing
         .iter()
         .filter(|file| !approved.contains(&file.reference))
@@ -242,9 +272,13 @@ pub fn export_archive_without(
     if !unapproved.is_empty() {
         return Err(missing_files_error(&unapproved));
     }
-    let omitted_references = missing
-        .iter()
-        .map(|file| file.reference.clone())
+    let saved = SavedFiles::plan(&blob_root, blob_files)?;
+    let left_out_saved = saved.left_out(&snapshot)?;
+    // The missing ones, and any saved folder left without a file.
+    let archived = archived_references(&blob_root, saved.files.iter().map(|file| &file.source))?;
+    let omitted_references = missing_files(&snapshot, &archived)?
+        .into_iter()
+        .map(|file| file.reference)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
@@ -255,12 +289,8 @@ pub fn export_archive_without(
         .into_iter()
         .collect::<Vec<_>>();
     let mut blobs = Vec::new();
-    for path in &blob_files {
-        let relative = path
-            .strip_prefix(&blob_root)
-            .map_err(|_| WorkbenchError::invalid("Blob escaped private storage"))?;
-        let archive_path = format!("blobs/{}", relative.to_string_lossy().replace('\\', "/"));
-        let metadata = fs::metadata(path)
+    for file in &saved.files {
+        let metadata = fs::metadata(&file.source)
             .map_err(|error| WorkbenchError::storage("Failed to inspect archive blob", error))?;
         if metadata.len() > MAX_ENTRY_BYTES {
             return Err(WorkbenchError::invalid(
@@ -268,11 +298,8 @@ pub fn export_archive_without(
             ));
         }
         blobs.push(BlobManifest {
-            archive_path,
-            original_reference: format!(
-                "{logical_blob_root}/{}",
-                relative.to_string_lossy().replace('\\', "/")
-            ),
+            archive_path: file.archive_path.clone(),
+            original_reference: file.reference.clone(),
             size_bytes: metadata.len(),
             // Reserve the exact manifest space before optional files are staged.
             sha256: "0".repeat(64),
@@ -343,7 +370,10 @@ pub fn export_archive_without(
         .map_err(|error| {
             WorkbenchError::storage("Failed to discard saved chat approvals from archive", error)
         })?;
-    let project_copies = project_copies::stage(store, &snapshot, temporary.path())?;
+    let project_copies::Staged {
+        copies: project_copies,
+        left_out: left_out_edits,
+    } = project_copies::stage(store, &snapshot, temporary.path())?;
     let copy_entries = project_copies
         .iter()
         .map(|copy| copy.files.len())
@@ -391,7 +421,7 @@ pub fn export_archive_without(
         project_copies,
         about_you: Vec::new(),
         omitted_references,
-        portability_note: note.clone(),
+        portability_note: archived_note(&note, &left_out_saved, &left_out_edits),
     };
     let manifest_base = serde_json::to_string_pretty(&manifest)
         .map_err(|error| {
@@ -433,9 +463,27 @@ pub fn export_archive_without(
             .sum(),
     );
     about_you::stage_originals(&mut profile, temporary.path(), &mut budget)?;
-    let about_you_note = profile.note();
-    let omitted = staged.omitted;
-    let unportable_note = conversation_files::unportable_note(&staged.unportable);
+    let mut left_out = [
+        LeftOut::named("Some files inside saved document folders were left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the rest of each document still opens. Keep your own copies of these files.", left_out_saved.files),
+        LeftOut::named("Every file of these saved documents was left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the documents show as unavailable. Keep your own copies.", left_out_saved.documents),
+        LeftOut::named("The working copies of these finished edits were left out, because they hold files whose names other computers can't use. What you accepted, the history, and Undo are in the backup. Changes you didn't accept are there only in the history, and files written after the last check for changes are not there at all.", left_out_edits),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(staged.left_out())
+    .collect::<Vec<_>>();
+    let mut portability_note = note;
+    if let Some(about_you) = profile.note() {
+        if profile.left_something_out() {
+            left_out.push(LeftOut {
+                reason: about_you,
+                items: Vec::new(),
+            });
+        } else {
+            portability_note.push_str("\n\n");
+            portability_note.push_str(&about_you);
+        }
+    }
     manifest.conversation_files = staged.files;
     manifest.about_you = profile.files;
     if 2 + session_count * 2
@@ -487,11 +535,11 @@ pub fn export_archive_without(
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o600);
-    for (blob, source_path) in manifest.blobs.iter_mut().zip(&blob_files) {
+    for (blob, file) in manifest.blobs.iter_mut().zip(&saved.files) {
         zip.start_file(&blob.archive_path, options)
             .map_err(|e| WorkbenchError::storage("Failed to add immutable blob", e))?;
         let source =
-            crate::safety::open_regular_file(source_path).map_err(WorkbenchError::invalid)?;
+            crate::safety::open_regular_file(&file.source).map_err(WorkbenchError::invalid)?;
         let (size, hash) = copy_and_hash(source.take(blob.size_bytes.saturating_add(1)), &mut zip)
             .map_err(|e| WorkbenchError::storage("Failed to copy immutable blob", e))?;
         if size != blob.size_bytes {
@@ -618,19 +666,6 @@ pub fn export_archive_without(
     let bytes = fs::metadata(&target)
         .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
         .len();
-    let mut portability_note = if omitted > 0 {
-        format!("{note}\n\nSome conversation working files were left out: links, special files, unreadable files, files too large for a backup, and names other computers can't restore.")
-    } else {
-        note
-    };
-    if let Some(names) = unportable_note {
-        portability_note.push_str("\n\n");
-        portability_note.push_str(&names);
-    }
-    if let Some(about_you) = about_you_note {
-        portability_note.push_str("\n\n");
-        portability_note.push_str(&about_you);
-    }
     Ok(ArchiveReport {
         path: target.to_string_lossy().into_owned(),
         workspace_count,
@@ -640,5 +675,6 @@ pub fn export_archive_without(
         native_bindings_retired: 0,
         portability_note,
         omitted_files,
+        left_out,
     })
 }

@@ -19,10 +19,12 @@ mod folder;
 mod folder_snapshot;
 mod latex;
 mod latex_files;
+mod latex_floats;
 mod main_tex;
 mod pdf;
 mod rendering;
 pub(crate) mod slides;
+mod source_size;
 mod staged;
 mod structured;
 
@@ -48,7 +50,8 @@ pub(crate) use latex::{
     bibliography_targets, latex_without_comments, stage_selected_source, tex_file_name,
     TEX_GRAPHICS_PATTERN,
 };
-pub(crate) use latex_files::latex_files;
+pub(crate) use latex_files::{latex_files, latex_reading_order};
+pub(crate) use latex_floats::{braced, latex_floats};
 pub(crate) use main_tex::{find_main_tex, select_main_tex, MainTexSearch};
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{
@@ -56,6 +59,7 @@ pub use rendering::{
     render_retained_pdf_pages, PreviewSpan, RenderedPdfPagePreview, RenderedPdfPages,
 };
 pub(crate) use rendering::{render_pdf_region, render_pdf_regions};
+pub(crate) use source_size::source_text_bytes;
 pub(crate) use staged::{
     open as open_captured, reference as captured_reference, Captured, Resource as CapturedResource,
 };

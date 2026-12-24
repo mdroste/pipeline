@@ -30,6 +30,11 @@ pub(super) enum Lookup {
 }
 
 impl LatexReference {
+    /// Whether it brings in another source file, as `\input` does.
+    pub(super) fn includes_source(&self) -> bool {
+        self.default_extensions == ["tex"]
+    }
+
     /// True when the including file's folder is searched before the root.
     fn nearby_first(&self, including_imported: bool) -> bool {
         match self.lookup {
@@ -443,7 +448,7 @@ fn resolve_from(
 pub(super) fn resolved_source_includes(content: &str, project_root: &Path) -> Vec<PathBuf> {
     latex_references(content)
         .into_iter()
-        .filter(|reference| reference.default_extensions == ["tex"])
+        .filter(LatexReference::includes_source)
         .filter_map(|reference| {
             match resolve_latex_reference(&reference, project_root, project_root, false) {
                 Some(ResolvedLatexReference::Internal(path)) => Some(path),

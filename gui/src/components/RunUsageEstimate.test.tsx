@@ -52,7 +52,7 @@ describe("RunUsageEstimate", () => {
   it("shows ranges and list price, and omits limits that are not set", () => {
     render(<RunUsageEstimate estimate={base} />);
     expect(
-      screen.getByText(/8–12 model calls · \$0\.850–\$2\.40 at API list price/),
+      screen.getByText(/8–12 model calls · \$0\.85–\$2\.40 at API list price/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/180k–400k tokens in · 30k–110k out/),

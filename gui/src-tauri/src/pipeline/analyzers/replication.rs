@@ -518,7 +518,8 @@ fn readme_checks(inventory: &Inventory, checks: &mut Vec<Check>) {
     });
 }
 
-const MAIN_SCRIPTS: &[&str] = &[
+/// File names, in lower case, of a script that runs all the others.
+pub(crate) const MAIN_SCRIPTS: &[&str] = &[
     "main.do",
     "master.do",
     "run_all.do",
@@ -530,21 +531,31 @@ const MAIN_SCRIPTS: &[&str] = &[
     "master.r",
     "run_all.r",
     "run.r",
+    "00_run.r",
     "main.py",
     "run_all.py",
     "master.py",
+    "run.py",
     "makefile",
     "main.m",
     "master.m",
     "run_all.m",
     "main.jl",
+    "run.jl",
     "run.sh",
     "run_all.sh",
     "main.sh",
 ];
 
-fn main_script_check(inventory: &Inventory, code_count: usize, checks: &mut Vec<Check>) {
-    let found: Vec<Location> = inventory
+/// `known` is the script a caller that followed the calls found to run the
+/// others, whatever its name.
+fn main_script_check(
+    inventory: &Inventory,
+    code_count: usize,
+    known: Option<&str>,
+    checks: &mut Vec<Check>,
+) {
+    let mut found: Vec<Location> = inventory
         .files
         .iter()
         .filter(|(path, _)| {
@@ -556,6 +567,13 @@ fn main_script_check(inventory: &Inventory, code_count: usize, checks: &mut Vec<
             snippet: String::new(),
         })
         .collect();
+    if let Some(path) = known.filter(|_| found.is_empty()) {
+        found.push(Location {
+            path: path.to_owned(),
+            line: None,
+            snippet: String::new(),
+        });
+    }
     checks.push(Check {
         id: "main_script",
         label: "One main script runs everything",
@@ -944,7 +962,13 @@ pub fn run(root: &Path, options: &Value) -> Result<Value, String> {
     let (code, unread) = code_files(&inventory);
     let mut checks = Vec::new();
     readme_checks(&inventory, &mut checks);
-    main_script_check(&inventory, code.len() + unread.len(), &mut checks);
+    let main_script = options.get("main_script").and_then(Value::as_str);
+    main_script_check(
+        &inventory,
+        code.len() + unread.len(),
+        main_script,
+        &mut checks,
+    );
     path_checks(&code, &mut checks);
     package_checks(&inventory, &code, &mut checks);
     seed_checks(&code, &mut checks);

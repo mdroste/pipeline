@@ -1,6 +1,8 @@
 import {
   memo,
   useCallback,
+  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,10 +34,14 @@ import DiffView from "./DiffView";
 import {
   checkedAgain,
   checkedAll,
+  followRenames,
   leftOutBy,
   uncheckedAll,
   uncheckedInside,
   useExcludedFiles,
+  withoutCommitted,
+  withoutPaths,
+  withRenames,
 } from "./excludedFiles";
 import { FileName, StatusMark } from "./fileRows";
 
@@ -366,7 +372,19 @@ export default function ChangesPane({
 }) {
   const { files, operation } = view;
   // Unchecked files, so anything newly changed starts out included.
-  const [excluded, setExcluded] = useExcludedFiles(workspaceId);
+  const [unchecked, setExcluded] = useExcludedFiles(workspaceId);
+  const excluded = useMemo(
+    () => withRenames(files, unchecked),
+    [files, unchecked],
+  );
+  useEffect(() => {
+    if (excluded !== unchecked) setExcluded(excluded);
+  }, [excluded, unchecked, setExcluded]);
+  // Before paint, so a file renamed elsewhere never shows as checked.
+  useLayoutEffect(
+    () => followRenames(workspaceId, files),
+    [workspaceId, files, unchecked],
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const merging = operation !== null;
   const conflicts = files.filter((file) => file.status === "conflicted");
@@ -412,13 +430,13 @@ export default function ChangesPane({
     )
       setExcluded(checkedAll(files, excluded));
   };
-  const ignoreHeld = async (path: string) => {
-    if (await onAct({ kind: "ignore", path })) {
-      const next = new Set(excluded);
-      next.delete(path);
-      setExcluded(next);
-    }
-  };
+  const ignore = useCallback(
+    async (path: string) => {
+      if (await onAct({ kind: "ignore", path }))
+        setExcluded((old) => withoutPaths([path], old));
+    },
+    [onAct, setExcluded],
+  );
 
   const discard = useCallback(
     async (file: ChangedFile) => {
@@ -455,10 +473,7 @@ export default function ChangesPane({
     (file: ChangedFile) => void discard(file),
     [discard],
   );
-  const onIgnore = useCallback(
-    (path: string) => void onAct({ kind: "ignore", path }),
-    [onAct],
-  );
+  const onIgnore = useCallback((path: string) => void ignore(path), [ignore]);
   const commit = async () => {
     const done = await onAct({
       kind: "commit",
@@ -466,7 +481,11 @@ export default function ChangesPane({
       summary,
       description: description.trim() || null,
     });
-    if (done) onMessage({ summary: "", description: "" });
+    if (!done) return;
+    onMessage({ summary: "", description: "" });
+    // A merge commits every staged file, unchecked or not.
+    const taken = merging ? files.filter((file) => file.staged) : included;
+    setExcluded((old) => withoutCommitted(taken, old));
   };
   const resolve = useCallback(
     async (path: string, choice: ConflictChoice) => {
@@ -540,9 +559,7 @@ export default function ChangesPane({
                       <Button
                         variant="link"
                         disabled={busy}
-                        onClick={() =>
-                          void onAct({ kind: "ignore", path: file.path })
-                        }
+                        onClick={() => void ignore(file.path)}
                       >
                         Add to .gitignore
                       </Button>
@@ -691,7 +708,7 @@ export default function ChangesPane({
                       <Button
                         variant="link"
                         disabled={busy}
-                        onClick={() => void ignoreHeld(path)}
+                        onClick={() => void ignore(path)}
                       >
                         Add to .gitignore
                       </Button>

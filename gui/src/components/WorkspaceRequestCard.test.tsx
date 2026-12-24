@@ -197,6 +197,68 @@ it("file-change approval names the files and a session-wide write grant", () => 
   ).toBeTruthy();
 });
 
+it("shows what one of Pipeline's own tools would write, without a transcript item", () => {
+  const onResolve = vi.fn();
+  const change = {
+    path: "notes.md",
+    created: false,
+    diff: "@@ -1,1 +1,1 @@\n-Two\n+2\n",
+    notes: ["Changes every line ending to Unix style (LF)."],
+    source: null,
+    bytes: null,
+  };
+  const event = approval("pipeline/fileChange/requestApproval", {
+    cwd: "/Users/me/project",
+    changes: [change],
+  });
+  const page = render(<RequestCard event={event} onResolve={onResolve} />);
+  expect(
+    screen.getByRole("group", { name: "Edit 1 file?" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("notes.md").closest("li")).toHaveTextContent(
+    "Edit: notes.md",
+  );
+  expect(screen.getByText("/Users/me/project").parentElement).toHaveTextContent(
+    "Folder: /Users/me/project",
+  );
+  expect(screen.getByText(/-Two\s+\+2/)).toBeInTheDocument();
+  // What the lines can't show is said without opening them.
+  expect(
+    screen.getByText("Changes every line ending to Unix style (LF)."),
+  ).toBeVisible();
+  expect(
+    screen.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Allow once", "Decline"]);
+  fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+  expect(onResolve).toHaveBeenCalledWith(event, { decision: "decline" });
+  // A download that isn't text shows where it came from and its size.
+  page.rerender(
+    <RequestCard
+      event={approval("pipeline/fileChange/requestApproval", {
+        changes: [
+          {
+            ...change,
+            path: "figure.png",
+            notes: [],
+            created: true,
+            diff: null,
+            source: "https://example.org/figure.png",
+            bytes: 2048,
+          },
+        ],
+      })}
+      onResolve={onResolve}
+    />,
+  );
+  expect(
+    screen.getByRole("group", { name: "Create 1 file?" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("figure.png").closest("li")).toHaveTextContent(
+    "Create: figure.pngDownloaded from https://example.org/figure.png (2.0 KB)",
+  );
+  expect(screen.queryByText("Show changes")).toBeNull();
+});
+
 it("falls back to a generic prompt only when the request carries no details", () => {
   render(
     <RequestCard

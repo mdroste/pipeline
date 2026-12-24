@@ -189,6 +189,32 @@ pub(crate) fn footnotes(text: &str) -> Vec<(Range<usize>, Range<usize>)> {
     found
 }
 
+/// What a table or figure says under "Notes:" or "Source:", that word included.
+/// `body` is what its environment holds.
+pub(crate) fn exhibit_notes(body: &str) -> String {
+    let mut exhibit = Blanked::of(body, 0);
+    exhibit.notes(0..body.len());
+    let notes: Vec<_> = exhibit
+        .asides
+        .iter()
+        .filter(|aside| aside.note)
+        .map(|aside| {
+            let label = NOTE
+                .find_iter(&body[..aside.start])
+                .last()
+                .map_or("Notes", |label| {
+                    label
+                        .as_str()
+                        .split(|c: char| !c.is_alphabetic())
+                        .next()
+                        .unwrap_or("Notes")
+                });
+            format!("{label}: {}", aside.text.trim())
+        })
+        .collect();
+    notes.join(" ")
+}
+
 /// The end of the braces that open at `at`, past the last one.
 fn braces(text: &str, at: usize) -> usize {
     let mut depth = 0usize;

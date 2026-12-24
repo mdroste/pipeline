@@ -15,8 +15,10 @@ describe("conversation access", () => {
     expect(accessLevel("edit", "sandbox", true)).toBe("free");
     // Approvals alone don't say whether the assistant may edit at all.
     expect(accessLevel(null, "sandbox", true)).toBeNull();
-    // Connections without approval prompts only read or edit.
-    expect(accessLevel("edit", "ask", false)).toBe("free");
+    // A connection with no reviewer asks where one was chosen.
+    expect(accessLevel("edit", "ask", false)).toBe("ask");
+    expect(accessLevel("edit", "auto", false)).toBe("ask");
+    expect(accessLevel("edit", "sandbox", false)).toBe("free");
   });
 
   it("saves both settings for a level", () => {
@@ -42,10 +44,13 @@ describe("conversation access", () => {
     expect(accessOptions("Claude", true).map((option) => option.label)).toEqual(
       ["Read only", "Ask before changes", "Automatic review", "Work freely"],
     );
-    expect(accessOptions("Claude", true)[2].description).toContain("Claude");
+    // Only commands are reviewed; a Pipeline tool's edits are not.
+    expect(accessOptions("Claude", true)[2].description).toBe(
+      "Edits files without asking. Claude reviews requests to run commands and allows the ones it judges safe.",
+    );
     expect(
       accessOptions("OpenAI", false).map((option) => option.short),
-    ).toEqual(["Read", "Work"]);
+    ).toEqual(["Read", "Ask", "Work"]);
   });
 
   it("labels a conversation from what it saved or inherits, never a guess", () => {
@@ -58,6 +63,10 @@ describe("conversation access", () => {
       "Ask before changes",
     );
     expect(accessLabel({}, "claude", "Claude", "edit")).toBe("Work freely");
+    expect(accessLabel({}, "local", "Assistant", "edit")).toBe("Work freely");
+    expect(
+      accessLabel({ approvalMode: "ask" }, "local", "Assistant", "edit"),
+    ).toBe("Ask before changes");
     // Its own choice wins over the inherited one.
     expect(accessLabel({ mode: "inspect" }, "claude", "Claude", "edit")).toBe(
       "Read only",

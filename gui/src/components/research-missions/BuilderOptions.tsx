@@ -164,6 +164,8 @@ export function ToolFields({
 }) {
   const policy = (update: Partial<MissionDefinition["policy"]>) =>
     patch({ policy: { ...d.policy, ...update } });
+  const computes =
+    d.policy.checkProfileIds.length > 0 || d.policy.experimentIds.length > 0;
   return (
     <div className="mission-builder-columns">
       <section className="mission-builder-card mission-builder-stack">
@@ -174,15 +176,15 @@ export function ToolFields({
               Project folder: {displayPath(choices.root)}
             </p>
             <Checkbox
-              disabled={!choices.canEdit}
+              disabled={!choices.canEdit || computes}
               checked={d.policy.allowEdits}
               onChange={(checked) => policy({ allowEdits: checked })}
-              label="Allow edits in the working copy"
+              label="Allow edits in a review copy"
             />
             {!choices.canEdit && (
               <p className="task-muted">
-                To allow edits, choose a conversation with a working copy and
-                Edit access.
+                To allow edits, choose a conversation with Allow edits on and
+                File changes set to Review copy.
               </p>
             )}
             <Checkbox
@@ -209,17 +211,13 @@ export function ToolFields({
       </section>
       <section className="mission-builder-card mission-builder-stack">
         <h3>Computation and project changes</h3>
-        <p className="task-muted">
-          Choose checks, saved analysis plans, and project monitors. Each keeps
-          its existing permissions.
-        </p>
+        <p className="task-muted">Each check keeps its existing permissions.</p>
         {choices ? (
           <>
-            {!choices.canHostCompute && (
+            {(!choices.canHostCompute || d.policy.allowEdits) && (
               <p className="task-muted">
-                This conversation runs code in a working copy of the project. To
-                use configured local checks, choose a project conversation
-                without a working copy.
+                Checks and saved plans run on the project folder, so an
+                investigation that edits a review copy can't use them.
               </p>
             )}
             <details className="task-disclosure">
@@ -231,7 +229,7 @@ export function ToolFields({
                 choices.checks.map((c) => (
                   <Checkbox
                     key={c.id}
-                    disabled={!choices.canHostCompute}
+                    disabled={!choices.canHostCompute || d.policy.allowEdits}
                     checked={d.policy.checkProfileIds.includes(c.id)}
                     onChange={() =>
                       policy({
@@ -243,20 +241,20 @@ export function ToolFields({
                 ))
               ) : (
                 <p className="task-muted">
-                  Configure and authorize checks in Analyze.
+                  Add and authorize commands in Project settings → Commands.
                 </p>
               )}
             </details>
-            <details className="task-disclosure">
-              <summary>
-                Captured plans and experiment grids{" "}
-                <span>{d.policy.experimentIds.length} selected</span>
-              </summary>
-              {choices.experiments.length ? (
-                choices.experiments.map((c) => (
+            {!!choices.experiments.length && (
+              <details className="task-disclosure">
+                <summary>
+                  Captured plans and experiment grids{" "}
+                  <span>{d.policy.experimentIds.length} selected</span>
+                </summary>
+                {choices.experiments.map((c) => (
                   <Checkbox
                     key={c.id}
-                    disabled={!choices.canHostCompute}
+                    disabled={!choices.canHostCompute || d.policy.allowEdits}
                     checked={d.policy.experimentIds.includes(c.id)}
                     onChange={() =>
                       policy({
@@ -272,20 +270,16 @@ export function ToolFields({
                       </>
                     }
                   />
-                ))
-              ) : (
-                <p className="task-muted">
-                  Prepare a captured analysis or parameter grid in Analyze.
-                </p>
-              )}
-            </details>
-            <details className="task-disclosure">
-              <summary>
-                Wake on changes from these monitors{" "}
-                <span>{d.policy.monitorIds.length} selected</span>
-              </summary>
-              {choices.monitors.length ? (
-                choices.monitors.map((c) => (
+                ))}
+              </details>
+            )}
+            {!!choices.monitors.length && (
+              <details className="task-disclosure">
+                <summary>
+                  Wake on changes from these monitors{" "}
+                  <span>{d.policy.monitorIds.length} selected</span>
+                </summary>
+                {choices.monitors.map((c) => (
                   <Checkbox
                     key={c.id}
                     checked={d.policy.monitorIds.includes(c.id)}
@@ -296,14 +290,9 @@ export function ToolFields({
                     }
                     label={<>{c.title}</>}
                   />
-                ))
-              ) : (
-                <p className="task-muted">
-                  Create project monitors in Automate to enable change-triggered
-                  work.
-                </p>
-              )}
-            </details>
+                ))}
+              </details>
+            )}
           </>
         ) : (
           <p className="task-muted">

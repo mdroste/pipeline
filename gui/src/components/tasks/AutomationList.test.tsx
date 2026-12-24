@@ -318,3 +318,35 @@ it("ignores an older detail response after selecting a different automation kind
     screen.queryByRole("region", { name: "Discovery progress" }),
   ).toBeNull();
 });
+
+it("filters by a project chosen from a menu, exactly", async () => {
+  const implementation = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation((command, args) =>
+    command === "workbench_list_workspaces"
+      ? Promise.resolve({
+          sequence: 1,
+          workspaces: [
+            { id: "wage-2", name: "Wage II", updatedAt: "2026-12-02" },
+            { id: "wage", name: "Wage", updatedAt: "2026-12-01" },
+          ],
+        })
+      : implementation(command, args),
+  );
+  render(<TasksPage />);
+  const project = await screen.findByRole("combobox", { name: "Project" });
+  fireEvent.click(project);
+  await screen.findByRole("option", { name: "Wage II" });
+  expect(
+    screen
+      .getAllByRole("option")
+      .map((option) => option.getAttribute("data-label")),
+  ).toEqual(["All projects", "Wage", "Wage II"]);
+  fireEvent.click(screen.getByRole("option", { name: "Wage" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith("automation_list", {
+      view: "active",
+      offset: 0,
+      filters: expect.objectContaining({ workspaceId: "wage", project: "" }),
+    }),
+  );
+});

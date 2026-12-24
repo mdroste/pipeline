@@ -12,6 +12,10 @@ fn concurrent_decisions_merge_disjoint_changes_and_refuse_conflicts() {
     assert_eq!(merge_annotations(a, "{}", &both).unwrap(), b);
     assert!(merge_annotations("{}", &a.replace("done", "reject"), &both).is_err());
     assert!(merge_annotations(a, "{}", &a.replace("keep", "revised")).is_err());
+    // Wording a researcher has begun for an edit is kept as it is.
+    let draft = r#"{"third":{"draft":"Half a sent","note":"","status":""}}"#;
+    let all = merge_annotations("{}", draft, &both).unwrap();
+    assert!(all.contains(&draft[1..draft.len() - 1]) && all.contains("accept"));
 }
 
 #[test]

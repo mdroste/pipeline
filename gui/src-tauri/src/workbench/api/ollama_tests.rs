@@ -74,7 +74,10 @@ async fn a_long_conversation_is_shortened_and_still_answered() {
         _ => says(json!({"role":"assistant","content":"Table 2."})),
     });
     let (store, session, turn) = scripted_turn("ollama-long");
-    let past: Vec<_> = (0..40)
+    // The server reads less than it says, so what fits by its word does not.
+    let mut connection = ollama(&url);
+    connection.local.window = Some(40_000);
+    let past: Vec<_> = (0..27)
         .map(|n| json!({"role":"user","text":format!("message {n} {}", "word ".repeat(300))}))
         .collect();
     let prompt = format!(
@@ -82,7 +85,7 @@ async fn a_long_conversation_is_shortened_and_still_answered() {
         crate::workbench::history::HEADER,
         json!(past)
     );
-    run(&ollama(&url), &turn, &prompt).await.unwrap();
+    run(&connection, &turn, &prompt).await.unwrap();
     assert_eq!(answers(&store, &session), ["Table 2."]);
     let requests = requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
@@ -94,7 +97,7 @@ async fn a_long_conversation_is_shortened_and_still_answered() {
         );
     }
     let sent = requests[1].1["messages"][1]["content"].as_str().unwrap();
-    assert!(!sent.contains("message 0 ") && sent.contains("message 39 "));
+    assert!(!sent.contains("message 0 ") && sent.contains("message 26 "));
     assert!(sent.contains("History truncated: true") && sent.ends_with("Which table?"));
     // What the server really read is saved with the turn.
     assert_eq!(turn.usage.lock().unwrap()[0]["prompt_tokens"], 8000);

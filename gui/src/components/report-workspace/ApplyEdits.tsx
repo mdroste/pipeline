@@ -1,54 +1,77 @@
 // Puts a prose edit's accepted changes into a project's LaTeX as an assistant
-// edit. The dialog plans them first: which paper, how many go in, and which
-// are left to make by hand. Nothing in the project changes until the
-// researcher accepts the assistant edit there.
-import { useEffect, useMemo, useState } from "react";
+// edit. The dialog plans them first: which paper, how many go in, which are
+// left to make by hand, and what a paragraph the author wrote no longer has.
+// Nothing in the project changes until the researcher accepts the assistant
+// edit there.
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { appEvents } from "../../lib/appEvents";
 import { editName } from "../../lib/editPresentation";
-import { underRoot } from "../../lib/project-overview/projectPaths";
-import type { EditChoice, EditSet } from "../../lib/reviewTypes";
+import { REFUSALS, savedPaper } from "../../lib/latexPaper";
+import { editNumbers } from "../../lib/reading";
+import type { DocumentEdit, EditChoice, EditSet } from "../../lib/reviewTypes";
 import { router } from "../../lib/router";
 import { stageOutputEdits } from "../../lib/stageOutputEdits";
-import {
-  studioClient,
-  type EditRefusal,
-  type ReviewEditPlan,
-} from "../../lib/studioClient";
-import { releaseClient } from "../../lib/workbench/releaseClient";
+import { studioClient, type ReviewEditPlan } from "../../lib/studioClient";
 import type { Workspace } from "../../lib/workbench/sessionTypes";
-import { workspaceClient } from "../../lib/workbench/workspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Button from "../../ui/Button";
 import Dialog from "../../ui/Dialog";
 import Notice from "../../ui/Notice";
-import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
 import { InlineMathText } from "../report-viewer/CompactMarkdown";
 import { editDecisions } from "./findingNotes";
-
-const REASONS: Record<EditRefusal, string> = {
-  notFound: "The LaTeX reads differently here",
-  several: "The LaTeX has this passage more than once",
-  reference: "Changes a citation or cross-reference",
-  macro: "Changes text that a LaTeX command prints",
-  note: "A footnote sits inside the passage",
-  formula: "Changes a formula",
-  formatting: "Formatting or a comment sits inside the passage",
-  overlap: "Another accepted edit changes the same text",
-};
+import LatexPaperFields, {
+  latexProjects,
+  type ReportOrigin,
+} from "./LatexPaperFields";
 
 const counted = (count: number, one: string) =>
   `${count} ${one}${count === 1 ? "" : "s"}`;
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
-interface Props {
+interface Props extends ReportOrigin {
   runId: string;
   set: EditSet;
-  /** The reviewed file, and the project it was sent from, if any. */
-  inputPath: string;
-  projectId?: string;
-  handoffId?: string | null;
+}
+
+/** An edit to look at, by the number the report gives it. */
+interface Row {
+  edit: DocumentEdit;
+  number: number;
+  /** "pp. 5, 8", or "" without pages. */
+  where: string;
+  detail: ReactNode;
+}
+
+const onPages = (pages: readonly (number | null | undefined)[]) => {
+  const known = [...new Set(pages.filter((page) => !!page))];
+  return known.length
+    ? `${known.length > 1 ? "pp." : "p."} ${known.join(", ")}`
+    : "";
+};
+
+function Rows({ heading, rows }: { heading: string; rows: Row[] }) {
+  if (!rows.length) return null;
+  return (
+    <section aria-label={heading}>
+      <h3 className="text-ui-label font-semibold">{heading}</h3>
+      <ul className="mt-2 divide-y divide-line">
+        {rows.map(({ edit, number, where, detail }) => (
+          <li key={edit.id} className="py-2">
+            <span className="block">
+              {number}. <InlineMathText text={editName(edit)} />
+            </span>
+            <span className="block text-ui-meta text-ink-muted">
+              {/* An edit without a name goes by its place. */}
+              {where && !editName(edit).startsWith(where) && `${where} · `}
+              {detail}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function ApplyDialog({
@@ -73,22 +96,15 @@ function ApplyDialog({
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [{ accepted }, { workspaces }, sender] = await Promise.all([
+      // The paper the author wrote from, if they picked one in the report.
+      const paper = savedPaper(runId);
+      const [{ accepted }, { projects, likely }] = await Promise.all([
         editDecisions(runId, set),
-        workspaceClient.listWorkspaces(false),
-        handoffId && !projectId
-          ? releaseClient.reviewProject(handoffId).catch(() => null)
-          : null,
+        latexProjects({ inputPath, projectId, handoffId }, paper),
       ]);
       if (!live) return;
-      const projects = workspaces.filter(
-        (item) => item.root && !item.missingRootAt && !item.archivedAt,
-      );
-      const mine =
-        projects.find((item) => item.id === (projectId ?? sender)) ??
-        projects.find((item) => underRoot(inputPath, item.root!)) ??
-        (projects.length === 1 ? projects[0] : undefined);
-      setProject(mine?.id ?? "");
+      setProject(likely);
+      if (paper?.projectId === likely) setRoot(paper.root);
       setStart({ accepted, projects });
     })().catch((cause) => {
       if (live) setError(workbenchErrorMessage(cause));
@@ -108,7 +124,10 @@ function ApplyDialog({
         if (live) setPlan(made);
       },
       (cause) => {
-        if (live) setError(workbenchErrorMessage(cause));
+        if (!live) return;
+        // The paper chosen before may be gone from the folder.
+        if (root) setRoot(null);
+        else setError(workbenchErrorMessage(cause));
       },
     );
     return () => {
@@ -116,29 +135,43 @@ function ApplyDialog({
     };
   }, [project, accepted, root, runId, attempt]);
 
-  // Each edit with a place left out, once, with the first reason.
-  const left = useMemo(
-    () =>
-      set.edits.flatMap((edit, index) => {
-        const places =
-          plan?.unplaced.filter((item) => item.edit === edit.id) ?? [];
-        if (!places.length) return [];
-        const pages = [
-          ...new Set(places.flatMap((item) => (item.page ? [item.page] : []))),
-        ];
-        return [
-          {
-            edit,
-            number: index + 1,
-            where: pages.length
-              ? `${pages.length > 1 ? "pp." : "p."} ${pages.join(", ")}`
-              : "",
-            reason: places[0].reason,
-          },
-        ];
+  const [left, missing] = useMemo(() => {
+    const numbers = editNumbers(set);
+    const rows = (
+      detail: (id: string) => Omit<Row, "edit" | "number"> | null,
+    ) =>
+      set.edits.flatMap((edit, index): Row[] => {
+        const row = detail(edit.id);
+        return row ? [{ edit, number: numbers[index], ...row }] : [];
+      });
+    return [
+      // Each edit with a place left out, once, with the first reason.
+      rows((id) => {
+        const places = plan?.unplaced.filter((item) => item.edit === id) ?? [];
+        return places.length
+          ? {
+              where: onPages(places.map((item) => item.page)),
+              detail: REFUSALS[places[0].reason],
+            }
+          : null;
       }),
-    [plan, set],
-  );
+      // What a paragraph in the author's own words has no more.
+      rows((id) => {
+        const gone = plan?.placed.find((item) => item.edit === id)?.missing;
+        return gone?.length
+          ? {
+              where: onPages([set.edits.find((edit) => edit.id === id)?.page]),
+              detail: gone.map((item, index) => (
+                <Fragment key={item}>
+                  {index > 0 && ", "}
+                  <InlineMathText text={item} verbatim />
+                </Fragment>
+              )),
+            }
+          : null;
+      }),
+    ];
+  }, [plan, set]);
 
   const placed = plan?.placed.length ?? 0;
   const propose = async () => {
@@ -213,95 +246,40 @@ function ApplyDialog({
         !error && <Spinner label="Loading projects…" />
       ) : !start.accepted.length ? (
         <p>Accept the edits you want first.</p>
-      ) : !start.projects.length ? (
-        <p>
-          Create a project with the folder that holds your LaTeX, then try
-          again.
-        </p>
       ) : (
         <>
-          <Field label="Project">
-            <Select
-              label="Project"
-              className="w-full"
-              placeholder="Choose a project"
-              disabled={busy}
-              value={project}
-              onChange={(id) =>
-                choose(() => {
-                  setProject(id);
-                  setRoot(null);
-                })
-              }
-              options={start.projects.map((item) => ({
-                value: item.id,
-                label: item.name,
-              }))}
-            />
-          </Field>
-          {plan && plan.roots.length > 1 && (
-            <Field label="Paper">
-              <Select
-                label="Paper"
-                className="w-full"
-                disabled={busy}
-                value={plan.root ?? ""}
-                onChange={(path) => choose(() => setRoot(path))}
-                options={plan.roots.map((path) => ({
-                  value: path,
-                  label: path,
-                }))}
-              />
-            </Field>
-          )}
+          <LatexPaperFields
+            projects={start.projects}
+            project={project}
+            plan={plan}
+            disabled={busy}
+            onProject={(id) =>
+              choose(() => {
+                setProject(id);
+                setRoot(null);
+              })
+            }
+            onRoot={(path) => choose(() => setRoot(path))}
+          />
           {project && !plan && !error && (
             <Spinner label="Finding the passages…" />
           )}
-          {plan && !plan.root && <p>This project has no LaTeX paper.</p>}
           {plan?.root && (
             <p role="status">
               {placed
                 ? `${counted(placed, "change")} in ${counted(plan.files.length, "file")}. Your files change only when you accept them in the project.`
-                : "None of the accepted edits could be found in this paper."}
+                : !plan.done
+                  ? "None of the accepted edits could be found in this paper."
+                  : left.length
+                    ? `This paper already has ${counted(plan.done, "change")}.`
+                    : "This paper already has all the edits you accepted."}
             </p>
           )}
-          {left.length > 0 && (
-            <section aria-label="Left to make by hand">
-              <h3 className="text-ui-label font-semibold">
-                Left to make by hand
-              </h3>
-              <ul className="mt-2 divide-y divide-line">
-                {left.map(({ edit, number, where, reason }) => (
-                  <li key={edit.id} className="py-2">
-                    <span className="block">
-                      {number}. <InlineMathText text={editName(edit)} />
-                    </span>
-                    <span className="block text-ui-meta text-ink-muted">
-                      {[where, REASONS[reason]].filter(Boolean).join(" · ")}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <Rows heading="Left to make by hand" rows={left} />
+          <Rows heading="Missing from your wording" rows={missing} />
         </>
       )}
     </Dialog>
-  );
-}
-
-function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div>
-      <div className="mb-1 text-ui-label">{label}</div>
-      {children}
-    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 //! Workspace-owned services used by the mission coordinator. No coordinator DB access.
 mod claim_receipts;
-use super::{desk, research, store::*, tasks};
+use super::{desk, project::conversation_copy, research, store::*, tasks};
 use crate::orchestration::{
     missions::model::{Capability, Policy},
     store::Scope,
@@ -48,7 +48,7 @@ fn role_access(h: &research::EffectiveHarness) -> Value {
 /// change in ordinary use, and an app update can reword tools and presets, so
 /// none of them may end a run that lasts for days.
 pub fn authority(store: &Store, session: &str) -> WorkbenchResult<String> {
-    let h = research::resolve_harness(store, session)?;
+    let h = research::resolve_automation_harness(store, session)?;
     let s = store.session_snapshot(session)?.session;
     let v = json!({"access":role_access(&h),"preset":h.preset.id,
         "runtime":s.overrides.get("runtime"),"selected":selected_identity(store,session)?});
@@ -60,7 +60,7 @@ pub fn authority(store: &Store, session: &str) -> WorkbenchResult<String> {
 
 /// The comparison a run saved with `access-v2:` was started under.
 fn authority_v2(store: &Store, session: &str) -> WorkbenchResult<String> {
-    let h = research::resolve_harness(store, session)?;
+    let h = research::resolve_automation_harness(store, session)?;
     let s = store.session_snapshot(session)?.session;
     let v = json!({"access":tasks::access(&h),"preset":h.preset.id,
         "runtime":s.overrides.get("runtime"),"selected":selected_identity(store,session)?});
@@ -135,26 +135,33 @@ pub(crate) fn marks_role(overrides: &Value) -> bool {
     overrides.get(ROLE_OVERRIDE).and_then(Value::as_bool) == Some(true)
 }
 
-/// A source conversation's first Edit turn moves it into a private working copy
-/// of the same project. That is ordinary work, not the folder change these
-/// checks look for, and the scope keeps reading the folder it recorded.
-fn same_source_folder(
-    store: &Store,
-    session: &str,
-    scope: &Scope,
-    actual: &tasks::TaskBinding,
-) -> WorkbenchResult<bool> {
-    Ok(same_folder(scope, actual)
-        || store.session_snapshot(session)?.session.overrides["projectCheckpointId"].is_string())
+/// Whether the conversation still works in the folder the scope was made for. A
+/// review copy made or accepted meanwhile is ordinary work, not a new folder.
+fn same_folder(store: &Store, scope: &Scope, actual: &tasks::TaskBinding) -> WorkbenchResult<bool> {
+    let (Some(root), Some(identity)) = (&scope.runtime_root, &scope.root_identity) else {
+        return Ok(false);
+    };
+    tasks::same_folder(store, root, identity, actual)
 }
 
-fn same_folder(scope: &Scope, actual: &tasks::TaskBinding) -> bool {
-    Some(&actual.runtime_root) == scope.runtime_root.as_ref()
-        && Some(&actual.root_identity) == scope.root_identity.as_ref()
+/// Takes up what `authority` allows to move while a run lasts, so that the
+/// check each turn makes compares it with the conversation as it is now.
+fn adopt(scope: &Scope, actual: tasks::TaskBinding) -> Scope {
+    Scope {
+        harness_fingerprint: Some(actual.harness_fingerprint),
+        permission_profile: actual.permission_profile,
+        preset_id: actual.preset_id,
+        access: actual.access,
+        reach: actual.reach,
+        // The authority check covers the runtime, so this only repairs scopes
+        // saved before they recorded their connection.
+        connection_id: actual.connection_id,
+        ..scope.clone()
+    }
 }
 
-/// Discovery reads its source conversation but never submits to it, so a
-/// turn that merely finished or an unsent draft there must not block a run.
+/// Discovery reads its source conversation but never submits to it, so newer
+/// messages or an unsent draft there must not block a run.
 pub fn refresh_source_scope(
     store: &Store,
     scope: &Scope,
@@ -168,20 +175,10 @@ pub fn refresh_source_scope(
         return Err(WorkbenchError::conflict("The project conversation's permissions or selected sources changed. Start a new research automation to use them."));
     }
     let actual = tasks::binding(store, session)?;
-    if !tasks::compatible_cursor(
-        scope.session_cursor.as_deref().unwrap_or_default(),
-        &actual.cursor,
-    ) || actual.workspace_id != scope.workspace_id
-        || !same_source_folder(store, session, scope, &actual)?
-    {
-        return Err(WorkbenchError::conflict("The project conversation or its folder changed outside this automation. Review it, then choose Retry."));
+    if actual.workspace_id != scope.workspace_id || !same_folder(store, scope, &actual)? {
+        return Err(WorkbenchError::conflict("The project conversation's folder changed outside this automation. Review it, then choose Retry."));
     }
-    let mut result = scope.clone();
-    result.harness_fingerprint = Some(actual.harness_fingerprint);
-    // The authority check above covers the runtime, so this only repairs
-    // scopes saved before they recorded their connection.
-    result.connection_id = actual.connection_id;
-    Ok(result)
+    Ok(adopt(scope, actual))
 }
 
 /// Re-adopt the conversation's current cursor and harness for an explicit
@@ -204,12 +201,7 @@ pub fn readopt_scope(
         ));
     }
     let actual = tasks::binding(store, session)?;
-    let folder_matches = if require_no_draft {
-        same_folder(scope, &actual)
-    } else {
-        same_source_folder(store, session, scope, &actual)?
-    };
-    if !folder_matches || actual.workspace_id != scope.workspace_id {
+    if !same_folder(store, scope, &actual)? || actual.workspace_id != scope.workspace_id {
         return Err(WorkbenchError::conflict(
             "This conversation's folder changed. Start a new research automation for that folder.",
         ));
@@ -217,11 +209,11 @@ pub fn readopt_scope(
     if require_no_draft {
         tasks::validate_binding(store, &actual)?;
     }
-    let mut result = scope.clone();
-    result.session_cursor = Some(actual.cursor);
-    result.harness_fingerprint = Some(actual.harness_fingerprint);
-    result.connection_id = actual.connection_id;
-    Ok(result)
+    let cursor = actual.cursor.clone();
+    Ok(Scope {
+        session_cursor: Some(cursor),
+        ..adopt(scope, actual)
+    })
 }
 
 pub fn refresh_scope(store: &Store, scope: &Scope, fingerprint: &str) -> WorkbenchResult<Scope> {
@@ -235,16 +227,12 @@ pub fn refresh_scope(store: &Store, scope: &Scope, fingerprint: &str) -> Workben
     let actual = tasks::binding(store, session)?;
     if Some(&actual.cursor) != scope.session_cursor.as_ref()
         || actual.workspace_id != scope.workspace_id
-        || Some(&actual.runtime_root) != scope.runtime_root.as_ref()
-        || Some(&actual.root_identity) != scope.root_identity.as_ref()
+        || !same_folder(store, scope, &actual)?
     {
         return Err(WorkbenchError::conflict("This automation's conversation or folder changed outside its recorded work. Inspect the conversation, then choose Retry."));
     }
     tasks::validate_binding(store, &actual)?;
-    let mut result = scope.clone();
-    result.harness_fingerprint = Some(actual.harness_fingerprint);
-    result.connection_id = actual.connection_id;
-    Ok(result)
+    Ok(adopt(scope, actual))
 }
 
 fn existing(store: &Store, operation: &str, kind: &str) -> WorkbenchResult<Option<String>> {
@@ -273,25 +261,16 @@ pub fn roles(
             "Select a conversation filed in a research project",
         ));
     }
-    if original
-        .session
-        .overrides
-        .get("projectCheckpointId")
-        .is_some()
+    let own_copy = conversation_copy::has_own_copy(&original);
+    let may_edit = own_copy && h.mode == "edit"
+        || conversation_copy::gets_copy(&original, &h.mode, &h.file_mode);
+    if (own_copy || policy.allow_edits)
         && (!policy.check_profile_ids.is_empty() || !policy.experiment_ids.is_empty())
     {
-        return Err(WorkbenchError::invalid("Isolated task conversations use their native sandbox for computation. To delegate host checks or captured experiments, select a project conversation without a task-copy binding."));
+        return Err(WorkbenchError::invalid("Checks and experiments run on the project folder, so they would not see edits in the investigation's review copy. Leave out the edits, or the checks and experiments."));
     }
-    if policy.allow_edits
-        && (h.mode != "edit"
-            || original
-                .session
-                .overrides
-                .get("projectCheckpointId")
-                .and_then(Value::as_str)
-                .is_none())
-    {
-        return Err(WorkbenchError::invalid("Editing requires a source conversation already using an isolated project task in edit mode"));
+    if policy.allow_edits && !may_edit {
+        return Err(WorkbenchError::invalid("To allow edits, choose a conversation with Allow edits on and File changes set to Review copy."));
     }
     if policy.command_network && !h.command_network {
         return Err(WorkbenchError::invalid(
@@ -337,7 +316,7 @@ pub fn roles(
             instructions:format!("{}\n\nThis conversation belongs to a bounded research mission. Report evidence and limitations. Research conclusions and reusable methods remain model assessments. Do not expand the mission remit, authorize host commands, or accept edits. Host checks are dispatched by the coordinator.",h.preset.instructions),
             modules,operation_id:update_op})?;
     }
-    let mut scopes = Vec::new();
+    let mut scopes: Vec<Scope> = Vec::new();
     let mut fingerprints = BTreeMap::new();
     for role in ["investigator", "planner", "challenger"] {
         let role_op = format!("{operation}-{role}");
@@ -346,6 +325,13 @@ pub fn roles(
         if existing(store, &configure_op, "session")?.is_none() {
             let s = store.session_snapshot(&b.session_id)?.session;
             let mut overrides = s.overrides;
+            // The investigation edits a review copy of its own, which its
+            // planner and reviewer read.
+            let investigator = scopes.first().and_then(|scope| scope.session_id.as_deref());
+            conversation_copy::without_copy(
+                &mut overrides,
+                investigator.filter(|_| policy.allow_edits),
+            );
             overrides["mode"] = json!(if role == "investigator" && policy.allow_edits {
                 "edit"
             } else {
@@ -409,12 +395,17 @@ pub fn capabilities(store: &Store, ws: &str, policy: &Policy) -> WorkbenchResult
         let profile = research::list_execution_profiles(store, ws)?
             .into_iter()
             .find(|p| &p.id == id)
-            .ok_or_else(|| WorkbenchError::invalid("Check belongs to another project"))?;
+            .ok_or_else(|| {
+                WorkbenchError::invalid(
+                    "A chosen check no longer exists in the project. Choose another one.",
+                )
+            })?;
         let preview = research::preview_host_execution(store, id)?;
         if !preview.authorized {
             return Err(WorkbenchError::invalid(format!(
-                "Authorize check '{}' in the project's Results view first",
-                profile.name
+                "The check '{}' needs your approval first. {}.",
+                profile.name,
+                crate::orchestration::APPROVE_CHECK
             )));
         }
         let execution = json!({"argv":profile.argv,"cwd":profile.cwd,"inputs":profile.inputs,"outputs":profile.outputs,"containment":"host_access","dependencyCoverage":"declared_only"});
@@ -580,15 +571,21 @@ pub fn choices(store: &Store, session: &str) -> WorkbenchResult<Value> {
     let ws = snapshot
         .session
         .workspace_id
+        .clone()
         .ok_or_else(|| WorkbenchError::invalid("Choose a project conversation"))?;
     let h = research::resolve_harness(store, session)?;
+    let own_copy = conversation_copy::has_own_copy(&snapshot);
+    let can_edit = own_copy && h.mode == "edit"
+        || conversation_copy::gets_copy(&snapshot, &h.mode, &h.file_mode);
     let mut experiments = desk::records(store, &ws, "experiment_plan")?;
     experiments.extend(desk::records(store, &ws, "execution_plan")?);
-    Ok(json!({"workspaceId":ws,"root":store.runtime_root(session)?,
-        "canEdit":h.mode=="edit"&&snapshot.session.overrides.get("projectCheckpointId").is_some(),
-        "commandNetwork":h.command_network,"canHostCompute":snapshot.session.overrides.get("projectCheckpointId").is_none(),"checks":research::list_execution_profiles(store,&ws)?,
+    Ok(
+        json!({"workspaceId":ws,"root":conversation_copy::home_root(store, session)?,
+        "canEdit":can_edit,
+        "commandNetwork":h.command_network,"canHostCompute":!own_copy,"checks":research::list_execution_profiles(store,&ws)?,
         "experiments":experiments.into_iter().map(|r|json!({"id":r.id,"title":r.title,"kind":r.kind})).collect::<Vec<_>>(),
-        "monitors":desk::records(store,&ws,"monitor")?.into_iter().map(|r|json!({"id":r.id,"title":r.title})).collect::<Vec<_>>()}))
+        "monitors":desk::records(store,&ws,"monitor")?.into_iter().map(|r|json!({"id":r.id,"title":r.title})).collect::<Vec<_>>()}),
+    )
 }
 
 #[cfg(test)]

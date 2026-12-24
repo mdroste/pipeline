@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn labels_land_on_the_documents_own_words() {
-        let selection = select(PAPER, false, false);
+        let selection = select(PAPER, "llm", false);
         let sent = selection.text.clone();
         let windows = [
             window("Wages rose by β = 0.04 in “towns” near the line. ", &sent),
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_tidied_copy_still_lines_up() {
-        let selection = select(PAPER, false, false);
+        let selection = select(PAPER, "llm", false);
         // Straight quotes, collapsed breaks, and a dropped symbol.
         let returned = selection
             .text
@@ -322,7 +322,7 @@ mod tests {
 
     #[test]
     fn a_copy_that_reads_differently_is_not_placed() {
-        let selection = select(PAPER, false, false);
+        let selection = select(PAPER, "llm", false);
         let returned = "Something else entirely came back from the service this time.";
         let windows = [window("Something else entirely", returned)];
         assert_eq!(on_document(&selection, returned, &windows), None);

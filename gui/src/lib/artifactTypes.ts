@@ -24,6 +24,7 @@ export interface RunManifest {
   created: string;
   input_path: string;
   input_mode: string;
+  input_interpretation?: string;
   profile_id?: string;
   profile_name: string;
   specialist_catalog_revision?: string;

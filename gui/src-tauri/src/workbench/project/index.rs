@@ -15,6 +15,9 @@ pub struct ProjectIndexItem {
     pub next_task: Option<IndexEntry>,
     pub proposed_notes: u32,
     pub interrupted_edits: u32,
+    /// The folder with the newest of them: the project's id, or a further
+    /// folder's.
+    pub interrupted_folder: Option<String>,
     /// The paper's publication stage from project settings, for Dashboard.
     #[serde(default)]
     pub submission: Option<super::home::Submission>,
@@ -60,6 +63,7 @@ pub fn project_index_page(
                         next_task: None,
                         proposed_notes: row.get(9)?,
                         interrupted_edits: row.get(10)?,
+                        interrupted_folder: row.get(12)?,
                         // Settings are validated when saved; an unreadable
                         // value hides the stage rather than the project.
                         submission: row

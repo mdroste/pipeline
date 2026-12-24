@@ -1,8 +1,9 @@
 /** Quick capture: file a note or an action item in a project without
  * leaving the Dashboard. Notes are the researcher's own, accepted and with
  * origin "user", never proposals; action items use the project's createTask.
- * Every note belongs to a project, so a capture needs one. */
-import { useState } from "react";
+ * Every note belongs to a project, so a capture needs one. Text waiting to be
+ * added outlives the section, which other views and Customize take away. */
+import { useEffect, useState } from "react";
 import Button from "../../ui/Button";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
@@ -23,9 +24,15 @@ const kinds: { value: Kind; label: string }[] = [
   { value: "task", label: "Action item" },
 ];
 const operation = () => `project-${crypto.randomUUID()}`;
+/** Unfiled text by section, until it is added or Pipeline quits. */
+const waiting = new Map<string, string>();
 
-export default function Capture({ projects, refresh }: Props) {
-  const [text, setText] = useState("");
+export default function Capture({ tile, projects, refresh }: Props) {
+  const [text, setText] = useState(() => waiting.get(tile.id) ?? "");
+  useEffect(() => {
+    if (text) waiting.set(tile.id, text);
+    else waiting.delete(tile.id);
+  }, [text, tile.id]);
   const [kind, setKind] = useState<Kind>("next_step");
   const [chosen, choose] = useState("");
   const [busy, setBusy] = useState(false);

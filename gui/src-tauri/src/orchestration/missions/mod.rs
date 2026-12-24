@@ -11,11 +11,13 @@ mod accounting;
 mod assessment;
 mod brief;
 mod chains;
+mod changes;
 mod planning;
 pub(crate) use accounting::{account, exhausted};
 pub(crate) use assessment::apply_challenge;
 use assessment::host_finding;
 pub(crate) use chains::child_chain;
+pub(crate) use changes::take_project_event;
 pub(crate) use planning::apply_plan;
 pub mod commands;
 pub mod model;
@@ -29,7 +31,7 @@ mod validate;
 
 use super::{
     adapters,
-    store::{self, now, Result, TaskRun},
+    store::{self, now, Result, Store, TaskRun},
     Coordinator,
 };
 #[cfg(test)]
@@ -235,9 +237,8 @@ async fn advance(coordinator: &Arc<Coordinator>, m: &mut Mission) -> Result<()> 
             }
             if !changes.is_empty() {
                 m.changes.extend(changes);
-                if m.changes.len() > 32 {
-                    m.changes.drain(..m.changes.len() - 32);
-                }
+                let extra = m.changes.len().saturating_sub(changes::KEPT);
+                m.changes.drain(..extra);
                 if m.state == "waiting"
                     && m.rounds
                         .last()
@@ -302,8 +303,9 @@ async fn advance(coordinator: &Arc<Coordinator>, m: &mut Mission) -> Result<()> 
         .await?;
     if !refused.is_empty() {
         let reason = format!(
-            "Waiting for your approval: {}. Approve it in the project's Results view.",
-            refused.join(", ")
+            "Waiting for your approval: {}. {}.",
+            refused.join(", "),
+            super::APPROVE_CHECK
         );
         coordinator.announce(
             "missions:notice",
@@ -363,7 +365,10 @@ async fn consume(coordinator: &Coordinator, m: &mut Mission, child: &TaskRun) ->
             }
             let memo=format!("# Investigation {}\n\n{}\n\nOutcome: {}\n\nMethod: {}\n\nTested domain: {}\n\nLimitations:\n{}",number,finding.summary,finding.outcome,finding.method,finding.tested_domain,finding.limitations.join("\n"));
             let scope = m.scope.clone();
-            let paths = finding.files.clone();
+            let mut files = Vec::new();
+            for path in &finding.files {
+                files.push(adapters::working_folder(&scope, json!({"path":path}), false).await?);
+            }
             let snapshots = coordinator
                 .db(move |s| {
                     let mut snapshots = vec![adapters::snapshot(
@@ -373,13 +378,14 @@ async fn consume(coordinator: &Coordinator, m: &mut Mission, child: &TaskRun) ->
                         "investigation.md",
                     )?];
                     let mut bytes = 0u64;
-                    for path in paths {
-                        let filename = std::path::Path::new(&path)
-                            .file_name()
+                    for (folder, file) in files {
+                        let filename = file["path"]
+                            .as_str()
+                            .and_then(|path| std::path::Path::new(path).file_name())
                             .and_then(|p| p.to_str())
-                            .ok_or("Evidence file name is invalid")?;
-                        let mut snapshot =
-                            adapters::snapshot(&s, &scope, json!({"path":path}), filename)?;
+                            .ok_or("Evidence file name is invalid")?
+                            .to_owned();
+                        let mut snapshot = adapters::snapshot(&s, &folder, file, &filename)?;
                         bytes =
                             bytes.saturating_add(snapshot["bytes"].as_u64().unwrap_or(u64::MAX));
                         if bytes > 64 * 1024 * 1024 {
@@ -443,6 +449,57 @@ async fn consume(coordinator: &Coordinator, m: &mut Mission, child: &TaskRun) ->
         Phase::Challenge => apply_challenge(m, validate::response(&output)?, &child.id)?,
     }
     Ok(())
+}
+
+/// Holds a managed action that is waiting to start or to try again. One that is
+/// in progress finishes.
+pub(crate) fn pause_child(s: &Store, id: &str) -> Result<()> {
+    let mut child = s.get(id)?;
+    let busy = child
+        .progress
+        .receipts
+        .values()
+        .any(|r| r.state == "running");
+    if ["queued", "waiting"].contains(&child.state.as_str()) && !busy {
+        child.state = "paused".into();
+        child.due_at = None;
+        s.save(&mut child, "paused", "Owning automation paused")?;
+    }
+    Ok(())
+}
+
+/// Whether the investigation or discovery that manages this action is paused.
+pub(crate) fn owner_paused(s: &Store, child: &str) -> Result<bool> {
+    use super::discovery::storage as discoveries;
+    Ok(if let Some(id) = storage::owner(s, child)? {
+        storage::get(s, &id)?.state == "paused"
+    } else if let Some(id) = discoveries::owner(s, child)? {
+        discoveries::get(s, &id)?.state == "paused"
+    } else {
+        false
+    })
+}
+
+/// Makes a managed action that is waiting to try again run at the next tick.
+/// Returns its name.
+pub(crate) fn hurry_child(s: &Store, id: &str) -> Result<String> {
+    let mut child = s.get(id)?;
+    if child.state != "waiting" || !child.progress.hurry_retries(now()) {
+        return Err("This action is no longer waiting to try again".into());
+    }
+    child.due_at = Some(now());
+    s.save(&mut child, "tryNow", "Trying again now")?;
+    Ok(child.name)
+}
+
+/// What an owner shows once its action changed: why and when the action tries
+/// again, or its name while it runs. None when neither changed.
+pub(crate) fn child_wait(child: &TaskRun, known: Option<i64>) -> Option<(Option<i64>, String)> {
+    let at = child.retry_wait();
+    (at != known).then(|| {
+        let said = child.reason.clone().filter(|_| at.is_some());
+        (at, said.unwrap_or_else(|| child.name.clone()))
+    })
 }
 
 pub(crate) async fn stop_child(coordinator: &Coordinator, id: &str) -> Result<()> {

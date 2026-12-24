@@ -100,7 +100,8 @@ fn explicit_discard_of_a_settled_oversized_copy_unblocks_backup_and_preserves_sn
         },
     );
     let error = export(&f.store, &f.temp.path().join("blocked.pwrx")).unwrap_err();
-    assert!(error.message.contains(&f.cp));
+    assert!(error.message.contains("“Edit” in “Copy backup”"));
+    assert!(error.message.contains("Delete retained copy"));
     let discarded = mutate(
         &f.store,
         &f.ws,
@@ -117,6 +118,177 @@ fn explicit_discard_of_a_settled_oversized_copy_unblocks_backup_and_preserves_sn
         "original"
     );
     backup(&f);
+}
+
+/// Windows can't hold this name, so only other systems can test it.
+#[cfg(unix)]
+#[test]
+fn a_name_that_cannot_travel_stops_an_unfinished_edit_by_name_and_leaves_out_a_finished_copy() {
+    let f = fixture();
+    let file = "refs/Who Pays the Corporate Tax?.pdf";
+    fs::create_dir(f.copy.join("refs")).unwrap();
+    fs::write(f.copy.join(file), "%PDF").unwrap();
+    let path = f.temp.path().join("backup.pwrx");
+    fs::write(&path, "previous backup").unwrap();
+    let error = export(&f.store, &path).unwrap_err().message;
+    assert!(
+        error.contains(&format!("“Edit” in “Copy backup”: {file}.")),
+        "{error}"
+    );
+    assert!(error.contains("accept or discard"), "{error}");
+    assert!(!error.contains("Deleted projects"), "{error}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "previous backup");
+
+    mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::Reject {
+            checkpoint_id: f.cp.clone(),
+        },
+    );
+    assert!(f.copy.join(file).exists());
+    let report = release::export_archive(
+        &f.store,
+        release::ExportArchiveRequest {
+            path: path.to_string_lossy().into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(report.left_out.len(), 1);
+    assert_eq!(
+        report.left_out[0].items,
+        [format!("“Edit” in “Copy backup”: {file}")]
+    );
+    // The edit comes back settled, and its missing copy blocks nothing there.
+    let restored = restore(&f, &path);
+    assert_eq!(checkpoint_state(&restored, &f.ws, &f.cp), "rejected");
+    assert!(!restored
+        .root_path()
+        .join("project-copies")
+        .join(&f.ws)
+        .join(&f.cp)
+        .exists());
+    export(&restored, &f.temp.path().join("next.pwrx")).unwrap();
+}
+
+/// An edit an earlier version closed once part of it was accepted takes no
+/// further changes until it is reopened, so it counts as finished: its copy
+/// never stops a backup and can be deleted.
+#[cfg(unix)]
+#[test]
+fn an_edit_closed_in_part_is_finished_for_backups_and_its_copy_can_be_deleted() {
+    let f = fixture();
+    fs::write(f.copy.join("main.tex"), "accepted edit").unwrap();
+    fs::write(f.copy.join("other.tex"), "not accepted").unwrap();
+    fs::write(f.copy.join("a?.tex"), "x").unwrap();
+    let captured = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::CaptureChanges {
+            checkpoint_id: f.cp.clone(),
+        },
+    );
+    let application = mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::Apply {
+            checkpoint_id: f.cp.clone(),
+            paths: vec!["main.tex".into()],
+            expected_revision: captured["revision"].as_i64().unwrap(),
+        },
+    );
+    assert_eq!(checkpoint_state(&f.store, &f.ws, &f.cp), "review");
+    for (id, field, value) in [
+        (f.cp.as_str(), "$.state", "partially_accepted"),
+        (application["id"].as_str().unwrap(), "$.direction", "accept"),
+    ] {
+        f.store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE project_records SET revision=revision+1,body_json=json_set(body_json,?2,?3) WHERE id=?1",
+                [id, field, value],
+            )
+            .unwrap();
+    }
+    let path = f.temp.path().join("part.pwrx");
+    let report = release::export_archive(
+        &f.store,
+        release::ExportArchiveRequest {
+            path: path.to_string_lossy().into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        report.left_out[0].items,
+        ["“Edit” in “Copy backup”: a?.tex"]
+    );
+    // What only the copy held is said to be gone.
+    let reason = &report.left_out[0].reason;
+    assert!(reason.contains("Changes you didn't accept"), "{reason}");
+    assert!(reason.contains("written after the last check"), "{reason}");
+
+    // Undo works without the copy, there and here, and ends the edit.
+    let undo = |store: &Store| {
+        mutate(
+            store,
+            &f.ws,
+            ProjectAction::Undo {
+                application_id: application["id"].as_str().unwrap().into(),
+            },
+        );
+        assert_eq!(checkpoint_state(store, &f.ws, &f.cp), "undone");
+        assert_eq!(
+            fs::read_to_string(f.root.join("main.tex")).unwrap(),
+            "original"
+        );
+        export(store, &f.temp.path().join("next.pwrx")).unwrap();
+    };
+    let restored = restore(&f, &path);
+    undo(&restored);
+    fs::write(f.root.join("main.tex"), "accepted edit").unwrap();
+    let revision = f
+        .store
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT revision FROM project_records WHERE id=?1",
+            [&f.cp],
+            |row| row.get(0),
+        )
+        .unwrap();
+    mutate(
+        &f.store,
+        &f.ws,
+        ProjectAction::DiscardCopy {
+            checkpoint_id: f.cp.clone(),
+            expected_revision: revision,
+        },
+    );
+    assert!(!f.copy.exists());
+    undo(&f.store);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unfinished_edit_in_a_deleted_project_says_to_restore_the_project_first() {
+    let f = fixture();
+    fs::write(f.copy.join("a?.tex"), "x").unwrap();
+    f.store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET archived_at='2026-12-01T00:00:00Z'",
+            [],
+        )
+        .unwrap();
+    let error = export(&f.store, &f.temp.path().join("deleted.pwrx"))
+        .unwrap_err()
+        .message;
+    assert!(
+        error.contains("First restore “Copy backup” under Deleted projects."),
+        "{error}"
+    );
 }
 
 #[test]
@@ -413,7 +585,9 @@ fn private_copies_remain_usable_after_two_store_moves_but_replacement_is_refused
 fn invalid_copy_payloads_fail_validation_before_installing_files() {
     let f = fixture();
     let staging = tempfile::tempdir().unwrap();
-    let copies = stage(&f.store, &f.store.connection().unwrap(), staging.path()).unwrap();
+    let copies = stage(&f.store, &f.store.connection().unwrap(), staging.path())
+        .unwrap()
+        .copies;
     let db = f.store.connection().unwrap();
     let mut invalid = copies.clone();
     invalid[0].files[0].path = "../outside".into();
@@ -486,7 +660,7 @@ fn an_uncommitted_restore_removes_only_its_new_copy_tree() {
     let target = Store::open_at(&f.temp.path().join("destination")).unwrap();
     let staging = tempfile::tempdir().unwrap();
     let db = f.store.connection().unwrap();
-    let copies = stage(&f.store, &db, staging.path()).unwrap();
+    let copies = stage(&f.store, &db, staging.path()).unwrap().copies;
     // Installation changes only this disposable database and destination tree.
     let installed = install(&target, &copies, staging.path(), &db).unwrap();
     assert!(target.root_path().join("project-copies").exists());
@@ -500,7 +674,7 @@ fn restore_never_overwrites_existing_private_working_files() {
     let f = fixture();
     let staging = tempfile::tempdir().unwrap();
     let db = f.store.connection().unwrap();
-    let copies = stage(&f.store, &db, staging.path()).unwrap();
+    let copies = stage(&f.store, &db, staging.path()).unwrap().copies;
     assert!(install(&f.store, &copies, staging.path(), &db).is_err());
     assert_eq!(
         fs::read_to_string(f.copy.join("main.tex")).unwrap(),

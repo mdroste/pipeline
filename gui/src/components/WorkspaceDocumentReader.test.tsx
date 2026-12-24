@@ -452,3 +452,35 @@ it("saves the passage on screen from a highlighted file with Windows line ending
   expect(selection.start).toBe(start);
   expect(selection.end).toBe(start + wanted.length);
 });
+
+it("says when a search finds nothing and when its list is cut", async () => {
+  read.mockResolvedValue(view("Some text"));
+  render(
+    <WorkspaceDocumentReader
+      workspaceId="workspace"
+      revisionId="revision"
+      annotations={[]}
+      onSelection={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  await screen.findByText("Paper");
+  const box = screen.getByRole("searchbox", { name: "Search document" });
+  const find = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  expect(screen.queryByText("No matches.")).toBeNull();
+  paperSearch.mockResolvedValueOnce([]);
+  fireEvent.change(box, { target: { value: "absent" } });
+  find();
+  expect(await screen.findByText("No matches.")).toBeVisible();
+  paperSearch.mockResolvedValueOnce(
+    Array.from({ length: 20 }, (_, start) => ({
+      start,
+      excerpt: `Match ${start}`,
+    })),
+  );
+  fireEvent.change(box, { target: { value: "text" } });
+  expect(screen.queryByText("No matches.")).toBeNull();
+  find();
+  expect(await screen.findByText("First 20 matches")).toBeVisible();
+});

@@ -452,9 +452,6 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
         p.run.due_at = None;
         return save(c, p, "budget", None).await;
     }
-    if p.run.catalog_revision != crate::auto_review::catalog_revision() {
-        return Err("The research specialist catalog changed; start a new automation using the retained work".into());
-    }
     let phase = p.run.phase.clone();
     let writer = matches!(phase, Phase::Research { .. } | Phase::Draft { .. })
         && p.run.definition.allow_computation;

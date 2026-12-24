@@ -24,6 +24,12 @@ pub struct RunWriter {
 }
 
 impl RunWriter {
+    /// The files registered so far.
+    pub(crate) fn artifacts(&self) -> &[ArtifactEntry] {
+        &self.artifacts
+    }
+
+    #[cfg(test)]
     pub(crate) fn artifact_digest(&self, rel: &str) -> Option<&str> {
         self.artifacts
             .iter()
@@ -537,6 +543,7 @@ impl RunWriter {
             artifacts: self.artifacts.clone(),
             page_artifacts: self.page_artifacts.clone(),
             status: self.meta.status.clone(),
+            failure: None,
             duration_secs: self.meta.duration_secs,
             usage: self.meta.usage,
             step_count: self.meta.step_count,

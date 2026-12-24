@@ -144,10 +144,10 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         _ => "LaTeX prints ?? for each.",
     };
     checks.push(if let Some(reason) = &map.reference_coverage {
-        let (status, detail) = if reason == "missing_source" {
-            ("attention", "A local TeX source is missing or unreadable. References could not all be verified.")
-        } else {
-            ("unknown", "This manuscript uses external labels. Their targets could not all be verified.")
+        let (status, detail) = match reason.as_str() {
+            "missing_source" => ("attention", "A file the paper includes is missing or unreadable. References could not all be verified."),
+            "unfollowed_labels" => ("unknown", "The paper sets labels with a macro that Pipeline does not follow. References could not all be verified."),
+            _ => ("unknown", "This manuscript uses external labels. Their targets could not all be verified."),
         };
         check("manuscript", "references", "References point at labels", status, detail.into(), broken)
     } else if broken.is_empty() {
@@ -434,10 +434,21 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
                 "behind",
                 "Tables and figures are as new as their code and data",
                 "pass",
-                format!(
-                    "{} newer than the script that writes it and the data that script reads.",
-                    count(compared, "exhibit is", "exhibits are")
-                ),
+                {
+                    let not_compared = generated
+                        .iter()
+                        .filter(|exhibit| exhibit.state.state == "unknown")
+                        .count();
+                    format!(
+                        "{} newer than the script that writes it and the data that script reads.{}",
+                        count(compared, "exhibit is", "exhibits are"),
+                        if not_compared > 0 {
+                            format!(" {not_compared} could not be compared.")
+                        } else {
+                            String::new()
+                        }
+                    )
+                },
                 behind,
             )
         });
@@ -465,6 +476,18 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
                 "Each table and figure is written by a script",
                 "pass",
                 "Every table and figure file is named by a script in the folder.".into(),
+                unlinked,
+            )
+        } else if map.coverage.code_unread {
+            check(
+                "results",
+                "not_in_code",
+                "Each table and figure is written by a script",
+                "unknown",
+                format!(
+                    "Pipeline did not read all the code in the folder. No script it read names {}.",
+                    count(unlinked.len(), "file", "files")
+                ),
                 unlinked,
             )
         } else if map.scripts.is_empty() {

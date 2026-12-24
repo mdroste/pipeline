@@ -11,6 +11,8 @@ use reqwest::Url;
 use std::time::Duration;
 
 const LIMIT: usize = 5 * 1024 * 1024;
+/// Issues and pull requests on one page of a GitHub list.
+const ISSUE_PAGE: usize = 50;
 
 fn target(address: &str) -> Option<Url> {
     if address.len() > 4096 {
@@ -47,12 +49,25 @@ fn target(address: &str) -> Option<Url> {
             {
                 return None;
             }
-            Url::parse(&format!("https://api.github.com/repos/{owner}/{repo}/issues?state=open&sort=updated&per_page=50")).ok()
+            Url::parse(&format!("https://api.github.com/repos/{owner}/{repo}/issues?state=open&sort=updated&per_page={ISSUE_PAGE}")).ok()
         }
         _ => None,
     }
 }
 
+/// The identity in the research data folder, which moves and is copied with it.
+/// What the Dashboard keeps on this computer is saved under it.
+fn library() -> Result<String, String> {
+    crate::workbench::store::Store::open_default()
+        .and_then(|store| crate::workbench::release::instance_id(&store))
+        .map_err(|error| error.message)
+}
+#[tauri::command]
+pub async fn dashboard_library() -> Result<String, String> {
+    tokio::task::spawn_blocking(library)
+        .await
+        .map_err(|error| error.to_string())?
+}
 #[tauri::command]
 pub async fn dashboard_feed(id: String) -> Result<String, String> {
     let source = connections::resolve(&id)?;
@@ -64,6 +79,9 @@ pub async fn dashboard_feed(id: String) -> Result<String, String> {
         return providers::feed(&grant, &source.address, source.busy()).await;
     }
     let url = target(&source.address).ok_or("Invalid source link.")?;
+    if url.host_str() == Some("api.github.com") {
+        return providers::public_issues(&source.address).await;
+    }
     request(url, None, None).await
 }
 

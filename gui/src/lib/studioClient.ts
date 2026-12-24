@@ -13,6 +13,7 @@ import type {
   JobStatus,
   FindingPreview,
   FindingPackage,
+  ParagraphSource,
   ReportPreview,
   ResponseExport,
   ReviewEditPlan,
@@ -116,6 +117,19 @@ export const studioClient = {
       workspaceId,
       runId,
       accepted,
+      root,
+    }),
+  /** The LaTeX that the paragraph of one edit has in a project's paper. */
+  reviewEditSource: (
+    workspaceId: string,
+    runId: string,
+    edit: string,
+    root: string | null,
+  ) =>
+    invoke<ParagraphSource>("workbench_review_edit_source", {
+      workspaceId,
+      runId,
+      edit,
       root,
     }),
   workflowFindings: (runId: string) =>

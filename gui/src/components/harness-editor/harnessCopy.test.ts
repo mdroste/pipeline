@@ -92,7 +92,7 @@ it("says whose base prompt a profile keeps or replaces on each connection", () =
     "Replaces Claude Code’s built-in base prompt with this profile’s prompt. Pipeline’s instructions are still added.",
   );
   expect(systemPromptNote(plain, "google-api")).toBe(
-    "Starts from Pipeline’s one-line base prompt and adds Pipeline’s instructions.",
+    "Starts from Pipeline’s base prompt and adds Pipeline’s instructions.",
   );
   expect(systemPromptNote(replaces, "local")).toBe(
     "Uses this profile’s prompt as the base prompt, followed by Pipeline’s instructions.",
@@ -104,7 +104,7 @@ it("says whose base prompt a profile keeps or replaces on each connection", () =
 
   expect(systemPromptSource(plain, "codex")).toBe("Codex built-in");
   expect(systemPromptSource(adds, "anthropic-api")).toBe(
-    "Pipeline one-line default",
+    "Pipeline’s base prompt",
   );
   expect(systemPromptSource(replaces, "codex")).toBe("This profile’s prompt");
   expect(basePromptOwner("openai-api")).toBeNull();

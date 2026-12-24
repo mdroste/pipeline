@@ -3,13 +3,14 @@ use super::history::{
 };
 use super::protocol::{self, value_hash, Entity, Meta, Version, NULL_HASH};
 use super::{
-    blobs, config, devices, err, merge, records, transport, Config, Status, Store, WorkbenchError,
+    active, blobs, err, locks, merge, records, transport, Config, Status, Store, WorkbenchError,
     WorkbenchResult,
 };
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use crate::workbench::project::{agent_locks, folders};
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize)]
@@ -145,43 +146,128 @@ fn library_root(connection: &Connection, config: &mut Config) -> WorkbenchResult
     Ok(root)
 }
 
-pub fn cycle(
-    store: &Store,
-    layout: Value,
-    resolution: Option<ResolveRequest>,
-) -> WorkbenchResult<Status> {
-    pass(store, Some(layout), resolution)
+/// What one pass brings in, gathered while Pipeline stays usable: `receive`,
+/// `read`, then `copy_files` until nothing is left to copy. It changes no
+/// record.
+pub struct Incoming {
+    root: PathBuf,
+    known: BTreeSet<String>,
+    delivery: transport::Delivery,
+    locks: Vec<agent_locks::Rule>,
+    /// Records whose files are still to be copied from Dropbox.
+    copies: Vec<Version>,
 }
 
-/// The pass before Pipeline quits. The window is gone, so the layout it last
-/// published stands, and this computer's report says when it was left.
-pub fn last_pass(store: &Store) -> WorkbenchResult<Status> {
-    pass(store, None, None)
+/// How long one call of `copy_files` holds back work that needs the whole
+/// database, such as running code, unless one file takes longer.
+const COPY_TURN: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Finds the folder, and what of it this computer already has.
+pub fn receive(store: &Store) -> WorkbenchResult<Incoming> {
+    let connection = store.connection()?;
+    let config = active(&connection)?;
+    Ok(Incoming {
+        root: super::identity::verified_root(&connection, Path::new(&config.folder))?,
+        known: history::known(&connection)?,
+        delivery: transport::Delivery::default(),
+        locks: Vec::new(),
+        copies: history::unapplied(&connection, &records::kinds_with_files())?,
+    })
+}
+impl Incoming {
+    /// Reads what the other computers sent. It uses the folder alone, so the
+    /// caller holds nothing meanwhile.
+    pub fn read(mut self) -> WorkbenchResult<Self> {
+        self.delivery = transport::read_versions(&self.root, &self.known)?;
+        self.locks = locks::read(&self.root);
+        self.copies
+            .extend(records::with_files(&self.delivery.versions));
+        Ok(self)
+    }
+    pub fn copying(&self) -> bool {
+        !self.copies.is_empty()
+    }
+}
+/// Copies the next files into private storage.
+pub fn copy_files(store: &Store, mut incoming: Incoming) -> WorkbenchResult<Incoming> {
+    let connection = store.connection()?;
+    let started = std::time::Instant::now();
+    while let Some(version) = incoming.copies.pop() {
+        records::import_files(store, &connection, &incoming.root, &version)?;
+        if started.elapsed() >= COPY_TURN {
+            break;
+        }
+    }
+    Ok(incoming)
 }
 
-fn pass(
+/// Another computer took these folders out of their projects, and they are
+/// still in use here. Copies nobody changed are given back first, on the
+/// store's own connection, so that `records::apply` can let the folder go.
+fn settle_removed_folders(
     store: &Store,
+    connection: &Connection,
+    delivered: &[Version],
+) -> WorkbenchResult<()> {
+    let ids = |sql: &str, id: &str| -> WorkbenchResult<Vec<String>> {
+        let mut statement = connection.prepare(sql).map_err(err)?;
+        let rows = statement
+            .query_map([id], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err);
+        rows
+    };
+    let used = ids(
+        "SELECT id FROM workspaces WHERE parent_id IS NOT NULL AND archived_at IS NULL AND id<>?1",
+        "",
+    )?;
+    for folder in used {
+        let stored = ids(
+            "SELECT id FROM sync_versions WHERE kind='workspaces' AND entity_id=?1",
+            &folder,
+        )?;
+        let stored = history::load(connection, &stored)?;
+        let versions = stored
+            .values()
+            .chain(delivered)
+            .filter(|v| v.kind == "workspaces" && v.entity_id == folder)
+            .collect::<Vec<_>>();
+        let removed = versions.iter().any(|v| {
+            records::removed_folder(&v.kind, &v.value)
+                && !versions.iter().any(|later| later.parents.contains(&v.id))
+        });
+        if removed {
+            // One that fails stays, and `records::apply` reports the folder.
+            let _ = folders::give_back_unchanged(store, &folder);
+        }
+    }
+    Ok(())
+}
+
+/// Combines what arrived with this computer's changes, in one transaction. The
+/// caller holds the database and every conversation meanwhile, so it reads and
+/// writes no file in Dropbox: `Incoming` comes before it and `outbox::publish`
+/// after. Without a `layout`, as when Pipeline quits, the one last sent stands.
+pub fn pass(
+    store: &Store,
+    incoming: Incoming,
     layout: Option<Value>,
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
-    let closing = layout.is_none();
+    let Incoming {
+        known,
+        delivery,
+        locks,
+        ..
+    } = incoming;
     let timing = crate::workbench::runtime::timing::Timing::start();
     let mut connection = store.connection()?;
-    let mut config = config(&connection)?
-        .ok_or_else(|| WorkbenchError::invalid("Set up Dropbox sync first."))?;
-    if !config.enabled {
-        return Err(WorkbenchError::invalid(
-            "Dropbox sync is paused. Resume it before syncing.",
-        ));
-    }
+    let mut config = active(&connection)?;
     let root = library_root(&connection, &mut config)?;
     let mut pending = Vec::new();
     // Routine catching up during a large sync, reported apart from problems.
     let mut progress = Vec::new();
-    // Read and verify new deliveries before committing any incoming data.
-    let known = history::known(&connection)?;
-    let delivery = transport::read_versions(&root, &known)?;
-    timing.mark("sync_verify");
     for message in &delivery.rejected {
         pending_push(&mut pending, message.clone());
     }
@@ -194,10 +280,10 @@ fn pass(
             ),
         );
     }
-    // Stored files are copied before the pass, alongside other work (see
-    // `sync::export_files`). The pass holds the database and every
-    // conversation, so it reads no file: a record whose files aren't copied
-    // yet waits for the next pass, or reports why copying them failed.
+    settle_removed_folders(store, &connection, &delivery.versions)?;
+    // Stored files are copied before the pass (see `sync::export_files`): a
+    // record whose files aren't copied yet waits for the next pass, or reports
+    // why copying them failed.
     let mut exporter = blobs::Exporter::remembered_only(store, &root)?;
     timing.mark("sync_export");
     let tx = connection
@@ -390,6 +476,11 @@ fn pass(
             }
         }
     }
+    for key in &captured.local {
+        if let Some(heads) = heads.get(key) {
+            history::settle(&tx, key, heads, previous.get(key))?;
+        }
+    }
     let current = history::baselines(&tx, true)?;
     // A long history keeps only what this computer still needs. Only records
     // this pass leaves alone are compacted.
@@ -421,7 +512,10 @@ fn pass(
         {
             pending_push(
                 &mut pending,
-                format!("Waiting for Dropbox history: {} · {}", key.0, key.1),
+                format!(
+                    "Waiting for Dropbox history: {}",
+                    records::title(&key.0, &Value::Null, &key.1)
+                ),
             );
             continue;
         }
@@ -450,6 +544,12 @@ fn pass(
         });
     }
     drop(by_id);
+    // A removed folder gives its place to another of its name, which may be
+    // new here too, so removals come after every other project and folder.
+    work.sort_by_key(|work| {
+        let removed = |head: &Version| records::removed_folder(&head.kind, &head.value);
+        (records::rank(&work.key.0), work.heads.iter().any(removed))
+    });
     // Foreign keys are checked as each record applies, so a record whose parent
     // is missing waits on its own. A paper whose current revision didn't arrive
     // is held back by rerunning without it, never by failing the whole cycle.
@@ -475,24 +575,13 @@ fn pass(
     for message in applied.pending {
         pending_push(&mut pending, message);
     }
+    let locked = agent_locks::adopt(&tx, &locks)?;
     tx.commit().map_err(|error| {
         WorkbenchError::conflict(format!(
             "Sync could not save its changes; nothing was committed. {error}"
         ))
     })?;
     timing.mark("sync_commit");
-    let published = publish_outbox(&connection, &root, &delivery.present)?;
-    connection
-        .execute(
-            "UPDATE sync_config SET last_sync_at=?1 WHERE singleton=1",
-            [chrono::Utc::now().to_rfc3339()],
-        )
-        .map_err(err)?;
-    // A report that can't be written only leaves an older date on the other
-    // computers; the research itself is already published.
-    let _ = devices::receive(&connection, &root, &config.device_id);
-    let _ = devices::report(&connection, &root, &config, closing);
-    timing.mark("sync_publish");
     let mut status = history::summarize(
         &connection,
         Some(config),
@@ -500,8 +589,7 @@ fn pass(
         &history::baselines(&connection, false)?,
     )?;
     timing.mark("sync_summary");
-    status.received = applied.received;
-    status.published = published;
+    status.received = applied.received + locked;
     for item in pending {
         if status.pending.len() < MAX_PENDING && !status.pending.contains(&item) {
             status.pending.push(item);
@@ -511,70 +599,42 @@ fn pass(
     Ok(status)
 }
 
-/// Durable outbox: a crash before or after publication retries the exact same
-/// immutable bytes, including when Dropbox disappears during the operation.
-fn publish_outbox(
-    connection: &Connection,
-    root: &Path,
-    present: &HashSet<String>,
-) -> WorkbenchResult<usize> {
-    let ids = |sql: &str| -> WorkbenchResult<Vec<String>> {
-        let mut statement = connection.prepare(sql).map_err(err)?;
-        let rows = statement
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(err)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(err);
-        rows
-    };
-    // Also restore published revisions missing from Dropbox from the verified
-    // local history: a temporary deletion must not strand another computer.
-    let mut outbox = ids("SELECT id FROM sync_versions WHERE published=0 ORDER BY id")?;
-    outbox.extend(
-        ids("SELECT id FROM sync_versions WHERE published=1 ORDER BY id")?
-            .into_iter()
-            .filter(|id| !present.contains(id)),
-    );
-    if !outbox.is_empty() {
-        super::identity::verified_root(connection, root)?;
+/// One Sync now: what arrived, the pass, and everything there is to send.
+#[cfg(test)]
+pub fn cycle(
+    store: &Store,
+    layout: Value,
+    resolution: Option<ResolveRequest>,
+) -> WorkbenchResult<Status> {
+    whole(store, Some(layout), resolution)
+}
+#[cfg(test)]
+pub fn last_pass(store: &Store) -> WorkbenchResult<Status> {
+    whole(store, None, None)
+}
+#[cfg(test)]
+pub fn gather(store: &Store) -> WorkbenchResult<Incoming> {
+    let mut incoming = receive(store)?.read()?;
+    while incoming.copying() {
+        incoming = copy_files(store, incoming)?;
     }
-    let mut published = 0;
-    for id in outbox {
-        let body: Option<String> = connection
-            .query_row(
-                "SELECT body_json FROM sync_versions WHERE id=?1",
-                [&id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(err)?;
-        let Some(body) = body else { continue };
-        transport::publish(
-            &root.join("revisions").join(format!("{id}.json")),
-            body.as_bytes(),
-        )?;
-        let newly = connection
-            .execute(
-                "UPDATE sync_versions SET published=1 WHERE id=?1 AND published=0",
-                [&id],
-            )
-            .map_err(err)?;
-        published += newly;
-    }
-    // This device's superseded layouts, now replaced by a published newer one.
-    for id in ids("SELECT id FROM sync_pruned WHERE remove_remote=1")? {
-        let path = root.join("revisions").join(format!("{id}.json"));
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => continue,
+    Ok(incoming)
+}
+#[cfg(test)]
+fn whole(
+    store: &Store,
+    layout: Option<Value>,
+    resolution: Option<ResolveRequest>,
+) -> WorkbenchResult<Status> {
+    let closing = layout.is_none();
+    let mut status = pass(store, gather(store)?, layout, resolution)?;
+    loop {
+        let sent = super::publish(store, closing)?;
+        status.published += sent.published;
+        if sent.remaining == 0 {
+            status.unpublished = sent.unpublished;
+            status.computers = sent.computers;
+            return Ok(status);
         }
-        connection
-            .execute(
-                "UPDATE sync_pruned SET remove_remote=0 WHERE id=?1",
-                params![id],
-            )
-            .map_err(err)?;
     }
-    Ok(published)
 }

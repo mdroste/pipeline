@@ -4,7 +4,8 @@ import type { RunQueueSnapshot } from "../../lib/reviewTypes";
 
 /** Reloads history whenever the review queue moves on, so a review appears once
  *  its run exists and its row changes when it ends. Matches queue entries by
- *  their own key: a failed or cancelled entry never carries a run id. */
+ *  their own key: an entry has no run id until it ends, and none at all when it
+ *  stops before its folder exists. */
 export default function useRefreshWhenRunsFinish(refresh: () => unknown) {
   useEffect(() => {
     let live = true;

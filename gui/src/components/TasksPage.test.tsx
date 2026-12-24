@@ -538,7 +538,7 @@ it("retains drafts when changing type or closing setup and discards only explici
   expect(await screen.findByLabelText("Idea or instructions")).toHaveValue(
     "Keep this draft",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  fireEvent.click(screen.getByRole("button", { name: "All automations" }));
   fireEvent.click(
     await screen.findByRole("button", { name: "New automation" }),
   );
@@ -572,7 +572,7 @@ it("leaves no draft behind when an untouched builder is closed and reopened", as
     <TasksPage initialSessionId="session" onDirtyChange={dirty} />,
   );
   await screen.findByText("Research idea");
-  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  fireEvent.click(screen.getByRole("button", { name: "All automations" }));
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "New automation" })).toBeNull(),
   );
@@ -645,7 +645,7 @@ it("reports the builder unsaved only when its draft cannot be saved", async () =
 it("closes an untouched builder without asking", async () => {
   render(<TasksPage initialSessionId="session" />);
   await screen.findByText("Research idea");
-  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  fireEvent.click(screen.getByRole("button", { name: "All automations" }));
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "New automation" })).toBeNull(),
   );
@@ -775,9 +775,7 @@ it("offers every automation starting point from the same entry on Active and His
       /^(mission_prepare|task_prepare|discovery_start)$/.test(name),
     ),
   ).toBe(false);
-  await user.click(
-    screen.getByRole("button", { name: "Close new automation" }),
-  );
+  await user.click(screen.getByRole("button", { name: "All automations" }));
   await user.click(screen.getByRole("tab", { name: "History" }));
   await screen.findByText("No finished automations yet.");
   expect(screen.queryByRole("tab", { name: "Research" })).toBeNull();
@@ -914,7 +912,7 @@ it("opens the prepared research scope from the shared chooser before starting", 
   await user.click(
     screen.getByRole("button", { name: "Investigate a question" }),
   );
-  await user.click(screen.getByLabelText("Project conversation"));
+  await user.click(await screen.findByLabelText("Project conversation"));
   await user.click(
     await screen.findByRole("option", { name: "Research idea · Project" }),
   );
@@ -986,7 +984,7 @@ it("clears incompatible type and status filters when moving to Schedules", async
 it("drops a Scheduled status filter when a new automation opens on Active", async () => {
   render(<TasksPage initialView="scheduled" initialSessionId="session" />);
   await screen.findByText("Research idea");
-  fireEvent.click(screen.getByRole("button", { name: "Close new automation" }));
+  fireEvent.click(screen.getByRole("button", { name: "All automations" }));
   await choose(
     await screen.findByRole("combobox", { name: "Automation status" }),
     "Enabled",
@@ -1011,10 +1009,12 @@ it("drops a Scheduled status filter when a new automation opens on Active", asyn
   expect(
     screen.getByRole("combobox", { name: "Automation status" }),
   ).toHaveAttribute("data-value", "");
-  const lists = mocks.invoke.mock.calls.filter(
-    ([command]) => command === "automation_list",
-  );
-  expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
+  await waitFor(() => {
+    const lists = mocks.invoke.mock.calls.filter(
+      ([command]) => command === "automation_list",
+    );
+    expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
+  });
 });
 
 it("keeps its event listeners while filters change, and refreshes with them", async () => {

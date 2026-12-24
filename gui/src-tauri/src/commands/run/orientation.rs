@@ -99,13 +99,7 @@ pub(super) async fn prepare_orientation(
     let usage =
         super::report::take_stage_usage("orienting", orientation_label, orient_start.elapsed());
     let orient_secs = orient_start.elapsed().as_secs();
-    app.emit_event(
-        "pipeline:log",
-        serde_json::json!({
-            "line": format!("Review plan prepared ({}s)", orient_secs)
-        }),
-    )
-    .ok();
+    crate::pipeline::logging::emit(app, format!("Review plan prepared ({}s)", orient_secs));
     if is_cancelled() {
         return Err("Pipeline cancelled".into());
     }
@@ -149,13 +143,10 @@ pub(super) async fn prepare_orientation(
         )
         .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
     let orient_bytes = orientation_json.len();
-    app.emit_event(
-        "pipeline:log",
-        serde_json::json!({
-            "line": format!("Document overview written to temp file ({orient_bytes} bytes)")
-        }),
-    )
-    .ok();
+    crate::pipeline::logging::emit(
+        app,
+        format!("Document overview written to temp file ({orient_bytes} bytes)"),
+    );
     let _orient_tmp = Some(orient_file); // hold tempfile alive through step execution
 
     Ok(OrientedDocument {

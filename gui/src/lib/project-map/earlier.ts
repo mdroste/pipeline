@@ -50,6 +50,9 @@ export function changedLines(
 }
 
 export interface CellChange {
+  /** The row's place in the later reading. */
+  row: number;
+  /** The row's label, with its panel when the table repeats the label. */
   label: string;
   line: number;
   column: string;
@@ -57,28 +60,125 @@ export interface CellChange {
   after: string;
 }
 
-/** Cells of the same row and column whose text differs between readings. */
+type Row = TableGrid["rows"][number];
+
+const HAS_LETTER = /\p{L}/u;
+const COUNTED = /^\(\d+\)$/;
+const isNumber = (cell: string) =>
+  /^[+−-]?(\d+\.?\d*|\.\d+)$/.test(cell.replace(/[*$, ()[\]%]/g, ""));
+
+/** What heads each column: its heading, and the text above the first row of
+ * numbers when a label starts those rows. A column's number, "(1)", counts
+ * only when it is all there is. */
+function headings(grid: TableGrid): string[] {
+  const first = grid.rows.findIndex((row) =>
+    row.cells.some((cell) => isNumber(cell) && !COUNTED.test(cell)),
+  );
+  const above = first < 0 ? grid.rows : grid.rows.slice(0, first);
+  return grid.columns.map((column, at) => {
+    const words = [
+      column === `column ${at + 1}` ? "" : column,
+      ...above.map((row) => row.cells[at] ?? ""),
+    ]
+      .join(" ")
+      .split(/\s+/)
+      .filter(Boolean);
+    const named = words.filter((word) => !COUNTED.test(word));
+    return (named.length ? named : words).join(" ");
+  });
+}
+
+/** Where each column of one reading is in another. Where the headings are not
+ * the same, a column is the one of its heading. */
+function columnsIn(before: TableGrid, after: TableGrid) {
+  const was = headings(before);
+  const now = headings(after);
+  const same =
+    was.length === now.length && was.every((name, at) => name === now[at]);
+  return (at: number): number | undefined => {
+    if (same) return at;
+    const name = now[at];
+    const once = (names: string[]) =>
+      names.indexOf(name) >= 0 &&
+      names.indexOf(name) === names.lastIndexOf(name);
+    return name && HAS_LETTER.test(name) && once(was) && once(now)
+      ? was.indexOf(name)
+      : undefined;
+  };
+}
+
+/** Rows by name, each with the heading above it, such as "Panel A": the last
+ * row that holds a label or one text cell and nothing else. `Rows` in the
+ * map's `tables.rs` holds the same rules. */
+function namedRows(grid: TableGrid) {
+  const panels: string[] = [];
+  const named = new Map<string, number[]>();
+  let panel = "";
+  grid.rows.forEach((row, index) => {
+    const filled = row.cells.filter(Boolean);
+    if (!row.line && !filled.length) panel = row.label;
+    else if (row.line && filled.length === 1 && HAS_LETTER.test(filled[0]))
+      panel = filled[0];
+    panels.push(panel);
+    const name = `${row.label}\u0000${row.line}`;
+    named.set(name, [...(named.get(name) ?? []), index]);
+  });
+  const like = (row: Row) => named.get(`${row.label}\u0000${row.line}`) ?? [];
+  /** How many lines the labelled row that this row belongs to has. */
+  const lines = (at: number) => {
+    const first = Math.max(0, at - grid.rows[at].line);
+    let count = 0;
+    while (grid.rows[first + count]?.line === count) count++;
+    return count;
+  };
+  return { panels, like, lines };
+}
+
+/** Cells of the same row and column whose text differs between readings. A
+ * label the table repeats is told apart by its panel, then by its order there;
+ * where that doesn't say which row or column it was, nothing is reported. */
 export function cellChanges(before: TableGrid, after: TableGrid): CellChange[] {
-  const key = (row: TableGrid["rows"][number]) =>
-    `${row.label}\u0000${row.line}`;
-  const earlier = new Map(before.rows.map((row) => [key(row), row]));
+  const was = namedRows(before);
+  const now = namedRows(after);
+  const column = columnsIn(before, after);
   const found: CellChange[] = [];
-  for (const row of after.rows) {
-    const old = earlier.get(key(row));
-    if (!old) continue;
+  after.rows.forEach((row, at) => {
+    let earlier = was.like(row);
+    let later = now.like(row);
+    const repeats = earlier.length > 1 || later.length > 1;
+    const panel = now.panels[at];
+    if (repeats) {
+      earlier = earlier.filter((index) => was.panels[index] === panel);
+      later = later.filter((index) => now.panels[index] === panel);
+    }
+    if (!earlier.length || earlier.length !== later.length) return;
+    const place = earlier[later.indexOf(at)];
+    const then = was.panels[place];
+    // From one panel to another, or a line among more or fewer of them.
+    if (
+      then !== panel &&
+      (now.panels.includes(then) || was.panels.includes(panel))
+    )
+      return;
+    if (row.line && was.lines(place) !== now.lines(at)) return;
+    const old = before.rows[place];
     row.cells.forEach((cell, index) => {
-      const was = old.cells[index];
-      if (was !== undefined && was !== cell)
+      const from = column(index);
+      const text = from === undefined ? undefined : old.cells[from];
+      if (text !== undefined && text !== cell)
         found.push({
-          label: row.label,
+          row: at,
+          label:
+            repeats && panel && panel !== row.label
+              ? `${panel}, ${row.label}`
+              : row.label,
           line: row.line,
-          column:
-            after.columns[index] || before.columns[index] || `(${index + 1})`,
-          before: was,
+          column: after.columns[index] || `(${index + 1})`,
+          before: text,
           after: cell,
         });
     });
-  }
+  });
   return found;
 }
 

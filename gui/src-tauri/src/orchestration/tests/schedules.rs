@@ -69,6 +69,7 @@ fn missed_intervals_coalesce_and_overlap_does_not_spawn() {
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
             pending_event: None,
+            waiting_since: None,
             after_failure: Default::default(),
         },
         None,
@@ -104,6 +105,7 @@ fn blocked_schedule_page_does_not_starve_later_eligible_schedule() {
                 created_at: 0,
                 tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
                 pending_event: None,
+                waiting_since: None,
                 after_failure: Default::default(),
             },
             None,
@@ -234,6 +236,7 @@ fn coalescing_calendar_after_years_chooses_a_recent_occurrence() {
             created_at: 0,
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
             pending_event: None,
+            waiting_since: None,
             after_failure: Default::default(),
         },
         None,
@@ -293,6 +296,7 @@ pub(super) async fn prepared_schedule() -> (crate::workbench::store::Store, Stri
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        waiting_since: None,
         after_failure: Default::default(),
     };
     (w, session, schedule)
@@ -578,6 +582,7 @@ pub(super) fn interval_schedule(id: &str, due: i64) -> Schedule {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        waiting_since: None,
         after_failure: Default::default(),
     }
 }

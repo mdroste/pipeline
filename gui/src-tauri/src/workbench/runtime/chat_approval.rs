@@ -1,10 +1,10 @@
-//! Broker saved approvals only for live composer turns, each in its own
-//! conversation.
+//! Broker saved approvals only for live turns the researcher sent or queued,
+//! each in its own conversation. An automation's turn has none.
 
 use super::codex::validate_pending_request;
 use super::{run_store, turns, ResolveServerRequest, TurnOrigin};
 use crate::agent_runtime::events::NormalizedEvent;
-use crate::workbench::{chat_approval as grants, codex::RequestError};
+use crate::workbench::{chat_approval as grants, codex::RequestError, host_requests};
 use serde_json::json;
 
 struct CommandGrant {
@@ -32,7 +32,7 @@ fn command_grant(event: &NormalizedEvent) -> Option<CommandGrant> {
             .turn_id
             .as_deref()
             .is_some_and(|turn| params["turnId"] != turn)
-        || owner.origin != TurnOrigin::Composer
+        || owner.origin == TurnOrigin::Automation
     {
         return None;
     }
@@ -72,13 +72,8 @@ pub(crate) async fn remember_pending(
         .as_ref()
         .is_some_and(|result| result["decision"] == "alwaysAllow")
     {
-        let event = if request.method == crate::workbench::claude::approval::METHOD {
-            crate::workbench::claude::approval::pending()
-                .into_iter()
-                .chain(crate::workbench::api::approval::pending())
-                .find(|event| {
-                    matches!(event, NormalizedEvent::ServerRequest { epoch, .. } if *epoch == request.epoch)
-                })
+        let event = if host_requests::owns(&request.method) {
+            host_requests::pending_request(request.epoch, &request.request_id)
         } else {
             super::codex::requests::pending_request(request.epoch, &request.request_id)
         };

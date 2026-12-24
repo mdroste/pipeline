@@ -155,7 +155,7 @@ async fn check(
             max_words: 1_000,
         },
         source: &source,
-        layout: false,
+        method: "llm",
         run: "run-1",
         key: "pk-secret",
         api: &stand.api,
@@ -168,7 +168,7 @@ async fn check(
 }
 
 pub(crate) fn sent_text() -> String {
-    text::select(&paper(), false, false).text
+    text::select(&paper(), "llm", false).text
 }
 
 #[tokio::test]
@@ -276,7 +276,7 @@ async fn a_resumed_review_collects_the_result_without_sending_again() {
             ..Default::default()
         },
         source: &source,
-        layout: false,
+        method: "llm",
         run: "run-3",
         key: "pk-secret",
         api: &gone.api,
@@ -320,8 +320,120 @@ async fn nothing_is_sent_when_the_check_should_not_start() {
     .await
     .unwrap_err();
     assert!(unapproved.contains("New review"), "{unapproved}");
+    let row = format!(
+        "{:<58}{}\n",
+        "Attendance rises when classes are smaller, and the",
+        "effect is largest in the first grade of a school."
+    );
+    let columns: &'static str = format!("<!-- PAGE 1 -->\n{}", row.repeat(30)).leak();
+    let mixed = check(&setup, &stand, |request| {
+        request.source = columns;
+        request.method = "pdftotext";
+    })
+    .await
+    .unwrap_err();
+    assert!(
+        mixed.contains("two columns") && mixed.contains("Nothing was sent"),
+        "{mixed}"
+    );
     assert!(stand.asked.lock().unwrap().is_empty());
     assert!(setup.receipts.all().is_empty());
+}
+
+/// The view of a document that a review's steps read.
+fn view(text: &str, method: &str) -> String {
+    let run = tempfile::tempdir().unwrap();
+    crate::document_bundle::build(
+        &crate::models::ExtractionResult {
+            text: text.into(),
+            method: method.into(),
+            source_path: "paper.pdf".into(),
+            paper_hash: "0123456789abcdef".into(),
+            quality_notes: vec!["Some symbols in this document could not be read.".into()],
+        },
+        run.path(),
+    )
+    .unwrap()
+    .bundle
+    .to_markdown_with_text(text)
+}
+
+/// A document without an abstract or an introduction, as each method reads it.
+fn memo(method: &str) -> String {
+    let line = "The first line opened in 2009 and cut the trip to the port by half an hour.\n";
+    let prose = line.repeat(6);
+    match method {
+        "pdftotext" => format!("<!-- PAGE 1 -->\n{prose}\n<!-- PAGE 2 -->\n{prose}"),
+        _ => format!("# Bus lines\n\n{prose}\n## Costs\n\n{prose}\n## Routes\n\n{prose}"),
+    }
+}
+
+#[tokio::test]
+async fn a_check_sends_the_text_its_price_was_for() {
+    for method in ["pdftotext", "docx", "llm"] {
+        let text = memo(method);
+        let priced = text::select(&text, method, false);
+        let view: &'static str = view(&text, method).leak();
+        let (setup, stand) = (setup(), Stand::with(vec![accepted()]).await);
+        let _ = tokio::time::timeout(
+            Duration::from_millis(200),
+            check(&setup, &stand, |request| {
+                request.source = view;
+                request.method = method;
+                request.options.max_words = priced.words();
+            }),
+        )
+        .await;
+        let asked = stand.asked.lock().unwrap().clone();
+        let sent = asked
+            .first()
+            .unwrap_or_else(|| panic!("{method} was refused"));
+        let body: Value = serde_json::from_str(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["text"], priced.text, "{method}");
+    }
+}
+
+/// Pipeline once sent a Word file's table cells too. A check sent that way is
+/// collected for the text that was sent, not refused as another text.
+#[tokio::test]
+async fn a_word_check_sent_with_its_cells_can_still_be_collected() {
+    let cell = "Coverage starts in 2009 and ends in 2015.";
+    let word: &'static str = format!(
+        "{}\n\n## Extracted tables\n\n### Table 1\n\n| District | {cell} |\n| --- | --- |\n\n",
+        paper().trim_end().replace(
+            "# 2 Conclusion",
+            &format!("District\n\n{cell}\n\n# 2 Conclusion")
+        )
+    )
+    .leak();
+    let setup = setup();
+    let earlier = text::select(word, "", false).text;
+    assert!(earlier.contains(cell));
+    assert!(!text::select(word, "docx", false).text.contains(cell));
+    let receipt = |text: &str| Receipt {
+        approval: APPROVAL.into(),
+        state: State::Failed,
+        task: "task".into(),
+        text: format!("{:x}", Sha256::digest(text.as_bytes())),
+        words: 100,
+        appendices: false,
+        run: "run-1".into(),
+        created: chrono::Utc::now().to_rfc3339(),
+    };
+    let stand = Stand::with(vec![accepted()]).await;
+    for (sent, answer) in [
+        (earlier.as_str(), "couldn’t finish"),
+        ("Else.", "text changed"),
+    ] {
+        setup.receipts.save(&receipt(sent)).unwrap();
+        let error = check(&setup, &stand, |request| {
+            request.source = word;
+            request.method = "docx";
+        })
+        .await
+        .unwrap_err();
+        assert!(error.contains(answer), "{error}");
+    }
 }
 
 #[tokio::test]

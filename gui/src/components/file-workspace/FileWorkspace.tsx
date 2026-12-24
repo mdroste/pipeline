@@ -45,7 +45,13 @@ import FileMenuItems from "./FileMenuItems";
 import FileWorkspaceLayout, { NoFileOpen } from "./FileWorkspaceLayout";
 import useFileExplorer from "./useFileExplorer";
 import FileIcon from "./FileIcon";
-import { isDirty, unsavedDraftPaths, useFileBuffers } from "./useFileBuffers";
+import {
+  isDirty,
+  isStranded,
+  unsavedDraftPaths,
+  useFileBuffers,
+} from "./useFileBuffers";
+import { askNewFilePath, MISSING_FILE } from "./draftOfMissingFile";
 import { useFileReferences, type FileVisit } from "./useFileReferences";
 import useFileChanges from "./useFileChanges";
 import useTabReorder, { type TabDock } from "./useTabReorder";
@@ -187,6 +193,8 @@ export default function FileWorkspace({
     evict,
     update,
     save,
+    saveAsNew,
+    noteMissing,
     compareWithCurrent,
     remap,
     forget,
@@ -216,7 +224,7 @@ export default function FileWorkspace({
         ...old,
         draft: old.file.text ?? "",
         status: old.missing
-          ? "This file was moved or deleted."
+          ? MISSING_FILE
           : /draft/i.test(old.status)
             ? ""
             : old.status,
@@ -225,7 +233,8 @@ export default function FileWorkspace({
     if (!buffer?.stale || buffer.missing) return revert();
     void load(path, "discard").catch((e) => {
       revert();
-      setError(`Couldn't reload ${path}. ${workbenchErrorMessage(e)}`);
+      if (!noteMissing(path, e))
+        setError(`Couldn't reload ${path}. ${workbenchErrorMessage(e)}`);
     });
   };
   const alive = useRef(true);
@@ -555,6 +564,14 @@ export default function FileWorkspace({
     );
     if (closing.length) closeTabs(closing);
   };
+  const saveStranded = async (path: string) => {
+    try {
+      const target = await askNewFilePath(path);
+      if (target !== null) await saveAsNew(path, target, followMove);
+    } catch (e) {
+      setError(workbenchErrorMessage(e));
+    }
+  };
   // Stable handlers keep the memoized file list still while a draft changes.
   const browserActions = useRef({ followMove, followTrash });
   browserActions.current = { followMove, followTrash };
@@ -686,12 +703,17 @@ export default function FileWorkspace({
               )
             }
             onDiscard={() => discard(location.path)}
-            onSave={() => void save(location.path)}
+            onSave={() =>
+              void (isStranded(buffer)
+                ? saveStranded(location.path)
+                : save(location.path))
+            }
             onCompare={() => void compareWithCurrent(location.path)}
             onReload={() =>
-              void load(location.path, "discard").catch(
-                couldNot(`reload ${location.path}`),
-              )
+              void load(location.path, "discard").catch((e) => {
+                if (!noteMissing(location.path, e))
+                  couldNot(`reload ${location.path}`)(e);
+              })
             }
             onExternal={() =>
               void adapter
@@ -849,6 +871,9 @@ export default function FileWorkspace({
                   <button
                     type="button"
                     className="file-tab-close"
+                    data-close-tab={
+                      shownFile?.path === path ? "file" : undefined
+                    }
                     tabIndex={shownFile?.path === path ? 0 : -1}
                     aria-label={`Close ${path}`}
                     onClick={() => closeTabs([path], index)}

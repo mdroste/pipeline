@@ -395,7 +395,6 @@ describe("automations and activity", () => {
         model=""
         effort=""
         onError={vi.fn()}
-        onDispatch={vi.fn()}
         onRefresh={vi.fn(async () => undefined)}
         onBranch={vi.fn(async () => undefined)}
       />,

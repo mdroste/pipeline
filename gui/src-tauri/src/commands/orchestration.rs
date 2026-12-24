@@ -212,13 +212,6 @@ pub async fn execute(
             }
         }
     }
-    if !pinned.catalog_revision.is_empty()
-        && pinned.catalog_revision != crate::auto_review::catalog_revision()
-    {
-        return Err(
-            "The saved adaptive review catalog changed. Prepare a new task version.".into(),
-        );
-    }
     let current = crate::settings::load_persisted_required()?;
     let mut settings = pinned.settings;
     let extra = std::collections::HashMap::new();
@@ -242,7 +235,13 @@ pub async fn execute(
         workflow_source: format!("task-profile:{}", pinned.profile_id),
         workflow_fingerprint: document.fingerprint,
         workflow_json: document.canonical_json,
-        specialist_catalog_revision: pinned.catalog_revision,
+        // The planner chooses from this app's reviewers, as in any new review,
+        // so an app update doesn't stop a schedule. The run records which.
+        specialist_catalog_revision: if pinned.catalog_revision.is_empty() {
+            String::new()
+        } else {
+            crate::auto_review::catalog_revision().into()
+        },
         agent_overrides: None,
     };
     let vars = variables.into_iter().collect();

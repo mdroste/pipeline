@@ -428,10 +428,11 @@ export default function Sources({
                       ? f.issues.length + " issues"
                       : f.provider === "Todoist" ||
                           f.provider === "Trello cards"
-                        ? f.tasks.length + " open items"
+                        ? f.tasks.length.toLocaleString() + " open items"
                         : f.provider === "OpenAlex"
                           ? f.works.length + " citing works"
                           : f.events.length + " events in the next 60 days"}
+                    {f.more && ", incomplete list"}
                   </span>
                 )}
               </div>

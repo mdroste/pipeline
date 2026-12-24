@@ -18,6 +18,7 @@ pub(crate) fn begin_run_state() -> RunStateGuard {
     scope.reset_usage();
     scope.reset_stage_calls();
     scope.set_log_sink(None);
+    scope.set_run_id(None);
     scope.reset_write_budget();
     RunStateGuard { scope }
 }

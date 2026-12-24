@@ -10,6 +10,8 @@ import {
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   sync: vi.fn(),
+  publish: vi.fn(),
+  stop: vi.fn(),
   flush: vi.fn(),
   emit: vi.fn(),
   listen: vi.fn(),
@@ -42,12 +44,21 @@ const enabled = {
   published: 0,
 };
 
+const sent = {
+  published: 0,
+  remaining: 0,
+  unpublished: 0,
+  computers: [],
+  lastSyncAt: "2026-12-23T10:00:00Z",
+};
+
 describe("Dropbox synchronization coordinator", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     localStorage.clear();
     mocks.status.mockResolvedValue(enabled);
     mocks.sync.mockResolvedValue(enabled);
+    mocks.publish.mockResolvedValue(sent);
     mocks.listen.mockResolvedValue(() => {});
     visible("visible");
     await refreshDropboxSync();
@@ -64,6 +75,49 @@ describe("Dropbox synchronization coordinator", () => {
       mocks.sync.mock.invocationCallOrder[0],
     );
     expect(mocks.emit).toHaveBeenCalledWith("conversations-changed", {});
+  });
+
+  it("reloads the sidebar and the open project when changes arrive", async () => {
+    localStorage.setItem("pipeline.workspace.workspaceId", "project");
+    await runDropboxSync();
+    expect(mocks.emit).not.toHaveBeenCalled();
+    mocks.sync.mockResolvedValue({ ...enabled, received: 1 });
+    await runDropboxSync();
+    expect(mocks.emit).toHaveBeenCalledWith("projects-changed", {});
+    for (const event of ["project-folders-changed", "project-notes-changed"])
+      expect(mocks.emit).toHaveBeenCalledWith(event, {
+        workspaceId: "project",
+      });
+  });
+
+  it("writes a large sync in batches and shows what is left", async () => {
+    const { result } = renderHook(useDropboxSync);
+    let finish!: (value: typeof sent) => void;
+    mocks.sync.mockResolvedValue({ ...enabled, unpublished: 400 });
+    mocks.publish
+      .mockResolvedValueOnce({ ...sent, published: 250, remaining: 150 })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+    let done: ReturnType<typeof runDropboxSync>;
+    await act(async () => {
+      done = runDropboxSync();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.busy).toBe(true);
+    expect(result.current.status?.unpublished).toBe(150);
+    await act(async () => {
+      finish({ ...sent, published: 150 });
+      await done;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.status).toMatchObject({
+      published: 400,
+      unpublished: 0,
+      config: { lastSyncAt: "2026-12-23T10:00:00Z" },
+    });
   });
 
   it("does not sync when an editor cannot retain its draft", async () => {

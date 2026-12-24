@@ -159,7 +159,9 @@ export default function ProjectSettings({
       : [];
   const earlierDates = useEarlierVersionDates(workspaceId, earlier);
   const inventory = data.inventory?.body;
-  const unreadable = inventory?.files.filter((f) => !f.hash) ?? [];
+  // Online-only files are counted in one line of `warnings` instead.
+  const unreadable =
+    inventory?.files.filter((f) => !f.hash && f.status !== "online_only") ?? [];
   const documents = show("documents") && (
     <Card title="Documents">
       <div className="flex flex-wrap gap-2">
@@ -236,7 +238,9 @@ export default function ProjectSettings({
       <p className="text-sm">
         {repository.remote
           ? remoteSummary(repository.remote)
-          : "Local Git repository with no remote"}
+          : repository.destinationNeeded
+            ? "No destination chosen"
+            : "Local Git repository with no remote"}
         {repository.branch ? ` · branch ${repository.branch}` : ""}
       </p>
       <p className={muted}>

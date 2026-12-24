@@ -955,7 +955,7 @@ export default function ProjectIssueLedgerPanel({
               }
               className={`flex-col items-start gap-0 rounded-xl py-2.5 transition-colors ${statusFilter === status ? "border-selection-indicator ring-1 ring-selection-indicator" : "border-line"}`}
             >
-              <span className="block text-ui-meta font-medium uppercase tracking-ui-label text-ink-muted">
+              <span className="block text-ui-meta font-medium text-ink-muted">
                 {STATUS_LABELS[status]}
               </span>
               <span className="mt-1 block text-xl font-semibold text-ink">

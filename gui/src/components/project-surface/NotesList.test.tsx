@@ -258,3 +258,46 @@ it("focuses a note linked from elsewhere when it arrives after navigation", asyn
   );
   router.init({ page: "home" });
 });
+
+it("shows a note's newer text before an edit can replace it", async () => {
+  const update = vi
+    .spyOn(researchClient, "updateNote")
+    .mockResolvedValue({} as ResearchNote);
+  const data = home();
+  data.notes = [{ ...data.notes[0], body: "First wording" }];
+  data.noteHistory = [
+    {
+      noteId: "note-0",
+      createdAt: "now",
+      details: { previous: { ...data.notes[0], body: "Zeroth wording" } },
+    },
+  ] as never;
+  const surface = (body: string, revision: number) => ({
+    ...api({ ...data, notes: [{ ...data.notes[0], body, revision }] }),
+    run: vi.fn(async (work: () => Promise<unknown>) => void (await work())),
+  });
+  const view = render(
+    <NotesList {...(surface("First wording", 1) as never as SurfaceApi)} />,
+  );
+  expect(screen.getByText("Zeroth wording")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Edit note" }), {
+    target: { value: "My wording" },
+  });
+  view.rerender(
+    <NotesList {...(surface("Their wording", 2) as never as SurfaceApi)} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Their wording");
+  expect(update).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Edit note" })).toHaveValue(
+    "My wording",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedRevision: 2, body: "My wording" }),
+    ),
+  );
+  update.mockRestore();
+});

@@ -80,6 +80,33 @@ it("resolves a prompt with the edited text and restores focus", async () => {
   expect(origin).toHaveFocus();
 });
 
+it("opens a long message at its start, though focus goes to a button below it", async () => {
+  // WebKit reveals the focused button in a task after the dialog opens.
+  const showModal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    window.setTimeout(() => {
+      this.scrollTop = 678;
+    }, 0);
+  };
+  try {
+    mount();
+    act(() => {
+      void confirmDialog("• One\n".repeat(60), {
+        title: "Backup saved without some files",
+        confirmLabel: "Close",
+        acknowledgeOnly: true,
+      });
+    });
+    const close = await screen.findByRole("button", { name: "Close" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+    expect(close.closest("dialog")!.scrollTop).toBe(0);
+    fireEvent.click(close);
+  } finally {
+    HTMLDialogElement.prototype.showModal = showModal;
+  }
+});
+
 it("resolves a cancelled prompt with null, including Escape", async () => {
   const user = userEvent.setup();
   mount();

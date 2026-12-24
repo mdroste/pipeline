@@ -85,7 +85,7 @@ export function LocalProviderSection({
       />
       <Field
         label="Context size"
-        help="How much text the model reads at once. Pipeline sets this for Ollama and LM Studio; a larger size needs more memory."
+        help="How much text the model reads at once. Pipeline sets this for models it runs itself, Ollama, and LM Studio. A larger size needs more memory."
       >
         <SettingSelect
           label="Context size"

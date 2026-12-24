@@ -95,9 +95,29 @@ fn latex_profiles_inject_engine_specific_flags_and_reject_shell_escape() {
             engine != "tectonic"
         );
         assert_eq!(saved.argv.iter().any(|s| s == "-norc"), engine == "latexmk");
-        request.argv.push("--shell-escape".into());
-        request.operation_id.push_str("-unsafe");
-        assert!(save_execution_profile(&store, request).is_err());
+        for (index, option) in [
+            "--shell-escape",
+            "-shell-e",
+            "-enable-w",
+            "-latexoption=-shell-esc",
+            "-pdflatex=pdflatex -shell-es %O %S",
+            "-cnf-line=shell_escape_commands=python3",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut unsafe_request = request.clone();
+            unsafe_request.argv.push((*option).into());
+            unsafe_request.operation_id.push_str(&index.to_string());
+            assert!(
+                save_execution_profile(&store, unsafe_request).is_err(),
+                "{option}"
+            );
+        }
+        request.argv.push("-shell-restricted".into());
+        request.operation_id.push_str("-restricted");
+        let restricted = save_execution_profile(&store, request).unwrap();
+        assert!(!restricted.argv.iter().any(|s| s == "-no-shell-escape"));
     }
 }
 
@@ -156,17 +176,20 @@ fn recovered_path_is_used_for_preview_child_helpers_and_authorization() {
 }
 
 #[test]
-fn windows_runs_ask_python_for_utf8_stdio_unless_the_profile_chooses() {
-    use super::process::python_stdio_default;
+fn python_runs_print_at_once_and_windows_asks_for_utf8_unless_the_profile_chooses() {
+    use super::process::python_stdio_defaults;
     assert_eq!(
-        python_stdio_default(&json!({}), true),
-        Some(("PYTHONIOENCODING", "utf-8"))
+        python_stdio_defaults(&json!({"pythonioencoding": "cp1252"}), true),
+        [("PYTHONUNBUFFERED", "1")]
     );
     assert_eq!(
-        python_stdio_default(&json!({"pythonioencoding": "cp1252"}), true),
-        None
+        python_stdio_defaults(&json!({"PYTHONUNBUFFERED": ""}), true),
+        [("PYTHONIOENCODING", "utf-8")]
     );
-    assert_eq!(python_stdio_default(&json!({}), false), None);
+    assert_eq!(
+        python_stdio_defaults(&json!({}), false),
+        [("PYTHONUNBUFFERED", "1")]
+    );
 }
 
 /// A canonical (`\\?\C:\…`) cwd must reach the child as an ordinary path:

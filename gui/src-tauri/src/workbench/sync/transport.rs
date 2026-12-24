@@ -222,10 +222,9 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> WorkbenchResult<()> {
 mod tests;
 
 /// What one pass read from the revisions folder.
+#[derive(Default)]
 pub struct Delivery {
     pub versions: Vec<Version>,
-    /// Every revision id with a file in the folder, read or not.
-    pub present: HashSet<String>,
     /// Files that could not be read or verified. They are left in place and
     /// tried again next pass; nothing they contain is applied.
     pub rejected: Vec<String>,
@@ -233,13 +232,19 @@ pub struct Delivery {
     pub deferred: usize,
 }
 
+/// Every revision id with a file in the folder.
+pub fn present(root: &Path) -> WorkbenchResult<HashSet<String>> {
+    Ok(fs::read_dir(root.join("revisions"))
+        .map_err(err)?
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| name.strip_suffix(".json").map(str::to_string))
+        .filter(|name| hash_id(name))
+        .collect())
+}
+
 pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<Delivery> {
-    let mut delivery = Delivery {
-        versions: Vec::new(),
-        present: HashSet::new(),
-        rejected: Vec::new(),
-        deferred: 0,
-    };
+    let mut delivery = Delivery::default();
     let mut total_bytes = 0usize;
     for entry in fs::read_dir(root.join("revisions")).map_err(err)? {
         let path = entry.map_err(err)?.path();
@@ -247,13 +252,10 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
             continue;
         }
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if hash_id(name) {
-            // Dropbox keeps every revision, so this folder only grows and has
-            // no count limit: a known revision costs its id, and is not read.
-            delivery.present.insert(name.to_string());
-            if known.contains(name) {
-                continue;
-            }
+        // Dropbox keeps every revision, so this folder only grows and has no
+        // count limit: a known revision costs its name, and is not read.
+        if hash_id(name) && known.contains(name) {
+            continue;
         }
         let size = fs::symlink_metadata(&path).map(|m| m.len()).unwrap_or(0) as usize;
         if total_bytes > 0 && total_bytes + size > MAX_PASS_BYTES {

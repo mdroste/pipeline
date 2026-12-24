@@ -28,7 +28,6 @@ const props = {
   model: "model",
   effort: "high",
   onError: vi.fn(),
-  onDispatch: vi.fn(),
   onRefresh: vi.fn().mockResolvedValue(undefined),
   onBranch: vi.fn().mockResolvedValue(undefined),
 };

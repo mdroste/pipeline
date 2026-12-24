@@ -64,7 +64,14 @@ pub struct RepositoryStatus {
     pub untracked: u32,
     pub conflicts: u32,
     pub changed_paths: Vec<String>,
+    /// The remote this branch publishes to. None when there is no remote, or when
+    /// `destination_needed`.
     pub remote: Option<RepositoryRemote>,
+    /// There are several remotes, and nothing says which one this branch uses.
+    /// Nothing is published until the researcher chooses.
+    pub destination_needed: bool,
+    /// Where Push sends this branch, when `remote` has a separate push address.
+    pub push_remote: Option<RepositoryRemote>,
     /// Recent commits on HEAD that touch the project folder, newest first.
     pub commits: Vec<RepositoryCommit>,
     /// Commits on `upstream` that HEAD does not have, as of the last fetch.
@@ -262,28 +269,36 @@ pub(super) fn status_from(
     urls: Option<&[(String, String)]>,
 ) -> RepositoryStatus {
     let mut status = parse_status(output);
-    if let Some(remote) = selected_remote(run) {
-        let target = match selected_branch(run, status.branch.as_deref()) {
-            Some(branch) => Some(format!("{remote}/{branch}")),
-            None => status
-                .upstream
-                .clone()
-                .filter(|target| target.starts_with(&format!("{remote}/"))),
-        };
+    let selected = selected_destination(run, status.branch.as_deref());
+    if let Some(Destination { remote, branch }) = &selected {
+        let target = format!("{remote}/{branch}");
         status.upstream = None;
         status.ahead = 0;
         status.behind = 0;
-        if let Some(target) = target {
-            let reference = format!("HEAD...refs/remotes/{target}");
-            if let Ok(counts) = run(&["rev-list", "--left-right", "--count", &reference, "--"]) {
-                let counts = text(counts);
-                let mut counts = counts.split_whitespace();
-                status.ahead = counts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-                status.behind = counts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-                status.upstream = Some(target);
-            } else {
-                status.missing_upstream = Some(target);
-            }
+        let reference = format!("HEAD...refs/remotes/{target}");
+        if let Ok(counts) = run(&["rev-list", "--left-right", "--count", &reference, "--"]) {
+            let counts = text(counts);
+            let mut counts = counts.split_whitespace();
+            status.ahead = counts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            status.behind = counts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            status.upstream = Some(target);
+        } else {
+            status.missing_upstream = Some(target);
+        }
+    }
+    let remotes = remote_names(run);
+    let remote = match selected {
+        Some(selected) => Some(selected.remote),
+        None => followed_remote(&status, &remotes, run),
+    };
+    status.destination_needed = remote.is_none() && !remotes.is_empty();
+    // A branch can track a local one, which no pull or push reaches. To a remote it
+    // is a branch that was never published.
+    if let (Some(name), Some(target)) = (&remote, &status.upstream) {
+        if !target.starts_with(&format!("{name}/")) {
+            status.upstream = None;
+            status.ahead = 0;
+            status.behind = 0;
         }
     }
     let limit = format!("-n{RECENT_COMMITS}");
@@ -299,7 +314,6 @@ pub(super) fn status_from(
             status.incoming = parse_log(&String::from_utf8_lossy(&log));
         }
     }
-    let remote = remote_name(&status, run);
     status.remote_head = status
         .upstream
         .as_ref()
@@ -312,10 +326,20 @@ pub(super) fn status_from(
             Some((_, url)) => Some(url.clone()),
             None => run(&["remote", "get-url", name]).ok().map(text),
         };
-        status.remote = Some(
-            url.and_then(|url| parse_remote(name, &url))
-                .unwrap_or_else(|| unreduced_remote(name)),
-        );
+        let reduced = |url: &str| parse_remote(name, url).unwrap_or_else(|| unreduced_remote(name));
+        // Compared as places: SSH for pushing and HTTPS for the rest is one place.
+        let place = |url: &str| match reduced(url) {
+            remote if remote.host.is_empty() => url.to_string(),
+            remote => {
+                let host = remote.host.replace(BITBUCKET_SSH, "bitbucket.org");
+                format!("{host}/{}/{}", remote.owner, remote.repo)
+            }
+        };
+        let url = url.unwrap_or_default();
+        let pushes = text(run(&["remote", "get-url", "--push", "--all", name]).unwrap_or_default());
+        let elsewhere = pushes.lines().find(|push| place(push) != place(&url));
+        status.push_remote = elsewhere.map(reduced);
+        status.remote = Some(reduced(&url));
     }
     let fetched_remote =
         text(run(&["config", "--get", "pipeline.lastFetchedRemote"]).unwrap_or_default());
@@ -328,54 +352,131 @@ pub(super) fn status_from(
     status
 }
 
-/// The remote the current branch tracks, else `origin` when it exists.
-pub(super) fn remote_name(status: &RepositoryStatus, run: &GitRunner<'_>) -> Option<String> {
-    if let Some(selected) = selected_remote(run) {
-        return Some(selected);
+fn remote_names(run: &GitRunner<'_>) -> Vec<String> {
+    let names = text(run(&["remote"]).unwrap_or_default());
+    names.lines().map(str::to_string).collect()
+}
+
+/// The remote the current branch publishes to, or what to do when there is none.
+/// Never a guess: see `followed_remote`.
+pub(super) fn remote_name(status: &RepositoryStatus, unconnected: &str) -> WorkbenchResult<String> {
+    if let Some(remote) = &status.remote {
+        return Ok(remote.name.clone());
     }
-    let remotes = text(run(&["remote"]).ok()?);
-    let remotes: Vec<&str> = remotes.lines().collect();
+    Err(match &status.branch {
+        _ if !status.destination_needed => WorkbenchError::invalid(unconnected),
+        None => WorkbenchError::invalid("Switch to a branch first."),
+        Some(branch) => {
+            let mut error = WorkbenchError::invalid(format!(
+                "This repository has more than one remote, and none is chosen for {branch}. \
+                 Open Remote destinations in Version control, select where {branch} goes, then \
+                 try again."
+            ));
+            error.code = "git_no_destination".into();
+            error
+        }
+    })
+}
+
+/// The remote of a branch with no chosen destination: the one it tracks, else the
+/// only one there is. With several remotes, one of them can be public, so a branch
+/// that follows none of them has no remote until the researcher chooses. Neither a
+/// remote's name nor another branch's choice says where an unpublished draft goes.
+fn followed_remote(
+    status: &RepositoryStatus,
+    remotes: &[String],
+    run: &GitRunner<'_>,
+) -> Option<String> {
+    if let [only] = remotes {
+        return Some(only.clone());
+    }
+    let branch = status.branch.as_deref()?;
     status
         .upstream
-        .as_deref()
-        .or(status.missing_upstream.as_deref())
-        .and_then(|upstream| {
-            remotes
-                .iter()
-                .filter(|name| upstream.starts_with(&format!("{name}/")))
-                .max_by_key(|name| name.len())
-        })
-        .or_else(|| remotes.iter().find(|name| **name == "origin"))
-        .or_else(|| remotes.first())
-        .map(|name| name.to_string())
-}
-
-/// The destination branch chosen for `current`. A choice belongs to the branch
-/// it was made on: publishing a review branch must never update the branch
-/// chosen for `main`. A choice recorded without its branch (earlier builds)
-/// applies only to a branch of the same name.
-pub(super) fn selected_branch(run: &GitRunner<'_>, current: Option<&str>) -> Option<String> {
-    let current = current?;
-    let branch = text(run(&["config", "--get", "pipeline.remoteBranch"]).ok()?);
-    let branch = branch.trim();
-    if branch.is_empty() {
+        .as_ref()
+        .or(status.missing_upstream.as_ref())?;
+    // The researcher chose a remote for it that has since been renamed or removed.
+    if chosen_destination(run, branch).is_some() {
         return None;
     }
-    let owner = run(&["config", "--get", "pipeline.localBranch"])
-        .ok()
-        .map(text);
-    let owner = owner.as_deref().map(str::trim).unwrap_or(branch);
-    (owner == current).then(|| branch.to_owned())
+    let value = |key: &str| Some(text(run(&["config", "--get", key]).ok()?));
+    // Git's own record, not the start of the upstream's name: a branch can track
+    // a local branch called `journal/draft`.
+    let tracked = value(&format!("branch.{branch}.remote"))?;
+    // Git can be told to push elsewhere than it pulls from. Then neither answers.
+    let push = value(&format!("branch.{branch}.pushRemote"));
+    let push = push.or_else(|| value("remote.pushDefault"));
+    if push.is_some_and(|push| push != tracked) {
+        return None;
+    }
+    remotes.contains(&tracked).then_some(tracked)
 }
 
-fn selected_remote(run: &GitRunner<'_>) -> Option<String> {
-    let selected = text(run(&["config", "--get", "pipeline.remote"]).ok()?);
-    let selected = selected.trim();
-    let remotes = text(run(&["remote"]).ok()?);
-    remotes
-        .lines()
-        .any(|name| name == selected)
-        .then(|| selected.to_string())
+/// Where the researcher chose to publish a branch.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Destination {
+    pub(super) remote: String,
+    pub(super) branch: String,
+}
+
+/// The setting that holds `branch`'s destination, as `<remote> <branch> <local
+/// branch>`. One value, so a remote is never read with another choice's branch, and
+/// in the branch's own section, which Git deletes with the branch. Git copies that
+/// section with `git branch -c`, so the value says which branch it was chosen for.
+pub(super) fn destination_key(branch: &str) -> String {
+    format!("branch.{branch}.pipelineDestination")
+}
+
+/// The destination chosen for `current`, when its remote still exists. A choice
+/// belongs to the branch it was made on, remote and branch together: publishing a
+/// draft must never reach the remote or the branch chosen for `main`.
+///
+/// Earlier versions kept one choice for the whole repository (`EARLIER_KEYS`), with
+/// the branch it was made on. It still holds for that branch until the researcher
+/// chooses again there, which removes it, so an earlier version opened later finds
+/// no choice of its own to apply to every branch. In the reverse case, an earlier
+/// version that chooses again writes only those keys: this branch's own choice
+/// still wins here, and choosing here again removes them. A choice recorded without
+/// its branch applies only to a branch of the same name.
+pub(super) fn selected_destination(
+    run: &GitRunner<'_>,
+    current: Option<&str>,
+) -> Option<Destination> {
+    chosen_destination(run, current?).filter(|chosen| remote_names(run).contains(&chosen.remote))
+}
+
+/// `selected_destination`, whether or not its remote is still there.
+fn chosen_destination(run: &GitRunner<'_>, current: &str) -> Option<Destination> {
+    let value = |key: &str| {
+        let value = text(run(&["config", "--get", key]).ok()?);
+        (!value.is_empty()).then_some(value)
+    };
+    let own = value(&destination_key(current));
+    let own: Vec<&str> = own.iter().flat_map(|own| own.split(' ')).collect();
+    let (remote, branch) = match own[..] {
+        [remote, branch] => (remote.to_string(), branch.to_string()),
+        [remote, branch, local] if local == current => (remote.to_string(), branch.to_string()),
+        _ if earlier_choice_owner(run)? == current => {
+            (value("pipeline.remote")?, value("pipeline.remoteBranch")?)
+        }
+        _ => return None,
+    };
+    Some(Destination { remote, branch })
+}
+
+/// Where earlier versions kept a repository's one destination.
+pub(super) const EARLIER_KEYS: [&str; 3] = [
+    "pipeline.remote",
+    "pipeline.remoteBranch",
+    "pipeline.localBranch",
+];
+
+/// The branch that an earlier version's choice belongs to.
+pub(super) fn earlier_choice_owner(run: &GitRunner<'_>) -> Option<String> {
+    ["pipeline.localBranch", "pipeline.remoteBranch"]
+        .iter()
+        .find_map(|key| Some(text(run(&["config", "--get", key]).ok()?)))
+        .filter(|owner| !owner.is_empty())
 }
 
 /// A remote whose address can't be reduced to host, owner, and name.
@@ -520,34 +621,38 @@ pub(super) fn arrived_since(before: &RepositoryStatus, run: &GitRunner<'_>) -> O
     })
 }
 
-/// Updates remote-tracking refs from the project's remote. The working tree,
-/// index, and local branches are left alone.
+/// `fetch_reporting`, for a caller that only wants the status after it.
 pub fn fetch(root: &Path) -> WorkbenchResult<RepositoryStatus> {
-    fetch_reporting(root).map(|(status, _)| status)
+    fetch_reporting(root, &mut None)
 }
 
-/// `fetch`, with the commits it brought to the remote branch.
-pub fn fetch_reporting(root: &Path) -> WorkbenchResult<(RepositoryStatus, Option<Arrived>)> {
+/// Updates remote-tracking refs from the project's remote. The working tree, index,
+/// and local branches are left alone. `arrived` receives the commits it brought to the
+/// remote branch, even when it then fails.
+pub fn fetch_reporting(
+    root: &Path,
+    arrived: &mut Option<Arrived>,
+) -> WorkbenchResult<RepositoryStatus> {
     let status = inspect(root)
         .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))?;
     let direct = Git::open(root).ok_or_else(|| WorkbenchError::invalid("Git is not installed"))?;
-    let remote = remote_name(&status, &|args| direct.read(args))
-        .ok_or_else(|| WorkbenchError::invalid("This repository has no remote to check"))?;
+    let remote = remote_name(&status, "This repository has no remote to check")?;
     let advice = direct
         .guard()?
         .fetch_advice()
         .map_or_else(String::new, |advice| format!("{advice} "));
-    git_fetch(root, &["--quiet", "--no-tags"], &remote).map_err(|error| {
-        WorkbenchError::invalid(format!(
-            "The remote could not be checked. {advice}{}",
-            explain_failure(&error.message, status.remote.as_ref())
-        ))
-    })?;
-    direct.record_fetch(&remote)?;
-    let arrived = arrived_since(&status, &|args| direct.read(args));
-    let after = inspect(root)
-        .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))?;
-    Ok((after, arrived))
+    let fetched = git_fetch(root, &["--quiet", "--no-tags"], &remote)
+        .map_err(|error| {
+            WorkbenchError::invalid(format!(
+                "The remote could not be checked. {advice}{}",
+                explain_failure(&error.message, status.remote.as_ref())
+            ))
+        })
+        .and_then(|_| direct.record_fetch(&remote));
+    *arrived = arrived_since(&status, &|args| direct.read(args));
+    fetched?;
+    inspect(root)
+        .ok_or_else(|| WorkbenchError::invalid("The project folder is not a Git repository"))
 }
 
 /// The project's folder, or None when no folder is attached.
@@ -804,7 +909,8 @@ mod tests {
         assert_eq!(before.commits[0].subject, "First draft");
         assert_eq!(before.commits[0].author, "Ada Author");
 
-        let (after, arrived) = fetch_reporting(&mine).unwrap();
+        let mut arrived = None;
+        let after = fetch_reporting(&mine, &mut arrived).unwrap();
         let arrived = arrived.unwrap();
         assert_eq!(
             (arrived.upstream.as_str(), arrived.count),

@@ -285,3 +285,99 @@ fn occurrence_session_is_a_valid_user_conditional_in_manual_and_scheduled_runs()
         }
     }
 }
+
+#[test]
+fn items_over_the_maximum_are_left_out_and_counted_once() {
+    let c = chain(vec![step(
+        "each",
+        Action::ForEach {
+            input: Binding::Input {
+                key: "papers".into(),
+            },
+            max_items: 8,
+            steps: vec![delay("read")],
+        },
+    )]);
+    let inputs = json!({"papers":[1,2,3,4,5,6,7,8,9]});
+    let mut p = state::Progress::default();
+    for i in 0..8 {
+        let Advance::Ready(ready) = state::advance(&c, &mut p, &inputs) else {
+            panic!()
+        };
+        assert_eq!(ready[0].address, format!("each/{i}/read"));
+        assert_eq!(ready[0].inputs["item"], i + 1);
+        done(&mut p, &ready[0], json!({}));
+    }
+    assert!(matches!(
+        state::advance(&c, &mut p, &inputs),
+        Advance::Finished
+    ));
+    assert_eq!(p.items_left_out, 1);
+    // A restart reads the shortened list back.
+    let saved = serde_json::to_value(&p).unwrap();
+    let mut p: state::Progress = serde_json::from_value(saved).unwrap();
+    assert!(matches!(
+        state::advance(&c, &mut p, &inputs),
+        Advance::Finished
+    ));
+    assert_eq!(p.items_left_out, 1);
+}
+
+#[test]
+fn a_step_that_reads_an_input_nobody_gave_is_refused_before_it_runs() {
+    use crate::orchestration::commands::check_inputs;
+    let ask = |prompt: &str| {
+        chain(vec![step(
+            "ask",
+            Action::Workspace {
+                prompt: prompt.into(),
+                model: None,
+                effort: None,
+            },
+        )])
+    };
+    let topic = ask("Summarise new work on {{input:topic}}");
+    let refused = check_inputs(&topic, &Trigger::Now, &json!({})).unwrap_err();
+    assert!(refused.contains("“topic”"), "{refused}");
+    check_inputs(&topic, &Trigger::Now, &json!({"topic":"monopsony"})).unwrap();
+
+    // An event schedule's runs get what happened; any other timing has none.
+    let event = ask("Explain {{input:event#/summary}} for {{input:topic}}");
+    let builds = Trigger::Event {
+        on: EventMatch::Commits {},
+        settle_seconds: 60,
+    };
+    let topic = json!({"topic":"monopsony"});
+    check_inputs(&event, &builds, &topic).unwrap();
+    assert!(check_inputs(&event, &builds, &json!({})).is_err());
+    assert!(check_inputs(&event, &Trigger::Now, &topic).is_err());
+
+    // For each item gives its steps `item`, and a checked input may be missing.
+    let input = |key: &str| Binding::Input { key: key.into() };
+    let guarded = chain(vec![
+        step(
+            "each",
+            Action::ForEach {
+                input: output("found", ""),
+                max_items: 8,
+                steps: ask("Read {{input:item}}").steps,
+            },
+        ),
+        step(
+            "maybe",
+            Action::If {
+                condition: Condition::Exists {
+                    value: input("extra"),
+                },
+                then_steps: vec![step(
+                    "send",
+                    Action::Deliver {
+                        input: input("extra"),
+                    },
+                )],
+                else_steps: Vec::new(),
+            },
+        ),
+    ]);
+    check_inputs(&guarded, &Trigger::Now, &json!({})).unwrap();
+}

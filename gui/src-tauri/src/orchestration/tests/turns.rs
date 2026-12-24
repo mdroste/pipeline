@@ -430,7 +430,11 @@ async fn a_changed_check_is_pinned_again_only_once_the_researcher_approves_it() 
         .await
         .unwrap();
     assert_eq!(held.scope.checks[&profile], pinned);
-    assert!(held.reason.as_deref().unwrap().contains("Results view"));
+    assert!(held
+        .reason
+        .as_deref()
+        .unwrap()
+        .contains("Project settings → Commands"));
 
     let preview = research::preview_host_execution(&w, &profile).unwrap();
     assert!(!preview.authorized);
@@ -474,7 +478,94 @@ async fn only_a_turn_that_did_nothing_but_talk_is_sent_again() {
             groups: Vec::new(),
             timeout_secs: 60,
         };
-        assert_eq!(cause(&run, &ready, &Ok(ended)).await, expected, "{did}");
+        assert_eq!(
+            cause(&m.store, &run, &ready, "unused", &Ok(ended)).await,
+            expected,
+            "{did}"
+        );
     }
     assert!(!tasks::turn_only_spoke(&w, "missing", "turn-1").unwrap());
+}
+
+/// A follow-up in a real conversation, ready to run, and that conversation.
+async fn follow_up(w: &workspace::Store, m: &Coordinator) -> (TaskRun, String) {
+    let operation = store::id();
+    let session =
+        crate::workbench::discovery::legacy_source(w, &operation, "Follow-up", false).unwrap();
+    let plan = chain(vec![step(
+        "ask",
+        Action::Workspace {
+            prompt: "Inspect".into(),
+            model: None,
+            effort: None,
+        },
+    )]);
+    let scope = adapters::prepare(&plan, Some(session.clone()), &json!({}))
+        .await
+        .unwrap();
+    let run = m
+        .store
+        .create(&operation, plan, scope, json!({}), now(), true)
+        .unwrap();
+    (run, session)
+}
+
+#[tokio::test]
+async fn a_follow_up_goes_out_after_the_conversation_was_used() {
+    let _turn = exclusive_turn_state().await;
+    let w = disposable_workspace();
+    let (_temp, m) = coordinator_fixture();
+    let (run, session) = follow_up(&w, &m).await;
+    let binding = w.bind_session(&session, api::NAMESPACE, "used").unwrap();
+    w.record_turn_submission(&binding.id, "researcher-message", "turn-1")
+        .unwrap();
+    end_turn(&w, &session, "turn-1", "completed", Value::Null);
+    let run = super::coordinator::drive(&m, &run.id, "attention").await;
+    // It got as far as the runtime, which tests don't have, and so was never
+    // sent. That is certain, and is not reported as an unknown outcome.
+    assert_eq!(
+        run.reason.as_deref(),
+        Some("Workspace execution requires the desktop runtime")
+    );
+    assert_eq!(run.progress.receipts["ask"].state, "failed");
+}
+
+#[tokio::test]
+async fn a_message_that_never_left_during_an_outage_is_tried_again() {
+    use crate::orchestration::adapters::contract;
+    use crate::orchestration::retries::{cause, Cause};
+    let _turn = exclusive_turn_state().await;
+    let w = disposable_workspace();
+    let (_temp, m) = coordinator_fixture();
+    for (unreachable, state) in [(true, "waiting"), (false, "attention")] {
+        let (mut run, _) = follow_up(&w, &m).await;
+        let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &run.inputs)
+        else {
+            panic!()
+        };
+        done(&mut run.progress, &ready[0], json!({}));
+        let receipt = run.progress.receipts.get_mut("ask").unwrap();
+        receipt.state = "running".into();
+        receipt.output = None;
+        receipt.action_kind = Some(contract::Kind::Workspace);
+        receipt.operation = store::id();
+        let operation = receipt.operation.clone();
+        run.state = "running".into();
+        m.store.save(&mut run, "stepStarted", "Started").unwrap();
+        contract::mark(&m.store, &operation, contract::Kind::Workspace).unwrap();
+        contract::mark_unsent(&m.store, &operation, unreachable).unwrap();
+
+        let refused = Err("Pipeline couldn't reach ChatGPT. Check your connection.".to_string());
+        let cause = cause(&m.store, &run, &ready[0], &operation, &refused).await;
+        assert_eq!(cause, unreachable.then_some(Cause::Unavailable));
+        m.publish_completion(&run.id, "ask", &operation, refused, cause)
+            .await;
+        let run = m.store.get(&run.id).unwrap();
+        assert_eq!(run.state, state);
+        let receipt = &run.progress.receipts["ask"];
+        assert_eq!(
+            receipt.state,
+            if unreachable { "retrying" } else { "failed" }
+        );
+    }
 }

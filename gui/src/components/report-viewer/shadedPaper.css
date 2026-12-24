@@ -1,0 +1,75 @@
+/* The paper's text with marked passages. Each report adds the look of its own
+   marks. */
+.report-content.paper-text {
+  font-family: var(--edit-passage-font);
+}
+.review-reader .report-content.paper-text :is(.paper-chapter, .paper-section) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1em;
+  margin: 1.9em 0 0.6em;
+  border: 0;
+  padding: 0;
+  color: var(--ui-text);
+  font-family: var(--edit-passage-font);
+  font-size: 1.2em;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 0.75rem;
+}
+.review-reader .report-content.paper-text .paper-section {
+  margin-top: 1.4em;
+  font-size: 1.05em;
+}
+.review-reader .report-content.paper-text .paper-chapter:first-child {
+  margin-top: 0;
+}
+.paper-text :is(.paper-chapter, .paper-section):focus {
+  outline: none;
+}
+.paper-text h2 .edit-place {
+  flex: none;
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-meta);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ui-muted);
+}
+.paper-footnote {
+  padding-left: 1.2em;
+  border-left: 1px solid var(--ui-border);
+  font-size: 0.9em;
+}
+.paper-passage {
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  scroll-margin-block: 6rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.paper-passage[data-current] {
+  outline: 2px solid var(--ui-text);
+  outline-offset: 2px;
+}
+/* A passage's button is out of sight at the start of its paragraph. */
+.paper-text p {
+  position: relative;
+}
+.paper-open {
+  scroll-margin-block: 6rem;
+}
+.paper-open:focus-visible + .paper-passage {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.paper-second {
+  display: block;
+  margin-top: 0.2em;
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-meta);
+  color: var(--ui-muted);
+}

@@ -49,6 +49,16 @@ describe("commandForKey", () => {
     ).toBeNull();
   });
 
+  it("closes a tab with ⌘W on macOS and Ctrl+W elsewhere", () => {
+    expect(commandForKey(key("w", { metaKey: true }), true)).toBe("closeTab");
+    expect(commandForKey(key("w", { ctrlKey: true }), false)).toBe("closeTab");
+    // ⇧⌘W is Close Window in the menu, and ⌃W deletes a word in macOS fields.
+    expect(
+      commandForKey(key("w", { metaKey: true, shiftKey: true }), true),
+    ).toBeNull();
+    expect(commandForKey(key("w", { ctrlKey: true }), true)).toBeNull();
+  });
+
   it("keeps Search on either modifier and leaves Shift+Mod+K to editors", () => {
     expect(commandForKey(key("k", { ctrlKey: true }), true)).toBe("search");
     expect(commandForKey(key("k", { metaKey: true }), false)).toBe("search");

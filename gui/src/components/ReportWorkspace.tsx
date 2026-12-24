@@ -7,6 +7,7 @@ import ReportNotices from "./report-workspace/ReportNotices";
 import {
   reportTitle,
   splitUnexpectedPreamble,
+  readableStructuredReport,
   reportBodyForPdf,
   canonicalReportProblem,
   canonicalProblemMessage,
@@ -51,6 +52,7 @@ import { buildRunProvenance, formatRunDuration } from "../lib/runProvenance";
 import { isPaperOrientation } from "../lib/reviewOrientation";
 import type { PipelineReport, RunSummary } from "../lib/reviewTypes";
 import { REPORT_WORKSPACE_TABS } from "../lib/productMetadata";
+import { editNumbers } from "../lib/reading";
 import type {
   ArtifactSelectionRequest,
   ArtifactSelectionTarget,
@@ -66,6 +68,7 @@ import {
 } from "./report-workspace/ReportReadingPanel";
 import { ArtifactLabelsContext } from "./report-viewer/artifactLabels";
 import type { QuoteFilter } from "./report-workspace/quoteStatus";
+import useLatexSource from "./report-workspace/useLatexSource";
 import type { OpenPassage } from "./report-viewer/EditsReader";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
@@ -278,6 +281,12 @@ export default function ReportWorkspace({
   ]);
   const edits = report?.products?.edits;
   const pangram = report?.products?.pangram;
+  const latex = useLatexSource(
+    runId ?? null,
+    exportEnabled ? edits : null,
+    runManifest,
+    origin?.projectId,
+  );
   // Without page images, the passage opens in the document's readable text.
   const openEdit = useCallback<OpenPassage>(
     (passage, edit) =>
@@ -296,8 +305,13 @@ export default function ReportWorkspace({
       : "";
   const legacyReport = isLegacyReport(report);
   const presentation = useMemo(
-    () => splitUnexpectedPreamble(markdown, paperTitle, legacyReport),
-    [legacyReport, markdown, paperTitle],
+    () =>
+      splitUnexpectedPreamble(
+        readableStructuredReport(markdown, report),
+        paperTitle,
+        legacyReport,
+      ),
+    [legacyReport, markdown, paperTitle, report],
   );
   const visibleMarkdown =
     outputView === "clean" ? presentation.clean : markdown;
@@ -315,7 +329,7 @@ export default function ReportWorkspace({
       ? async () => {
           const full = await reportExportClient.fullReport({ runId });
           const { clean } = splitUnexpectedPreamble(
-            full,
+            readableStructuredReport(full, report),
             paperTitle,
             legacyReport,
           );
@@ -565,6 +579,8 @@ export default function ReportWorkspace({
               set={edits}
               runId={runId ?? null}
               onOpen={canOpenEvidence ? openEdit : undefined}
+              loadSource={latex.loadSource}
+              latexControl={latex.control}
             />
           </ReaderSettingsContext.Provider>
         ) : pangram ? (
@@ -699,7 +715,7 @@ export default function ReportWorkspace({
                 active={tab === "report"}
                 tabProps={tabList.tabProps("report")}
                 label={edits ? "Edits" : TAB_LABELS.report}
-                count={edits?.edits.length}
+                count={edits ? (editNumbers(edits).at(-1) ?? 0) : undefined}
               />
               {issues && (
                 <TabButton

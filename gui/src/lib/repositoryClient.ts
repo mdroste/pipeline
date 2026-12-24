@@ -34,7 +34,13 @@ export interface RepositoryStatus {
   untracked: number;
   conflicts: number;
   changedPaths: string[];
+  /** The remote this branch publishes to. Null without one, or when
+   * `destinationNeeded`. */
   remote: RepositoryRemote | null;
+  /** There are several remotes, and none is chosen for this branch. */
+  destinationNeeded?: boolean;
+  /** Where Push goes, when `remote` has a separate push address. */
+  pushRemote?: RepositoryRemote | null;
   commits: RepositoryCommit[];
   incoming: RepositoryCommit[];
 }

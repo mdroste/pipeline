@@ -68,6 +68,8 @@ beforeEach(() => {
     switch (command) {
       case "get_storage_settings":
         return { activeDirectory: "/demo" };
+      case "dashboard_library":
+        return null;
       case "workbench_project_index":
         return projects;
       case "workbench_project_tasks":
@@ -115,13 +117,20 @@ beforeEach(() => {
           ];
         return [];
       case "dashboard_feed":
-        return JSON.stringify([
-          {
-            number: 8,
-            title: "Link replication script",
-            html_url: "https://github.com/team/paper/issues/8",
-          },
-        ]);
+        return JSON.stringify({
+          rows: [
+            {
+              number: 8,
+              title: "Link replication script",
+              html_url: "https://github.com/team/paper/issues/8",
+            },
+          ],
+          more: true,
+        });
+      case "workbench_project_folders":
+        return [
+          { id: args.workspaceId, name: "Paper", main: true, root: "/p" },
+        ];
       case "workbench_project_since":
       case "workbench_project_history":
         return {

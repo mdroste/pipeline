@@ -1,6 +1,7 @@
 //! Papers owned by the Workspace research service.
 
 use super::*;
+use crate::pipeline::analyzers::fold::{fold, Fold};
 use crate::workbench::store::outside_folder_error;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -475,18 +476,27 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
                 ))
             }
         }
+    } else {
+        // A research backup can leave files out of a saved folder. The same
+        // folder, added again, has them.
+        for (relative, path, hash, _) in &files {
+            let target = storage_reference.join(relative);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    WorkbenchError::storage("Failed to complete source-tree folder", error)
+                })?;
+            }
+            copy_immutable(path, &target, hash)?;
+        }
     }
     let mut text = String::new();
     let (mut latin1, mut skipped) = (Vec::new(), Vec::new());
-    for (relative, _, _, _) in &files {
-        let extension = relative
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if !matches!(extension.as_str(), "tex" | "bib" | "md" | "txt") {
-            continue;
-        }
+    let documents = crate::pipeline::extract::select_main_tex(&storage_reference).likeliest();
+    for relative in reading_order(
+        &storage_reference,
+        &documents,
+        files.iter().map(|(relative, ..)| relative.as_path()),
+    ) {
         let name = relative.to_string_lossy();
         let Ok(bytes) = fs::read(storage_reference.join(relative)) else {
             skipped.push(format!("{name} (unreadable)"));
@@ -518,7 +528,16 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
             more => format!("{shown}, and {more} more"),
         }
     };
-    let mut quality_notes = vec!["TeX, BibTeX, Markdown, and text files were concatenated in stable path order; generated and binary files remain available only through the immutable manifest.".to_string()];
+    let start = documents.first().map_or_else(String::new, |main| {
+        format!(", starting with {main} and the files it reads")
+    });
+    let mut quality_notes = vec![format!("TeX, BibTeX, Markdown, and text files were joined{start}; generated and binary files remain available only through the immutable manifest.")];
+    if documents.len() > 1 {
+        quality_notes.push(format!(
+            "More than one TeX file could be the paper: {}.",
+            named(&documents)
+        ));
+    }
     if !latin1.is_empty() {
         quality_notes.push(format!(
             "Read as Latin-1 because they are not UTF-8: {}.",
@@ -544,6 +563,36 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
         extraction,
         manifest: json!({"complete":unresolved.is_empty(),"files":manifest_files,"unresolved":unresolved}),
     })
+}
+
+/// The text files of a captured folder as someone would read them: each of its
+/// `documents` and what it reads, then other TeX files, notes, and
+/// bibliographies. A conversation gets the start of this text, which has to be
+/// the paper.
+fn reading_order<'a>(
+    root: &Path,
+    documents: &[String],
+    files: impl Iterator<Item = &'a Path>,
+) -> Vec<&'a Path> {
+    let paper: Vec<PathBuf> = documents
+        .iter()
+        .flat_map(|name| crate::pipeline::extract::latex_reading_order(&root.join(name)))
+        .collect();
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut ranked: Vec<_> = files
+        .filter_map(|file| {
+            let kind = match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+                "tex" => 0,
+                "md" | "txt" => 1,
+                "bib" => 2,
+                _ => return None,
+            };
+            let read = paper.iter().position(|path| *path == root.join(file));
+            Some((read.unwrap_or(usize::MAX), kind, file))
+        })
+        .collect();
+    ranked.sort();
+    ranked.into_iter().map(|(_, _, file)| file).collect()
 }
 
 fn paper_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Paper> {
@@ -695,6 +744,7 @@ pub(crate) fn import_paper_with_source(
         .or(existing_type.as_deref())
         .unwrap_or_else(|| legacy_document_type(&request.role));
     let role = document_role(document_type);
+    reconnect_saved_files(&transaction, &captured)?;
     let existing: Option<String> = transaction.query_row("SELECT pr.id FROM paper_revisions pr JOIN papers p ON p.id = pr.paper_id WHERE p.workspace_id = ?1 AND pr.paper_id = ?2 AND pr.content_hash = ?3", params![request.workspace_id, paper_id, captured.content_hash], |row| row.get(0)).optional().map_err(|error| WorkbenchError::storage("Failed to inspect paper revisions", error))?;
     if let Some(existing) = existing {
         let replayed: bool = transaction
@@ -768,6 +818,49 @@ pub(crate) fn import_paper_with_source(
         .commit()
         .map_err(|error| WorkbenchError::storage("Failed to commit paper import", error))?;
     paper_with_revision(store, &request.workspace_id, &paper_id, Some(&revision_id))
+}
+
+/// Points earlier records of this document at the copy just saved when theirs
+/// lacks a file, as after a restore from a backup that left some out. The
+/// content hash covers every name and byte, so the copies are the same.
+fn reconnect_saved_files(
+    transaction: &rusqlite::Transaction<'_>,
+    captured: &CapturedPaperInput,
+) -> WorkbenchResult<()> {
+    let failed = |error| WorkbenchError::storage("Failed to reconnect a saved document", error);
+    let saved = captured.storage_reference.to_string_lossy();
+    let records = transaction
+        .prepare("SELECT id,storage_reference FROM artifacts WHERE content_hash=?1 AND media_kind=?2 AND storage_reference<>?3")
+        .map_err(failed)?
+        .query_map(
+            params![captured.content_hash, captured.kind, saved],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
+    let files = captured.manifest["files"].as_array();
+    for (id, reference) in records {
+        let stored = Path::new(&reference);
+        let whole = if captured.kind == "source_tree" {
+            files.into_iter().flatten().all(|file| {
+                file["path"]
+                    .as_str()
+                    .is_some_and(|path| stored.join(path).is_file())
+            })
+        } else {
+            stored.is_file()
+        };
+        if !whole {
+            transaction
+                .execute(
+                    "UPDATE artifacts SET storage_reference=?2 WHERE id=?1",
+                    params![id, saved],
+                )
+                .map_err(failed)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn paper_with_revision(
@@ -993,8 +1086,13 @@ pub fn paper_search(
 ) -> WorkbenchResult<Vec<PaperSearchHit>> {
     let query = validate_text("Paper search query", query, 1_000)?;
     let (revision, text) = revision_text(store, workspace_id, revision_id)?;
-    let haystack = text.to_ascii_lowercase();
-    let needle = query.to_ascii_lowercase();
+    // Text from a PDF breaks lines and words where the page did, so a phrase
+    // is found by its words, whatever space or line-end hyphen is in it.
+    let haystack = fold(&text, Fold::Typographic);
+    let needle = fold(&query, Fold::Typographic).text;
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut hits: Vec<PaperSearchHit> = Vec::new();
     let mut cursor = 0;
     let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
@@ -1009,11 +1107,14 @@ pub fn paper_search(
         if excerpt_bytes > MAX_SEARCH_EXCERPT_BYTES {
             break;
         }
-        let Some(relative) = haystack[cursor..].find(&needle) else {
+        let Some(relative) = haystack.text[cursor..].find(&needle) else {
             break;
         };
-        let start = cursor + relative;
-        let end = start + needle.len();
+        let found = cursor + relative;
+        cursor = found + needle.len();
+        let start = haystack.map[found];
+        let last = haystack.map[cursor - 1];
+        let end = last + text[last..].chars().next().map_or(0, char::len_utf8);
         // Clamp the window inside the line: a minified single-line file would
         // otherwise return the whole line for every hit.
         for (offset, byte) in text.as_bytes()[counted..start].iter().enumerate() {
@@ -1051,7 +1152,6 @@ pub fn paper_search(
             page: (revision.input_kind == "pdf").then_some(pages + 1),
             excerpt,
         });
-        cursor = end;
     }
     Ok(hits)
 }

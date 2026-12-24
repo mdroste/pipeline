@@ -224,6 +224,14 @@ export interface DocumentEdit {
   versions?: EditVersion[];
   /** What only the author can settle about the sentence. */
   question?: string;
+  /** The number of the paragraph in `EditSet.reading` it is part of. */
+  paragraph?: number;
+  /** The whole paragraph, for the author's own wording. Its only version, if
+   *  any, is what their earlier draft had in its place. */
+  whole?: boolean;
+  /** What new wording for a whole paragraph has to keep, as the document
+   *  writes it. */
+  keep?: string[];
 }
 
 /** One way to put a marked sentence. */
@@ -244,6 +252,8 @@ export interface EditChoice {
   version?: string;
   /** The author's own wording, in place of any version. */
   text?: string;
+  /** The project's LaTeX for the paragraph, when `text` was written from it. */
+  source?: string;
 }
 
 /** A further place an edit changes. */
@@ -253,6 +263,46 @@ export interface EditChange {
   original: string;
   replacement?: string;
   span?: [number, number];
+}
+
+/** Whether a paragraph reads as AI, has no clear signs of it, is too short to
+ *  judge, or got no answer. */
+export type ReadVerdict = "ai" | "clear" | "short" | "unread";
+
+export interface ReadParagraph {
+  /** From 1, in document order. */
+  number: number;
+  /** The main section, and the nearest heading or exhibit. */
+  chapter: string;
+  section?: string;
+  page?: number;
+  /** A note, a footnote, or part of the exhibits and appendices. */
+  behind?: boolean;
+  footnote?: boolean;
+  verdict: ReadVerdict;
+  /** Most of its wording was already in the earlier draft the author gave. */
+  stood?: boolean;
+  /** What the reader noticed in one that reads as AI. */
+  quote?: string;
+  reason?: string;
+  text: string;
+}
+
+/** The document as the reader judged it. */
+export interface EditReading {
+  /** How the model did on passages of known origin. */
+  test: {
+    /** False when the model gave no answer. */
+    finished: boolean;
+    /** Whether its verdicts can be shown. */
+    passed: boolean;
+    human: number;
+    human_wrong: number;
+    ai: number;
+    ai_missed: number;
+  };
+  /** Every paragraph in order; empty when the model failed the test. */
+  paragraphs: ReadParagraph[];
 }
 
 /** The accepted edits of a prose-editing review. */
@@ -279,6 +329,9 @@ export interface EditSet {
   }[];
   /** Marks in each main section, for reviews that mark sentences. */
   sections?: { name: string; strong: number; likely: number }[];
+  /** What the reader made of each paragraph. Absent in reviews from before one
+   *  read them all. */
+  reading?: EditReading;
   brief: {
     /** The document's title, when the review made no overview to record it. */
     title?: string;
@@ -430,6 +483,23 @@ export interface BatchJob {
 export type QueuedRunStatus =
   "queued" | "running" | "done" | "failed" | "cancelled";
 
+/** A review that was waiting when an earlier Pipeline closed. */
+export interface LeftReview {
+  key: string;
+  title: string;
+  /** Empty for a workflow that takes no document. */
+  inputPath: string;
+  inputInterpretation: string | null;
+  profileId: string;
+  profileName: string;
+  queuedAt: number;
+  /** The earlier review a re-run repeats. */
+  runId: string | null;
+  /** Ties a review started from a project to that project's document. */
+  reviewHandoffId?: string | null;
+  inputMissing: boolean;
+}
+
 /** One review in the run queue (`runs:queue`, `list_run_queue`). */
 export interface QueuedRun {
   key: string;
@@ -455,7 +525,10 @@ export interface QueuedRun {
   queuedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /** The saved run: known once its folder exists, also when it then stops. */
   runId: string | null;
+  /** Stopped or failed, and Resume can continue it. */
+  resumable?: boolean;
   error: string | null;
   /** Finished, but one or more steps failed. */
   partial: boolean;

@@ -17,6 +17,8 @@ export interface SearchEntry {
   /** Show an excerpt of `text` around the query, computed for shown rows. */
   excerpt?: boolean;
   matchedQuery?: string;
+  /** Where a document, note, file or finding opens. */
+  contentRoute?: AppRoute;
   /** Keeps results in the order their search returned them. */
   order?: number;
   projectId?: string | null;

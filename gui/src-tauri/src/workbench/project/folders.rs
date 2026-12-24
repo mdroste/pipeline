@@ -16,15 +16,16 @@ pub struct FolderState {
 }
 
 fn waiting(store: &Store, folder: &str) -> WorkbenchResult<(usize, Option<String>)> {
-    let connection = store.connection()?;
-    let mut statement = connection
-        .prepare("SELECT id FROM project_records WHERE workspace_id=?1 AND kind='checkpoint' AND json_extract(body_json,'$.state')='review' ORDER BY updated_at DESC,id")
-        .map_err(err)?;
-    let edits = statement
-        .query_map([folder], |row| row.get::<_, String>(0))
-        .map_err(err)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(err)?;
+    let mut edits = Vec::new();
+    for edit in records_with_values(store, folder, "checkpoint", "$.state", &["review"])? {
+        let c: Checkpoint = decode(&edit)?;
+        // Earlier versions also left an edit that changed nothing in review.
+        if c.origin.unwrap_or(Author::Assistant) == Author::Assistant
+            && !tasks::changed(&c).is_empty()
+        {
+            edits.push(edit.id);
+        }
+    }
     Ok((edits.len(), edits.into_iter().next()))
 }
 
@@ -51,14 +52,17 @@ pub fn states(store: &Store, project: &str) -> WorkbenchResult<Vec<FolderState>>
 }
 
 /// The folder a project's path is in, and the path there. `@Name/path` names one
-/// of the further folders; any other path is in the folder `ws` itself.
+/// of the further folders; any other path is in the folder `ws` itself. Two
+/// computers that each added a folder give a project two of one name: the one
+/// set up here is meant.
 pub fn locate(store: &Store, ws: &str, path: &str) -> WorkbenchResult<(String, String)> {
     if path.starts_with('@') {
-        let folders: Vec<_> = store
+        let mut folders: Vec<_> = store
             .project_folders(ws)?
             .into_iter()
             .filter(|folder| !folder.main)
             .collect();
+        folders.sort_by_key(|folder| folder.root.is_none());
         let named = super::super::store::split_folder_path(path, &folders, |f| &f.name);
         if let Some((folder, inside)) = named {
             return Ok((folder.id.clone(), inside.to_owned()));
@@ -82,6 +86,51 @@ pub fn of_edit(store: &Store, project: &str, edit: &str) -> WorkbenchResult<Opti
         .map_err(err)
 }
 
+const OPEN_COPIES: &str = "SELECT id,body_json FROM project_records WHERE workspace_id=?1 AND kind='checkpoint' AND json_valid(body_json) AND json_extract(body_json,'$.state') IN ('isolated','review')";
+const UNFINISHED_EDITS: &str = "SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND json_extract(body_json,'$.state') IN ('applying','recovery_required'))";
+
+/// Gives back the folder's copies that hold no change, before another
+/// computer's removal of the folder is applied here. The caller holds every
+/// conversation.
+pub(crate) fn give_back_unchanged(store: &Store, folder: &str) -> WorkbenchResult<()> {
+    let copies = {
+        let connection = store.connection()?;
+        let mut statement = connection.prepare(OPEN_COPIES).map_err(err)?;
+        let rows = statement
+            .query_map([folder], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        rows
+    };
+    for (id, body) in copies {
+        let copy: Checkpoint = serde_json::from_str(&body).map_err(err)?;
+        // One already known to hold changes waits for the researcher. One not
+        // checked yet is checked now.
+        if copy.state == "isolated" || conversation_copy::same_files(&copy.base, &copy.proposed) {
+            // The copy can change in the meantime: then it stays.
+            let _ = conversation_copy::settle_unchanged_copy(store, folder, &id);
+        }
+    }
+    Ok(())
+}
+
+/// Whether assistant edits in the folder still wait for the researcher.
+pub(crate) fn holds_unfinished_work(
+    connection: &rusqlite::Connection,
+    folder: &str,
+) -> WorkbenchResult<bool> {
+    connection
+        .query_row(
+            &format!("SELECT EXISTS({OPEN_COPIES}) OR ({UNFINISHED_EDITS})"),
+            [folder],
+            |row| row.get(0),
+        )
+        .map_err(err)
+}
+
 /// Refuses while a copy of the folder may hold work nobody has reviewed. A
 /// conversation's own copy that nobody changed is given back.
 pub fn ensure_settled(store: &Store, folder: &str) -> WorkbenchResult<()> {
@@ -100,11 +149,7 @@ pub fn ensure_settled(store: &Store, folder: &str) -> WorkbenchResult<()> {
     }
     let unfinished: bool = store
         .connection()?
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND json_extract(body_json,'$.state') IN ('applying','recovery_required'))",
-            [folder],
-            |row| row.get(0),
-        )
+        .query_row(UNFINISHED_EDITS, [folder], |row| row.get(0))
         .map_err(err)?;
     if unfinished {
         return Err(WorkbenchError::conflict(

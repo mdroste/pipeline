@@ -67,6 +67,14 @@ export interface QueuedReading {
   url: string | null;
 }
 
+export interface ZoteroImport {
+  path: string;
+  /** Citation keys added to the file. */
+  added: string[];
+  /** Keys of references the file already had. */
+  present: string[];
+}
+
 export const projectIntegrations = {
   /** Items added most recently to the Zotero library or a collection. */
   zoteroRecent: (collection: string | null, limit: number) =>
@@ -142,11 +150,14 @@ export const projectIntegrations = {
       start,
       expectedServer,
     }),
-  importZotero: (
-    workspaceId: string,
-    preview: ZoteroPreview,
-    selected: string[],
-  ) => invoke("workbench_zotero_import", { workspaceId, preview, selected }),
+  /** Adds the items to the end of a `.bib` file, as an edit with an undo. */
+  importZotero: (args: {
+    workspaceId: string;
+    checkpointId: string | null;
+    path: string;
+    serverId: string | null;
+    items: string[];
+  }) => invoke<ZoteroImport>("workbench_zotero_import", args),
   github: (workspaceId: string) =>
     invoke<DeskRecord<GitHubSnapshot>>("workbench_github_inspect", {
       workspaceId,
@@ -189,6 +200,8 @@ export interface CitationIndex {
   sourceHash: string;
   citations: string[];
   missing: string[];
+  /** How much of the source's citations could be read. */
+  checked: "all" | "some" | "none";
   warnings: string[];
   coverage: string;
 }

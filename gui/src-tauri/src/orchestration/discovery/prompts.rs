@@ -43,23 +43,34 @@ fn manuscript_contract() -> Value {
     json!({"centralClaims":["Central claim of this manuscript version"],"title":"...","abstractText":"...","markdown":"Complete paper in Markdown","latex":"Complete standalone LaTeX source, not a fragment","bibliography":"BibTeX using only actual source identities; empty if no verified references",
         "evidenceIds":[],"limitations":[],"responseToReview":[],"files":[]})
 }
+/// The catalog's description of each specialist the orientation chose.
+pub fn specialists(orientation: &Orientation) -> Vec<Value> {
+    let catalog = crate::auto_review::catalog();
+    catalog
+        .disciplines
+        .iter()
+        .chain(&catalog.method_families)
+        .flat_map(|group| &group.roles)
+        .filter(|role| {
+            orientation
+                .subject_ids
+                .iter()
+                .chain(&orientation.method_ids)
+                .any(|id| id == role.id)
+        })
+        .map(|role| json!(role))
+        .collect()
+}
 pub fn prompt(p: &Portfolio) -> Result<String> {
     let r = &p.run;
     let mut context = json!({"userPrompt":r.definition.prompt,"orientation":r.orientation,"rankingPriorities":r.definition.ranking_priorities,
         "literature":r.literature,"inputFiles":r.input_artifacts,"computationAvailable":r.definition.allow_computation,"remainingActions":r.definition.max_actions.saturating_sub(r.actions_reserved),"responseRepair":if r.repairs>0{Some(&r.reason)}else{None}});
     if let Some(orientation) = &r.orientation {
-        let catalog = crate::auto_review::catalog();
-        context["selectedSpecialists"] = json!(catalog
-            .disciplines
-            .iter()
-            .chain(catalog.method_families.iter())
-            .flat_map(|g| &g.roles)
-            .filter(|role| orientation
-                .subject_ids
-                .iter()
-                .chain(&orientation.method_ids)
-                .any(|id| id == role.id))
-            .collect::<Vec<_>>());
+        context["selectedSpecialists"] = if r.specialists.is_empty() {
+            json!(specialists(orientation))
+        } else {
+            json!(r.specialists)
+        };
     }
     if !r.phase.reviewer() {
         context["selectedSourceContext"] = json!(short(&r.source_context, 18000));

@@ -3,8 +3,13 @@
 //! When the difference touches something the suggestion can't spell out, the
 //! change is refused for the author to make by hand.
 
+use super::super::map::tex::without_comments;
+use super::after::{drops_last_sentence, left_behind};
 use super::align::{align, Fate, Match};
-use super::tokens::{self, Kind, Token, TEXT};
+use super::own;
+use super::printed::{stands_for_reference, Origins};
+use super::tokens::{self, has_empty_line, is_escaped, Kind, Token, TEXT};
+use super::typed::mark;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -21,14 +26,20 @@ pub enum Reason {
     Reference,
     /// It changes text that a command prints.
     Macro,
-    /// A footnote hangs from the text it changes.
+    /// A footnote hangs from the text it changes, or from the end of a sentence
+    /// it takes out.
     Note,
     /// It adds or moves a formula.
     Formula,
-    /// Formatting or a comment sits inside the text it changes.
+    /// Formatting, a comment, or an index entry sits in the text it changes.
     Formatting,
     /// Another accepted edit changes the same text.
     Overlap,
+    /// The paragraph the author wrote from has changed in the file since.
+    Changed,
+    /// The author's text has a brace or a dollar sign without its pair, or a
+    /// brace in text that isn't LaTeX.
+    Braces,
 }
 
 /// One replacement in the source, in bytes.
@@ -36,6 +47,15 @@ pub enum Reason {
 pub(super) struct Splice {
     pub range: Range<usize>,
     pub text: String,
+}
+
+/// The order to make changes in, so that none moves another: the last first. Of
+/// two that start at one place, the first puts new text there and goes in front
+/// of what the other leaves.
+pub(super) fn last_first<'a>(splices: impl Iterator<Item = &'a Splice>) -> Vec<&'a Splice> {
+    let mut ordered: Vec<&Splice> = splices.collect();
+    ordered.sort_by_key(|splice| std::cmp::Reverse((splice.range.start, splice.range.end)));
+    ordered
 }
 
 /// A passage or suggestion with its tokens.
@@ -53,156 +73,133 @@ pub(super) struct Source<'a> {
     pub formulas: &'a HashMap<String, String>,
 }
 
-/// What a citation, cross-reference, or macro in the passage prints, so it can
-/// move with the words around it.
-struct Printed {
-    /// Its tokens in the passage.
-    run: Range<usize>,
-    /// The word before them, such as "Table".
-    after: String,
-    kind: Kind,
-    /// Its writing in the source.
-    written: String,
-}
-
-fn printed(source: &Source, old: &Text, found: &Match) -> Vec<Printed> {
-    let mut all: Vec<(usize, Range<usize>)> = Vec::new();
-    for (at, fate) in found.fates.iter().enumerate() {
-        let Fate::Inside(token) = fate else { continue };
-        match all.last_mut() {
-            Some((last, run)) if last == token && run.end == at => run.end += 1,
-            _ => all.push((*token, at..at + 1)),
-        }
-    }
-    all.into_iter()
-        .map(|(token, run)| {
-            let token = &source.tokens[token];
-            let mut written = source.raw[token.start..token.end].to_string();
-            if written.ends_with(|c: char| c.is_ascii_alphabetic()) {
-                // A bare command would swallow the space after it.
-                written.push_str("{}");
-            }
-            Printed {
-                after: word_before(&old.tokens, run.start),
-                run,
-                kind: token.kind,
-                written,
-            }
-        })
-        .collect()
-}
-
-fn word_before(tokens: &[Token], at: usize) -> String {
-    at.checked_sub(1)
-        .map(|before| tokens[before].key.to_lowercase())
-        .unwrap_or_default()
-}
-
-/// The one thing the tokens at `at` stand for, and how many they are.
-fn carried<'a>(
-    known: &'a [Printed],
-    old: &[Token],
-    new: &[Token],
-    at: usize,
-    end: usize,
-) -> Option<(&'a Printed, usize)> {
-    let fits = |item: &&Printed| {
-        let run = &old[item.run.clone()];
-        at + run.len() <= end
-            && run
-                .iter()
-                .any(|token| token.kind == Kind::Word || token.key == "?")
-            && run.iter().zip(&new[at..]).all(|(a, b)| a.same(b))
-    };
-    // "Table 3" is the same table; a 3 elsewhere is only a number.
-    let beside = |item: &&Printed| {
-        let next = new.get(at + item.run.len());
-        item.after == word_before(new, at)
-            || (item.kind != Kind::Reference
-                && next.is_some_and(|next| old.get(item.run.end).is_some_and(|t| t.same(next))))
-    };
-    let one = |found: Vec<&'a Printed>| {
-        let first = *found.first()?;
-        found
-            .iter()
-            .all(|item| item.written == first.written)
-            .then(|| (first, first.run.len()))
-    };
-    let telling = |item: &&Printed| item.run.len() > 2;
-    let found: Vec<&Printed> = known.iter().filter(fits).collect();
-    one(found.iter().copied().filter(beside).collect())
-        .or_else(|| one(found.into_iter().filter(telling).collect()))
-}
-
-/// Whether `tokens`, typed as they are, would stand in for a citation or
-/// cross-reference.
-fn stands_for_reference(tokens: &[Token], at: usize, before: &str) -> bool {
-    const NAMES: [&str; 12] = [
-        "figure",
-        "figures",
-        "fig",
-        "table",
-        "tables",
-        "section",
-        "sections",
-        "equation",
-        "equations",
-        "eq",
-        "appendix",
-        "footnote",
-    ];
-    let token = &tokens[at];
-    if token.key == "?" {
-        let next = |step: usize| tokens.get(at + step).map(|token| token.key.as_str());
-        return next(1) == Some("?") || (before == "(" && next(1) == Some(")"));
-    }
-    token.kind == Kind::Word
-        && NAMES.contains(&before)
-        && token.key.contains(|c: char| c.is_ascii_digit())
-}
-
-/// Stretches that differ, as ranges of the old and the new tokens.
-fn differences(old: &[Token], new: &[Token]) -> Vec<(Range<usize>, Range<usize>)> {
-    let (n, m) = (old.len(), new.len());
+/// The tokens that stay, as pairs of an old and a new one. `same` says which
+/// two are.
+fn staying(n: usize, m: usize, same: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
     let at = |i: usize, j: usize| i * (m + 1) + j;
     let mut common = vec![0u32; (n + 1) * (m + 1)];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            common[at(i, j)] = if old[i].same(&new[j]) {
+            common[at(i, j)] = if same(i, j) {
                 common[at(i + 1, j + 1)] + 1
             } else {
                 common[at(i + 1, j)].max(common[at(i, j + 1)])
             };
         }
     }
-    let mut found: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    let mut kept = Vec::new();
     let (mut i, mut j) = (0, 0);
-    while i < n || j < m {
-        if i < n && j < m && old[i].same(&new[j]) {
+    while i < n && j < m {
+        if same(i, j) {
+            kept.push((i, j));
             (i, j) = (i + 1, j + 1);
-            continue;
+        } else if common[at(i + 1, j)] >= common[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
         }
-        let start = (i, j);
-        while i < n || j < m {
-            if i < n && j < m && old[i].same(&new[j]) {
-                break;
-            }
-            if j == m || (i < n && common[at(i + 1, j)] >= common[at(i, j + 1)]) {
-                i += 1;
-            } else {
-                j += 1;
-            }
+    }
+    kept
+}
+
+/// A number between dollar signs changes as a whole, since a change to some of
+/// its digits would take one of the signs along. `numbers` has the tokens of
+/// each, and `side` is where one is in a pair of `kept`.
+fn whole_numbers(
+    numbers: &[Vec<usize>],
+    side: impl Fn(&(usize, usize)) -> usize,
+    kept: &mut Vec<(usize, usize)>,
+) {
+    for number in numbers {
+        let inside = |pair: &(usize, usize)| number.contains(&side(pair));
+        let pairs: Vec<_> = kept.iter().copied().filter(inside).collect();
+        let together = |two: &[(usize, usize)]| (two[0].0 + 1, two[0].1 + 1) == two[1];
+        if pairs.len() < number.len() || !pairs.windows(2).all(together) {
+            kept.retain(|pair| !inside(pair));
         }
-        found.push((start.0..i, start.1..j));
+    }
+}
+
+/// The tokens of `old` that stay, with those of `new` they are, and the numbers
+/// of `new` that go between dollar signs.
+fn kept(
+    source: &Source,
+    old: &Text,
+    new: &Text,
+    found: &Match,
+    origins: &Origins,
+    tex: bool,
+) -> (Vec<(usize, usize)>, Vec<Range<usize>>) {
+    let (n, m) = (old.tokens.len(), new.tokens.len());
+    let mut kept = staying(n, m, |i, j| {
+        old.tokens[i].same(&new.tokens[j]) && origins.same(i, j)
+    });
+    let before = kept.clone();
+    // What the source has between dollar signs, and what the new text has.
+    let first = found.span.start;
+    let there: Vec<Vec<usize>> = tokens::numbers(source.raw, &source.tokens[found.span.clone()])
+        .into_iter()
+        .map(|number| {
+            let inside = |i: &usize| {
+                let at = found.fates[*i].at();
+                at.is_some_and(|at| number.contains(&(at - first)))
+            };
+            (0..n).filter(inside).collect()
+        })
+        .collect();
+    let around = |part| tokens::number_around(new.raw, &new.tokens, part);
+    let minus = |at: &usize| new.raw[new.tokens[*at].start..].starts_with('−');
+    let negative = (0..m).filter(minus).filter_map(|at| around(at..at + 1));
+    let mut math = tokens::numbers(new.raw, &new.tokens);
+    let mut here = if tex { math.clone() } else { Vec::new() };
+    math.extend(negative);
+    // Text from a PDF only needs them for a minus sign that is new.
+    let is_new = |at: usize| !before.iter().any(|(_, new)| *new == at);
+    here.extend(
+        math.iter()
+            .filter(|number| !tex && minus(&number.start) && is_new(number.start))
+            .cloned(),
+    );
+    let here: Vec<Vec<usize>> = here.into_iter().map(Iterator::collect).collect();
+    loop {
+        let count = kept.len();
+        whole_numbers(&there, |pair| pair.0, &mut kept);
+        whole_numbers(&here, |pair| pair.1, &mut kept);
+        if kept.len() == count {
+            break;
+        }
+    }
+    // What a number between dollar signs becomes goes there too.
+    for number in &there {
+        let mut of = before
+            .iter()
+            .filter(|pair| number.contains(&pair.0) && !kept.contains(pair));
+        if let Some((_, first)) = of.next() {
+            let last = of.next_back().map_or(*first, |(_, last)| *last);
+            math.extend(around(*first..last + 1));
+        }
+    }
+    (kept, math)
+}
+
+/// Stretches that differ, as ranges of the `n` old and the `m` new tokens.
+fn differences(kept: &[(usize, usize)], n: usize, m: usize) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut found = Vec::new();
+    let mut from = (0, 0);
+    for (old, new) in kept.iter().copied().chain([(n, m)]) {
+        if from != (old, new) {
+            found.push((from.0..old, from.1..new));
+        }
+        from = (old + 1, new + 1);
     }
     found
 }
 
-fn space_before(text: &str) -> &str {
+pub(super) fn space_before(text: &str) -> &str {
     &text[..text.len() - text.trim_start().len()]
 }
 
-fn space_after(text: &str) -> &str {
+pub(super) fn space_after(text: &str) -> &str {
     &text[text.trim_end().len()..]
 }
 
@@ -226,8 +223,8 @@ fn outside_groups(source: &str, range: Range<usize>) -> Range<usize> {
     start..end
 }
 
-/// Whether what lies between printed tokens is only spacing.
-fn only_spacing(text: &str) -> bool {
+/// The length of the spacing `text` starts with, a tie included.
+pub(super) fn spacing(text: &str) -> usize {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         if c.is_whitespace() || c == '~' {
@@ -238,21 +235,26 @@ fn only_spacing(text: &str) -> bool {
         {
             rest = next;
         } else {
-            return false;
+            break;
         }
     }
-    true
+    text.len() - rest.len()
+}
+
+/// Whether what lies between printed tokens is only spacing.
+fn only_spacing(text: &str) -> bool {
+    spacing(text) == text.len()
 }
 
 /// Plain text as LaTeX, with what it takes from elsewhere in the passage in
-/// the source's own writing.
+/// the source's own writing. `math` has the numbers that go between dollar signs.
 fn to_tex(
     source: &Source,
-    old: &Text,
     text: &Text,
     range: Range<usize>,
     bytes: Range<usize>,
-    known: &[Printed],
+    origins: &Origins,
+    math: &[Range<usize>],
 ) -> Result<String, Reason> {
     let mut out = String::new();
     let mut from = bytes.start;
@@ -267,20 +269,36 @@ fn to_tex(
             out.push(' ');
         }
     };
+    let numbers = tokens::numbers(text.raw, &text.tokens);
     let mut at = range.start;
     while at < range.end {
         let token = &text.tokens[at];
         gap(&mut out, from, token.start);
-        if let Some((item, count)) = carried(known, &old.tokens, &text.tokens, at, range.end) {
-            out.push_str(&item.written);
+        if let Some((written, count)) = origins.whole(at, range.end)? {
+            out.push_str(written);
             at += count;
             from = text.tokens[at - 1].end;
             continue;
         }
-        if stands_for_reference(&text.tokens, at, &word_before(&text.tokens, at)) {
+        if stands_for_reference(&text.tokens, at) {
             return Err(Reason::Reference);
         }
-        let raw = &text.raw[token.start..token.end];
+        let plain = |number: &&Range<usize>| {
+            number.end <= range.end && !(number.start..number.end).any(|at| origins.prints(at))
+        };
+        if let Some(number) = math.iter().filter(plain).find(|number| number.start == at) {
+            let last = &text.tokens[number.end - 1];
+            let digits = tokens::digits(&text.raw[token.start..last.end]);
+            let digits = digits.replace('−', "-").replace("\\%", "%");
+            out.push_str(&format!("${}$", digits.replace('%', "\\%")));
+            from = last.end;
+            at = number.end;
+            continue;
+        }
+        let mut raw = &text.raw[token.start..token.end];
+        if numbers.iter().any(|number| number.contains(&at)) {
+            raw = tokens::digits(raw);
+        }
         match token.kind {
             Kind::Word => out.push_str(raw),
             Kind::Math => {
@@ -292,10 +310,6 @@ fn to_tex(
                     out.push('\\');
                     out.push_str(raw);
                 }
-                "“" | "«" | "„" => out.push_str("``"),
-                "”" | "»" => out.push_str("''"),
-                "‘" | "‚" => out.push('`'),
-                "’" => out.push('\''),
                 "\"" => {
                     let opens = out
                         .chars()
@@ -303,13 +317,9 @@ fn to_tex(
                         .map_or(token.start == 0, |c| c.is_whitespace() || c == '(');
                     out.push_str(if opens { "``" } else { "''" });
                 }
-                "—" => out.push_str("---"),
-                "–" => out.push_str("--"),
-                "−" => out.push_str("$-$"),
-                "…" | "..." => out.push_str("\\ldots{}"),
-                "‐" | "‑" => out.push('-'),
+                "..." => out.push_str("\\ldots{}"),
                 "\\" | "^" | "~" | "{" | "}" => return Err(Reason::Formatting),
-                other => out.push_str(other),
+                other => out.push_str(mark(other).unwrap_or(other)),
             },
             Kind::Reference | Kind::Macro | Kind::Break => return Err(Reason::Formatting),
         }
@@ -320,8 +330,74 @@ fn to_tex(
     Ok(out)
 }
 
+/// Where the footnotes end that hang from token `last` and aren't in a passage
+/// that ends there. A citation can hang there too, as "2015.\cite{lee}".
+pub(super) fn hanging(raw: &str, tokens: &[Token], last: usize) -> usize {
+    let mut end = tokens[last].end;
+    for token in &tokens[last + 1..] {
+        // A footnote's own text comes later, and starts earlier in the file.
+        let Some(between) = raw.get(end..token.start) else {
+            break;
+        };
+        let hangs = match token.kind {
+            Kind::Note => !has_empty_line(between),
+            Kind::Reference => between.is_empty(),
+            _ => false,
+        };
+        if !hangs {
+            break;
+        }
+        end = token.end;
+    }
+    end
+}
+
+/// Whether the sentence of `old` that ends with token `last`, where a footnote
+/// hangs, is still the one there in `new`. A suggestion for one sentence takes
+/// its place; `whole` says this is a paragraph the author wrote anew. `kept`
+/// pairs the tokens that stay.
+fn keeps_sentence(
+    old: &Text,
+    new: &Text,
+    kept: &[(usize, usize)],
+    last: usize,
+    whole: bool,
+) -> bool {
+    let start = |text: &Text, last: usize| {
+        let ends = |at: &usize| {
+            let token = &text.tokens[*at];
+            matches!(&*token.key, "." | "?" | "!")
+                && text.raw[token.end..]
+                    .trim_start_matches(['"', '”', '’', '\'', ')'])
+                    .starts_with(char::is_whitespace)
+        };
+        (0..last).rev().find(ends).map_or(0, |at| at + 1)
+    };
+    let (n, m) = (old.tokens.len(), new.tokens.len());
+    let sentence = start(old, last)..last + 1;
+    if sentence == (0..n) && !whole {
+        return m > 0;
+    }
+    // It follows the token before it, or comes before the one after.
+    let place = match kept.iter().find(|(old, _)| *old >= last) {
+        Some((old, new)) if *old == last => new + 1,
+        Some((_, new)) => *new,
+        None => m,
+    };
+    let Some(end) = place.checked_sub(1) else {
+        return false;
+    };
+    let place = start(new, end)..place;
+    let word = |at: &usize| old.tokens[*at].kind != Kind::Mark;
+    let same = kept
+        .iter()
+        .filter(|(old, new)| sentence.contains(old) && word(old) && place.contains(new))
+        .count();
+    same * 2 >= sentence.filter(word).count()
+}
+
 /// Take the text at `range` out, with the space or the line it leaves behind.
-fn without(source: &str, range: Range<usize>) -> Splice {
+pub(super) fn without(source: &str, range: Range<usize>) -> Splice {
     let line_start = source[..range.start].rfind('\n').map_or(0, |at| at + 1);
     let line_end = source[range.end..]
         .find('\n')
@@ -344,33 +420,60 @@ fn without(source: &str, range: Range<usize>) -> Splice {
 }
 
 /// The splices that turn `old`, found in the source at `found`, into `new`.
-/// `tex` says the passage was itself read as LaTeX.
+/// `tex` says the passage was itself read as LaTeX, and `anew` that `new` is a
+/// whole paragraph in the author's own wording.
 pub(super) fn rewrite(
     source: &Source,
     old: &Text,
     new: &Text,
     found: &Match,
     tex: bool,
+    anew: bool,
 ) -> Result<Vec<Splice>, Reason> {
     let bytes = |at: usize| source.tokens[at].start..source.tokens[at].end;
     let whole = bytes(found.span.start).start..bytes(found.span.end - 1).end;
     let mut splices = Vec::new();
-    let differences = differences(&old.tokens, &new.tokens);
-    let known = printed(source, old, found);
-    // The new tokens that are typed rather than carried over.
-    let mut typed = Vec::new();
-    for (_, added) in &differences {
-        let mut at = added.start;
-        while at < added.end {
-            match carried(&known, &old.tokens, &new.tokens, at, added.end) {
-                Some((_, count)) => at += count,
-                None => {
-                    typed.push(at);
-                    at += 1;
-                }
-            }
-        }
+    let origins = Origins::new(source, old, new, found)?;
+    let (n, m) = (old.tokens.len(), new.tokens.len());
+    let (kept, math) = kept(source, old, new, found, &origins, tex);
+    let differences = differences(&kept, n, m);
+    let notes = hanging(source.raw, source.tokens, found.span.end - 1);
+    let mut hosts: Vec<usize> = found
+        .span
+        .clone()
+        .filter(|at| !new.tokens.is_empty() && source.tokens[*at].kind == Kind::Note)
+        .filter_map(|note| {
+            let before = |i: &usize| found.fates[*i].at().is_some_and(|at| at < note);
+            (0..old.tokens.len()).rev().find(before)
+        })
+        .collect();
+    // What follows a sentence that goes is told apart below.
+    if notes > whole.end && !new.tokens.is_empty() {
+        hosts.push(old.tokens.len() - 1);
     }
+    if hosts
+        .iter()
+        .any(|last| !keeps_sentence(old, new, &kept, *last, anew))
+    {
+        return Err(Reason::Note);
+    }
+    // The new tokens that are typed rather than carried over.
+    let typed: Vec<usize> = differences
+        .iter()
+        .flat_map(|(_, added)| added.clone())
+        .filter(|at| !origins.prints(*at))
+        .collect();
+    // How often the passage spells out a token that goes, and the new text has
+    // it typed.
+    let moves = |token: &Token| {
+        let gone = differences.iter().flat_map(|(gone, _)| gone.clone());
+        let gone = gone.filter(|at| !origins.prints_old(*at) && old.tokens[*at].same(token));
+        gone.count()
+            >= typed
+                .iter()
+                .filter(|at| new.tokens[**at].same(token))
+                .count()
+    };
     for (gone, added) in differences.iter().cloned() {
         // The source between the last token kept before and the first after.
         let left = match gone.start.checked_sub(1) {
@@ -381,24 +484,34 @@ pub(super) fn rewrite(
             None => None,
             Some(fate) => Some(fate.at().ok_or(Reason::NotFound)?),
         };
-        if left.is_some() && left == right {
-            // The change is inside what one citation or macro prints.
-            return Err(match source.tokens[left.unwrap_or_default()].kind {
+        let from = left.map_or(found.span.start, |at| at + 1);
+        let to = right.unwrap_or(found.span.end);
+        // The change is inside what one citation or macro prints, or takes only
+        // a part of it.
+        let inside = left.filter(|_| left == right).or_else(|| {
+            let mut taken = gone.clone().filter_map(|at| found.fates[at].at());
+            taken.find(|at| !(from..to).contains(at))
+        });
+        if let Some(at) = inside {
+            return Err(match source.tokens[at].kind {
                 Kind::Macro => Reason::Macro,
                 Kind::Math => Reason::Formula,
                 _ => Reason::Reference,
             });
         }
-        let from = left.map_or(found.span.start, |at| at + 1);
-        let to = right.unwrap_or(found.span.end);
         if from > to {
             return Err(Reason::NotFound);
         }
-        let region = outside_groups(
-            source.clean,
-            left.map_or(whole.start, |at| bytes(at).end)
-                ..right.map_or(whole.end, |at| bytes(at).start),
-        );
+        let region = if gone.start == old.tokens.len() {
+            // New text at the end goes past the footnotes of what is there.
+            notes..notes
+        } else {
+            outside_groups(
+                source.clean,
+                left.map_or(whole.start, |at| bytes(at).end)
+                    ..right.map_or(whole.end, |at| bytes(at).start),
+            )
+        };
         if source.raw[region.clone()] != source.clean[region.clone()] {
             return Err(Reason::Formatting);
         }
@@ -421,28 +534,45 @@ pub(super) fn rewrite(
                 Kind::Math if shown.iter().any(|i| found.fates[*i] == Fate::Inside(at)) => {
                     Reason::Formula
                 }
+                // The file has a word there that the passage doesn't.
+                Kind::Word if shown.is_empty() => return Err(Reason::NotFound),
                 _ => continue,
             };
             // It goes only with all the passage shows of it, and never to
-            // come back as typed text.
-            let retyped = !tex
+            // come back as typed text. What the new text has elsewhere stays.
+            let stays = shown.first().is_some_and(|i| origins.stays(*i));
+            let retyped = !stays
                 && shown.iter().any(|i| {
                     let token = &old.tokens[*i];
-                    let telling = token.key.chars().count() > 3
-                        || (token.key.len() > 1 && reason != Reason::Reference);
-                    token.kind == Kind::Word
-                        && telling
-                        && typed.iter().any(|at| new.tokens[*at].same(token))
+                    let telling = token.kind == Kind::Word
+                        && (token.key.chars().count() > 3
+                            || token.key.starts_with(|c: char| c.is_ascii_digit())
+                            || (token.key.len() > 1 && reason != Reason::Reference));
+                    let beside = typed
+                        .iter()
+                        .any(|at| added.contains(at) && new.tokens[*at].same(token));
+                    found.fates[*i] == Fate::Inside(at)
+                        && (beside || telling && !tex && !moves(token))
                 });
             let number = !tex
-                && reason == Reason::Macro
+                && !stays
+                && matches!(reason, Reason::Reference | Reason::Macro)
                 && typed.iter().any(|at| {
                     added.contains(at)
                         && new.tokens[*at]
                             .key
                             .starts_with(|c: char| c.is_ascii_digit())
                 });
-            if shown.is_empty() || shown.iter().any(|i| !gone.contains(i)) || retyped || number {
+            // The stop after a citation that the passage lacks was taken for
+            // what the citation prints.
+            let unseen = matches!(shown[..], [only] if old.tokens[only].kind == Kind::Mark
+                && source.tokens.get(at + 1).is_some_and(|next| next.same(&old.tokens[only])));
+            if shown.is_empty()
+                || unseen
+                || shown.iter().any(|i| !gone.contains(i))
+                || retyped
+                || number
+            {
                 return Err(reason);
             }
         }
@@ -458,28 +588,25 @@ pub(super) fn rewrite(
                 .get(added.end)
                 .map_or(new.raw.len(), |token| token.start);
         let text = if tex {
-            new.raw[slice].to_string()
+            new.raw[outside_groups(new.raw, slice)].to_string()
         } else {
-            to_tex(source, old, new, added.clone(), slice, &known)?
+            to_tex(source, new, added.clone(), slice, &origins, &math)?
         };
         splices.push(spaced(source.raw, region, text));
     }
-    if new.tokens.is_empty() {
-        // A footnote left with no text goes with its command.
-        let note = found.span.start.checked_sub(1).map(|at| &source.tokens[at]);
-        let alone = source
-            .tokens
-            .get(found.span.end)
-            .is_none_or(|token| token.kind == Kind::Break);
-        return Ok(vec![match note {
-            Some(note) if alone && note.kind == Kind::Break && note.key == "note" => Splice {
-                range: note.start..note.end,
-                text: String::new(),
-            },
-            _ => without(source.raw, whole),
-        }]);
+    if new.tokens.is_empty() || drops_last_sentence(&old.tokens, &new.tokens, &differences) {
+        if let Some(reason) = left_behind(source, old, found) {
+            return Err(reason);
+        }
     }
-    check(source, new, found, &whole, &splices)?;
+    if new.tokens.is_empty() {
+        return Ok(vec![without(source.raw, whole)]);
+    }
+    check(source, new, found, &whole, &splices, &origins)?;
+    if tex {
+        // The words alone don't show a command that came or went.
+        own::check(source.raw, whole.start..notes, new.raw, &splices)?;
+    }
     Ok(splices)
 }
 
@@ -506,6 +633,12 @@ fn spaced(source: &str, range: Range<usize>, text: String) -> Splice {
     Splice { range, text }
 }
 
+/// How many dollar signs open or close a formula.
+fn signs(text: &str) -> usize {
+    let open = |(at, _): &(usize, &str)| !is_escaped(text, *at);
+    text.match_indices('$').filter(open).count()
+}
+
 /// Read the result back: it has to say what the suggestion says, give or take
 /// what already differed.
 fn check(
@@ -514,13 +647,19 @@ fn check(
     found: &Match,
     whole: &Range<usize>,
     splices: &[Splice],
+    origins: &Origins,
 ) -> Result<(), Reason> {
-    let mut written = source.clean[whole.clone()].to_string();
-    for splice in splices.iter().rev() {
-        written.replace_range(
-            splice.range.start - whole.start..splice.range.end - whole.start,
-            &splice.text,
-        );
+    let was = &source.clean[whole.clone()];
+    let mut written = was.to_string();
+    for Splice { range, text } in last_first(splices.iter()) {
+        // As if no footnote came before new text at the end.
+        let at = |byte: usize| byte.min(whole.end) - whole.start;
+        written.replace_range(at(range.start)..at(range.end), text);
+    }
+    // A comment would hide the rest of its line, and a dollar sign without its
+    // pair would make a formula of what follows.
+    if without_comments(&written) != written || signs(&written) % 2 != signs(was) % 2 {
+        return Err(Reason::Formatting);
     }
     let tokens = tokens::tex(&written);
     let end = tokens
@@ -529,9 +668,89 @@ fn check(
         .unwrap_or(tokens.len());
     let reads = align(&new.tokens, &tokens[..end], 0).ok_or(Reason::NotFound)?;
     let extra = end - reads.span.len();
-    if extra == 0 && reads.cost <= found.cost + 0.35 {
+    // A number that is spelled out still is, and no other.
+    let spelled = (0..new.tokens.len()).all(|at| {
+        let number = new.tokens[at].key.starts_with(|c: char| c.is_ascii_digit());
+        let printed = matches!(reads.fates[at], Fate::Inside(_));
+        !number || printed == origins.prints(at)
+    });
+    if extra == 0 && spelled && reads.cost <= found.cost + 0.35 {
         Ok(())
     } else {
         Err(Reason::Formatting)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{plan, AcceptedChange};
+    use super::*;
+
+    fn after(source: &str, old: &str, new: &str, tex: bool) -> Result<String, Reason> {
+        let change = AcceptedChange {
+            original: old.into(),
+            replacement: new.into(),
+            copies: 1,
+            ..Default::default()
+        };
+        let made = plan(&[("a.tex".into(), source.into())], &[change], tex);
+        match made.unplaced.first() {
+            Some(row) => Err(row.reason),
+            None => Ok(made.files[0].content.clone()),
+        }
+    }
+
+    #[test]
+    fn a_number_in_dollar_signs_keeps_both() {
+        let gap = |number: &str| format!("The gap is {number} percentage points in towns.");
+        for (source, old, new, made) in [
+            ("$0.43$", "0.43", "0.4", "$0.4$"),
+            ("$0.43$", "$ 0.43 $", "$ 1.43 $", "$1.43$"),
+            ("$-0.43$", "−0.43", "−0.4", "$-0.4$"),
+            ("$-0.43$", "-0.43", "0.43", "$0.43$"),
+            ("$12.1\\%$", "12.1%", "12.4%", "$12.4\\%$"),
+            ("\\(0.43\\)", "0.43", "0.4", "$0.4$"),
+            (
+                "$0.43$ to $0.51$",
+                "0.43 to 0.51",
+                "0.4 to 1.51",
+                "$0.4$ to $1.51$",
+            ),
+            ("4.2", "$ 4.2 $", "$ 4.3 $", "4.3"),
+            ("4.2", "4.2", "−4.2", "$-4.2$"),
+        ] {
+            assert_eq!(
+                after(&gap(source), &gap(old), &gap(new), false),
+                Ok(gap(made)),
+                "{source} {new}"
+            );
+        }
+        // The same in a review of the LaTeX.
+        for (source, new) in [("$0.43$", "$0.4$"), ("$0.43$", "0.4"), ("0.43", "$0.4$")] {
+            assert_eq!(
+                after(&gap(source), &gap(source), &gap(new), true),
+                Ok(gap(new)),
+                "{source} {new}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_percent_sign_in_a_formula_starts_no_comment() {
+        let moved = |number: &str, source: &str| {
+            after(
+                &format!("Small classes drive the gain in attendance of {source}. Costs rise too."),
+                &format!("Small classes drive the gain in attendance of {number}."),
+                &format!("The {number} gain in attendance comes from small classes."),
+                false,
+            )
+        };
+        for (number, source) in [("$5\\%$", "5\\%"), ("$ 5\\% $", "$5\\%$"), ("$5%$", "5\\%")] {
+            assert_eq!(
+                moved(number, source).as_deref(),
+                Ok("The $5\\%$ gain in attendance comes from small classes. Costs rise too."),
+                "{number}"
+            );
+        }
     }
 }

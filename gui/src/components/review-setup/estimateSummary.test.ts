@@ -70,7 +70,7 @@ describe("estimate summaries", () => {
 
   it("leads with calls, then list price or whose plan", () => {
     expect(estimateHeadline(estimate)).toBe(
-      "About 18–30 model calls · $0.400–$1.10 at API list price",
+      "About 18–30 model calls · $0.40–$1.10 at API list price",
     );
     expect(
       estimateHeadline(
@@ -102,6 +102,18 @@ describe("estimate summaries", () => {
     ).toBe("ChatGPT gpt-5.2 (high)");
   });
 
+  it("says how many requests an API reviewer may send against a call limit", () => {
+    const over = { ...estimate, exceedsCallLimit: true, maxCalls: 40 };
+    const reasons = (requestsHigh: number) =>
+      confirmationReasons([plan({ usageEstimate: { ...over, requestsHigh } })]);
+    expect(reasons(600)).toHaveLength(2);
+    expect(reasons(600)[1]).toContain(
+      "limit of 40 model calls. This review may send up to 600.",
+    );
+    // A subscription sends no more than the calls already shown.
+    expect(reasons(estimate.callsHigh)).toHaveLength(1);
+  });
+
   it("asks for confirmation only for limits, unpriced calls, and left-out files", () => {
     expect(confirmationReasons([plan({})])).toEqual([]);
     expect(
@@ -117,7 +129,7 @@ describe("estimate summaries", () => {
 
   it("totals a batch and names input kinds in words", () => {
     expect(batchHeadline([plan({}), plan({})])).toBe(
-      "2 documents · About 36–60 model calls in total · $0.800–$2.20 at API list price",
+      "2 documents · About 36–60 model calls in total · $0.80–$2.20 at API list price",
     );
     expect(inputKindLabel("latex_project")).toBe("LaTeX project");
     expect(inputKindLabel("source_tree")).toBe("Source folder");

@@ -41,6 +41,8 @@ pub struct AnalyzerContext<'a> {
     pub crossref_api: &'a str,
     /// Captured named inputs by key: a folder or a file.
     pub named_sources: &'a std::collections::HashMap<String, String>,
+    /// The extracted text of each named document by key, as a file.
+    pub named_texts: &'a std::collections::HashMap<String, String>,
     /// Reports of the steps this step selects, in run order.
     pub upstream: &'a [UpstreamReport],
     /// The most items a step that runs once per item of this step's product
@@ -59,6 +61,17 @@ fn read_bounded(path: &str, max: u64) -> Option<Vec<u8>> {
         return None;
     }
     std::fs::read(path).ok()
+}
+
+/// How the document was read, which decides how its text is laid out.
+fn extraction_method(context: &AnalyzerContext<'_>) -> String {
+    read_bounded(
+        context.document_bundle_path,
+        crate::document_bundle::MAX_DOCUMENT_BUNDLE_BYTES as u64,
+    )
+    .and_then(|bytes| serde_json::from_slice::<crate::document_bundle::DocumentBundle>(&bytes).ok())
+    .map(|bundle| bundle.extraction.method)
+    .unwrap_or_default()
 }
 
 /// Runs one analyzer step and returns its JSON product.
@@ -114,6 +127,7 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
         }
         registry::PAPER_CODE_REPORT => paper_code::run_report(context.upstream),
         registry::PROSE_FIND
+        | registry::PROSE_VERDICTS
         | registry::PROSE_MARKS
         | registry::PROSE_VERSIONS
         | registry::PROSE_REPORT => {
@@ -121,11 +135,26 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
             let source = read_bounded(context.paper_text_path, limit)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
                 .ok_or("The document’s readable text isn’t available")?;
+            let document = prose::layout::document(&source);
+            let source =
+                prose::layout::by_method(document, &extraction_method(context)).unwrap_or(source);
             let upstream = context.upstream.to_vec();
-            let limit = context.fan_out_limit;
+            let fan_out = context.fan_out_limit;
             let options = spec.options.clone();
+            // An earlier draft is a help, so one that can't be read is no draft.
+            let earlier = crate::pipeline::editorial::v3::earlier_input(&options)
+                .and_then(|key| context.named_texts.get(key))
+                .and_then(|path| read_bounded(path, limit))
+                .and_then(|bytes| String::from_utf8(bytes).ok());
             crate::run_scope::spawn_blocking(move || {
-                crate::pipeline::editorial::v3::run(info.id, &options, &source, &upstream, limit)
+                crate::pipeline::editorial::v3::run(
+                    info.id,
+                    &options,
+                    &source,
+                    earlier.as_deref(),
+                    &upstream,
+                    fan_out,
+                )
             })
             .await
             .map_err(|error| format!("Deslopify stopped: {error}"))?
@@ -135,16 +164,7 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
             let source = read_bounded(context.paper_text_path, limit)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
                 .ok_or("The document’s readable text isn’t available")?;
-            // How the document was read decides how its text is laid out.
-            let method = read_bounded(
-                context.document_bundle_path,
-                crate::document_bundle::MAX_DOCUMENT_BUNDLE_BYTES as u64,
-            )
-            .and_then(|bytes| {
-                serde_json::from_slice::<crate::document_bundle::DocumentBundle>(&bytes).ok()
-            })
-            .map(|bundle| bundle.extraction.method)
-            .unwrap_or_default();
+            let method = extraction_method(context);
             crate::pangram::run_check(&spec.options, &source, &method, context.run).await
         }
         other => Err(format!("Analyzer '{other}' has no implementation")),

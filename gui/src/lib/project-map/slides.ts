@@ -29,26 +29,41 @@ const stem = (path: string) =>
     .replace(/\.[^.]+$/, "")
     .toLowerCase();
 
-/** `fig1_v2` and `fig1_old` are versions of `fig1`. */
+/** A path without a graphics format: `wage.png` and `wage.pdf` hold one figure. */
+const figureOf = (path: string) =>
+  path.replace(/\.(pdf|png|jpe?g|eps|svg)$/i, "").toLowerCase();
+
+/** `_v2`, `-old`, ` final copy`, `_2026-12-01`, ` (1)`. */
+const VERSION =
+  /^(?:[-_ .]*\(\d+\)|[-_ .]+(?:v?\d+[a-z]?|old|new|final|copy))+$/;
+/** `fig1_v2` and `fig1_old` are versions of `fig1`; `fig1_by_age` is not. */
 const versionOf = (a: string, b: string) => {
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   return (
     short.length >= 3 &&
     long !== short &&
     long.startsWith(short) &&
-    /^[-_ .]/.test(long.slice(short.length))
+    VERSION.test(long.slice(short.length))
   );
 };
 
 export function deckReports(map: ProjectMap): DeckReport[] {
   const byFile = new Map<string, MapExhibit>();
+  const byFigure = new Map<string, MapExhibit>();
   for (const exhibit of map.exhibits)
-    for (const file of exhibit.files) byFile.set(file.path, exhibit);
+    for (const file of exhibit.files) {
+      byFile.set(file.path, exhibit);
+      byFigure.set(figureOf(file.path), exhibit);
+    }
   return (map.decks ?? []).map((deck) => {
     const rows: DeckRow[] = [];
     for (const file of deck.files) {
       const place = { path: file.path, source: file.source, line: file.line };
-      const exhibit = byFile.get(file.path);
+      const exhibit =
+        byFile.get(file.path) ??
+        (file.kind === "graphics" && file.exists
+          ? byFigure.get(figureOf(file.path))
+          : undefined);
       if (exhibit) {
         rows.push({
           ...place,

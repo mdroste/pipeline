@@ -2,8 +2,9 @@
 //!
 //! Batched catalog/evidence operations use a host-controlled structured tool
 //! loop, so every provider has the same discovery capabilities. Every round
-//! passes through the supervised call boundary. At most two expansion rounds
-//! and two repair attempts are admitted; no partial plan becomes executable.
+//! passes through the supervised call boundary. At most two expansion rounds,
+//! two repairs and two repeats of a failed call are admitted; no partial plan
+//! becomes executable.
 
 use super::{
     document_type, index::ManuscriptIndex, preparation::DocumentPreparation, PreparedReview,
@@ -23,6 +24,8 @@ use serde_json::{json, Value};
 
 const MAX_EXPANSIONS: usize = 2;
 const MAX_REPAIRS: usize = 2;
+/// Repeats of a call that brought no response, which repeat the same prompt.
+const MAX_CALL_RETRIES: u32 = 2;
 #[cfg(test)]
 mod tests;
 
@@ -307,10 +310,12 @@ pub(super) async fn build(
     } else {
         settings.orientation_effort(&provider)
     };
+    let effort = crate::pipeline::call::thinking_for(app, "Orientation", &resolution, effort);
     let timeout = settings.step_timeout_secs.max(60);
     let mut repairs = 0;
+    let mut failed_calls = 0;
     let mut error = None;
-    for round in 0..=MAX_EXPANSIONS + MAX_REPAIRS {
+    for round in 0..=MAX_EXPANSIONS + MAX_REPAIRS + MAX_CALL_RETRIES as usize {
         if crate::cancellation::is_cancelled()
             || crate::cancellation::is_pass_cancelled("orientation")
         {
@@ -366,16 +371,32 @@ pub(super) async fn build(
             Ok(raw) => serde_json::from_str(&raw)
                 .map_err(|e| format!("Invalid planning JSON: {e}"))
                 .and_then(|value| session.accept(value)),
-            Err(error) => {
+            Err(failure) => {
                 if crate::cancellation::is_cancelled()
                     || crate::cancellation::is_pass_cancelled("orientation")
-                    || super::super::review_budget::stopped(&error)
-                    || super::super::provider_error::is_usage_limit_error(&error)
-                    || super::super::provider_error::is_non_retryable_error(&error)
+                    || super::super::review_budget::stopped(&failure)
+                    || super::super::provider_error::Failure::from_legacy(&failure).stops_retries()
                 {
-                    return Err(error);
+                    return Err(failure);
                 }
-                Err(error)
+                if failed_calls >= MAX_CALL_RETRIES {
+                    return Err(format!("Could not prepare the review plan: {failure}"));
+                }
+                super::super::logging::emit(
+                    app,
+                    format!("WARNING: review planning call failed ({failure}); retrying"),
+                );
+                super::super::provider_error::wait_out_throttling(
+                    app,
+                    "Review planning",
+                    Some("orientation"),
+                    &failure,
+                    failed_calls,
+                    MAX_CALL_RETRIES,
+                )
+                .await?;
+                failed_calls += 1;
+                continue;
             }
         };
         match response {

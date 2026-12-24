@@ -4,7 +4,6 @@
 // is shaded and AI-assisted text underlined, so the two differ without color.
 // Every label is Pangram's; nothing here says who wrote a passage.
 import {
-  Fragment,
   useContext,
   useEffect,
   useId,
@@ -23,13 +22,13 @@ import IconButton from "../../ui/IconButton";
 import Popover from "../../ui/Popover";
 import { Icon } from "../../ui/icons";
 import ResizeHandle from "../ResizeHandle";
-import { InlineMathText } from "./CompactMarkdown";
 import type { OpenPassage } from "./EditsReader";
 import FindBar from "./FindBar";
 import {
   ReaderSettingsContext,
   useReaderSettingsState,
 } from "./ReaderSettings";
+import ShadedPaper from "./ShadedPaper";
 import "./reviewReader.css";
 import "./pangramReader.css";
 
@@ -147,87 +146,6 @@ export default function PangramReader({
     heading?.scrollIntoView({ block: "start" });
     heading?.focus({ preventScroll: true });
   };
-
-  let chapter = -1;
-  let heading = "";
-  const started = new Set<number>();
-  const body = paragraphs.map((paragraph, index) => {
-    const opens =
-      index === 0 || paragraphs[index - 1].chapter !== paragraph.chapter;
-    if (opens) chapter += 1;
-    const title = paragraph.section || paragraph.chapter || "";
-    const titled = !!title && (opens || title !== heading);
-    heading = title;
-    return (
-      <Fragment key={index}>
-        {(titled || opens) && (
-          <h2
-            id={opens ? sectionId(chapter) : undefined}
-            tabIndex={-1}
-            className={opens ? "pangram-chapter" : "pangram-section"}
-          >
-            <span>{title}</span>
-            {paragraph.page && onOpen && (
-              <button
-                type="button"
-                className="edit-place"
-                onClick={() =>
-                  onOpen({
-                    page: paragraph.page,
-                    quote: paragraph.pieces[0]?.text ?? "",
-                  })
-                }
-              >
-                p. {paragraph.page}
-              </button>
-            )}
-          </h2>
-        )}
-        <p className={paragraph.footnote ? "pangram-footnote" : undefined}>
-          {paragraph.pieces.map((piece, at) => {
-            const of =
-              piece.segment === undefined ? undefined : segments[piece.segment];
-            const label = marked(of);
-            const text = <InlineMathText text={piece.text} verbatim />;
-            // A formula's renderer drops the spaces around a passage. They
-            // belong to neither passage, so they stay outside the mark.
-            const before = /^\s/.test(piece.text) && " ";
-            const after = /\s$/.test(piece.text) && " ";
-            if (!of || !label || !shown[label])
-              return (
-                <Fragment key={at}>
-                  {before}
-                  {text}
-                  {after}
-                </Fragment>
-              );
-            const segmentIndex = piece.segment!;
-            const first = !started.has(segmentIndex);
-            started.add(segmentIndex);
-            return (
-              <Fragment key={at}>
-                {before}
-                <mark
-                  id={first ? passageId(segmentIndex) : undefined}
-                  className={`pangram-passage is-${label}`}
-                  data-current={segmentIndex === current || undefined}
-                  title={NAMES[label]}
-                  onClick={(event) => {
-                    // Selecting text to copy isn't a click on the passage.
-                    if (window.getSelection()?.toString()) return;
-                    show(segmentIndex, { x: event.clientX, y: event.clientY });
-                  }}
-                >
-                  {text}
-                </mark>
-                {after}
-              </Fragment>
-            );
-          })}
-        </p>
-      </Fragment>
-    );
-  });
 
   const share = (label: Marked, value: number) => (
     <button
@@ -407,7 +325,7 @@ export default function PangramReader({
               Math.min(96, viewport.clientHeight / 4);
             let at = 0;
             viewport
-              .querySelectorAll<HTMLElement>(".pangram-chapter")
+              .querySelectorAll<HTMLElement>(".paper-chapter")
               .forEach((node, index) => {
                 if (node.getBoundingClientRect().top <= top) at = index;
               });
@@ -416,7 +334,7 @@ export default function PangramReader({
         >
           <div
             ref={contentRef}
-            className="report-content pangram-text"
+            className="report-content paper-text"
             style={
               {
                 fontSize: `${(16 * settings.fontScale) / 100}px`,
@@ -442,7 +360,20 @@ export default function PangramReader({
                 labels in the text.
               </p>
             )}
-            {body}
+            <ShadedPaper
+              paragraphs={paragraphs}
+              mark={(index) => {
+                const label = marked(segments[index]);
+                return label && shown[label]
+                  ? { className: `is-${label}`, title: NAMES[label] }
+                  : null;
+              }}
+              current={current}
+              passageId={passageId}
+              sectionId={sectionId}
+              onPassage={show}
+              onOpen={onOpen}
+            />
           </div>
         </div>
       </div>

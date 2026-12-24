@@ -3,8 +3,9 @@
 // are least reliable. It stops while Files is hidden.
 import { useEffect, useRef, type RefObject } from "react";
 import type { FileAdapter } from "../../lib/fileWorkspaceClient";
-import { isDirty, type Buffer } from "./useFileBuffers";
+import { CHANGED_ON_DISK, isDirty, type Buffer } from "./useFileBuffers";
 
+import { MISSING_FILE, MISSING_WITH_DRAFT } from "./draftOfMissingFile";
 import { pollFiles } from "./filePolling";
 /** A clean buffer still showing text older than the disk; it must reload. */
 const outdated = (buffer: Buffer) => buffer.stale === true && !isDirty(buffer);
@@ -43,7 +44,11 @@ export default function useFileChanges({
         element.closest("[hidden]")
       )
         return;
-      const open = Object.values(latest.current).filter((b) => b.file.stamp);
+      // A draft restored after its file went has no stamp, but the file can
+      // still come back.
+      const open = Object.values(latest.current).filter(
+        (b) => b.file.stamp || b.missing,
+      );
       if (!open.length) return;
       running.current = true;
       try {
@@ -89,9 +94,7 @@ export default function useFileChanges({
                 update(path, (old) => ({
                   ...old,
                   missing: true,
-                  status: isDirty(old)
-                    ? "This file was moved or deleted. Your draft is still open."
-                    : "This file was moved or deleted.",
+                  status: isDirty(old) ? MISSING_WITH_DRAFT : MISSING_FILE,
                 }));
               continue;
             }
@@ -140,8 +143,7 @@ export default function useFileChanges({
                 // moves on, so this change is not reported again.
                 file: { ...old.file, stamp: current.stamp },
                 stale: true,
-                status:
-                  "The file changed on disk. Compare with the current file to keep your draft, or reload to discard it.",
+                status: CHANGED_ON_DISK,
               }));
             } else {
               await load(path, true, current);

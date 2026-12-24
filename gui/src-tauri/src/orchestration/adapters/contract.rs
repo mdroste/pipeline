@@ -1,7 +1,8 @@
-//! An attempt has one owner. A dispatch marker precedes any side effect; its
-//! absence proves non-submission only for new receipts. Missing owner evidence
-//! after that marker is never permission to replay. Old receipts infer the
-//! owner from the immutable step and make no assumptions about submission.
+//! An attempt has one owner. A dispatch marker precedes any side effect, so an
+//! attempt with a new receipt and no marker was not submitted. Neither was one
+//! its owner recorded refusing (`mark_unsent`). Otherwise missing owner evidence
+//! is never permission to replay. Old receipts infer the owner from the
+//! immutable step and make no assumptions about submission.
 use super::{atomic_json, task_binding, terminal_failure};
 use crate::orchestration::{
     definition::Action,
@@ -108,6 +109,28 @@ pub fn mark(store: &Store, operation: &str, kind: Kind) -> Result<()> {
     )
 }
 
+/// Records that the owner refused a step before anything left Pipeline, which
+/// the dispatch marker alone can't say. `unreachable` is an outage, which
+/// passes; anything else needs the researcher.
+pub fn mark_unsent(store: &Store, operation: &str, unreachable: bool) -> Result<()> {
+    atomic_json(
+        &store
+            .root
+            .join("actions")
+            .join(operation)
+            .join("unsent.json"),
+        &json!({"operation":operation,"unreachable":unreachable}),
+    )
+}
+fn unsent(dir: &Path) -> Result<Option<Value>> {
+    read(&dir.join("unsent.json"), 4096)
+}
+/// Whether a step was never sent because its provider couldn't be reached.
+pub fn unreachable(store: &Store, operation: &str) -> bool {
+    unsent(&store.root.join("actions").join(operation))
+        .is_ok_and(|record| record.is_some_and(|record| record["unreachable"] == true))
+}
+
 /// This never submits an action. Owner probes may reconstruct a local journal
 /// from an immutable result, but cannot create or restart a child.
 pub async fn lookup(
@@ -126,6 +149,9 @@ pub async fn lookup(
     let dir = store.root.join("actions").join(&op);
     if let Some(value) = read(&dir.join("result.json"), 3 * 1024 * 1024)? {
         return Ok(Outcome::terminal(value));
+    }
+    if unsent(&dir)?.is_some() {
+        return Ok(Outcome::NotSubmitted);
     }
     if receipt.action_kind.is_some() {
         match read(&dir.join("dispatch.json"), 4096)? {

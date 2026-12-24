@@ -4,7 +4,8 @@
 //!
 //! The full conversation stays saved and on screen. Files, addresses and DOIs
 //! mentioned in the older part are carried over exactly, by Pipeline and not by
-//! the model. A summary is kept while the app is open and extended as the
+//! the model. If the model writes no summary, the opening words of each older
+//! message take its place. A summary is kept while the app is open and extended as the
 //! conversation grows, so each older message is summarized once.
 
 use super::*;
@@ -57,8 +58,7 @@ pub(super) fn room(connection: &Connection) -> usize {
     }
 }
 
-/// The turn's prompt with its history made to fit. If the model can't write a
-/// summary, the oldest messages are left out instead, as before.
+/// The turn's prompt with its history made to fit.
 pub(super) async fn prompt(
     connection: &Connection,
     conversation: &str,
@@ -91,14 +91,7 @@ pub(super) async fn prompt(
         .count()
         .max(1);
     let older = past.messages.len() - newest;
-    let memory = match remember(connection, conversation, &past.messages[..older], room).await {
-        Ok(memory) => memory,
-        Err(error) if error == "interrupted" => return Err(error),
-        Err(_) => {
-            let excess = size(&past.messages).saturating_sub(room);
-            return Ok(history::shorten(prompt, excess).map_or(prompt.into(), |(text, _)| text));
-        }
-    };
+    let memory = remember(connection, conversation, &past.messages[..older], room).await;
     let mut messages = vec![json!({
         "role": "memory",
         "text": memory.text,
@@ -114,7 +107,7 @@ async fn remember(
     conversation: &str,
     older: &[Value],
     room: usize,
-) -> Result<Memory, String> {
+) -> Memory {
     let kept = {
         let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         let known = kept.get(conversation).cloned();
@@ -134,8 +127,10 @@ async fn remember(
     };
     // A little that isn't covered yet still fits, word for word.
     if memory.covers > 0 && left(&memory) <= room / 4 {
-        return Ok(memory);
+        return memory;
     }
+    let most = (room / 3).clamp(1_500, 8 * 1024);
+    let mut writes = true;
     while memory.covers < older.len() {
         let mut part = 0;
         let count = older[memory.covers..]
@@ -147,7 +142,7 @@ async fn remember(
             .count()
             .max(1);
         let next = &older[memory.covers..memory.covers + count];
-        let text: String = serde_json::to_string(next).map_err(|e| e.to_string())?;
+        let text = json!(next).to_string();
         let ask = format!(
             "Remembered so far:\n{}\n\nThe messages that follow it:\n{}",
             if memory.text.is_empty() {
@@ -158,14 +153,24 @@ async fn remember(
             // One message can be longer than all the room.
             super::super::search::prefix(&text, room)
         );
-        let reply = Box::pin(drive::side_call(connection, INSTRUCTIONS, &ask, LIMIT)).await?;
-        if reply.trim().is_empty() {
-            return Err("The model wrote no summary".into());
+        let mut reply = String::new();
+        if writes {
+            reply = Box::pin(drive::quick_call(connection, INSTRUCTIONS, &ask, LIMIT))
+                .await
+                .unwrap_or_default();
+            // One failure is enough to stop asking for the rest.
+            writes = !reply.trim().is_empty();
         }
+        let text = if writes {
+            super::super::search::prefix(reply.trim(), most).to_owned()
+        } else {
+            let before = super::super::search::prefix(&memory.text, most / 2);
+            format!("{before}\n{}", openings(next, most / 2))
+        };
         memory = Memory {
             covers: memory.covers + count,
             of: digest(&older[..memory.covers + count]),
-            text: super::super::search::prefix(reply.trim(), 8 * 1024).to_owned(),
+            text,
         };
     }
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
@@ -173,7 +178,27 @@ async fn remember(
         kept.clear();
     }
     kept.insert(conversation.to_owned(), memory.clone());
-    Ok(memory)
+    memory
+}
+
+/// The start of each message, for a model that wrote no summary.
+fn openings(messages: &[Value], most: usize) -> String {
+    let each = (most / messages.len().max(1)).clamp(60, 400);
+    let mut text = String::from("How each older message begins:");
+    for message in messages {
+        let said = message["text"].as_str().unwrap_or_default();
+        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = format!(
+            "\n- {}: {}",
+            message["role"].as_str().unwrap_or("user"),
+            super::super::search::prefix(&said, each)
+        );
+        if text.len() + line.len() > most {
+            break;
+        }
+        text.push_str(&line);
+    }
+    text
 }
 
 /// File names, addresses and DOIs in the messages, as they were written.
@@ -263,12 +288,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_a_summary_the_oldest_messages_are_left_out() {
-        let (url, _) = serve(|_, _| (500, "text/plain", String::new()));
-        let short = prompt(&connection(&url), "condense-c", &history(40))
+    async fn without_a_summary_each_older_message_keeps_its_opening_words() {
+        // It thinks until it runs out, and never gets to the summary.
+        let (url, asked) = serve(|_, body| {
+            let tokens = body["messages"].to_string().len() / 4;
+            let reply = json!({"choices":[{"finish_reason":"length","message":{"role":"assistant","content":""}}],
+                "usage":{"prompt_tokens":tokens,"completion_tokens":3000}});
+            (200, "application/json", reply.to_string())
+        });
+        let connection = connection(&url);
+        let short = prompt(&connection, "condense-c", &history(40))
             .await
             .unwrap();
-        assert!(short.contains("History truncated: true"));
-        assert!(short.contains("Message 39 about") && !short.contains("Message 3 about"));
+        assert!(short.len() < 20_000, "{}", short.len());
+        assert!(short.contains("- assistant: Message 3 about code/table3.do."));
+        assert!(short.contains("Message 39 about"));
+        // It was asked once, without thinking, and not again for the next turn.
+        let calls = asked.lock().unwrap().len();
+        assert_eq!(calls, 1);
+        assert_eq!(asked.lock().unwrap()[0].1["reasoning_effort"], "none");
+        prompt(&connection, "condense-c", &history(42))
+            .await
+            .unwrap();
+        assert_eq!(asked.lock().unwrap().len(), calls);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_the_quick_settings_is_asked_plainly() {
+        let (url, asked) = serve(|_, body| {
+            if body["reasoning_effort"].is_string() {
+                return (
+                    400,
+                    "application/json",
+                    json!({"error":{"message":"Unknown field"}}).to_string(),
+                );
+            }
+            let reply = json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"County pairs"}}],
+                "usage":{"prompt_tokens":40,"completion_tokens":3}});
+            (200, "application/json", reply.to_string())
+        });
+        let title = drive::title(&connection(&url), "Name this").await.unwrap();
+        assert_eq!(title, "County pairs");
+        assert_eq!(asked.lock().unwrap().len(), 2);
     }
 }

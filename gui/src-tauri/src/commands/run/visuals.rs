@@ -10,7 +10,7 @@ pub(super) async fn collect_visual_artifacts(
     run_writer: &mut Option<RunWriter>,
 ) {
     let log = |line: String| {
-        let _ = app.emit_event("pipeline:log", serde_json::json!({ "line": line }));
+        crate::pipeline::logging::emit(app, line);
     };
     let max_pages = crate::pipeline::extract::MAX_RENDERED_PDF_PAGES;
     // Render page images for PDF inputs, and for LaTeX projects that have a

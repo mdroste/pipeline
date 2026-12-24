@@ -189,7 +189,7 @@ pub fn import_comment(
     snapshot_id: &str,
     comment_id: &str,
 ) -> WorkbenchResult<ProjectRecord> {
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     let snapshot = crate::workbench::desk::record(store, ws, snapshot_id)?;
     if snapshot.kind != "github_collaboration" {
         return Err(WorkbenchError::invalid(

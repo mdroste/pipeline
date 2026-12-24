@@ -591,6 +591,20 @@ pub fn passages(folder: &Path, examples: &[Sample], preferred_kind: &str) -> Vec
     )
 }
 
+/// Like [`passages`], oldest first: the likeliest to be the author's own words,
+/// from before language models wrote prose. One without a year comes last.
+pub fn oldest_passages(folder: &Path, examples: &[Sample], preferred_kind: &str) -> Vec<Passage> {
+    let mut ordered = examples.iter().collect::<Vec<_>>();
+    ordered.sort_by(|a, b| {
+        (b.kind == preferred_kind)
+            .cmp(&(a.kind == preferred_kind))
+            .then_with(|| a.year.is_none().cmp(&b.year.is_none()))
+            .then_with(|| a.year.cmp(&b.year))
+            .then_with(|| a.added_at.cmp(&b.added_at))
+    });
+    read_excerpts(folder, ordered, MAX_PASSAGES, MAX_PASSAGE_BYTES)
+}
+
 /// Like [`passages`], with room for `count` excerpts of up to `limit` bytes.
 pub fn excerpts(
     folder: &Path,
@@ -606,6 +620,10 @@ pub fn excerpts(
             .then_with(|| b.year.cmp(&a.year))
             .then_with(|| b.added_at.cmp(&a.added_at))
     });
+    read_excerpts(folder, ordered, count, limit)
+}
+
+fn read_excerpts(folder: &Path, ordered: Vec<&Sample>, count: usize, limit: usize) -> Vec<Passage> {
     let directory = folder.join(WRITING);
     ordered
         .into_iter()

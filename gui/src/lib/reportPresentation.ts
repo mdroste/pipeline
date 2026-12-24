@@ -1,3 +1,4 @@
+import { renderStructuredMarkdown } from "./issues";
 import { isPaperOrientation } from "./reviewOrientation";
 import type {
   FindingSet,
@@ -144,9 +145,36 @@ export function splitUnexpectedPreamble(
   };
 }
 
-/** Remove the in-app document label when the PDF has its own masthead. */
+/**
+ * A report whose main step answered in fields, saved before Pipeline wrote
+ * those as Markdown, holds the raw JSON. Show the fields instead; the response
+ * itself stays under Sources.
+ */
+export function readableStructuredReport(
+  markdown: string,
+  report: PipelineReport | null,
+): string {
+  const main = report?.products?.primary_step_id;
+  if (!main) return markdown;
+  const step = report?.step_outputs?.find(
+    (output) =>
+      output.step_id.split("/")[0] === main &&
+      output.structured_json &&
+      !output.rendered_markdown,
+  );
+  const raw = step?.raw_text.trim();
+  if (!raw || !markdown.includes(raw)) return markdown;
+  const readable = renderStructuredMarkdown(raw);
+  return readable ? markdown.replace(raw, () => readable) : markdown;
+}
+
+/**
+ * Remove the report's title when the PDF has its own masthead: the heading
+ * above the status line, or an earlier report's "Referee Report".
+ */
 export function reportBodyForPdf(markdown: string): string {
   return markdown
+    .replace(/^#[ \t]+[^\n]+\n+(?=>[ \t]*\*\*Status:\*\*)/, "")
     .replace(/^#\s+(?:Referee|Review|Pipeline)?\s*Report\s*\n+/i, "")
     .replace(/^---\s*\n+/, "")
     .trim();
@@ -347,7 +375,7 @@ export function runFinished(status: string): boolean {
 }
 
 /**
- * A rendered report opens with "# Referee Report" and a "> **Status:**" line.
+ * A rendered report opens with its workflow's name and a "> **Status:**" line.
  * Where the page header shows the title and status, the reader leaves out
  * that pair and the rule after it. Anything else, such as the incomplete
  * report warning, stays. Exports read the markdown itself and keep them.

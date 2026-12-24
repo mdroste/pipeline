@@ -31,6 +31,14 @@ export const scriptClient = {
   ) => invoke<ScriptResult>("workbench_script_command", { request }),
   status: (workspaceId: string) =>
     invoke<Interpreter | null>("workbench_script_status", { workspaceId }),
+  /** The Python that starts when none is chosen. */
+  automaticPython: async () => {
+    try {
+      return await invoke<string | null>("workbench_automatic_python");
+    } catch {
+      return null;
+    }
+  },
   stop: (workspaceId: string, sessionId: string) =>
     invoke<void>("workbench_script_stop", { workspaceId, sessionId }),
   preview: (workspaceId: string, executionId: string, artifactId: string) =>

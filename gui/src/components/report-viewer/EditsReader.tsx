@@ -1,10 +1,15 @@
-// The Deslopify report. Marked sentences are `MarkCard`s with versions to pick
-// from. Reviews from before those show each accepted edit as a card with the
-// passage's changes marked, a reason, and Accept or Skip. It draws the structured edit list, so
-// the text it copies is the exact replacement, and it shares the report
-// reader's header, contents, find bar and reading settings.
+// The Deslopify report. A review whose reader judged every paragraph has a
+// report of its own, `ReadingReader`. In the ones before those, marked
+// sentences are `MarkCard`s with versions to pick from, and the first ones show
+// each accepted edit as a card with the passage's changes marked, a reason, and
+// Accept or Skip. It draws the structured edit list, so the text it copies is
+// the exact replacement, and it shares the report reader's header, contents,
+// find bar and reading settings.
 import {
   Fragment,
+  lazy,
+  Suspense,
+  useCallback,
   useContext,
   useId,
   useMemo,
@@ -28,11 +33,13 @@ import type { ReportNavigationEntry } from "../../lib/reportNavigation";
 import type { DocumentEdit, EditChange, EditSet } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
+import Spinner from "../../ui/Spinner";
 import useFindingNotes from "../report-workspace/useFindingNotes";
 import { InlineMathText } from "./CompactMarkdown";
 import FindBar from "./FindBar";
 import FindingHeader from "./FindingHeader";
-import MarkCard from "./MarkCard";
+import MarkCard, { type OwnBox } from "./MarkCard";
+import type { LoadSource } from "./ParagraphCard";
 import MarkOverview, { type MarkFilter } from "./MarkOverview";
 import {
   ReaderSettingsContext,
@@ -48,6 +55,9 @@ export type OpenPassage = (
   passage: { page?: number; quote: string },
   edit?: number,
 ) => void;
+
+// Only reviews whose reader judged every paragraph need it.
+const ReadingReader = lazy(() => import("./ReadingReader"));
 
 const NO_FINDINGS = new Map<string, never>();
 const QUESTIONS = "questions";
@@ -292,7 +302,7 @@ function EditCard({
   );
 }
 
-function Repeats({
+export function Repeats({
   id,
   set,
   onOpen,
@@ -356,17 +366,28 @@ function Repeats({
   );
 }
 
-export default function EditsReader({
-  set,
-  runId,
-  onOpen,
-  notice,
-}: {
+interface Props {
   set: EditSet;
   runId: string | null;
   onOpen?: OpenPassage;
   notice?: ReactNode;
-}) {
+  /** The project's LaTeX, for a review whose reader judged every paragraph. */
+  loadSource?: LoadSource;
+  latexControl?: ReactNode;
+}
+
+export default function EditsReader(props: Props) {
+  const { reading } = props.set;
+  return reading ? (
+    <Suspense fallback={<Spinner label="Loading report…" />}>
+      <ReadingReader {...props} reading={reading} />
+    </Suspense>
+  ) : (
+    <EditList {...props} />
+  );
+}
+
+function EditList({ set, runId, onOpen, notice }: Props) {
   const instance = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const prefix = `edits-${instance}-`;
   const contentRef = useRef<HTMLDivElement>(null);
@@ -391,6 +412,12 @@ export default function EditsReader({
     const status = annotations[id]?.status;
     return status === "accept" || status === "reject" ? status : "";
   };
+  // Boxes for own wording, by edit. Unlike what is typed they aren't saved.
+  const [boxes, setBoxes] = useState<Record<string, OwnBox>>({});
+  const setBox = useCallback(
+    (id: string, box: OwnBox) => setBoxes((prev) => ({ ...prev, [id]: box })),
+    [],
+  );
   const { edits } = set;
   const verdicts = edits.map((edit) => verdictOf(edit.id));
   // Only reviews that mark sentences offer versions of them.
@@ -620,16 +647,11 @@ export default function EditsReader({
                     number={index + 1}
                     id={`${prefix}${index + 1}`}
                     choice={annotations[edit.id]}
+                    box={boxes[edit.id]}
                     ready={notes.loaded}
-                    onOpen={
-                      onOpen &&
-                      (() =>
-                        onOpen(
-                          { page: edit.page, quote: edit.original },
-                          index + 1,
-                        ))
-                    }
-                    onDecide={(choice) => setChoice(edit.id, choice)}
+                    onOpen={onOpen}
+                    onDecide={setChoice}
+                    onBox={setBox}
                   />
                 ),
             )}

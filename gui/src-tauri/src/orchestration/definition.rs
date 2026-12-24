@@ -425,6 +425,75 @@ pub fn render_prompt(template: &str, outputs: &Value, inputs: &Value) -> Result<
     Ok(result)
 }
 
+/// The named inputs these steps can't run without. One that a condition checks
+/// for, or that has a fallback, may be missing; `item` and `index` come from the
+/// enclosing **For each item**.
+pub(super) fn required_inputs(chain: &Chain) -> Result<BTreeSet<String>, String> {
+    #[derive(Default)]
+    struct Found {
+        needed: BTreeSet<String>,
+        optional: BTreeSet<String>,
+    }
+    impl Found {
+        fn binding(&mut self, value: &Binding, optional: bool) {
+            match value {
+                Binding::Input { key } => {
+                    let found = if optional {
+                        &mut self.optional
+                    } else {
+                        &mut self.needed
+                    };
+                    found.insert(key.clone());
+                }
+                Binding::FirstAvailable { values } => {
+                    values.iter().for_each(|value| self.binding(value, true));
+                }
+                _ => {}
+            }
+        }
+        fn condition(&mut self, value: &Condition) {
+            match value {
+                Condition::Equals { left, .. } | Condition::LessThan { left, .. } => {
+                    self.binding(left, false);
+                }
+                Condition::Exists { value } => self.binding(value, true),
+                Condition::Not { condition } => self.condition(condition),
+                Condition::All { conditions } | Condition::Any { conditions } => {
+                    conditions.iter().for_each(|value| self.condition(value));
+                }
+            }
+        }
+    }
+    let reference = regex::Regex::new(PROMPT_REFERENCE).map_err(|e| e.to_string())?;
+    let mut steps = Vec::new();
+    super::adapters::flatten(&chain.steps, &mut steps);
+    let mut found = Found::default();
+    for step in steps {
+        match &step.action {
+            Action::Workspace { prompt, .. } => found.needed.extend(
+                reference
+                    .captures_iter(prompt)
+                    .filter(|c| &c[1] == "input")
+                    .map(|c| c[2].to_owned()),
+            ),
+            Action::Review { input, .. }
+            | Action::Snapshot { input, .. }
+            | Action::Deliver { input }
+            | Action::ForEach { input, .. } => found.binding(input, false),
+            Action::If { condition, .. }
+            | Action::While { condition, .. }
+            | Action::Repeat {
+                until: condition, ..
+            } => found.condition(condition),
+            _ => {}
+        }
+    }
+    for known in ["item", "index"] {
+        found.needed.remove(known);
+    }
+    Ok(found.needed.difference(&found.optional).cloned().collect())
+}
+
 pub fn catalog() -> Result<Value, String> {
     Ok(serde_json::json!({
         "schemaVersion":1,

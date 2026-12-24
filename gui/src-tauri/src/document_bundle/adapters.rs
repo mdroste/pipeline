@@ -63,14 +63,21 @@ pub(super) fn add_tex_nodes(
     method: &str,
     graphics: &[(String, String, String)],
 ) {
-    let section_re = crate::regex_cache::regex(
-        r"(?s)\\(?P<kind>section|subsection|subsubsection)\*?\{(?P<title>[^{}]{1,500})\}",
-    );
-    for capture in section_re.captures_iter(source) {
-        let title = capture["title"].trim().to_string();
+    // What a comment holds isn't in the paper.
+    let source = crate::pipeline::extract::latex_without_comments(source);
+    let source = source.as_str();
+    let without_label = |text: &str| TEX_LABEL.replace_all(text, "").trim().to_string();
+    let section_re = crate::regex_cache::regex(r"\\(?:section|subsection|subsubsection)\*?");
+    for command in section_re.find_iter(source) {
+        let Some(title) = crate::pipeline::extract::braced(&source[command.end()..])
+            .map(without_label)
+            .filter(|title| (1..=500).contains(&title.len()))
+        else {
+            continue;
+        };
         let representation = DocumentRepresentation {
             format: "latex".to_string(),
-            content: serde_json::Value::String(capture[0].to_string()),
+            content: serde_json::Value::String(format!("{}{{{title}}}", command.as_str())),
         };
         let section = node(
             bundle,
@@ -121,43 +128,38 @@ pub(super) fn add_tex_nodes(
         }
     }
 
-    for kind in ["figure", "table"] {
-        let pattern = format!(
-            r"(?s)\\begin\{{{}\}}(.*?)\\end\{{{}\}}",
-            regex::escape(kind),
-            regex::escape(kind)
-        );
-        // Built from a fixed list, so the cache stays bounded.
-        let regex = crate::regex_cache::regex(&pattern);
-        for capture in regex.captures_iter(source) {
-            let body = capture.get(1).unwrap().as_str();
-            let caption = extract_tex_command(body, &TEX_CAPTION).unwrap_or_default();
-            let number = extract_tex_label(body);
-            let asset_ids = if kind == "figure" {
-                figure_asset_ids(bundle, &tex_graphic_names(body), graphics)
+    for float in crate::pipeline::extract::latex_floats(source) {
+        let kind = float.kind.slug();
+        let caption = without_label(&float.caption);
+        let caption = if caption.len() <= 4_000 {
+            caption
+        } else {
+            String::new()
+        };
+        let asset_ids = if kind == "figure" {
+            figure_asset_ids(bundle, &tex_graphic_names(float.body), graphics)
+        } else {
+            Vec::new()
+        };
+        let structure = node(
+            bundle,
+            kind,
+            None,
+            Some(if caption.is_empty() {
+                capitalize(kind)
             } else {
-                Vec::new()
-            };
-            let structure = node(
-                bundle,
-                kind,
-                None,
-                Some(if caption.is_empty() {
-                    capitalize(kind)
-                } else {
-                    caption.clone()
-                }),
-                number,
-                caption,
-                asset_ids,
-                vec![DocumentRepresentation {
-                    format: "latex".to_string(),
-                    content: serde_json::Value::String(body.trim().to_string()),
-                }],
-                method,
-            );
-            bundle.nodes.push(structure);
-        }
+                caption.clone()
+            }),
+            extract_tex_label(float.body),
+            caption,
+            asset_ids,
+            vec![DocumentRepresentation {
+                format: "latex".to_string(),
+                content: serde_json::Value::String(float.body.trim().to_string()),
+            }],
+            method,
+        );
+        bundle.nodes.push(structure);
     }
 }
 
@@ -181,20 +183,13 @@ fn figure_asset_ids(
     ids
 }
 
-static TEX_CAPTION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\\caption\s*\{([^{}]{0,4000})\}").unwrap());
 static TEX_LABEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)\\label\s*\{([^{}]{0,4000})\}").unwrap());
 
-fn extract_tex_command(source: &str, command: &Regex) -> Option<String> {
-    command
-        .captures(source)
-        .and_then(|capture| capture.get(1))
-        .map(|value| value.as_str().trim().to_string())
-}
-
 fn extract_tex_label(source: &str) -> Option<String> {
-    extract_tex_command(source, &TEX_LABEL)
+    TEX_LABEL
+        .captures(source)
+        .map(|label| label[1].trim().to_string())
 }
 
 fn tex_graphic_names(source: &str) -> Vec<String> {
@@ -312,6 +307,10 @@ pub(super) fn read_docx_entry_limited(
 #[derive(Default)]
 pub(super) struct ParsedDocx {
     pub(super) markdown: String,
+    /// `markdown` with only the headings whose style is named as English Word
+    /// names it. A review knows its Word file by this text, so it doesn't
+    /// change when more headings are recognized.
+    pub(super) identity: String,
     pub(super) tables: Vec<Vec<Vec<String>>>,
     pub(super) equations: Vec<String>,
     /// What extraction left out, for the report as well as the text.
@@ -357,26 +356,39 @@ fn markdown_cell(cell: Option<&String>) -> String {
 
 pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
     let xml = read_docx_xml(path)?;
-    let body = super::docx_xml::body(&xml)?;
+    // Without its styles a document only has fewer headings.
+    let styles = read_docx_optional_xml(path, "word/styles.xml")
+        .ok()
+        .flatten()
+        .map(|styles| super::docx_styles::headings(&styles))
+        .unwrap_or_default();
+    let body = super::docx_xml::body(&xml, &styles)?;
+    let written = |level: fn(&super::docx_xml::Paragraph) -> Option<usize>| {
+        let mut written = String::new();
+        for paragraph in &body.paragraphs {
+            let text = paragraph.text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            if let Some(level) = level(paragraph) {
+                written.push_str(&"#".repeat(level));
+                written.push(' ');
+            }
+            written.push_str(text);
+            written.push_str("\n\n");
+        }
+        written
+    };
+    let paragraphs = written(|paragraph| paragraph.heading.or(paragraph.outline));
+    let identity = written(|paragraph| paragraph.heading);
+    // What follows the document's own paragraphs.
     let mut markdown = String::new();
-    for paragraph in &body.paragraphs {
-        let text = paragraph.text.trim();
-        if text.is_empty() {
-            continue;
-        }
-        if let Some(level) = paragraph.heading {
-            markdown.push_str(&"#".repeat(level));
-            markdown.push(' ');
-        }
-        markdown.push_str(text);
-        markdown.push_str("\n\n");
-    }
 
     let mut notes_out = Vec::new();
     let mut unreadable_symbols = body.unreadable_symbols;
     let tables = body.tables;
     if !tables.is_empty() {
-        markdown.push_str("## Extracted tables\n\n");
+        markdown.push_str(&format!("## {}\n\n", docx_text::TABLES));
         for (index, grid) in tables.iter().enumerate() {
             markdown.push_str(&format!("### Table {}\n\n", index + 1));
             let width = grid.iter().map(Vec::len).max().unwrap_or(0);
@@ -439,14 +451,14 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
                         heading.to_lowercase(),
                         super::docx_xml::MAX_NOTES,
                     );
-                    markdown.push_str(&format!("> Extraction note: {note}\n\n"));
+                    markdown.push_str(&format!("{}{note}\n\n", docx_text::REMARK));
                     notes_out.push(note);
                 }
             }
             Ok(None) => {}
             Err(error) => {
                 let note = format!("{heading} were omitted ({error}).");
-                markdown.push_str(&format!("> Extraction note: {note}\n\n"));
+                markdown.push_str(&format!("{}{note}\n\n", docx_text::REMARK));
                 notes_out.push(note);
             }
         }
@@ -459,7 +471,7 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
                 "{unreadable_symbols} symbols in fonts Pipeline cannot read are shown as \u{FFFD}."
             )
         };
-        markdown.push_str(&format!("> Extraction note: {note}\n\n"));
+        markdown.push_str(&format!("{}{note}\n\n", docx_text::REMARK));
         notes_out.push(note);
     }
 
@@ -467,11 +479,12 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
     if omitted > 0 {
         let note =
             format!("{omitted} equations exceeded the representation limits and were omitted.");
-        markdown.push_str(&format!("\n> Extraction note: {note}\n"));
+        markdown.push_str(&format!("\n{}{note}\n", docx_text::REMARK));
         notes_out.push(note);
     }
     Ok(ParsedDocx {
-        markdown,
+        identity: identity + &markdown,
+        markdown: paragraphs + &markdown,
         tables,
         equations,
         notes: notes_out,
@@ -479,11 +492,16 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
 }
 
 pub fn extract_docx_text(path: &Path) -> Result<String, String> {
+    docx_text_and_identity(path).map(|(text, _)| text)
+}
+
+/// The text of a Word file, and the text that reviews know the file by.
+pub(crate) fn docx_text_and_identity(path: &Path) -> Result<(String, String), String> {
     let parsed = parse_docx(path)?;
     if parsed.markdown.trim().is_empty() {
         Err("DOCX extraction produced empty output".to_string())
     } else {
-        Ok(parsed.markdown)
+        Ok((parsed.markdown, parsed.identity))
     }
 }
 

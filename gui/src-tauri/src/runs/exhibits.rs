@@ -7,9 +7,10 @@
 
 use super::{load_manifest, runs_dir, ArtifactContent, RunManifest, DOCUMENT_TEXT_PATH};
 use crate::document_bundle::DocumentBundle;
+use crate::pipeline::analyzers::prose::latex::exhibit_notes;
 use crate::pipeline::extract::exhibits::{self, plain_text, Exhibit, ExhibitKind, Region};
 use crate::pipeline::extract::{
-    latex_without_comments, tex_file_name, PaddleStructure, PaddleStructuredBlock,
+    latex_floats, latex_without_comments, tex_file_name, PaddleStructure, PaddleStructuredBlock,
     PaddleStructuredPage, TEX_GRAPHICS_PATTERN,
 };
 use regex::Regex;
@@ -110,19 +111,38 @@ fn exhibits_in(run_dir: &Path, manifest: &RunManifest) -> Result<Vec<RunExhibit>
     let text = read(DOCUMENT_TEXT_PATH, MAX_STRUCTURE_BYTES)?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default();
-    let mut found = if text.contains("\\begin{") {
-        latex(&text, manifest)
-    } else {
+    let captions = || -> Vec<RunExhibit> {
         exhibits::from_page_text(crate::document_bundle::split_pages(&text))
             .into_iter()
             .map(|exhibit| saved(exhibit, manifest, &[]))
             .collect()
     };
+    // Text read from a PDF can have LaTeX equations, and a model reading one
+    // sometimes writes its tables as LaTeX.
+    let mut found = if is_latex(bundle.as_ref(), &text) {
+        latex(&text, manifest)
+    } else {
+        captions()
+    };
+    if found.is_empty() {
+        found = if is_latex(bundle.as_ref(), &text) {
+            captions()
+        } else {
+            latex(&text, manifest)
+        };
+    }
     if let Some(bundle) = &bundle {
-        found.extend(word_tables(bundle));
+        add_grids(&mut found, bundle, &text);
     }
     found.extend(unclaimed_images(manifest, &found));
     Ok(found)
+}
+
+/// Whether the document is a LaTeX source rather than text with some LaTeX.
+fn is_latex(bundle: Option<&DocumentBundle>, text: &str) -> bool {
+    bundle.is_some_and(|bundle| bundle.source_kind == "latex")
+        || text.contains("\\documentclass")
+        || text.contains("\\begin{document}")
 }
 
 /// Rebuild the parser's pages from the blocks the bundle kept.
@@ -352,61 +372,14 @@ pub fn read_page_region(
     })
 }
 
-static TEX_FLOAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\\begin\{(sideways)?(figure|table|longtable)\*?\}|\\(appendix)\b|\\begin\{(appendices)\}|(\\(?:counterwithin|numberwithin|setcounter)\*?\s*\{(?:figure|table)\}|\\thefigure|\\thetable)")
-        .unwrap()
-});
-static TEX_CAPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\caption(\*?)").unwrap());
-static TEX_PANEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)\\begin\{sub(?:figure|table)\}.*?\\end\{sub(?:figure|table)\}").unwrap()
-});
 static TEX_GRAPHIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(TEX_GRAPHICS_PATTERN).unwrap());
 
-/// Floats in LaTeX source. TeX numbers them in order, so the number is known
-/// until the source starts an appendix or changes the numbering itself.
+/// Floats in LaTeX source.
 fn latex(source: &str, manifest: &RunManifest) -> Vec<RunExhibit> {
-    let source = latex_without_comments(source);
     let mut found: Vec<RunExhibit> = Vec::new();
-    let (mut figures, mut tables) = (0usize, 0usize);
-    let (mut numbered, mut appendix) = (true, false);
-    let mut from = 0;
-    while let Some(opening) = TEX_FLOAT.captures_at(&source, from) {
-        let whole = opening.get(0).expect("a match has a whole");
-        from = whole.end();
-        let Some(environment) = opening.get(2) else {
-            numbered = false;
-            appendix |= opening.get(3).or(opening.get(4)).is_some();
-            continue;
-        };
-        let name = whole.as_str().trim_start_matches("\\begin");
-        let Some(length) = source[from..].find(&format!("\\end{name}")) else {
-            continue;
-        };
-        let body = &source[from..from + length];
-        from += length;
-        let kind = if environment.as_str() == "figure" {
-            ExhibitKind::Figure
-        } else {
-            ExhibitKind::Table
-        };
-        // A subfigure's caption letters a panel; it takes no number.
-        let outer = TEX_PANEL.replace_all(body, "");
-        let captions: Vec<(bool, String)> = TEX_CAPTION
-            .captures_iter(&outer)
-            .filter_map(|caption| {
-                let text = braced(&outer[caption.get(0)?.end()..])?;
-                Some((caption[1].is_empty(), plain_text(text)))
-            })
-            .collect();
-        let count = match kind {
-            ExhibitKind::Figure => &mut figures,
-            ExhibitKind::Table => &mut tables,
-        };
-        let first = *count + 1;
-        *count += captions.iter().filter(|(counted, _)| *counted).count();
-        let counted = captions.first().is_some_and(|(counted, _)| *counted);
+    for float in latex_floats(&latex_without_comments(source)) {
         let parts: Vec<RunExhibitPart> = TEX_GRAPHIC
-            .captures_iter(body)
+            .captures_iter(float.body)
             .filter_map(|graphic| saved_graphic(manifest, &tex_file_name(&graphic[1])))
             .map(|rel_path| RunExhibitPart {
                 page: None,
@@ -415,63 +388,31 @@ fn latex(source: &str, manifest: &RunManifest) -> Vec<RunExhibit> {
                 page_size: None,
             })
             .collect();
-        let title = captions
-            .into_iter()
-            .next()
-            .map_or_else(String::new, |c| c.1);
+        let title = plain_text(&float.caption);
         if title.is_empty() && parts.is_empty() {
             continue;
         }
+        let kind = float.kind;
         found.push(RunExhibit {
             id: format!("{}-{}", kind.slug(), found.len() + 1),
             kind: kind.slug(),
-            label: if numbered && counted {
-                format!("{} {first}", kind.noun())
-            } else {
-                String::new()
-            },
+            label: float
+                .number
+                .map_or_else(String::new, |number| format!("{} {number}", kind.noun())),
             title,
-            notes: String::new(),
-            appendix,
+            notes: plain_text(&exhibit_notes(float.body)),
+            appendix: float.appendix,
             parts,
             panels: Vec::new(),
-            text: (kind == ExhibitKind::Table && body.len() <= MAX_TABLE_TEXT_BYTES).then(|| {
-                RunExhibitText {
+            text: (kind == ExhibitKind::Table && float.body.len() <= MAX_TABLE_TEXT_BYTES).then(
+                || RunExhibitText {
                     format: "latex",
-                    content: body.trim().to_string(),
-                }
-            }),
+                    content: float.body.trim().to_string(),
+                },
+            ),
         });
     }
     found
-}
-
-/// The braced argument after an optional bracketed one.
-fn braced(text: &str) -> Option<&str> {
-    let mut text = text.trim_start();
-    if text.starts_with('[') {
-        text = text[text.find(']')? + 1..].trim_start();
-    }
-    if !text.starts_with('{') {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut escaped = false;
-    for (index, character) in text.char_indices() {
-        match character {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[1..index]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// The copy the run kept of a graphic the source names. Its label is the
@@ -484,10 +425,21 @@ fn saved_graphic(manifest: &RunManifest, name: &str) -> Option<String> {
         .map(|artifact| artifact.rel_path.clone())
 }
 
-/// Tables of a Word document, which the bundle keeps as cells.
-fn word_tables(bundle: &DocumentBundle) -> Vec<RunExhibit> {
-    let mut found = Vec::new();
-    for node in bundle.nodes.iter().filter(|node| node.kind == "table") {
+/// Adds the tables the bundle keeps as cells. A Word table goes to the caption
+/// printed above or below it.
+fn add_grids(found: &mut Vec<RunExhibit>, bundle: &DocumentBundle, text: &str) {
+    let word = bundle.source_kind == "docx";
+    let captions = if word {
+        crate::document_bundle::docx_text::beside_tables(text)
+    } else {
+        Vec::new()
+    };
+    let tables = bundle.nodes.iter().filter(|node| {
+        // A Word table is in the bundle twice: as read from the file, and
+        // again from the readable text.
+        node.kind == "table" && (!word || node.provenance.method == "ooxml")
+    });
+    for (index, node) in tables.enumerate() {
         let Some(grid) = node.representations.iter().find(|r| r.format == "grid") else {
             continue;
         };
@@ -512,6 +464,22 @@ fn word_tables(bundle: &DocumentBundle) -> Vec<RunExhibit> {
         if html.len() > MAX_TABLE_TEXT_BYTES {
             continue;
         }
+        let cells = RunExhibitText {
+            format: "html",
+            content: format!("<table>{html}</table>"),
+        };
+        let captioned = captions.get(index).into_iter().flatten().find_map(|line| {
+            let caption = exhibits::from_page_text(std::iter::once((None, *line))).pop()?;
+            found.iter().position(|exhibit| {
+                exhibit.id == caption.id
+                    && exhibit.kind == ExhibitKind::Table.slug()
+                    && exhibit.text.is_none()
+            })
+        });
+        if let Some(captioned) = captioned {
+            found[captioned].text = Some(cells);
+            continue;
+        }
         found.push(RunExhibit {
             id: node.id.clone(),
             kind: ExhibitKind::Table.slug(),
@@ -521,13 +489,9 @@ fn word_tables(bundle: &DocumentBundle) -> Vec<RunExhibit> {
             appendix: false,
             parts: Vec::new(),
             panels: Vec::new(),
-            text: Some(RunExhibitText {
-                format: "html",
-                content: format!("<table>{html}</table>"),
-            }),
+            text: Some(cells),
         });
     }
-    found
 }
 
 /// Saved images no caption claims, under their own file names. Only sources

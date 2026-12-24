@@ -84,11 +84,14 @@ export default function ScheduleCard({
   onUpdated,
   onError,
   onOpenRun,
+  onDirtyChange,
 }: {
   schedule: Schedule;
   onUpdated: () => void;
   onError: (error: string) => void;
   onOpenRun?: (id: string) => void | Promise<void>;
+  /** Whether leaving would lose edits to this schedule. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
@@ -266,6 +269,7 @@ export default function ScheduleCard({
               onUpdated();
             }}
             onClose={() => setEditing(false)}
+            onDirtyChange={onDirtyChange}
           />
         )}
       </article>

@@ -20,7 +20,9 @@ fn direct_edits(f: &Fixture, title: &str) -> String {
             session_id: session.id.clone(),
             expected_revision: session.revision,
             operation_id: format!("{title}-edit"),
-            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            overrides: Some(
+                json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
+            ),
             draft: None,
             title: None,
             archived: None,

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { reportTitle, stripLeadingReportHeading } from "./reportPresentation";
+import {
+  readableStructuredReport,
+  reportBodyForPdf,
+  reportTitle,
+  stripLeadingReportHeading,
+} from "./reportPresentation";
 import type { PipelineReport } from "./reviewTypes";
 
 describe("stripLeadingReportHeading", () => {
@@ -41,5 +46,52 @@ describe("reportTitle", () => {
       products: { edits: { brief: { title: "Class Size and Attendance" } } },
     } as unknown as PipelineReport;
     expect(reportTitle(report)).toBe("Class Size and Attendance");
+  });
+});
+
+describe("reportBodyForPdf", () => {
+  it("leaves out any workflow's title above the status line", () => {
+    expect(
+      reportBodyForPdf(
+        "# Grant Proposal Review\n\n> **Status:** Completed.\n\n---\n\n## Aims",
+      ),
+    ).toBe("> **Status:** Completed.\n\n---\n\n## Aims");
+    expect(reportBodyForPdf("# Referee Report\n\nText.")).toBe("Text.");
+  });
+
+  it("keeps a heading the report itself opens with", () => {
+    expect(reportBodyForPdf("# Main result\n\nText.")).toBe(
+      "# Main result\n\nText.",
+    );
+  });
+});
+
+describe("readableStructuredReport", () => {
+  const raw = JSON.stringify(
+    { criteria: [{ criterion: "Design", scopeNote: "Costs $1 & up" }] },
+    null,
+    2,
+  );
+  const report = (output: object) =>
+    ({
+      products: { primary_step_id: "score" },
+      step_outputs: [{ step_id: "score/claude", raw_text: raw, ...output }],
+    }) as unknown as PipelineReport;
+  const saved = `# Review\n\n${raw}\n\n## Quality and limitations`;
+
+  it("shows the fields of a report saved as JSON", () => {
+    const text = readableStructuredReport(
+      saved,
+      report({ structured_json: true }),
+    );
+    expect(text).toContain("| Criterion | Scope note |");
+    expect(text).toContain("| Design | Costs $1 & up |");
+    expect(text).not.toContain('"criterion"');
+    expect(text).toContain("## Quality and limitations");
+  });
+
+  it("leaves a written report as it is", () => {
+    expect(readableStructuredReport(saved, report({}))).toBe(saved);
+    expect(readableStructuredReport("Text.", null)).toBe("Text.");
   });
 });

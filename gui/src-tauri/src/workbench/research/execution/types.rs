@@ -43,6 +43,14 @@ pub struct SaveExecutionProfileRequest {
     pub operation_id: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteExecutionProfileRequest {
+    pub workspace_id: String,
+    pub profile_id: String,
+    pub operation_id: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResearchExecution {
@@ -170,6 +178,24 @@ pub struct VerifyEvidenceResultsRequest {
     pub absolute_tolerance: f64,
     pub rationale: Option<String>,
     pub operation_id: String,
+}
+
+/// One step of a plan of runs, as the researcher reviewed it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthorizePlannedExecutionRequest {
+    pub profile_id: String,
+    pub fingerprint: String,
+    pub inputs: Value,
+    pub written_first: Vec<PlannedInput>,
+}
+
+/// An input that earlier steps of the plan write, and their runs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedInput {
+    pub path: String,
+    pub written_by: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

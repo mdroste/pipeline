@@ -77,7 +77,7 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
         };
         for (round, response) in [progress, final_reply].into_iter().enumerate() {
             let reply = wire::parse(provider, response).unwrap();
-            let event = turn.reply_event(round, &reply);
+            let event = turn.reply_event(round, &reply, false);
             store.project_codex_event(&bound.id, &event).unwrap();
             store.project_codex_event(&bound.id, &event).unwrap(); // reconnect replay
         }
@@ -383,7 +383,7 @@ async fn a_length_stop_saves_the_partial_reply_and_never_runs_its_tool_calls() {
             asks: None,
         };
         store
-            .project_codex_event(&bound.id, &turn.reply_event(0, &reply))
+            .project_codex_event(&bound.id, &turn.reply_event(0, &reply, false))
             .unwrap();
         let error = drive::has_tool_calls(&reply).unwrap_err();
         assert!(error.contains("This reply reached the model's length limit"));

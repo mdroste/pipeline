@@ -68,6 +68,15 @@ export type Papers = {
   problems: string[];
 };
 
+/** The rows an account or GitHub source sent, already bounded in Rust. A
+ * caller checks each field it reads. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function rowsOf(text: string): any[] {
+  const rows: unknown = JSON.parse(text)?.rows;
+  if (!Array.isArray(rows)) throw Error("Expected rows");
+  return rows;
+}
+
 export const dashboardClient = {
   feed: (id: string) => invoke<string>("dashboard_feed", { id }),
   papers: (query: string) => invoke<Papers>("dashboard_papers", { query }),

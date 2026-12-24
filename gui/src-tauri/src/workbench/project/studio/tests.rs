@@ -12,6 +12,7 @@ mod text_imports;
 mod theory;
 #[cfg(unix)]
 mod value_macros;
+mod zotero_import;
 #[cfg(unix)]
 static JOB_TEST_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[test]
@@ -151,7 +152,16 @@ fn editor_saves_are_conflict_aware_reversible_and_task_scoped() {
     fs::write(f.root.join("main.tex"), "original").unwrap();
     let opened = editor_file(&f.store, &f.ws, None, "main.tex").unwrap();
     fs::write(f.root.join("main.tex"), "external edit").unwrap();
-    assert!(save_text(&f.store, &f.ws, None, "main.tex", &opened.hash, "draft").is_err());
+    assert!(save_text(
+        &f.store,
+        &f.ws,
+        None,
+        "main.tex",
+        &opened.hash,
+        "draft",
+        tasks::Author::Researcher
+    )
+    .is_err());
     assert_eq!(
         fs::read_to_string(f.root.join("main.tex")).unwrap(),
         "external edit"
@@ -214,7 +224,7 @@ fn build_config_is_inert_and_retains_declared_root() {
     let saved = save_build(&f.store, &f.ws, None, 0, config.clone()).unwrap();
     let p: research::ExecutionProfile =
         serde_json::from_value(saved.body["profile"].clone()).unwrap();
-    assert!(p.argv.contains(&"-no-shell-escape".to_string()));
+    assert!(p.argv.contains(&"-shell-restricted".to_string()));
     assert_eq!(
         p.cwd,
         f.root

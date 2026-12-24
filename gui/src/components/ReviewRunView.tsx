@@ -168,6 +168,7 @@ function ReviewRunBody({
             role="alert"
             title="Couldn’t finish this review."
             action={
+              run.resumable &&
               run.runId && (
                 <Button size="sm" onClick={() => onOpenHistory(run.runId!)}>
                   Open saved outputs
@@ -191,15 +192,16 @@ export default function ReviewRunView(props: Props) {
     run && !failed && run.status !== "queued" && run.status !== "done";
   // One action on the header, the rest in its ⋯ menu. A stopped or failed
   // review's other recovery steps sit with its message in the Now view.
-  const savedRunId = run && (failed || run.status === "done") && run.runId;
+  const savedRunId =
+    run && (run.status === "done" || (failed && run.resumable)) && run.runId;
   const mainAction = !run ? null : run.status === "queued" ? (
     <Button onClick={props.onCancel}>Remove from queue</Button>
   ) : running && !parsing ? (
     <Tooltip label={STOP_REVIEW_NOTE}>
       <Button onClick={props.onCancel}>Stop review</Button>
     </Tooltip>
-  ) : failed && run.runId && props.onResume ? (
-    <Button variant="primary" onClick={() => props.onResume!(run.runId!)}>
+  ) : failed && savedRunId && props.onResume ? (
+    <Button variant="primary" onClick={() => props.onResume!(savedRunId)}>
       Resume unfinished steps
     </Button>
   ) : null;

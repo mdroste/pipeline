@@ -10,22 +10,28 @@ export default function RemoteDestinations({
   workspaceId,
   view,
   busy,
+  open,
+  onOpen,
   onAct,
   onAdd,
 }: {
   workspaceId: string;
   view: RepositoryView;
   busy: boolean;
+  open: boolean;
+  onOpen: (open: boolean) => void;
   onAct: (action: VersionControlAction) => Promise<boolean>;
   onAdd: () => void;
 }) {
   const remotes =
     view.remotes ?? (view.status.remote ? [view.status.remote] : []);
   const [name, setName] = useState(view.status.remote?.name ?? "");
+  // A branch with nowhere to go yet usually keeps its own name there.
+  const own = view.status.destinationNeeded ? (view.status.branch ?? "") : "";
   const [branch, setBranch] = useState(
     view.status.upstream?.startsWith(`${name}/`)
       ? view.status.upstream.slice(name.length + 1)
-      : "",
+      : own,
   );
   const selected = remotes.find((remote) => remote.name === name);
   const remoteLabel = useId();
@@ -34,7 +40,11 @@ export default function RemoteDestinations({
     target: string;
   } | null>(null);
   return (
-    <details className="p-3 text-xs">
+    <details
+      className="p-3 text-xs"
+      open={open}
+      onToggle={(event) => onOpen(event.currentTarget.open)}
+    >
       <summary>Remote destinations</summary>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         <div className="ui-field">
@@ -48,11 +58,12 @@ export default function RemoteDestinations({
             placeholder="Choose a remote"
             onChange={(next) => {
               setName(next);
-              setBranch("");
+              const to = remotes.find((remote) => remote.name === next);
+              setBranch(to?.provider === "overleaf" ? "" : own);
             }}
             options={remotes.map((remote) => ({
               value: remote.name,
-              label: `${remote.name} · ${remote.host}/${remote.repo}`,
+              label: `${remote.name} · ${[remote.host, remote.owner, remote.repo].filter(Boolean).join("/")}`,
             }))}
           />
         </div>

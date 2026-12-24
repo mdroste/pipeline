@@ -10,12 +10,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import Builder from "./Builder";
 import Detail from "./Detail";
+import OutlineEditor from "./OutlineEditor";
 import PaperInput from "./PaperInput";
 import { Timing } from "./Timing";
 import { template } from "../../lib/taskTemplates";
 import { taskClient } from "../../lib/taskClient";
 import { router } from "../../lib/router";
-import type { TaskRun, Trigger } from "../../lib/taskTypes";
+import type { Chain, TaskRun, Trigger } from "../../lib/taskTypes";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), open: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
@@ -102,7 +103,8 @@ it("restores edited structures, names, quick fields, and timing per template", a
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "My revised paper" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Weekly" }));
   const limit = screen.getByLabelText("Maximum assistant steps");
   fireEvent.change(limit, { target: { value: "80" } });
   fireEvent.blur(limit);
@@ -116,10 +118,8 @@ it("restores edited structures, names, quick fields, and timing per template", a
     "My revised paper",
   );
   expect(screen.getByLabelText("Maximum assistant steps")).toHaveValue(80);
-  expect(screen.getByRole("combobox", { name: "Start rule" })).toHaveAttribute(
-    "data-value",
-    "calendar",
-  );
+  expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
   expect(screen.getByLabelText("Automation definition").textContent).toContain(
     "My idea",
   );
@@ -280,7 +280,8 @@ it("selects a project paper and validates a native Browse choice inline", async 
     screen.getByRole("button", { name: "Choose from project files" }),
   );
   fireEvent.click(await screen.findByRole("button", { name: "draft.pdf" }));
-  await screen.findByText("Revisions will be saved as Markdown.");
+  await screen.findByText(/papers\/draft\.pdf/);
+  expect(screen.queryByText(/saved as Markdown/)).toBeNull();
   expect(validity).toHaveBeenLastCalledWith(true);
   mocks.open.mockResolvedValue("C:/outside.pdf");
   const validate = vi
@@ -291,6 +292,39 @@ it("selects a project paper and validates a native Browse choice inline", async 
     "inside this conversation",
   );
   expect(validity).toHaveBeenLastCalledWith(false);
+  validate.mockRestore();
+});
+it("keeps a paper chosen with Browse as its path inside the folder", async () => {
+  mocks.open.mockResolvedValue("/project/papers/main.tex");
+  const validate = vi.spyOn(taskClient, "validateInputFile").mockResolvedValue({
+    root: "/project",
+    path: "papers/main.tex",
+    name: "main.tex",
+  });
+  const changed = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState("");
+    return (
+      <PaperInput
+        sessionId="chat-id"
+        value={value}
+        onChange={(path) => {
+          changed(path);
+          setValue(path);
+        }}
+        onValidChange={vi.fn()}
+      />
+    );
+  }
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+  await waitFor(() =>
+    expect(changed).toHaveBeenLastCalledWith("papers/main.tex"),
+  );
+  await waitFor(() =>
+    expect(validate).toHaveBeenLastCalledWith("chat-id", "papers/main.tex"),
+  );
+  expect(changed).toHaveBeenCalledTimes(2);
   validate.mockRestore();
 });
 it("ignores stale file validation after switching conversation", async () => {
@@ -402,20 +436,39 @@ it("applies calendar presets and converts interval units", async () => {
     );
   }
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Weekdays" }));
+  // The presets belong to Repeat, which starts from weekdays.
+  expect(screen.getByRole("radio", { name: "Now" })).toBeChecked();
+  expect(screen.queryByRole("radio", { name: "Weekdays" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
   expect(changed).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "calendar", weekdays: [0, 1, 2, 3, 4] }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Daily" }));
+  expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+  fireEvent.change(screen.getByLabelText("Time of day"), {
+    target: { value: "14:30" },
+  });
+  fireEvent.click(screen.getByRole("radio", { name: "Daily" }));
   expect(changed).toHaveBeenLastCalledWith(
-    expect.objectContaining({ weekdays: [0, 1, 2, 3, 4, 5, 6] }),
+    expect.objectContaining({
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      hour: 14,
+      minute: 30,
+    }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Hourly" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Hourly" }));
   expect(screen.getByLabelText("Interval amount")).toHaveValue(1);
   await choose(screen.getByRole("combobox", { name: "Interval unit" }), "days");
   expect(changed).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "interval", seconds: 86400 }),
   );
+  // Still repeating, but no longer hourly.
+  expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Hourly" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Once" }));
+  expect(changed).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "once" }),
+  );
+  expect(screen.queryByRole("radio", { name: "Hourly" })).toBeNull();
 });
 
 it("explains a blocked preview and reveals and focuses the invalid field", async () => {
@@ -527,4 +580,97 @@ it("says an imported automation file is too large without internal terms", async
   );
   expect(screen.queryByText(/Chain|KiB/)).toBeNull();
   expect(screen.queryByRole("link", { name: "GitHub Issues" })).toBeNull();
+});
+
+it("asks for the inputs an imported automation's prompts read", async () => {
+  render(
+    <Builder
+      initialSessionId="chat-id"
+      initialKind="prompt"
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Project conversation" }),
+    ).toHaveAttribute("data-value", "chat-id"),
+  );
+  const definition = {
+    schemaVersion: 1,
+    name: "New work",
+    description: "",
+    steps: [
+      { id: "wait", label: "Wait", kind: "input", prompt: "Ready?" },
+      {
+        id: "ask",
+        label: "Ask",
+        kind: "workspace",
+        prompt: "Summarise new work on {{input:topic}}",
+      },
+    ],
+    limits: { maxActions: 20, deadlineHours: 24, actionTimeoutSecs: 600 },
+  };
+  fireEvent.change(screen.getByLabelText("Import automation…"), {
+    target: {
+      files: [
+        new File([JSON.stringify(definition)], "work.json", {
+          type: "application/json",
+        }),
+      ],
+    },
+  });
+  const field = await screen.findByLabelText("Named inputs");
+  expect(JSON.parse((field as HTMLTextAreaElement).value)).toEqual({
+    topic: "",
+  });
+  mocks.invoke.mockClear();
+  const review = screen.getByRole("button", { name: "Review automation →" });
+  fireEvent.click(review);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Add a value for “topic” under Named inputs.",
+  );
+  expect(
+    mocks.invoke.mock.calls.some(([name]) => name === "task_prepare"),
+  ).toBe(false);
+  fireEvent.change(field, { target: { value: '{"topic": "monopsony"}' } });
+  fireEvent.click(review);
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith("task_prepare", {
+      request: expect.objectContaining({ inputs: { topic: "monopsony" } }),
+    }),
+  );
+});
+it("lets the days to look back be cleared and typed again", () => {
+  const change = vi.fn();
+  const chain: Chain = {
+    schemaVersion: 1,
+    name: "Papers",
+    description: "",
+    steps: [
+      {
+        id: "find",
+        label: "Find",
+        kind: "paperSearch",
+        query: "monopsony",
+        days: 7,
+      },
+    ],
+    limits: { maxActions: 20, deadlineHours: 24, actionTimeoutSecs: 600 },
+  };
+  render(
+    <OutlineEditor
+      chain={chain}
+      onChange={change}
+      profiles={[]}
+      place={null}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /^Find/ }));
+  const days = screen.getByRole("spinbutton", { name: "Days to look back" });
+  fireEvent.change(days, { target: { value: "" } });
+  expect(days).toHaveValue(null);
+  fireEvent.change(days, { target: { value: "14" } });
+  fireEvent.blur(days);
+  expect(change.mock.lastCall?.[0].steps[0].days).toBe(14);
 });

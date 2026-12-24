@@ -276,6 +276,7 @@ describe("accepting selected changes", () => {
   it.each([
     ["Recover moved copy", "recoverCopy", "review"],
     ["Delete retained copy", "discardCopy", "rejected"],
+    ["Delete retained copy", "discardCopy", "partially_accepted"],
   ])(
     "confirms %s and binds it to the displayed edit revision",
     async (label, action, state) => {
@@ -343,25 +344,18 @@ describe("accepting selected changes", () => {
     } as unknown as SurfaceApi;
     render(<ProjectEdits {...api} onConversation={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
-    expect(
-      screen.getByRole("button", { name: "Copy 200 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("200 selected")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
     fireEvent.click(
       screen.getByRole("button", { name: "Select all 250 matches" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Copy 250 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("250 selected")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Filter files"), {
       target: { value: "file-249" },
     });
-    expect(
-      screen.getByRole("button", { name: "Copy 250 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("250 selected")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
-    expect(
-      screen.getByRole("button", { name: "Copy 1 file and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("1 selected")).toBeVisible();
   });
   it("opens an existing proposal before the creation form", () => {
     render(<ProjectEdits {...surface(home())} />);
@@ -624,4 +618,140 @@ it("says in plain words what happened to each accepted file", () => {
   ).toBeInTheDocument();
   expect(screen.getByText("notes.md: Not copied")).toBeInTheDocument();
   expect(screen.queryByText(/: applied$/)).toBeNull();
+});
+
+it("shows what an accepted edit changed, and which files its copy lacks", async () => {
+  mocks.preview.mockImplementation(
+    async (_workspace: string, hash: string) => ({
+      text: texts[hash],
+      imageUrl: null,
+      hash,
+      size: 20,
+    }),
+  );
+  // Accepting moves the edit's base to what was accepted.
+  const data = home("twoEdited", { base: "twoEdited", state: "accepted" });
+  data.changes[0].body.leftOut = [{ path: "data", reason: "link" }];
+  data.changes[0].body.newerInFolder = ["refs.bib"];
+  const accepted = (id: string, before: string, after: string) => ({
+    id,
+    workspaceId: "workspace",
+    kind: "application",
+    revision: 1,
+    updatedAt: "now",
+    body: {
+      state: "applied",
+      checkpointId: "edit",
+      rootIdentity: "root",
+      direction: "accept_files",
+      checksValid: true,
+      files: [
+        {
+          path: "paper.tex",
+          before,
+          after,
+          beforeExecutable: false,
+          afterExecutable: false,
+          claim: "",
+          state: "applied",
+        },
+      ],
+      error: null,
+    },
+  });
+  // Newest first, as the project lists them.
+  data.applications = [
+    accepted("second", "firstAccepted", "twoEdited"),
+    accepted("first", "two", "firstAccepted"),
+  ];
+  render(
+    <ProjectEdits
+      {...({
+        data,
+        workspaceId: "workspace",
+        act: vi.fn(),
+        run: vi.fn(),
+        taskId: "task",
+        reportError: vi.fn(),
+        onConversation: vi.fn(),
+        workspace: null,
+      } as unknown as Parameters<typeof ProjectEdits>[0])}
+    />,
+  );
+  expect(screen.getByText(/1 changed files/)).toBeInTheDocument();
+  expect(
+    screen.getByText("Not in this copy: data (a link)."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Also changed in your folder since: refs.bib."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "paper.tex" }));
+  expect(await screen.findByText("2 changes")).toBeInTheDocument();
+  expect(screen.getAllByText(/^Accepted · 1 file$/)).toHaveLength(2);
+});
+
+it("keeps the researcher's own saves apart from accepted edits, with their Undo", async () => {
+  const data = home();
+  const saved = (
+    id: string,
+    origin: "researcher" | "assistant" | "unknown",
+  ) => ({
+    id,
+    workspaceId: "workspace",
+    kind: "application",
+    revision: 1,
+    updatedAt: "2026-12-01T09:00:00",
+    body: {
+      origin,
+      state: "applied",
+      checkpointId: id,
+      rootIdentity: "root",
+      direction: "accept",
+      checksValid: false,
+      files: [
+        {
+          path: `${id}.tex`,
+          before: null,
+          after: null,
+          beforeExecutable: false,
+          afterExecutable: false,
+          claim: "",
+          state: "applied",
+        },
+      ],
+      error: null,
+    },
+  });
+  data.applications = [
+    saved("mine", "researcher"),
+    saved("earlier", "unknown"),
+    saved("proposal", "assistant"),
+  ];
+  const act = vi.fn();
+  render(
+    <ProjectEdits
+      {...({
+        data,
+        workspaceId: "workspace",
+        act,
+        run: vi.fn(),
+        taskId: "task",
+        reportError: vi.fn(),
+        onConversation: vi.fn(),
+        workspace: null,
+      } as unknown as Parameters<typeof ProjectEdits>[0])}
+    />,
+  );
+  const accepted = screen
+    .getByRole("heading", { name: "Accepted edits" })
+    .closest("section")!;
+  expect(accepted).toHaveTextContent("proposal.tex");
+  expect(accepted).not.toHaveTextContent("mine.tex");
+  const own = screen.getByText("Your saves").closest("details")!;
+  expect(own).toHaveTextContent("earlier.texSaved by you or an assistant");
+  expect(own).not.toHaveTextContent("proposal.tex");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Undo the save of mine.tex" }),
+  );
+  expect(act).toHaveBeenCalledWith({ action: "undo", applicationId: "mine" });
 });

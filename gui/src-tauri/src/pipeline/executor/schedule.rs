@@ -1,5 +1,5 @@
 //! One dependency algorithm for preview and runtime readiness.
-use crate::models::StepOutput;
+use crate::models::{StepFailure, StepOutput};
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
 
 /// One authoritative row in the profile's planned execution timeline.
@@ -18,7 +18,7 @@ pub struct ExecutionPlanStage {
 }
 
 /// Whether the step only prepares or tidies what the steps around it use.
-fn bookkeeping(step: &StepConfig) -> bool {
+pub fn bookkeeping(step: &StepConfig) -> bool {
     step.analyzer.as_ref().is_some_and(|spec| {
         crate::pipeline::analyzers::registry::find(&spec.id, spec.version)
             .is_some_and(|info| info.bookkeeping)
@@ -256,6 +256,27 @@ pub(super) fn dependency_policy_failure(
     ))
 }
 
+/// Failures for steps the workflow ended before starting.
+pub(super) fn not_started<'a>(
+    steps: impl IntoIterator<Item = &'a StepConfig>,
+    error: &str,
+) -> Vec<StepFailure> {
+    steps
+        .into_iter()
+        .map(|step| StepFailure {
+            step_id: step.id.clone(),
+            step_label: step.label.clone(),
+            phase: match step.phase {
+                Phase::Parallel => "parallel",
+                _ => "sequential",
+            }
+            .to_string(),
+            error: error.to_string(),
+            ..Default::default()
+        })
+        .collect()
+}
+
 pub(super) fn mark_steps_done(done: &mut std::collections::HashSet<String>, steps: &[&StepConfig]) {
     done.extend(steps.iter().map(|step| step.id.clone()));
 }
@@ -327,8 +348,8 @@ pub(super) fn emit_skip(app: &crate::emit::EventBus, step: &StepConfig) {
         "pipeline:pass",
         serde_json::json!({"name": step.id, "status": "skipped"}),
     );
-    let _ = app.emit_event(
-        "pipeline:log",
-        serde_json::json!({ "line": format!("Step '{}' skipped (run_if condition not met)", step.label) }),
+    crate::pipeline::logging::emit(
+        app,
+        format!("Step '{}' skipped (run_if condition not met)", step.label),
     );
 }

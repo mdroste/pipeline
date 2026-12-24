@@ -23,6 +23,7 @@ export function useReviewModelSetup(
   const [settings, setSettings] = useState<Settings | null>(null);
   const [config, setConfig] = useState<PipelineConfig | null>(null);
   const [catalogs, setCatalogs] = useState<Record<string, ModelCatalog>>({});
+  const [catalogsLoading, setCatalogsLoading] = useState(true);
   const [catalogErrors, setCatalogErrors] = useState<string[]>([]);
   const [roster, setRoster] = useState<RosterEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function useReviewModelSetup(
     if (!settings) return;
     let live = true;
     setCatalogs({});
+    setCatalogsLoading(true);
     setCatalogErrors([]);
     Promise.allSettled(
       providers.map(
@@ -92,6 +94,7 @@ export function useReviewModelSetup(
           ),
         ),
       );
+      setCatalogsLoading(false);
     });
     return () => {
       live = false;
@@ -130,6 +133,7 @@ export function useReviewModelSetup(
     settings,
     config,
     catalogs,
+    catalogsLoading,
     providers,
     catalogErrors,
     roster,

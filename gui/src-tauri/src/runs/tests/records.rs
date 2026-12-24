@@ -107,6 +107,7 @@ fn summary_carries_metrics_and_basename() {
         artifacts: vec![],
         page_artifacts: None,
         status: "partial".into(),
+        failure: None,
         duration_secs: 125,
         usage: crate::pipeline::logging::CallUsage {
             input_tokens: 1000,

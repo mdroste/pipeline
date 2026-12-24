@@ -174,6 +174,11 @@ pub struct RunProducts {
     /// Pangram's labels, from a Pangram Check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pangram: Option<super::PangramReport>,
+    /// Pipeline's Markdown for a main step that answered in fields. Kept here,
+    /// not on the step's output, because step receipts bind that output and a
+    /// later change to it would make Resume run the step again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub readable_report: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

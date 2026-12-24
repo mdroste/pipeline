@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 const HANDOFF_VERSION: u32 = 1;
 const MAX_HANDOFF_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_HANDOFF_ENTRIES: usize = 20_000;
+/// How every staged folder is saved, a LaTeX paper's included.
+const SAVED_FOLDER: &str = "source_tree";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,6 +52,15 @@ pub struct ReviewHandoff {
 
 fn handoff_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewHandoff> {
     let metadata: String = row.get(9)?;
+    let staged_path: String = row.get(8)?;
+    let saved: String = row.get(10)?;
+    // The table knows one kind of folder. Which kind it is shows in the copy.
+    let input_interpretation = match saved.as_str() {
+        SAVED_FOLDER if Path::new(&staged_path).is_dir() => {
+            folder_interpretation(Path::new(&staged_path)).to_string()
+        }
+        _ => saved,
+    };
     Ok(ReviewHandoff {
         version: row.get::<_, i64>(0)? as u32,
         id: row.get(1)?,
@@ -59,9 +70,9 @@ fn handoff_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ReviewHandoff> 
         revision_id: row.get(5)?,
         content_hash: row.get(6)?,
         media_kind: row.get(7)?,
-        staged_path: row.get(8)?,
+        staged_path,
         metadata: serde_json::from_str(&metadata).unwrap_or(json!({})),
-        input_interpretation: row.get(10)?,
+        input_interpretation,
         external_reference: row.get(11)?,
         created_at: row.get(12)?,
         linked_at: row.get(13)?,
@@ -204,7 +215,11 @@ pub fn prepare_review_handoff(
         let mut count = 0;
         let mut bytes = 0;
         copy_tree(&source, &destination, &mut count, &mut bytes)?;
-        let interpretation = folder_interpretation(&destination);
+        let interpretation = if destination.is_dir() {
+            SAVED_FOLDER
+        } else {
+            "document"
+        };
         let timestamp = now();
         connection.execute("INSERT INTO review_handoffs (id,operation_id,version,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,input_interpretation,metadata_json,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)", params![id,request.operation_id,HANDOFF_VERSION,request.workspace_id,request.session_id,request.paper_id,revision_id,hash,kind,destination.to_string_lossy(),interpretation,request.metadata.to_string(),timestamp]).map_err(|error| WorkbenchError::storage("Failed to record Review handoff", error))?;
         Ok(())
@@ -247,7 +262,7 @@ pub fn link_review_handoff(
     connection.query_row("SELECT version,id,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,metadata_json,input_interpretation,external_reference,created_at,linked_at FROM review_handoffs WHERE id=?1", [&request.handoff_id], handoff_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read linked handoff", error))?.ok_or_else(|| WorkbenchError::invalid("Review handoff was not found"))
 }
 
-fn folder_interpretation(path: &std::path::Path) -> &'static str {
+fn folder_interpretation(path: &Path) -> &'static str {
     if !path.is_dir() {
         "document"
     } else if !matches!(
@@ -349,6 +364,21 @@ pub fn project_review_links(
         .map_err(|e| WorkbenchError::storage("Failed to read project Review links", e))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|e| WorkbenchError::storage("Invalid Review link", e))
+}
+
+/// Every review copy of the project document this one was made from, itself
+/// included. Each revision sent to a review has its own.
+pub(crate) fn paper_handoffs(store: &Store, handoff_id: &str) -> WorkbenchResult<Vec<String>> {
+    validate_id("handoff id", handoff_id)?;
+    let connection = store.connection()?;
+    let mut statement = connection
+        .prepare("SELECT other.id FROM review_handoffs AS mine JOIN review_handoffs AS other ON other.workspace_id=mine.workspace_id AND other.paper_id=mine.paper_id WHERE mine.id=?1")
+        .map_err(|e| WorkbenchError::storage("Failed to load a document's reviews", e))?;
+    let rows = statement
+        .query_map([handoff_id], |row| row.get(0))
+        .map_err(|e| WorkbenchError::storage("Failed to read a document's reviews", e))?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| WorkbenchError::storage("Invalid Review handoff", e))
 }
 
 /// Resolve a saved handoff without listing every project's documents.

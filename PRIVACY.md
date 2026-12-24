@@ -57,7 +57,9 @@ selected provider. A conversation's second model receives the same recent
 history when you ask it for a second opinion or address a message to it, and
 can read project files as the conversation's own model can. Nothing is sent
 to it until you do. Automatic API conversation titles use an additional call
-to the same model, with excerpts from the first exchange. **Draft from my
+to the same model, with excerpts from the first exchange. When an API or local
+conversation outgrows what its model reads at once, further calls to that model
+summarize the older messages. **Draft from my
 papers** in About you sends excerpts of the papers you marked as style
 examples to your default model, only when you choose it.
 
@@ -122,6 +124,11 @@ Pipeline also connects to the internet to:
 - download data from FRED, DBnomics, or the World Bank when you ask for it;
 - download the optional PDF parser and its model files when you choose
   Install;
+- search Hugging Face and download a model when you use **Get a model…**, and
+  ask it about the models you downloaded when you choose **Check for updates**.
+  It receives your search words, the model's name, and your read token if you
+  saved one, and nothing about your research. Setting up Pipeline's engine for
+  local models downloads it from GitHub;
 - fetch a workflow from a URL you import;
 - fetch from a project's Git remote when you choose **Check GitHub**, **Check
   for updates**, or **Pull**; and
@@ -165,6 +172,10 @@ Pipeline keeps a record of each ChatGPT review call in
 an interruption. These records can contain prompts, responses, file paths,
 and usage. Report exports leave them out. Deleting a run or emptying Trash
 doesn't remove them, so delete this folder when you remove research.
+
+While reviews are queued, `~/.pipeline/waiting-reviews/` lists each one's
+document path and workflow, so Pipeline can tell you if it closes before they
+start.
 
 Your Pangram API key is encrypted in `~/.pipeline/providers/`. A record of each
 Pangram Check in `~/.pipeline/providers/pangram-checks/` keeps Pipeline from

@@ -6,10 +6,11 @@
 //! An issue that shares an occurrence with one in the adopted ledger is the
 //! same finding: the newer explicit decision wins and different notes are
 //! combined. Other issues are carried over only when they hold a decision or
-//! a note; the next refresh rebuilds everything else from the runs.
+//! a note; the next refresh rebuilds everything else from the runs. Findings
+//! that a list joined by number are separated before they are compared.
 
 use super::{
-    issue_id, limits, load_ledger_from, now, refresh_issue, write_ledger_to, ProjectIssue,
+    issue_id, limits, load_ledger_from, now, refresh_issue, separate, ProjectIssue,
     ProjectIssueLedger, MAX_NOTE_BYTES,
 };
 use std::collections::HashSet;
@@ -23,10 +24,15 @@ pub(in crate::projects) fn absorb_ledgers(
     if source_ids.is_empty() {
         return Ok(());
     }
-    let mut target = load_ledger_from(projects_dir, target_id)?;
+    let load = |id: &str| -> Result<(ProjectIssueLedger, bool), String> {
+        let mut ledger = load_ledger_from(projects_dir, id)?;
+        let split = separate::separate_counted_findings(&mut ledger, separate::finished_at);
+        Ok((ledger, split))
+    };
+    let (mut target, split) = load(target_id)?;
     let mut changed = false;
     for source_id in source_ids {
-        let source = load_ledger_from(projects_dir, source_id)?;
+        let (source, _) = load(source_id)?;
         for issue in source.issues {
             changed |= absorb_issue(&mut target, issue);
         }
@@ -34,7 +40,7 @@ pub(in crate::projects) fn absorb_ledgers(
     if changed {
         limits::fit_within_limits(&mut target.issues, &mut target.warnings);
         target.updated = now();
-        write_ledger_to(projects_dir, &target)?;
+        separate::save(projects_dir, &target, split)?;
     }
     Ok(())
 }
@@ -122,7 +128,7 @@ fn newer_decision(candidate: &ProjectIssue, current: &ProjectIssue) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::tests::occurrence;
-    use super::super::{empty_ledger, sync_ledger, Unscanned};
+    use super::super::{empty_ledger, sync_ledger, write_ledger_to, Unscanned};
     use super::*;
 
     fn ledger_with(id: &str, keys: &[(&str, &str, &str)]) -> ProjectIssueLedger {

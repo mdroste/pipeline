@@ -3,7 +3,7 @@ import {
   chatgptAccountClient,
   PLAN_USE_OFF,
 } from "../../lib/chatgptAccountClient";
-import { welcomeToPlan } from "../../lib/chatgptNotes";
+import { afterSignIn } from "../../lib/chatgptNotes";
 import { reviewConnectionId } from "../../lib/connections";
 import type { DepsReport } from "../../lib/settingsTypes";
 import { Button, SegmentedControl } from "../../ui";
@@ -72,7 +72,7 @@ export default function ConnectionsStep({
     (row) => row.state === "connected" || row.state === "checking",
   );
   const saved = settings ? savedApiProviders(settings) : [];
-  useEffect(() => void welcomeToPlan(chatgpt.status), [chatgpt.status]);
+  useEffect(() => void afterSignIn(chatgpt.status), [chatgpt.status]);
   const [addingKey, setAddingKey] = useState(false);
   const [field, setField] = useState<ApiKeyField>("anthropic_api_key");
   const provider = API_PROVIDERS.find((item) => item.field === field)!;

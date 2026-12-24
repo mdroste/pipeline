@@ -20,6 +20,9 @@ environment = {
     "HOME": config["home"],
     "PATH": config["home"] + "/.local/bin:/usr/local/bin:/usr/bin:/bin",
     "LANG": "C.UTF-8",
+    # A tool may wait hours for the researcher. Pipeline bounds the turn.
+    "CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT": "0",
+    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": "0",
 }
 try:
     child = subprocess.Popen([config["executable"], *config["args"]], cwd=config["cwd"], env=environment, stdin=subprocess.PIPE)

@@ -3,6 +3,7 @@ import Button from "../../ui/Button";
 import { confirmDialog } from "../DialogService";
 import { type AutomationKind } from "../../lib/automationClient";
 import { type Chain, type Step } from "../../lib/taskTypes";
+import { router } from "../../lib/router";
 import { workStatus } from "../../lib/workStatus";
 import { describeStep } from "./language";
 
@@ -10,6 +11,25 @@ import { describeStep } from "./language";
  *  list, the detail panes and the Dashboard say the same word. */
 export function Status({ state }: { state: string }) {
   return <WorkStatus state={state} className="task-status" />;
+}
+
+/** Opens the page where a check that changed is approved. */
+export function OpenCommands({ projectId }: { projectId: string }) {
+  return (
+    <Button
+      size="sm"
+      onClick={() =>
+        void router.navigate({
+          page: "workspace",
+          surface: "project",
+          projectId,
+          destination: "execution",
+        })
+      }
+    >
+      Open Commands
+    </Button>
+  );
 }
 
 /** What the short status leaves out, such as "Criteria assessed as met",

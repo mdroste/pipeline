@@ -84,6 +84,23 @@ impl MainTexSearch {
         }
     }
 
+    /// The names of the documents of the folder that could be the paper, the
+    /// likeliest first, for a reader that can't ask which one it is.
+    pub(crate) fn likeliest(self) -> Vec<String> {
+        let mut names = match self {
+            Self::Found(choice) => vec![choice.name],
+            Self::Missing => Vec::new(),
+            Self::Ambiguous(names) => names,
+        };
+        names.sort_by_key(|name| {
+            let usual = PREFERRED_NAMES.iter().position(|usual| usual == name);
+            let lower = name.to_lowercase();
+            let beside = ["append", "supplement"].iter().any(|w| lower.contains(w));
+            (usual.unwrap_or(PREFERRED_NAMES.len()), beside)
+        });
+        names
+    }
+
     /// The chosen file, nothing, or the researcher-facing ambiguity error.
     pub(crate) fn chosen(self) -> Result<Option<MainTex>, String> {
         match self {

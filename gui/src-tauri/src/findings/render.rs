@@ -60,6 +60,12 @@ pub(super) fn order_by_importance(set: &mut FindingSet) {
     set.by_importance = true;
 }
 
+/// Whether a report puts its findings under category headings. Where the
+/// order is by importance, a category is a label and can recur.
+pub(crate) fn grouped_by_category(set: &FindingSet) -> bool {
+    set.paper_review.is_none() && !set.by_importance
+}
+
 /// All exports use the same numbers as the reader. Paper topics are only
 /// labels, as are categories in a set listed by importance. Other products
 /// group by first appearance.
@@ -69,7 +75,7 @@ pub(crate) fn display_order(set: &FindingSet) -> Vec<(&str, &Finding)> {
         .iter()
         .map(|finding| (finding.category.trim(), finding))
         .collect();
-    if set.paper_review.is_none() && !set.by_importance {
+    if grouped_by_category(set) {
         let mut categories = Vec::new();
         for (category, _) in &mut rows {
             if category.is_empty() {
@@ -89,7 +95,7 @@ pub fn render_markdown(findings: &FindingSet) -> String {
         return "No findings.".to_string();
     }
     let mut markdown = String::new();
-    let grouped = findings.paper_review.is_none() && !findings.by_importance;
+    let grouped = grouped_by_category(findings);
     let mut previous = None;
     for (index, (category, finding)) in display_order(findings).into_iter().enumerate() {
         if grouped && previous != Some(category) {

@@ -39,7 +39,12 @@ async fn device_sign_in_waits_for_consent_and_returns_only_issue_fields() {
                 "/user" => json!({"login":"reader"}),
                 "/user/repos" => json!([{"full_name":"team/paper","private":true}]),
                 "/repos/team/paper/issues" => {
-                    json!([{"title":"Todo","number":2,"body":"private","html_url":"https://github.com/team/paper/issues/2"},{"pull_request":{}}])
+                    // A first page of pull requests alone still leads to the issue.
+                    if url.query_pairs().any(|(k, v)| k == "page" && v == "1") {
+                        json!(vec![json!({"pull_request":{}}); 50])
+                    } else {
+                        json!([{"title":"Todo","number":2,"body":"private","html_url":"https://github.com/team/paper/issues/2"},{"pull_request":{}}])
+                    }
                 }
                 _ => panic!(),
             }
@@ -172,7 +177,15 @@ async fn task_tokens_reach_only_their_service_and_feeds_keep_titles_and_links() 
                                 .1,
                             "6X"
                         );
-                        json!({"results":[{"id":"9","content":"Email editor","due":{"date":"2026-12-21"},"description":"private"},{"id":"8","content":"Done","checked":true}]})
+                        match url.query_pairs().find(|(k, _)| k == "cursor") {
+                            None => {
+                                json!({"results":[{"id":"9","content":"Email editor","due":{"date":"2026-12-21"},"description":"private"},{"id":"8","content":"Done","checked":true}],"next_cursor":"more"})
+                            }
+                            Some((_, cursor)) => {
+                                assert_eq!(cursor, "more");
+                                json!({"results":[{"id":"10","content":"Second page"}],"next_cursor":null})
+                            }
+                        }
                     }
                     _ => panic!(),
                 }
@@ -210,6 +223,7 @@ async fn task_tokens_reach_only_their_service_and_feeds_keep_titles_and_links() 
                     .await
                     .unwrap();
             assert!(rows.contains("Email editor") && rows.contains("app.todoist.com/app/task/9"));
+            assert!(rows.contains("Second page") && rows.contains("\"more\":false"));
             assert!(
                 !rows.contains("Done") && !rows.contains("private") && !rows.contains("todo-token")
             );
@@ -283,8 +297,61 @@ async fn openalex_finds_the_author_and_lists_new_citations_with_the_cited_title(
                 providers::feed(&ready.grant, "search", false)
                     .await
                     .unwrap(),
-                "[]"
+                r#"{"rows":[],"more":false}"#
             );
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn citations_follow_every_work_of_a_prolific_author() {
+    let asked = std::sync::Arc::new(Mutex::new((0, std::collections::BTreeSet::new())));
+    let seen = asked.clone();
+    let service = Box::new(
+        move |url: &Url, _: Option<&str>, _: Option<&[(&str, &str)]>| {
+            let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
+            let filter = &query["filter"];
+            if filter.starts_with("author.id") {
+                seen.lock().unwrap().0 += 1;
+                let works: Vec<_> = (1..=120)
+                    .map(|n| json!({"id":format!("https://openalex.org/W{n}"),"display_name":format!("Paper {n}")}))
+                    .collect();
+                return json!({"results":works});
+            }
+            assert!(filter.contains("to_publication_date:"));
+            let cites = filter
+                .strip_prefix("cites:")
+                .unwrap()
+                .split(',')
+                .next()
+                .unwrap();
+            for id in cites.split('|') {
+                assert!(seen.lock().unwrap().1.insert(id.to_string()));
+            }
+            // The same new paper cites works in every group.
+            json!({"results":[{"id":"https://openalex.org/W900","display_name":"New","publication_date":"2026-12-01",
+                "referenced_works":["https://openalex.org/W1","https://openalex.org/W120"]}]})
+        },
+    );
+    SERVICE
+        .scope(service, async {
+            let grant = Grant {
+                id: "g".into(),
+                provider: Provider::OpenAlex,
+                client_id: String::new(),
+                client_secret: String::new(),
+                access: "k".into(),
+                refresh: None,
+                expires: None,
+            };
+            for _ in 0..2 {
+                let rows = providers::feed(&grant, "A120120", false).await.unwrap();
+                assert_eq!(rows.matches("W900").count(), 1);
+                assert!(rows.contains("Paper 1\"") && rows.contains("Paper 120"));
+                let all = std::mem::take(&mut asked.lock().unwrap().1);
+                assert_eq!(all.len(), 120);
+            }
+            assert_eq!(asked.lock().unwrap().0, 1, "the author's list is kept");
         })
         .await;
 }

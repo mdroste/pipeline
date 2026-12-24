@@ -244,47 +244,67 @@ async fn a_copy_of_the_second_workflow_scans_edits_by_part_and_checks() {
     );
 }
 
-#[tokio::test]
-async fn the_current_workflow_searches_rewrites_and_checks_in_separate_calls() {
-    let filler = "Firms in the sample report wages, sales, and tax in every year. ".repeat(24);
-    let source = format!(
-        "## 1. Data\n\nWages also reflect hours, skill, and \\(\\tau\\) “bonuses.” {filler}\n\n{}## 2. Results\n\nThe tax margin governs the response. {filler}\n",
-        format!("{filler}\n\n").repeat(10)
-    );
-    let (url, prompts) = serve(|prompt| {
+/// A paper of three paragraphs, the middle one of them AI's.
+fn attendance() -> String {
+    let filler = "We link the records of each school to the rosters of its classes, and we keep every school that reports both in every year, so that the comparison uses the same schools throughout.";
+    format!(
+        "## 1. Introduction\n\nWe ask whether smaller classes raise attendance. {filler}\n\n## 2. Results\n\nThe enrollment margin governs the \\(\\tau\\) “response.” Enrollment also reflects migration. {filler}\n\n## 3. Conclusion\n\nSmaller classes help the pupils who were absent most. {filler}\n"
+    )
+}
+
+/// A provider that reads, names, writes, and checks. `right` is how many of the
+/// test passages it reads correctly, of each kind.
+fn reader(right: usize) -> impl Fn(&str) -> Value + Send + 'static {
+    let kinds: Vec<bool> =
+        serde_json::from_str::<Value>(include_str!("../../../prompts/declaude/test_passages.json"))
+            .unwrap()["passages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|passage| passage["ai"].as_bool().unwrap())
+            .collect();
+    move |prompt| {
         if prompt.contains("THE PARAGRAPHS") {
-            // The reader sees the document's own characters, not escaped ones.
-            let mark = |pattern: &str, paragraph: &str, quote: &str, words: &str| json!({"paragraph":paragraph,"quote":quote,"words":words,"pattern":pattern,"strength":"likely","why":"Names a part.","says":"Pay has parts."});
-            let wages = "Wages also reflect hours, skill, and \\(\\tau\\) “bonuses.”";
-            let marks = if prompt.contains("YOUR KIND: DEFENSIVE WRITING") {
-                vec![mark("Stranded caveat", "P1", wages, "also reflect hours")]
-            } else if prompt.contains("YOUR KIND: NEEDLESS JARGON") {
-                vec![
-                    mark("Packed label", "P1", wages, "hours, skill"),
-                    mark(
-                        "Stand-in word",
-                        "P12",
-                        "The tax margin governs the response.",
-                        "margin governs",
-                    ),
-                ]
+            let row = |index: usize, ai: bool| json!({"paragraph":format!("P{index}"),"score":if ai { 92 } else { 4 },"label":"revised","evidence":if ai { "governs the" } else { "" },"why":"Names a part."});
+            // The test passages come like any part of a document.
+            let rows: Vec<_> = if prompt.contains("[P48]") {
+                let mut seen = [0, 0];
+                kinds
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ai)| {
+                        seen[usize::from(*ai)] += 1;
+                        row(index + 1, *ai == (seen[usize::from(*ai)] <= right))
+                    })
+                    .collect()
             } else {
-                Vec::new()
+                (1..=3).map(|index| row(index, index == 2)).collect()
             };
-            json!({ "marks": marks })
+            json!({ "paragraphs": rows })
+        } else if prompt.contains("THE HABITS") {
+            // Only what reads as AI, in the document's own characters.
+            assert!(prompt.contains("(1) The enrollment margin governs the"));
+            assert!(prompt.contains("“response.”") && !prompt.contains("We ask whether"));
+            let row = |sentence: usize, habit: &str, words: &str| json!({"paragraph":"P2","sentence":sentence,"habit":habit,"words":words,"why":"","says":""});
+            json!({"sentences":[
+                row(1, "Dressed-up wording", "margin governs"),
+                row(2, "Empty caveat", "also reflects"),
+                row(3, "fine", "")]})
         } else if prompt.contains("MARKED SENTENCES") {
             let version = |kind: &str, text: &str| json!({"kind":kind,"text":text,"also_replaces":"","source":""});
             json!({"marks":[
-                {"id":"M1","question":"","versions":[version("cut", "")]},
-                {"id":"M2","question":"","versions":[
-                    version("say it", "Firms respond when their tax rate changes."),
-                    version("trim", "Firms respond to the tax in 40 states.")]}]})
+                {"id":"M1","question":"","versions":[
+                    version("say it", "Most of the \\(\\tau\\) response is enrollment."),
+                    version("trim", "Enrollment drives the \\(\\tau\\) response in 40 states.")]},
+                {"id":"M2","question":"","versions":[version("trim", "Migration also changes enrollment.")]}]})
         } else {
-            json!({"decisions":[
-                {"version":"M1.1","decision":"reject","reason":"Loses what wages include."},
-                {"version":"M2.1","decision":"accept","reason":""}]})
+            let row = |version: &str, decision: &str, certainty: &str| json!({"version":version,"decision":decision,"certainty":certainty,"reason":""});
+            json!({"decisions":[row("M1.1", "accept", "same"), row("M2.1", "accept", "same"), row("M2.2", "accept", "stronger")]})
         }
-    });
+    }
+}
+
+async fn review(url: String, source: &str) -> crate::pipeline::executor::ExecutionResult {
     let settings = crate::settings::Settings {
         preferred_provider: "local".into(),
         local_base_url: url,
@@ -292,12 +312,12 @@ async fn the_current_workflow_searches_rewrites_and_checks_in_separate_calls() {
         max_retries: 0,
         ..Default::default()
     };
-    let run = crate::run_scope::ActiveScope::begin("deslopify-marks-fixture");
-    let result = crate::run_scope::scoped(run.scope().clone(), async {
+    let run = crate::run_scope::ActiveScope::begin("deslopify-reading-fixture");
+    crate::run_scope::scoped(run.scope().clone(), async {
         let _settings = crate::settings::freeze_for_run(settings.clone());
         let temp = tempfile::tempdir().unwrap();
         let paper = temp.path().join("paper.txt");
-        std::fs::write(&paper, &source).unwrap();
+        std::fs::write(&paper, source).unwrap();
         let survey = temp.path().join("orientation.json");
         let brief = json!({"document":{"title":"A title","audience":"Economists"}});
         std::fs::write(&survey, brief.to_string()).unwrap();
@@ -329,39 +349,82 @@ async fn the_current_workflow_searches_rewrites_and_checks_in_separate_calls() {
         .await
         .unwrap()
     })
-    .await;
-    assert!(result.failed_steps.is_empty(), "{:?}", result.failed_steps);
-    let set = crate::pipeline::editorial::product::from_outputs(
+    .await
+}
+
+fn published(
+    result: &crate::pipeline::executor::ExecutionResult,
+    source: &str,
+) -> crate::models::EditSet {
+    crate::pipeline::editorial::product::from_outputs(
         &result.outputs,
         &json!({"document":{"audience":"Economists"}}),
-        || Some(source.clone()),
+        || Some(source.to_string()),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[tokio::test]
+async fn deslopify_reads_everything_and_edits_what_reads_as_ai() {
+    let source = attendance();
+    let (url, prompts) = serve(reader(24));
+    let result = review(url, &source).await;
+    assert!(result.failed_steps.is_empty(), "{:?}", result.failed_steps);
+    let set = published(&result, &source);
     assert_eq!(set.source_step_id, LIST);
-    assert_eq!(set.edits.len(), 2);
+    let ids: Vec<_> = set.edits.iter().map(|edit| edit.id.as_str()).collect();
+    assert_eq!(ids, ["P2", "M1", "M2"]);
     assert!(set.edits.iter().all(|edit| edit.span.is_some()));
-    assert_eq!(set.edits[0].versions.as_deref(), Some(&[][..]));
-    // Two searches stopped at the first sentence, and one at the second.
-    assert!(!set.edits[0].optional && set.edits[1].optional);
-    // The version that made up a number never reached the checker.
-    let versions = set.edits[1].versions.as_ref().unwrap();
-    assert_eq!(versions.len(), 1);
-    assert_eq!(
-        versions[0].text,
-        "Firms respond when their tax rate changes."
-    );
-    assert!(set.brief.not_read.is_empty());
+    let kinds = |index: usize| -> Vec<String> {
+        let versions = set.edits[index].versions.clone().unwrap();
+        versions.into_iter().map(|version| version.kind).collect()
+    };
+    // The version that made up a number never reached the checker, and the one
+    // that turned out surer than the sentence was left out.
+    assert_eq!(kinds(1), ["say it"]);
+    assert_eq!(kinds(2), ["cut"]);
+    let reading = set.reading.unwrap();
+    assert!(reading.test.passed);
+    let verdicts: Vec<_> = reading
+        .paragraphs
+        .iter()
+        .map(|paragraph| paragraph.verdict)
+        .collect();
+    use crate::models::Verdict::{Ai, Clear};
+    assert_eq!(verdicts, [Clear, Ai, Clear]);
 
     let prompts = prompts.lock().unwrap();
-    // Four searches, one batch of marks, one of versions.
-    assert_eq!(prompts.len(), 6, "{prompts:#?}");
-    let whole = prompts
-        .iter()
-        .filter(|prompt| prompt.contains("[P1]") && prompt.contains("[P12]"));
-    assert_eq!(whole.count(), SEARCHES.len());
+    // The document, the reader test, one batch of habits, one of suggestions,
+    // and one of checks.
+    assert_eq!(prompts.len(), 5, "{prompts:#?}");
     assert!(!prompts
         .iter()
         .any(|prompt| prompt.contains("in 40 states") && prompt.contains("Versions:")));
+    // The same prompt reads both, so the test shows how the reader did.
+    let read: Vec<_> = prompts
+        .iter()
+        .filter(|prompt| prompt.contains("THE PARAGRAPHS"))
+        .map(|prompt| {
+            let asked = prompt.split("END OF THE PARAGRAPHS").nth(1).unwrap();
+            asked.split("RESPONSE CONTRACT").next().unwrap()
+        })
+        .collect();
+    assert_eq!(read.len(), 2);
+    assert_eq!(read[0], read[1]);
+}
+
+#[tokio::test]
+async fn a_model_that_fails_the_reader_test_is_asked_for_nothing_more() {
+    let source = attendance();
+    let (url, prompts) = serve(reader(12));
+    let result = review(url, &source).await;
+    assert!(result.failed_steps.is_empty(), "{:?}", result.failed_steps);
+    let set = published(&result, &source);
+    assert!(set.edits.is_empty());
+    let test = set.reading.unwrap().test;
+    assert!(test.finished && !test.passed);
+    assert_eq!((test.human_wrong, test.ai_missed), (12, 12));
+    assert_eq!(prompts.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]

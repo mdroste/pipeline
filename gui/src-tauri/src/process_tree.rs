@@ -179,7 +179,19 @@ pub(crate) fn spawn_independent(
         Ok(child)
     }
     #[cfg(not(windows))]
-    command.spawn()
+    {
+        use std::os::unix::process::CommandExt;
+        // Stop interrupts what runs. A program started from an app that was
+        // itself put in the background would inherit ignoring that.
+        // SAFETY: `signal` may be called between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+        command.spawn()
+    }
 }
 
 #[cfg(not(windows))]

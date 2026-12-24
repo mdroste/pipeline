@@ -10,6 +10,9 @@ import type { ToolchainReport } from "./toolchains";
 export interface RecentExecution {
   id: string;
   workspaceId: string;
+  /** The project's further folder it ran in; null for the main one. */
+  folderId?: string | null;
+  folderName?: string | null;
   adapter: string;
   command: string[];
   outcome: string;
@@ -46,6 +49,13 @@ export const executionClient = {
     return invoke<ExecutionProfile>("workbench_save_execution_profile", {
       request,
     });
+  },
+  deleteExecutionProfile(request: {
+    workspaceId: string;
+    profileId: string;
+    operationId: string;
+  }) {
+    return invoke<void>("workbench_delete_execution_profile", { request });
   },
   listExecutionProfiles(workspaceId: string) {
     return invoke<ExecutionProfile[]>("workbench_list_execution_profiles", {

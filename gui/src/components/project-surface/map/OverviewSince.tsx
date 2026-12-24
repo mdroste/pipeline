@@ -85,6 +85,28 @@ function SinceItem({
   );
 }
 
+/** How many changes the list leaves out, and where they all are. */
+function MoreItems({
+  count,
+  tab,
+  onAction,
+}: {
+  count: number;
+  tab: "files" | "version-control";
+  onAction: (action: OverviewAction) => void;
+}) {
+  if (!count) return null;
+  const label = tab === "files" ? "Open Files" : "Open Changes";
+  return (
+    <p className="overview-meta">
+      and {count.toLocaleString()} more{" "}
+      <Button size="sm" onClick={() => onAction({ kind: "tab", label, tab })}>
+        {label}
+      </Button>
+    </p>
+  );
+}
+
 /** The catch-up in full: what is waiting, each change, and who made it. */
 export function CatchUpPane({
   catchUp,
@@ -116,6 +138,11 @@ export function CatchUpPane({
               ))}
             </ul>
           )}
+          {incoming.more > 0 && (
+            <p className="overview-meta">
+              and {incoming.more.toLocaleString()} more
+            </p>
+          )}
           <Button
             size="sm"
             onClick={() =>
@@ -141,6 +168,11 @@ export function CatchUpPane({
         ) : (
           <p className="overview-meta">No files changed.</p>
         )}
+        <MoreItems
+          count={catchUp.more}
+          tab={catchUp.source === "git" ? "version-control" : "files"}
+          onAction={onAction}
+        />
         {catchUp.truncated && (
           <p className="overview-meta">
             The history was long; only the latest changes are listed.

@@ -6,6 +6,7 @@
  * newest. */
 import { open } from "@tauri-apps/plugin-shell";
 import { notify } from "../DialogService";
+import { doiUrl } from "../../lib/issues";
 import { projectIntegrations } from "../../lib/projectIntegrations";
 import { relativeTime } from "../../lib/time";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -88,7 +89,7 @@ export default function Reading({ tile, projects, revision, refresh }: Props) {
       ]
         .filter(Boolean)
         .join(" · ");
-      const target = z.doi ? "https://doi.org/" + z.doi : z.url;
+      const target = z.doi ? doiUrl(z.doi) : z.url;
       return {
         at: z.added,
         row: target ? (

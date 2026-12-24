@@ -1,0 +1,160 @@
+/* A paragraph that reads as AI, and what to do about each of its sentences.
+   Everything stays neutral: the reader's quotation sits on gray, and the words
+   that show a habit are underlined. */
+.paragraph-card {
+  scroll-margin-block: 0.75rem;
+}
+.paragraph-card:focus-visible {
+  outline-offset: 0.35rem;
+}
+.report-content .paragraph-card .edit-passage {
+  padding-left: 0;
+  border-left: 0;
+}
+.paragraph-card[data-decided] .edit-passage {
+  color: var(--ui-muted);
+}
+.edit-passage mark:is(.is-quote, .is-habit) {
+  background: none;
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.edit-passage mark.is-quote {
+  padding-block: 0.05em;
+  border-radius: var(--ui-radius-xs);
+  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+}
+.edit-passage mark.is-habit {
+  text-decoration: underline 1.5px;
+  text-underline-offset: 0.25em;
+}
+.cut-beside {
+  color: var(--ui-muted);
+}
+.report-content :is(.card-sentences, .card-versions, .own-keep ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.report-content .card-sentences {
+  margin-bottom: 0.4em;
+  font-size: var(--ui-text-body);
+}
+.report-content .card-sentences li {
+  margin: 0;
+}
+.card-sentence {
+  padding-block: 0.6em 0.8em;
+  border-top: 1px solid var(--ui-border);
+}
+.card-habit,
+.card-versions > li,
+.card-earlier {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1em;
+}
+.report-content .card-habit p {
+  margin: 0;
+  padding-top: 0.2em;
+  color: var(--ui-muted);
+}
+.card-habit strong {
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.card-habit > button,
+.card-versions > li > button,
+.card-earlier > button {
+  flex: none;
+}
+.card-earlier {
+  margin: 0.4em 0 0.8em;
+  font-size: var(--ui-text-body);
+}
+.report-content .card-versions > li {
+  padding: 0.5em 0 0 1em;
+}
+.card-version {
+  min-width: 0;
+  font-family: var(--edit-passage-font);
+  overflow-wrap: anywhere;
+}
+.card-version del {
+  color: var(--ui-muted);
+  text-decoration-color: var(--ui-danger);
+}
+.card-note,
+.card-decision {
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-text-label);
+  color: var(--ui-muted);
+}
+.card-version .card-note {
+  display: block;
+  margin-top: 0.2em;
+}
+.card-decision {
+  align-self: center;
+}
+/* The author's own wording, beside what it has to keep. */
+.own-wording {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25em;
+  margin-bottom: 0.75em;
+}
+.own-wording > .ui-field {
+  flex: 1;
+  min-width: 0;
+}
+.own-keep {
+  position: relative;
+  flex: none;
+  width: 11rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  font-size: var(--ui-text-label);
+}
+.own-keep strong {
+  font-weight: 500;
+}
+.report-content .own-keep li {
+  display: flex;
+  gap: var(--ui-space-1-5);
+  margin: 0;
+  padding-top: 0.35em;
+  overflow-wrap: anywhere;
+}
+.own-keep li[data-kept] {
+  color: var(--ui-muted);
+}
+.own-tick {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-top: 0.2em;
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-radius-xs);
+}
+[data-kept] > .own-tick {
+  border-color: transparent;
+  color: var(--ui-success);
+}
+.report-content .own-absent {
+  margin: 0 0 0.75em;
+  font-size: var(--ui-text-body);
+}
+:is(.reader-compact, .reading-beside) .own-wording {
+  flex-direction: column;
+  align-items: stretch;
+}
+:is(.reader-compact, .reading-beside) .own-keep {
+  width: auto;
+  max-height: none;
+}

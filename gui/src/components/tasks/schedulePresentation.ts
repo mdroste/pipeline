@@ -30,8 +30,26 @@ export function scheduledTime(
     return "Choose a valid time zone";
   }
 }
+export const SCHEDULE_PRESETS = [
+  { value: "hourly", label: "Hourly" },
+  { value: "daily", label: "Daily" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
+] as const;
+export type SchedulePreset = (typeof SCHEDULE_PRESETS)[number]["value"];
+/** The preset a repeating trigger still matches; "custom" once its interval
+ * or days were changed to something no preset names. */
+export function presetOf(trigger: Trigger): SchedulePreset | "custom" {
+  if (trigger.kind === "interval")
+    return trigger.seconds === 3600 ? "hourly" : "custom";
+  if (trigger.kind !== "calendar") return "custom";
+  const days = [...new Set(trigger.weekdays)].sort().join();
+  if (days === "0,1,2,3,4,5,6") return "daily";
+  if (days === "0,1,2,3,4") return "weekdays";
+  return days.length === 1 ? "weekly" : "custom";
+}
 export function schedulePreset(
-  preset: string,
+  preset: SchedulePreset,
   timezone = localZone(),
 ): Trigger {
   const now = Math.floor(Date.now() / 1000);

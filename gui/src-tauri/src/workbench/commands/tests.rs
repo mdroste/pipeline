@@ -233,6 +233,7 @@ fn automated_selection_inherits_saved_model_and_effort_for_every_provider() {
             effort: None,
             expected_primary: None,
             second: None,
+            queued: None,
         };
         request.inherit_selection(&saved);
         assert_eq!(request.model.as_deref(), Some("chosen-model"));
@@ -413,6 +414,7 @@ fn send_request(session: &str) -> SendTurnRequest {
         effort: None,
         expected_primary: None,
         second: None,
+        queued: None,
     }
 }
 

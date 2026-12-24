@@ -301,6 +301,43 @@ describe("slides", () => {
     ]);
     expect(report.attention).toBe(3);
   });
+
+  it("tells a version of a figure from another figure", () => {
+    const deck = (paths: string[]) => ({
+      ...map,
+      decks: [
+        {
+          path: "talk.tex",
+          files: paths.map((path, line) => ({
+            path,
+            exists: true,
+            kind: "graphics" as const,
+            source: "talk.tex",
+            line,
+          })),
+        },
+      ],
+    });
+    const base = "output/figures/leave_one_out";
+    const [report] = deckReports(
+      deck([
+        `${base}_by_region.pdf`,
+        `${base}.png`,
+        `${base}_old.png`,
+        `${base}-2026-12-01.pdf`,
+        `${base} final copy.pdf`,
+      ]),
+    );
+    expect(report.rows.map((row) => row.text)).toEqual([
+      `Shows ${base}_by_region.pdf, which the paper does not`,
+      "Shows Figure 4, which is behind its data",
+      ...[
+        `${base}_old.png`,
+        `${base}-2026-12-01.pdf`,
+        `${base} final copy.pdf`,
+      ].map((path) => `Shows ${path}; the paper's Figure 4 uses ${base}.pdf`),
+    ]);
+  });
 });
 
 describe("response coverage", () => {
@@ -512,6 +549,7 @@ describe("earlier copies", () => {
     });
     expect(cellChanges(grid("0.31"), grid("0.29"))).toEqual([
       {
+        row: 0,
         label: "Exposure",
         line: 0,
         column: "(1)",

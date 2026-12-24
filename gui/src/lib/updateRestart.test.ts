@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmUpdateRestart, restartWarning } from "./updateRestart";
+import {
+  confirmQuit,
+  confirmUpdateRestart,
+  restartWarning,
+} from "./updateRestart";
 
 const invoke = vi.hoisted(() => vi.fn());
 const confirmDialog = vi.hoisted(() => vi.fn());
@@ -35,6 +39,37 @@ describe("restartWarning", () => {
     ).toBe(
       "Restarting will discard your unsaved changes and stop running reviews, conversations and automations.",
     );
+  });
+});
+
+describe("quitting", () => {
+  it("counts the reviews that are waiting", () => {
+    expect(
+      restartWarning({ ...idle, reviews: true, waitingReviews: 2 }, "Quitting"),
+    ).toBe(
+      "Quitting will stop running reviews. 2 reviews are waiting to run and won’t start.",
+    );
+    expect(restartWarning({ ...idle, waitingReviews: 1 }, "Quitting")).toBe(
+      "1 review is waiting to run and won’t start.",
+    );
+  });
+
+  it("names a review that is still being set up", () => {
+    expect(
+      restartWarning(
+        { ...idle, unsavedChanges: true, reviewDraft: true, reviews: true },
+        "Quitting",
+      ),
+    ).toBe(
+      "Quitting will discard your unsaved changes, discard the review you’re setting up and stop running reviews.",
+    );
+  });
+
+  it("does not ask when nothing would be lost", async () => {
+    invoke.mockReset().mockResolvedValue(0);
+    confirmDialog.mockReset();
+    await expect(confirmQuit(idle, confirmDialog)).resolves.toBe(true);
+    expect(confirmDialog).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,5 @@
 //! Selected-object loading and dependency closure under Workspace scope.
+use super::super::archive::portable_component;
 use super::types::{
     ExchangeSelection, ExternalReference, CAPTURED_OUTPUT_LIMIT, MAX_BLOB_BYTES, MAX_OBJECTS,
     RECORD_KINDS,
@@ -372,6 +373,25 @@ pub(super) fn load_object(
         _ => None,
     })
 }
+/// A saved file's name in the package. It is the stored name, `<hash>.<ending>`,
+/// unless another computer can't use the ending; import names files by their
+/// hash. The same bytes saved as `.PDF` and as `.pdf` travel once.
+pub(super) fn blob_name<T>(path: &Path, hash: &str, packaged: &BTreeMap<String, T>) -> String {
+    let stored = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| portable_component(name))
+        .unwrap_or(hash);
+    let name = format!("blobs/{stored}");
+    let same = format!("blobs/{hash}");
+    packaged
+        .range(same.clone()..)
+        .map(|(known, _)| known)
+        .take_while(|known| known.starts_with(&same))
+        .find(|known| known.eq_ignore_ascii_case(&name))
+        .cloned()
+        .unwrap_or(name)
+}
 fn include_artifact(ix: &Index, artifact_id: &str, role: &str, pkg: &mut Package) {
     let Some((reference, hash, size, origin, media)) = ix.artifacts.get(artifact_id) else {
         pkg.external.push(ExternalReference {
@@ -417,12 +437,7 @@ fn include_artifact(ix: &Index, artifact_id: &str, role: &str, pkg: &mut Package
         );
         return;
     }
-    let name = format!(
-        "blobs/{}",
-        path.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| hash.clone())
-    );
+    let name = blob_name(&path, hash, &pkg.blobs);
     pkg.blob_artifacts
         .entry(name.clone())
         .or_default()
@@ -523,6 +538,31 @@ fn record_title(kind: &str, body: &Value) -> String {
     }
 }
 
+/// The selection with "all papers" and "all completed runs" named one by one.
+pub(super) fn resolve_all(
+    store: &Store,
+    ws: &str,
+    selection: &ExchangeSelection,
+) -> WorkbenchResult<ExchangeSelection> {
+    let mut resolved = selection.clone();
+    let connection = store.connection()?;
+    let ids = |sql: &str| -> WorkbenchResult<Vec<String>> {
+        let mut statement = connection.prepare(sql).map_err(err)?;
+        let rows = statement
+            .query_map([ws], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err);
+        rows
+    };
+    if std::mem::take(&mut resolved.all_papers) {
+        resolved.paper_ids = ids("SELECT id FROM papers WHERE workspace_id=?1 ORDER BY id")?;
+    }
+    if std::mem::take(&mut resolved.all_completed_runs) {
+        resolved.execution_ids = ids("SELECT id FROM research_executions WHERE workspace_id=?1 AND outcome='completed' ORDER BY id")?;
+    }
+    Ok(resolved)
+}
 pub(super) fn collect(
     store: &Store,
     ws: &str,

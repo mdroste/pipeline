@@ -1,11 +1,15 @@
 //! The paper as one text: the main file with every `\input` put where it is
 //! written, and a record of which file and line each part came from.
+//!
+//! A macro of the paper that includes a file, shows a graphic or sets a label
+//! is written out where it is used, so `\esttable{t1}` reads as the `\input`
+//! it stands for. No other macro is expanded.
 
 use super::paths::{self, Index};
 use super::tex::{self, regex};
 use super::{Coverage, Folder, Skipped, MAX_SOURCE_BYTES, MAX_TEX_FILES};
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// A run of the flat text that came from one file without interruption.
@@ -32,7 +36,8 @@ pub(super) struct Mark {
 
 #[derive(Default)]
 pub(super) struct Flat {
-    /// Comments are blanked; nothing else is changed.
+    /// Comments, and what LaTeX leaves out or prints as typed, are blanked.
+    /// Nothing else is changed.
     pub text: String,
     segments: Vec<Segment>,
     /// Files read, in the order first reached; the main file is first.
@@ -41,9 +46,24 @@ pub(super) struct Flat {
     pub marks: Vec<Mark>,
     /// TeX includes that could not be found, so labels may be missing.
     pub unresolved: usize,
+    /// A macro or an environment this reading does not follow is used, and
+    /// sets a label or includes a file, so labels may be missing.
+    pub unfollowed: bool,
     /// Path macros such as `\newcommand{\tabdir}{../output/tables}`.
     macros: HashMap<String, String>,
     root_folder: String,
+}
+
+/// A macro that includes a file, shows a graphic or sets a label.
+#[derive(Clone)]
+struct Wrapper {
+    /// How many arguments it takes, the optional one included.
+    arguments: usize,
+    /// What the first argument is when `[...]` is left out, if it may be.
+    default: Option<String>,
+    body: String,
+    /// It sets a label or includes a file, itself or by another macro.
+    labels: bool,
 }
 
 impl Flat {
@@ -217,19 +237,6 @@ impl Flat {
     }
 }
 
-fn include_command() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    regex(&PATTERN, r"\\(input|include|subfile|import|subimport)\b")
-}
-
-fn definition() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    regex(
-        &PATTERN,
-        r"\\(?:(?:re|provide)?newcommand\*?\s*\{?\s*|def\s*)\\([A-Za-z@]+)\s*\}?\s*\{([^{}#]{1,200})\}",
-    )
-}
-
 fn comment_mark() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     regex(&PATTERN, r"%[^\n]*?\b(TODO|FIXME|XXX)\b:?[ \t]*([^\n]*)")
@@ -256,7 +263,33 @@ struct Flattener<'a> {
     /// Files being read now, outermost first, so a file cannot include itself.
     stack: Vec<String>,
     read: usize,
+    wrappers: HashMap<String, Wrapper>,
+    /// Macros and environments that set a label or include a file, and whose
+    /// use cannot be read.
+    unfollowed: HashSet<String>,
+    /// How much text macros have been written out to so far.
+    written: usize,
 }
+
+/// One file's text, or a macro's written out, as it is put in place.
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    file: usize,
+    /// The folder of the file.
+    folder: &'a str,
+    /// The text with its comments, and without them. Offsets are the same.
+    raw: &'a str,
+    text: &'a str,
+    /// The line `text` starts on.
+    line: usize,
+    /// How many macros deep it is.
+    depth: usize,
+}
+
+/// The most text macros are written out to, and how deep one may lie in
+/// another, so a macro that uses itself comes to an end.
+const MAX_WRITTEN: usize = 4 * 1024 * 1024;
+const MAX_DEPTH: usize = 5;
 
 /// Read `root` and everything it includes.
 pub(super) fn flatten(
@@ -275,9 +308,40 @@ pub(super) fn flatten(
         },
         stack: Vec::new(),
         read: 0,
+        wrappers: HashMap::new(),
+        unfollowed: HashSet::new(),
+        written: 0,
     };
     flattener.expand(root);
     flattener.flat
+}
+
+/// Commands that put a file in place.
+fn includes(name: &str) -> bool {
+    matches!(
+        name,
+        "input" | "include" | "subfile" | "import" | "subimport" | "@@input"
+    )
+}
+
+/// Commands that start a definition `define` reads.
+fn defines(name: &str) -> bool {
+    matches!(
+        name,
+        "newcommand"
+            | "renewcommand"
+            | "providecommand"
+            | "DeclareRobustCommand"
+            | "NewDocumentCommand"
+            | "RenewDocumentCommand"
+            | "ProvideDocumentCommand"
+            | "DeclareDocumentCommand"
+            | "def"
+            | "edef"
+            | "gdef"
+            | "xdef"
+            | "let"
+    )
 }
 
 impl Flattener<'_> {
@@ -314,7 +378,10 @@ impl Flattener<'_> {
             return;
         };
         self.read += 1;
-        let text = tex::without_comments(&raw);
+        let mut text = tex::without_inactive(tex::without_comments(&raw));
+        if !self.stack.is_empty() {
+            text = self.own_body(text);
+        }
         let file = match self.flat.files.iter().position(|known| known == path) {
             Some(file) => file,
             None => {
@@ -323,80 +390,300 @@ impl Flattener<'_> {
             }
         };
         self.stack.push(path.to_owned());
-        let from = paths::folder(path).to_owned();
-        let mut cursor = 0;
-        let mut line = 1;
-        for command in include_command().captures_iter(&text) {
-            let whole = command.get(0).expect("match");
-            if whole.start() < cursor {
-                continue;
-            }
-            let Some((target, end, beside_file)) = include_target(&text, &command[1], whole.end())
-            else {
-                continue;
-            };
-            self.push(file, &raw, &text, cursor, whole.start(), line);
-            line += text[cursor..end].matches('\n').count();
-            cursor = end;
-            // `\subimport` is relative to the file holding it; the rest are
-            // relative to the main file, which `resolve` tries first.
-            let base = if beside_file {
-                from.clone()
-            } else {
-                String::new()
-            };
-            let resolved = if beside_file {
-                self.flat
-                    .written_out(&target)
-                    .and_then(|target| paths::join(&base, &target))
-                    .map(|plain| match self.index.exact(&plain) {
-                        Some(found) => (found.to_owned(), true),
-                        None => match self.index.exact(&format!("{plain}.tex")) {
-                            Some(found) => (found.to_owned(), true),
-                            None => (plain, false),
-                        },
-                    })
-            } else {
-                self.flat.resolve(self.index, &target, &from, &[], &["tex"])
-            };
-            let Some((resolved, exists)) = resolved else {
-                self.skip(&target, "Included source could not be resolved");
-                continue;
-            };
-            self.flat.includes.push(Include {
-                at: self.flat.text.len(),
-                path: resolved.clone(),
-                exists,
-            });
-            if !inlined(&resolved) {
-                continue;
-            }
-            if exists {
-                self.expand(&resolved);
-                self.flat.text.push('\n');
-            } else {
-                self.skip(&resolved, "Included source is missing");
-            }
-        }
-        self.push(file, &raw, &text, cursor, text.len(), line);
+        self.walk(Source {
+            file,
+            folder: paths::folder(path),
+            raw: &raw,
+            text: &text,
+            line: 1,
+            depth: 0,
+        });
         self.stack.pop();
     }
 
-    /// Append `text[from..to]` of one file, noting its markers and macros.
-    fn push(&mut self, file: usize, raw: &str, text: &str, from: usize, to: usize, line: usize) {
+    /// An included file that also compiles alone, as `subfiles` and
+    /// `standalone` files do: only what is between its `\begin{document}` and
+    /// `\end{document}` is part of the paper. The rest is blanked, once its
+    /// macros are known.
+    fn own_body(&mut self, text: String) -> String {
+        const OPEN: &str = "\\begin{document}";
+        let Some(from) = text.find(OPEN) else {
+            return text;
+        };
+        let body = from + OPEN.len();
+        let Some(to) = text[body..].find("\\end{document}").map(|at| body + at) else {
+            return text;
+        };
+        let mut read = 0;
+        for (name, start, after) in tex::commands(&text[..from]) {
+            if start >= read && defines(name) {
+                read = self
+                    .define(&text[..from], name, after, true)
+                    .unwrap_or(after);
+            }
+        }
+        let end = text.len();
+        tex::blanked(text, &[(0, body), (to, end)])
+    }
+
+    /// Put `source` in place, and what it includes where it is included.
+    fn walk(&mut self, source: Source<'_>) {
+        let text = source.text;
+        // What has been put in place, the line that is on, and what has been
+        // read: a definition is read whole, and put in place with what follows.
+        let mut cursor = 0;
+        let mut line = source.line;
+        let mut read = 0;
+        for (name, start, after) in tex::commands(text) {
+            if start < read {
+                continue;
+            }
+            if defines(name) {
+                read = self.define(text, name, after, false).unwrap_or(after);
+            } else if matches!(name, "newenvironment" | "renewenvironment") {
+                read = self.define_environment(text, after).unwrap_or(after);
+            } else if name == "begin" && !self.unfollowed.is_empty() {
+                self.flat.unfollowed |= tex::braced(text, after)
+                    .is_some_and(|(name, _)| self.unfollowed.contains(&format!("begin {name}")));
+            } else if self.unfollowed.contains(name) {
+                self.flat.unfollowed = true;
+            } else if includes(name) {
+                let Some((target, end, beside_file)) = include_target(text, name, after) else {
+                    continue;
+                };
+                // An argument of a definition this reading does not follow.
+                if target.contains('#') {
+                    continue;
+                }
+                self.push(source, cursor, start, line);
+                line += breaks(&text[cursor..end]);
+                (cursor, read) = (end, end);
+                self.include(&target, beside_file, source.folder);
+            } else if let Some(wrapper) = self.wrappers.get(name) {
+                if source.depth >= MAX_DEPTH {
+                    continue;
+                }
+                let use_of = write_out(wrapper, text, after);
+                let Some((written, end)) = use_of.filter(|_| self.written < MAX_WRITTEN) else {
+                    // What it includes or labels is not known.
+                    self.flat.unfollowed |= wrapper.labels;
+                    continue;
+                };
+                self.written += written.len() + 1;
+                self.push(source, cursor, start, line);
+                let (at, noted) = (self.flat.text.len(), self.flat.marks.len());
+                self.comment_marks(&source.raw[start..end]);
+                for mark in &mut self.flat.marks[noted..] {
+                    mark.at = at;
+                }
+                // On one line, so all of it is where the macro is used.
+                self.walk(Source {
+                    raw: &written,
+                    text: &written,
+                    line: line + breaks(&text[cursor..start]),
+                    depth: source.depth + 1,
+                    ..source
+                });
+                line += breaks(&text[cursor..end]);
+                (cursor, read) = (end, end);
+            }
+        }
+        self.push(source, cursor, text.len(), line);
+    }
+
+    /// The file `target` names, in place. `from` is the folder of the file
+    /// that includes it.
+    fn include(&mut self, target: &str, beside_file: bool, from: &str) {
+        // `\subimport` is relative to the file holding it; the rest are
+        // relative to the main file, which `resolve` tries first.
+        let resolved = if beside_file {
+            self.flat
+                .written_out(target)
+                .and_then(|target| paths::join(from, &target))
+                .map(|plain| match self.index.exact(&plain) {
+                    Some(found) => (found.to_owned(), true),
+                    None => match self.index.exact(&format!("{plain}.tex")) {
+                        Some(found) => (found.to_owned(), true),
+                        None => (plain, false),
+                    },
+                })
+        } else {
+            self.flat.resolve(self.index, target, from, &[], &["tex"])
+        };
+        let Some((resolved, exists)) = resolved else {
+            self.skip(target, "Included source could not be resolved");
+            return;
+        };
+        self.flat.includes.push(Include {
+            at: self.flat.text.len(),
+            path: resolved.clone(),
+            exists,
+        });
+        if !inlined(&resolved) {
+            return;
+        }
+        if exists {
+            self.expand(&resolved);
+            self.flat.text.push('\n');
+        } else {
+            self.skip(&resolved, "Included source is missing");
+        }
+    }
+
+    /// Read the definition a command starts, and keep it when it is a path or
+    /// a wrapper. `after` is just past the command; the end of the definition
+    /// is returned. With `keep`, a macro already known stays as it is.
+    fn define(&mut self, text: &str, command: &str, after: usize, keep: bool) -> Option<usize> {
+        let at = after + usize::from(text[after..].starts_with('*'));
+        // `{\name}` or `\name`.
+        let (name, mut at) = match tex::braced(text, at) {
+            Some((name, end)) => (name.trim().strip_prefix('\\')?, end),
+            None => {
+                let start = tex::skip_space(text, at);
+                if !text[start..].starts_with('\\') {
+                    return None;
+                }
+                tex::command(text, start)
+            }
+        };
+        if name.is_empty() {
+            return None;
+        }
+        let known = self.wrappers.contains_key(name) || self.flat.macros.contains_key(name);
+        let keep =
+            known && (keep || command.starts_with("provide") || command.starts_with("Provide"));
+        if command == "let" {
+            // `\let\estinput=\input`, or without the sign.
+            let mut start = tex::skip_space(text, at);
+            if text[start..].starts_with('=') {
+                start = tex::skip_space(text, start + 1);
+            }
+            if !text[start..].starts_with('\\') {
+                return Some(at);
+            }
+            let (other, end) = tex::command(text, start);
+            let wrapper = match other {
+                "input" | "include" | "@@input" => Some(Wrapper {
+                    arguments: 1,
+                    default: None,
+                    body: "\\input{#1}".into(),
+                    labels: true,
+                }),
+                other => self.wrappers.get(other).cloned(),
+            };
+            if let Some(wrapper) = wrapper.filter(|_| !keep && !built_in(name)) {
+                self.wrappers.insert(name.to_owned(), wrapper);
+            }
+            return Some(end);
+        }
+        let mut arguments = 0;
+        let mut default = None;
+        // Whether a use could be read: not one with delimiters or options
+        // beyond a first one.
+        let mut plain = true;
+        if command.ends_with("DocumentCommand") {
+            let (spec, end) = tex::braced(text, at)?;
+            at = end;
+            let mut spec = spec.trim();
+            if let Some(rest) = spec.strip_prefix('o') {
+                (default, arguments, spec) = (Some(String::new()), 1, rest);
+            } else if let Some((given, end)) =
+                spec.strip_prefix('O').and_then(|rest| tex::braced(rest, 0))
+            {
+                (default, arguments, spec) = (Some(given.to_owned()), 1, &spec[1 + end..]);
+            }
+            let mandatory = spec.replace([' ', '+', '\n'], "");
+            plain = mandatory.bytes().all(|byte| byte == b'm');
+            arguments += mandatory.len();
+        } else if command.ends_with("def") {
+            let brace = at + text[at..].find('{')?;
+            let parameters = text[at..brace].trim();
+            arguments = parameters.matches('#').count();
+            plain = (1..=arguments).map(|n| format!("#{n}")).collect::<String>() == parameters;
+            at = brace;
+        } else {
+            if let Some((count, end)) = tex::bracketed(text, at) {
+                arguments = count.trim().parse().ok()?;
+                at = end;
+                if let Some((given, end)) = tex::bracketed(text, at) {
+                    default = Some(given.to_owned());
+                    at = end;
+                }
+            }
+        }
+        let (body, end) = tex::braced(text, at)?;
+        if keep || built_in(name) {
+            return Some(end);
+        }
+        self.wrappers.remove(name);
+        self.unfollowed.remove(name);
+        let labels = self.sets_labels(body);
+        let wraps = labels
+            || tex::commands(body)
+                .any(|(name, _, _)| name == "includegraphics" || self.wrappers.contains_key(name));
+        if wraps && plain && arguments <= 9 && body.len() <= 20_000 {
+            self.wrappers.insert(
+                name.to_owned(),
+                Wrapper {
+                    arguments,
+                    default,
+                    body: body.to_owned(),
+                    labels,
+                },
+            );
+        } else if arguments == 0 && body.len() <= 200 && !body.contains(['{', '}', '#']) {
+            self.flat
+                .macros
+                .insert(name.to_owned(), body.trim().to_owned());
+        } else if labels {
+            self.unfollowed.insert(name.to_owned());
+        }
+        Some(end)
+    }
+
+    /// Whether `body` sets a label or includes a file, itself or by a macro.
+    fn sets_labels(&self, body: &str) -> bool {
+        tex::commands(body).any(|(name, _, _)| {
+            includes(name)
+                || name == "label"
+                || self.unfollowed.contains(name)
+                || self.wrappers.get(name).is_some_and(|known| known.labels)
+        })
+    }
+
+    /// Read the definition of an environment, whose uses are not written out.
+    fn define_environment(&mut self, text: &str, after: usize) -> Option<usize> {
+        let at = after + usize::from(text[after..].starts_with('*'));
+        let (name, mut at) = tex::braced(text, at)?;
+        while let Some((_, end)) = tex::bracketed(text, at) {
+            at = end;
+        }
+        let (begin, end) = tex::braced(text, at)?;
+        let (_, end) = tex::braced(text, end)?;
+        let name = format!("begin {}", name.trim());
+        if self.sets_labels(begin) {
+            self.unfollowed.insert(name);
+        } else {
+            self.unfollowed.remove(&name);
+        }
+        Some(end)
+    }
+
+    /// Append `text[from..to]` of `source`, which is on `line` there, and
+    /// note its markers.
+    fn push(&mut self, source: Source<'_>, from: usize, to: usize, line: usize) {
         if to <= from {
             return;
         }
         let start = self.flat.text.len();
-        self.flat.segments.push(Segment { start, file, line });
-        // Blanking comments keeps every offset, so `raw` and `text` line up.
-        let (raw, text) = (&raw[from..to], &text[from..to]);
-        for mark in comment_mark().captures_iter(raw) {
-            self.flat.marks.push(Mark {
-                at: start + mark.get(0).expect("match").start(),
-                kind: mark[1].to_owned(),
-                text: tex::clip(mark[2].trim(), 160),
-            });
+        self.flat.segments.push(Segment {
+            start,
+            file: source.file,
+            line,
+        });
+        let text = &source.text[from..to];
+        if source.depth == 0 {
+            self.comment_marks(&source.raw[from..to]);
         }
         for mark in command_mark().captures_iter(text) {
             self.flat.marks.push(Mark {
@@ -405,13 +692,91 @@ impl Flattener<'_> {
                 text: tex::clip(mark[2].trim(), 160),
             });
         }
-        for definition in definition().captures_iter(text) {
-            self.flat
-                .macros
-                .insert(definition[1].to_owned(), definition[2].trim().to_owned());
-        }
         self.flat.text.push_str(text);
     }
+
+    /// Note the markers in comments of `raw`, which is about to be put in
+    /// place.
+    fn comment_marks(&mut self, raw: &str) {
+        let start = self.flat.text.len();
+        for mark in comment_mark().captures_iter(raw) {
+            self.flat.marks.push(Mark {
+                at: start + mark.get(0).expect("match").start(),
+                kind: mark[1].to_owned(),
+                text: tex::clip(mark[2].trim(), 160),
+            });
+        }
+    }
+}
+
+/// Commands this reading knows by name, whatever the paper makes of them.
+fn built_in(name: &str) -> bool {
+    includes(name)
+        || defines(name)
+        || matches!(
+            name,
+            "begin"
+                | "end"
+                | "includegraphics"
+                | "label"
+                | "caption"
+                | "ref"
+                | "cite"
+                | "chapter"
+                | "section"
+                | "subsection"
+                | "appendix"
+                | "title"
+                | "author"
+        )
+}
+
+fn breaks(text: &str) -> usize {
+    text.bytes().filter(|byte| *byte == b'\n').count()
+}
+
+/// What a use of a wrapper stands for, on one line, and where the use ends.
+/// `after` is just past the macro's name. `None` when an argument could not
+/// be read.
+fn write_out(wrapper: &Wrapper, text: &str, after: usize) -> Option<(String, usize)> {
+    let mut at = after;
+    let mut arguments: Vec<&str> = Vec::with_capacity(wrapper.arguments);
+    if let Some(default) = &wrapper.default {
+        match tex::bracketed(text, at) {
+            Some((given, end)) => {
+                arguments.push(given);
+                at = end;
+            }
+            None => arguments.push(default),
+        }
+    }
+    while arguments.len() < wrapper.arguments {
+        let (given, end) = tex::braced(text, at)?;
+        arguments.push(given);
+        at = end;
+    }
+    let mut out = String::with_capacity(wrapper.body.len() + 64);
+    let mut rest = wrapper.body.as_str();
+    while let Some(mark) = rest.find('#') {
+        out.push_str(&rest[..mark]);
+        rest = &rest[mark + 1..];
+        let number = rest.bytes().next().filter(u8::is_ascii_digit);
+        if let Some(argument) =
+            number.and_then(|digit| arguments.get(usize::from(digit).checked_sub(49)?))
+        {
+            // `\@@input#1` ends its name where the argument starts.
+            let name = out.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '@');
+            if name.len() < out.len() && name.ends_with('\\') {
+                out.push(' ');
+            }
+            out.push_str(argument);
+            rest = &rest[1..];
+        } else {
+            out.push('#');
+        }
+    }
+    out.push_str(rest);
+    Some((out.replace(['\n', '\r'], " "), at))
 }
 
 /// The path an include command names, the offset past the command, and
@@ -434,11 +799,12 @@ fn include_target(text: &str, command: &str, after: usize) -> Option<(String, us
                 return Some((path.trim().to_owned(), end, false));
             }
             // The plain TeX form: `\input name`, ended by a space.
-            if command != "input" {
+            if !matches!(command, "input" | "@@input") {
                 return None;
             }
             let start = tex::skip_space(text, after);
-            if start == after {
+            // `\@@input#1` takes its argument with no space before it.
+            if start == after && command == "input" {
                 return None;
             }
             let end = text[start..]

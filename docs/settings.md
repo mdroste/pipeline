@@ -67,7 +67,8 @@ A project's [Field and conventions](projects.md#set-assistant-instructions)
 adds to your background, and assistants follow the project where the two
 differ. To leave your background out of one project, open **Project settings**
 and turn off **Use About you in this project** under **Assistants**. To see what
-an assistant receives, choose **Context** in the conversation menu.
+an assistant receives, choose **What the assistant sees** in the conversation
+menu.
 
 **Your writing** keeps finished papers, grant proposals, and referee responses
 as examples of how you write. Choose **Add paper…** and select PDF, Word, TeX,
@@ -298,8 +299,8 @@ ordinary isolated copies; your original repository stays unchanged. A replaced
 folder at its original location cannot be recovered this way.
 
 If a finished or discarded edit prevents a backup because its retained copy
-contains unsupported or oversized files, choose **Remove retained copy** in
-**Edits**. Confirm only after saving any files you still need. This deletes that
+contains unsupported or oversized files, choose **Delete retained copy** under
+**Changes → Assistant edits**. Confirm only after saving any files you still need. This deletes that
 private copy, including uncaptured files; saved snapshots and Undo remain.
 
 Keep this live data folder local to one computer. Use **Dropbox sync** below
@@ -316,6 +317,7 @@ Use **Settings → Data & Storage → Dropbox sync** on each computer:
 2. Enter a recognizable computer name, then choose **Enable Dropbox sync…**.
 3. Select the same Dropbox folder on every computer. Pipeline creates a
    separate `Pipeline Sync` subfolder; you can select that subfolder directly.
+   On a second computer, wait until Dropbox shows `Pipeline Sync` there first.
 4. Wait for Dropbox to finish uploading before you switch computers.
 
 Each computer keeps its own live research database. Pipeline exchanges verified
@@ -326,26 +328,38 @@ download progress in Dropbox.
 Pipeline syncs when it opens, after each response, when you hide its window,
 and when you quit. It also syncs every 30 seconds while its window is visible.
 It waits for a pause in your typing, for an open dialog to close, and for
-running responses and local research jobs to finish. A message you send during
-a sync goes out when the sync ends. **Sync now** syncs at once, and **Pause
-sync** pauses this computer only.
+running responses and local research jobs to finish. You can keep working
+while files are read from and written to Dropbox. The step between them, which
+combines the changes, is short, and a message you send during it goes out when
+it ends. **Sync now** syncs at once, and **Pause sync** pauses this computer
+only.
 
 **Your other computers** says how current each one is. **Up to date as of**
 means that everything the other computer had sent by then is here. If you worked
 there later than that, your newest changes haven't reached this computer yet.
 Pipeline also says how many changes are still arriving, and how many of this
-computer's changes the other one hadn't received when it last synced.
+computer's changes the other one hadn't received when it last synced. For a
+computer you no longer use, choose **Forget…**. What it sent stays.
 
 Sync includes projects, saved documents, notes, action items, bibliography
-records, conversation metadata, completed conversation history, and workspace
-layouts. Keep editable source files and datasets in ordinary Dropbox project
-folders, separate from `Pipeline Sync`, and attach each local copy in Project
-settings. Imported projects initially have no attached source folder. A project's
+records, [file locks](projects.md#files), conversation metadata, completed
+conversation history, and workspace layouts. Locking or unlocking a file for
+assistants applies on every computer. If you unlock a file on one computer and
+lock it on another before they sync, it stays locked. Keep editable
+source files and datasets in ordinary Dropbox project folders, separate from
+`Pipeline Sync`, and attach each local copy in Project settings. Imported projects initially have no attached source folder. A project's
 other folders arrive by name; choose where each one is on this computer.
 
 Sign-ins, API keys, tool permissions, execution profiles, running jobs, provider
 sessions, automations, private edit copies, unsent messages, and unsaved file
 buffers stay local.
+
+So does some research. Comments on passages and PDFs, claims and evidence,
+command results and their figures, milestone snapshots, each project's **Field
+and conventions**, assistant profiles, **About you**, and files made in a
+conversation without a project are only on the computer where you made them. A
+[research backup](projects.md#research-backup) includes them.
+
 Continuing a synced conversation starts a local provider session with the saved
 conversation history. Choose the local model and project permissions before
 running work on another computer.
@@ -366,10 +380,16 @@ conflicts**, and so does a note accepted on one computer and edited on another.
 Expand a record, inspect both versions, then choose **Keep this computer** or a
 version from another computer. Earlier versions remain in sync history. A
 choice is rejected if the record changes again before it is applied. Permanent
-deletions never erase another computer's research automatically. To hide a
-project everywhere, use **Delete project…**, which moves it to **Deleted
-projects**; to hide a conversation, use **Archive**. When reviewing a deletion,
-you can also keep the existing version.
+deletions never erase another computer's research automatically. A conversation
+deleted on another computer also appears there: choose **Keep this computer** to
+bring it back everywhere, or **Delete here too**. To hide a project everywhere, use **Delete project…**, which moves it to **Deleted
+projects**; to hide a conversation, use **Archive**.
+
+A folder removed from a project on one computer is removed on the others. If a
+computer still has assistant edits to review in it, the folder stays there until
+you accept or discard them, and sync says so. If two computers each added the
+same folder, the project lists it twice. Remove either entry, and each computer
+keeps using its own copy.
 
 Missing files, incomplete history, and failed checksums leave affected data
 pending. Retry after Dropbox finishes downloading. Do not edit or prune the
@@ -401,6 +421,12 @@ computer's sync library. If two computers upgraded the same library before
 Dropbox finished syncing, they may disagree about its identity. Once Dropbox
 has caught up, choose **Reconnect folder…**. Pipeline checks for shared
 history. Choose **Reconnect my library** only if you recognize the folder.
+
+To use another Dropbox account, or if `Pipeline Sync` was deleted or belongs to
+another library, choose **Stop syncing on this computer…**. Your projects and
+conversations stay on this computer, and the folder stays in Dropbox. Then
+enable sync again and choose the folder. Records that are the same on both sides
+combine, and records that differ are shown for you to review.
 
 Research backups omit the sync connection and device identity. After restoring
 a backup, set up sync again and review any differences.

@@ -252,3 +252,174 @@ fn put_refuses_a_record_id_owned_by_another_workspace() {
     assert_eq!(kept.revision, 1);
     assert!(record(&f.store, &other, "zotero_x", "bibliography").is_err());
 }
+
+/// Saves `path` directly, as Files and Editor do, or as an assistant's tool does.
+fn save(f: &test_support::Fixture, author: tasks::Author, path: &str, content: &str) -> String {
+    let operation = match author {
+        tasks::Author::Assistant => "conversation",
+        _ => "editor",
+    };
+    let expected = hash(&fs::read(f.root.join(path)).unwrap());
+    let saved = studio::studio_mutate_as(
+        &f.store,
+        author,
+        studio::StudioMutation {
+            workspace_id: f.ws.clone(),
+            operation_id: id(operation).unwrap().replacen('_', "-", 1),
+            action: studio::StudioAction::SaveText {
+                checkpoint_id: None,
+                path: path.into(),
+                expected_hash: expected,
+                content: content.into(),
+            },
+        },
+    )
+    .unwrap();
+    saved["checkpointId"].as_str().unwrap().to_owned()
+}
+fn origins(records: &[ProjectRecord]) -> Vec<(&str, Option<&str>)> {
+    records
+        .iter()
+        .map(|record| (record.id.as_str(), record.body["origin"].as_str()))
+        .collect()
+}
+
+#[test]
+fn the_researchers_saves_never_pose_as_an_assistants_edit_or_hide_one() {
+    let f = test_support::fixture();
+    for name in ["paper.md", "mine.md", "table.md"] {
+        fs::write(f.root.join(name), "original").unwrap();
+    }
+    let waiting = test_support::copy(&f, &["paper.md"]);
+    fs::write(
+        Path::new(waiting.body["taskRoot"].as_str().unwrap()).join("paper.md"),
+        "proposed",
+    )
+    .unwrap();
+    test_support::capture(&f, &waiting);
+    let mine = save(&f, tasks::Author::Researcher, "mine.md", "my words");
+    let direct = save(&f, tasks::Author::Assistant, "table.md", "its numbers");
+    // Many more saves, each newer than the edit that waits.
+    let connection = f.store.connection().unwrap();
+    connection
+        .execute_batch(&format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<600) INSERT INTO project_records SELECT r.id||'_'||i,r.workspace_id,r.kind,1,r.body_json,'2999-01-01' FROM project_records r,n WHERE r.id='{mine}' OR json_extract(r.body_json,'$.checkpointId')='{mine}';"
+        ))
+        .unwrap();
+
+    let home = home(&f.store, &f.ws).unwrap();
+    assert_eq!(
+        origins(&home.changes),
+        [
+            (direct.as_str(), Some("assistant")),
+            (waiting.id.as_str(), Some("assistant"))
+        ]
+    );
+    let accepted: Vec<_> = origins(&home.applications)
+        .into_iter()
+        .filter(|(_, origin)| *origin == Some("assistant"))
+        .collect();
+    assert_eq!(accepted.len(), 1);
+    // The researcher's own saves keep their Undo.
+    assert_eq!(home.applications.len(), 501);
+    let undo = home
+        .applications
+        .iter()
+        .find(|a| a.body["origin"] == "researcher")
+        .unwrap();
+    tasks::undo(&f.store, &f.ws, &undo.id).unwrap();
+    assert_eq!(
+        fs::read_to_string(f.root.join("mine.md")).unwrap(),
+        "original"
+    );
+    let tasks: Vec<_> = home
+        .tasks
+        .iter()
+        .map(|task| task.body["objective"].as_str().unwrap())
+        .collect();
+    assert_eq!(tasks, ["Edit table.md", "Check the main result"]);
+}
+
+#[test]
+fn open_action_items_stay_listed_behind_newer_finished_ones() {
+    let f = test_support::fixture();
+    let open = test_support::task(&f);
+    f.store.connection().unwrap().execute_batch(&format!("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<600) INSERT INTO project_records SELECT id||'_'||i,workspace_id,kind,1,json_set(body_json,'$.status','completed'),'2999-01-01' FROM project_records,n WHERE id='{}';", open.id)).unwrap();
+    let home = home(&f.store, &f.ws).unwrap();
+    assert_eq!(home.tasks.len(), 501);
+    assert_eq!(home.tasks[500].id, open.id);
+}
+
+#[test]
+fn saves_from_before_authors_were_recorded_are_told_apart() {
+    let f = test_support::fixture();
+    for name in ["mine.md", "table.md", "restored.md", "paper.md"] {
+        fs::write(f.root.join(name), "original").unwrap();
+    }
+    let mine = save(&f, tasks::Author::Researcher, "mine.md", "my words");
+    let direct = save(&f, tasks::Author::Assistant, "table.md", "its numbers");
+    let restored = save(&f, tasks::Author::Researcher, "restored.md", "either");
+    let waiting = test_support::copy(&f, &["paper.md"]);
+    // The researcher's own action item, worded as Pipeline words a save's.
+    let item = test_support::mutation(
+        &f,
+        ProjectAction::CreateTask {
+            objective: "Edit paper.md".into(),
+            anchor_id: None,
+            expected_outputs: vec!["paper.md".into()],
+            expected_checks: Vec::new(),
+        },
+    );
+    let edit = test_support::mutation(
+        &f,
+        ProjectAction::Checkpoint {
+            task_id: item.id.clone(),
+            paths: vec!["paper.md".into()],
+            backend: "copy".into(),
+        },
+    );
+    let connection = f.store.connection().unwrap();
+    connection
+        .execute(
+            "UPDATE project_records SET body_json=json_set(body_json,'$.state','accepted') WHERE id=?1",
+            [&edit.id],
+        )
+        .unwrap();
+    // As an earlier version left them; a restored backup has no journal.
+    connection
+        .execute_batch(&format!(
+            "DROP INDEX project_open_edits; UPDATE project_records SET body_json=json_remove(body_json,'$.origin'); DELETE FROM project_operations WHERE json_extract(response_json,'$.checkpointId')='{restored}'; DELETE FROM project_record_history; INSERT INTO project_records VALUES('damaged','{}','checkpoint',1,'{{','2026-12-01');",
+            f.ws
+        ))
+        .unwrap();
+    connection
+        .execute_batch(include_str!("../migrations/049_edit_authors.sql"))
+        .unwrap();
+    let origin = |id: &str| -> Option<String> {
+        connection
+            .query_row(
+                "SELECT json_extract(body_json,'$.origin') FROM project_records WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(origin(&mine).as_deref(), Some("researcher"));
+    assert_eq!(origin(&direct).as_deref(), Some("assistant"));
+    assert_eq!(origin(&restored).as_deref(), Some("unknown"));
+    assert_eq!(origin(&waiting.id), None);
+    assert_eq!((origin(&edit.id), origin(&item.id)), (None, None));
+    let home = home(&f.store, &f.ws).unwrap();
+    let mut listed: Vec<_> = home.changes.iter().map(|c| c.id.clone()).collect();
+    listed.sort();
+    let mut expected = [direct, waiting.id, edit.id];
+    expected.sort();
+    assert_eq!(listed, expected);
+    assert_eq!(home.tasks.len(), 3);
+    let kept: i64 = connection
+        .query_row("SELECT COUNT(*) FROM project_record_history", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(kept, 0);
+}

@@ -1,12 +1,20 @@
 //! Complete snapshots of private edit copies. An unreadable or changing copy
 //! stops export; none of its uncaptured work is silently left out.
+//!
+//! A copy can hold a file whose name other computers can't use. A file missing
+//! from a restored copy would read as one the edit deleted, so a copy travels
+//! whole or not at all. An unfinished edit can't be used, or backed up again,
+//! without its copy: it stops the export, which names it. A finished edit no
+//! longer needs its copy, so the copy is left out and reported, with what only
+//! the copy holds: a file written after the last capture.
 use super::format::{MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, PortablePaths};
+use crate::workbench::project::is_settled;
 use crate::workbench::store::{root_identity, Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -75,15 +83,79 @@ fn executable(meta: &fs::Metadata) -> bool {
     }
 }
 
+/// The edit as the project's list of assistant edits shows it, and the project
+/// to restore first when it is among the deleted ones.
+fn edit_name(db: &Connection, workspace_id: &str, body: &Value) -> (String, Option<String>) {
+    let (project, deleted) = db
+        .query_row(
+            "SELECT COALESCE(p.name||' / ','')||w.name,CASE WHEN p.id IS NULL THEN w.archived_at IS NOT NULL ELSE p.archived_at IS NOT NULL END,COALESCE(p.name,w.name) FROM workspaces w LEFT JOIN workspaces p ON p.id=w.parent_id WHERE w.id=?1",
+            [workspace_id],
+            |row| {
+                let deleted = row.get::<_, bool>(1)?.then(|| row.get::<_, String>(2));
+                Ok((row.get::<_, String>(0)?, deleted.transpose()?))
+            },
+        )
+        .unwrap_or_default();
+    let title = body["instruction"].as_str().unwrap_or_default();
+    let title = title.lines().next().unwrap_or_default().trim();
+    let title = title.chars().take(80).collect::<String>();
+    (format!("“{title}” in “{project}”"), deleted)
+}
+
+/// A few names, and how many more there are.
+fn some(names: &[String], limit: usize) -> String {
+    let mut listed = names[..names.len().min(limit)].join("; ");
+    if names.len() > limit {
+        listed.push_str(&format!("; and {} more", names.len() - limit));
+    }
+    listed
+}
+
+/// Where a finished edit's copy is removed by hand.
+const REMOVE_COPY: &str = "For a finished or discarded edit, choose Delete retained copy under Changes → Assistant edits.";
+
+fn unfinished_edits_error(edits: &[String], deleted: &BTreeSet<String>) -> WorkbenchError {
+    let (these, hold) = if edits.len() == 1 {
+        ("an unfinished edit", "holds")
+    } else {
+        ("unfinished edits", "hold")
+    };
+    let restore = if deleted.is_empty() {
+        String::new()
+    } else {
+        let names = deleted
+            .iter()
+            .map(|name| format!("“{name}”"))
+            .collect::<Vec<_>>();
+        format!(
+            "First restore {} under Deleted projects. ",
+            some(&names, 8).replace("; ", ", ")
+        )
+    };
+    WorkbenchError::invalid(format!(
+        "No backup was saved, because {these} {hold} files whose names other computers can't use: {}. Leaving those files out would look as if the edit had deleted them. {restore}In the project, open Changes → Assistant edits, accept or discard each of these edits, then export the backup again. To keep this from coming back, rename the files in your project folder too.",
+        some(edits, 8)
+    ))
+}
+
 #[cfg(test)]
 thread_local! {
     static AFTER_STAGE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
 }
 
+#[derive(PartialEq)]
+struct Listing {
+    directories: Vec<String>,
+    files: Vec<String>,
+    /// Names other computers can't use. A folder is named without its content.
+    refused: Vec<String>,
+}
+
 /// A complete bounded walk, including empty directories and generated files.
-fn listing(root: &Path, git_worktree: bool) -> WorkbenchResult<(Vec<String>, Vec<String>)> {
+fn listing(root: &Path, git_worktree: bool) -> WorkbenchResult<Listing> {
     let mut directories = Vec::new();
     let mut files = Vec::new();
+    let mut refused = Vec::new();
     let mut pending = vec![String::new()];
     let mut names = PortablePaths::default();
     while let Some(relative) = pending.pop() {
@@ -116,26 +188,37 @@ fn listing(root: &Path, git_worktree: bool) -> WorkbenchResult<(Vec<String>, Vec
             if meta.file_type().is_symlink() || (!meta.is_file() && !meta.is_dir()) {
                 return Err(err(format!("Copy contains a link or unsupported file: {path}. Remove it before backing up.")));
             }
-            if meta.is_dir() {
-                names.directory(&path)?;
+            if names.accept(&path, meta.is_file()).is_err() {
+                refused.push(if meta.is_dir() {
+                    format!("{path} (folder)")
+                } else {
+                    path
+                });
+            } else if meta.is_dir() {
                 directories.push(path.clone());
                 pending.push(path);
             } else {
-                names.insert(&path)?;
                 files.push(path);
             }
         }
     }
     directories.sort();
     files.sort();
-    Ok((directories, files))
+    refused.sort();
+    Ok(Listing {
+        directories,
+        files,
+        refused,
+    })
 }
 
-pub(super) fn stage(
-    store: &Store,
-    db: &Connection,
-    staging: &Path,
-) -> WorkbenchResult<Vec<CopyManifest>> {
+pub(super) struct Staged {
+    pub(super) copies: Vec<CopyManifest>,
+    /// Finished edits whose copy can't travel, with the names that stop it.
+    pub(super) left_out: Vec<String>,
+}
+
+pub(super) fn stage(store: &Store, db: &Connection, staging: &Path) -> WorkbenchResult<Staged> {
     let mut query = db.prepare("SELECT workspace_id,id,body_json FROM project_records WHERE kind='checkpoint' ORDER BY workspace_id,id").map_err(err)?;
     let rows = query
         .query_map([], |r| {
@@ -147,6 +230,9 @@ pub(super) fn stage(
         })
         .map_err(err)?;
     let mut copies = Vec::new();
+    let mut left_out = Vec::new();
+    let mut unfinished = Vec::new();
+    let mut deleted = BTreeSet::new();
     let mut total = 0u64;
     let mut entries = 0usize;
     for row in rows {
@@ -171,17 +257,15 @@ pub(super) fn stage(
         // reclaimed: every plain editor save applies and removes its own, and
         // Undo then records `undone`. Its record keeps the path it had before
         // a restore or a data-folder move, so decide this before comparing.
-        if matches!(
-            body["state"].as_str(),
-            Some("accepted" | "rejected" | "undone")
-        ) && !root.try_exists().map_err(err)?
-        {
+        let settled = body["state"].as_str().is_some_and(is_settled);
+        if settled && !root.try_exists().map_err(err)? {
             continue;
         }
+        let (edit, deleted_project) = edit_name(db, &copy.workspace_id, &body);
         let recorded = Path::new(body["taskRoot"].as_str().unwrap_or(""));
         if recorded != root {
             if recorded.ends_with(&relative) || root.try_exists().map_err(err)? {
-                return Err(err(format!("Private project copy {}/{} has moved. In the project's Edits, choose Recover moved copy before backing up.", copy.workspace_id, copy.checkpoint_id)));
+                return Err(err(format!("The working copy of the edit {edit} has moved. Under Changes → Assistant edits, choose Recover moved copy before backing up.")));
             }
             continue; // Legacy external project copies are not private-store files.
         }
@@ -192,17 +276,39 @@ pub(super) fn stage(
         if body["taskRootIdentity"].as_str() != Some(identity.as_str()) {
             return Err(err("Private project copy was replaced"));
         }
-        let (directories, files) = listing(&root, git_worktree).map_err(|error| err(format!("Project {}, edit {}: {}. For a finished or discarded edit, choose Remove retained copy in Edits to remove its working files explicitly.", copy.workspace_id, copy.checkpoint_id, error.message)))?;
+        let listed = listing(&root, git_worktree)
+            .map_err(|error| err(format!("Edit {edit}: {}. {REMOVE_COPY}", error.message)))?;
+        if !listed.refused.is_empty() {
+            let named = format!("{edit}: {}", some(&listed.refused, 3));
+            if settled {
+                left_out.push(named);
+            } else {
+                unfinished.push(named);
+                deleted.extend(deleted_project);
+            }
+            continue;
+        }
+        if !unfinished.is_empty() {
+            continue; // Nothing will be saved, so only look for more to name.
+        }
+        let Listing {
+            directories, files, ..
+        } = &listed;
         entries += directories.len() + files.len() + 1;
         if entries > MAX_ARCHIVE_ENTRIES {
             return Err(err("Private copies exceed the archive entry limit"));
         }
-        for path in &files {
+        for path in files {
             let source = crate::safety::open_regular_file(&root.join(path)).map_err(err)?;
             let meta = source.metadata().map_err(err)?;
+            let too_large = || {
+                err(format!(
+                    "Edit {edit}: private copies exceed the archive size limit. {REMOVE_COPY}"
+                ))
+            };
             if meta.len() > MAX_ENTRY_BYTES || total.saturating_add(meta.len()) > MAX_ARCHIVE_BYTES
             {
-                return Err(err(format!("Project {}, edit {}: private copies exceed the archive size limit. For a finished or discarded edit, choose Remove retained copy in Edits.", copy.workspace_id, copy.checkpoint_id)));
+                return Err(too_large());
             }
             let name = format!(
                 "project-copies/{}/{}/{path}",
@@ -217,7 +323,7 @@ pub(super) fn stage(
             .map_err(err)?;
             total = total.saturating_add(size_bytes);
             if size_bytes > MAX_ENTRY_BYTES || total > MAX_ARCHIVE_BYTES {
-                return Err(err(format!("Project {}, edit {}: private copies exceed the archive size limit. For a finished or discarded edit, choose Remove retained copy in Edits.", copy.workspace_id, copy.checkpoint_id)));
+                return Err(too_large());
             }
             copy.files.push(CopyFile {
                 path: path.clone(),
@@ -234,9 +340,7 @@ pub(super) fn stage(
                 hook();
             }
         });
-        if listing(&root, git_worktree)? != (directories.clone(), files)
-            || root_identity(&root)? != identity
-        {
+        if listing(&root, git_worktree)? != listed || root_identity(&root)? != identity {
             return Err(err(
                 "Private project copy changed during backup. Retry after edits finish.",
             ));
@@ -253,10 +357,13 @@ pub(super) fn stage(
                 ));
             }
         }
-        copy.directories = directories;
+        copy.directories = listed.directories;
         copies.push(copy);
     }
-    Ok(copies)
+    if !unfinished.is_empty() {
+        return Err(unfinished_edits_error(&unfinished, &deleted));
+    }
+    Ok(Staged { copies, left_out })
 }
 
 pub(super) fn validate(

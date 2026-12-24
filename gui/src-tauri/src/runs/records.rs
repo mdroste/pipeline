@@ -118,6 +118,9 @@ pub struct RunManifest {
     /// "cancelled" | "interrupted" (process ended before finalization).
     #[serde(default)]
     pub status: String,
+    /// Why a failed run stopped without a report. Empty on older manifests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     /// Wall-clock time the whole run took, in seconds.
     #[serde(default)]
     pub duration_secs: u64,

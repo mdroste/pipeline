@@ -156,6 +156,7 @@ pub(super) fn build(records: &Records) -> EditSet {
             .unwrap_or_default(),
         questions,
         sections: Vec::new(),
+        reading: None,
         brief: EditBrief {
             title: String::new(),
             audience: text_at(brief, "/document/audience"),

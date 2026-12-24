@@ -127,7 +127,13 @@ it("shows missions without starting a model or loading research configuration", 
     }),
   );
   expect(new Set(mocks.invoke.mock.calls.map(([name]) => name))).toEqual(
-    new Set(["automation_list", "task_background", "task_storage_issues"]),
+    new Set([
+      "automation_list",
+      "task_background",
+      "task_storage_issues",
+      // The names in the project filter.
+      "workbench_list_workspaces",
+    ]),
   );
 });
 it("previews whether the action limit reaches a challenged result with the selected Review", async () => {
@@ -173,9 +179,7 @@ it("prepares an inspect-only mission and shows its concrete scope before start",
   });
   await waitFor(() => expect(prepare).toBeEnabled());
   fireEvent.click(screen.getByText("Tools and review"));
-  expect(
-    screen.getByLabelText("Allow edits in the working copy"),
-  ).toBeDisabled();
+  expect(screen.getByLabelText("Allow edits in a review copy")).toBeDisabled();
   fireEvent.click(prepare);
   await screen.findByRole("button", { name: "Start automation" });
   expect(screen.getByText("/research/task-copy")).toBeInTheDocument();
@@ -857,9 +861,7 @@ it("uses the full research view for setup and recovers the draft after returning
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "Retained draft" },
   });
-  await user.click(
-    screen.getByRole("button", { name: "Close investigation builder" }),
-  );
+  await user.click(screen.getByRole("button", { name: "All automations" }));
   await user.click(
     await screen.findByRole("button", { name: "New automation" }),
   );
@@ -891,4 +893,66 @@ it("moves between investigation views with the keyboard and names each panel", a
   expect(screen.getByRole("tabpanel", { name: "Findings" })).toBeVisible();
   await user.keyboard("{End}");
   expect(screen.getByRole("tab", { name: "Brief" })).toHaveFocus();
+});
+
+it("names no monitors or plans where the project has none", async () => {
+  const base = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (name: string) =>
+    name === "mission_choices"
+      ? {
+          workspaceId: "project",
+          root: "/research",
+          canEdit: false,
+          commandNetwork: false,
+          canHostCompute: true,
+          checks: [],
+          experiments: [],
+          monitors: [],
+        }
+      : base(name),
+  );
+  render(
+    <MissionBuilder
+      initialSessionId="source"
+      onStarted={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Review automation →" }),
+    ).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByText("Tools and review"));
+  expect(
+    screen.getByText(
+      "Add and authorize commands in Project settings → Commands.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/monitors|Captured plans|Analyze/)).toBeNull();
+});
+
+it("says when an investigation tries again, and can try now", async () => {
+  render(
+    <MissionDetail
+      mission={{
+        ...mission,
+        state: "running",
+        activeChild: "child",
+        retryAt: 2_000_000_000,
+        reason: "Usage limit reached. Trying again at 2:00 PM.",
+      }}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Trying again")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try now" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith("mission_control", {
+      id: "mission1",
+      revision: 1,
+      action: "tryNow",
+    }),
+  );
 });

@@ -19,6 +19,27 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     provided_inputs: std::collections::HashMap<String, String>,
     snapshot: Option<RunSnapshot>,
 ) -> Result<serde_json::Value, String> {
+    super::run_storage::closing_stopped_run(run_new_review(
+        app,
+        paper_path,
+        requested_input_interpretation,
+        diff,
+        provided_vars,
+        provided_inputs,
+        snapshot,
+    ))
+    .await
+}
+
+async fn run_new_review(
+    app: &crate::emit::EventBus,
+    paper_path: &str,
+    requested_input_interpretation: Option<&str>,
+    diff: bool,
+    provided_vars: std::collections::HashMap<String, String>,
+    provided_inputs: std::collections::HashMap<String, String>,
+    snapshot: Option<RunSnapshot>,
+) -> Result<serde_json::Value, String> {
     // A stop that landed before this point (during launch preflight, or while
     // queued) is already recorded in the run scope, which begin_run_state never
     // clears, so the run aborts at its first cancellation checkpoint.
@@ -312,23 +333,14 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
                         "context",
                         &structure,
                     ) {
-                        let _ = app.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({
-                                "line": format!("WARNING: {e}")
-                            }),
-                        );
+                        crate::pipeline::logging::emit(app, format!("WARNING: {e}"));
                     }
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!(
-                                "WARNING: could not retain PaddleOCR-VL structure: {e}"
-                            )
-                        }),
+                    crate::pipeline::logging::emit(
+                        app,
+                        format!("WARNING: could not retain PaddleOCR-VL structure: {e}"),
                     );
                 }
             }
@@ -568,7 +580,7 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
         author_note.as_deref(),
         &variables,
         &persisted_inputs,
-        writer,
+        writer.artifacts(),
     )?;
     contract.save(writer, std::iter::empty())?;
     let result = executor::budget::counted_from(
@@ -624,12 +636,22 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
     // Pipeline checks does it only when asked.
     let diff_text =
         if diff || (settings.auto_revision_reconciliation && execution_config.calls_model()) {
-            revision_diff(app, &input_identity, &mut report).await
+            let workflow = crate::runs::WorkflowIdentity {
+                profile_id: &settings.active_profile,
+                source: &completion.workflow_source,
+            };
+            revision_diff(app, &input_identity, &workflow, &mut report).await
         } else {
             None
         };
     let elapsed = pipeline_start.elapsed();
-    let markdown = output::render_markdown(&report, diff_text.as_deref(), elapsed, &settings);
+    let markdown = output::render_markdown(
+        &report,
+        &completion.profile_name,
+        diff_text.as_deref(),
+        elapsed,
+        &settings,
+    );
 
     completion.extra_inputs = persisted_inputs;
     completion.extra_input_sources = extra_sources;
@@ -651,14 +673,31 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
 async fn revision_diff(
     app: &crate::emit::EventBus,
     identity: &crate::runs::InputIdentity,
+    workflow: &crate::runs::WorkflowIdentity<'_>,
     report: &mut crate::models::PipelineReport,
 ) -> Option<String> {
-    let compared = match crate::runs::load_latest_report_for_lineage(identity) {
-        Ok(None) => return None,
-        Ok(Some(prior)) => match crate::pipeline::review_budget::check() {
-            Ok(()) => reconcile::reconcile(app, &prior, report).await,
-            Err(error) => Err(format!("Revision comparison skipped: {error}")),
-        },
+    let handoffs = match identity.review_handoff_id.clone() {
+        Some(id) => crate::workbench::runtime::run_store(move |store| {
+            crate::workbench::release::paper_handoffs(&store, &id)
+        })
+        .await
+        .map_err(|error| error.message),
+        None => Ok(Vec::new()),
+    };
+    let prior =
+        handoffs.and_then(|handoffs| crate::runs::load_prior_report(identity, &handoffs, workflow));
+    let compared = match prior {
+        Ok(crate::runs::PriorReport::None) => return None,
+        Ok(crate::runs::PriorReport::OtherWorkflow) => {
+            report.quality.limitations.push("Only other workflows have reviewed this document before, so this report has no comparison with an earlier one.".into());
+            return None;
+        }
+        Ok(crate::runs::PriorReport::Same(prior)) => {
+            match crate::pipeline::review_budget::check() {
+                Ok(()) => reconcile::reconcile(app, &prior, report).await,
+                Err(error) => Err(format!("Revision comparison skipped: {error}")),
+            }
+        }
         Err(error) => Err(error),
     };
     match compared {
@@ -728,6 +767,7 @@ mod revision_diff_tests {
 
         let markdown = crate::output::render_markdown(
             &report,
+            "Paper Review",
             None,
             std::time::Duration::from_secs(1),
             &crate::settings::Settings::default(),

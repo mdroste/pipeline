@@ -51,6 +51,8 @@ export interface HarnessCatalog {
   toolCatalogVersion: number;
   modules: HarnessModule[];
   presets: HarnessPreset[];
+  /** The modules a copy of a built-in profile lists, where they differ. */
+  copyModules?: Record<string, string[]>;
   /** Pipeline-owned prompt layers; Codex base instructions are runtime-managed. */
   promptLayers?: InstructionSection[];
 }

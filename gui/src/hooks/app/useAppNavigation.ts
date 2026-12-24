@@ -21,7 +21,7 @@ import {
 } from "../../lib/router";
 import type { ArtifactSelectionTarget } from "../../lib/artifactTypes";
 import { loadDeskLayout, saveDeskLayout } from "../../lib/deskLayout";
-import { forgetActiveWorkflowDraft } from "../../lib/workflowDraftRecovery";
+import { forgetWorkflowDraft } from "../../lib/workflowDraftRecovery";
 import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
 import type { DepsReport } from "../../lib/settingsTypes";
 
@@ -66,20 +66,29 @@ export function useAppNavigation() {
   const [tasksDirty, setTasksDirty] = useState(false);
   const tasksDirtyRef = useRef(false);
   tasksDirtyRef.current = tasksDirty;
-  const [workflowDirty, setWorkflowDirty] = useState(false);
+  const [workflowDirty, setWorkflowUnsaved] = useState(false);
+  // The designer can hold another workflow than the one New review uses.
+  const editedWorkflow = useRef<string | null>(null);
+  const setWorkflowDirty = useCallback((dirty: boolean, workflow?: string) => {
+    editedWorkflow.current = dirty ? (workflow ?? null) : null;
+    setWorkflowUnsaved(dirty);
+  }, []);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [projectsDirty, setProjectsDirty] = useState(false);
+  const [dashboardDirty, setDashboardDirty] = useState(false);
   const unsavedRef = useRef({
     workflowDirty,
     settingsDirty,
     projectsDirty,
     tasksDirty,
+    dashboardDirty,
   });
   unsavedRef.current = {
     workflowDirty,
     settingsDirty,
     projectsDirty,
     tasksDirty,
+    dashboardDirty,
   };
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -126,8 +135,19 @@ export function useAppNavigation() {
         },
       );
       if (!allowed || sequence !== navigationSequence.current) return false;
-      await forgetActiveWorkflowDraft();
-      return sequence === navigationSequence.current;
+      if (editedWorkflow.current) forgetWorkflowDraft(editedWorkflow.current);
+      return true;
+    }
+    if (currentPage === "dashboard" && unsaved.dashboardDirty) {
+      const allowed = await confirmDialog(
+        "You have unsaved changes to your Dashboard layout. Leave and discard them?",
+        {
+          title: "Discard unsaved changes?",
+          confirmLabel: "Discard and leave",
+          destructive: true,
+        },
+      );
+      return allowed && sequence === navigationSequence.current;
     }
     if (currentPage === "settings" && unsaved.settingsDirty) {
       const allowed = await confirmDiscardSettings();
@@ -349,6 +369,7 @@ export function useAppNavigation() {
     registerWorkspaceSave,
     registerProjectSave,
     setTasksDirty,
+    setDashboardDirty,
     setWorkflowDirty,
     setSettingsDirty,
     setProjectsDirty,

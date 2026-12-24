@@ -90,7 +90,7 @@ function Readings({ copy }: { copy: EarlierCopy }) {
           </thead>
           <tbody>
             {changes.map((change) => (
-              <tr key={`${change.label}:${change.line}:${change.column}`}>
+              <tr key={`${change.row}:${change.column}`}>
                 <th scope="row">
                   {change.label}
                   {change.line ? " (under it)" : ""}
@@ -107,7 +107,10 @@ function Readings({ copy }: { copy: EarlierCopy }) {
           </tbody>
         </table>
       ) : (
-        <p>No cell changed value; the rows or headings did.</p>
+        <p>
+          No cell found in both readings changed value; the rows, columns or
+          headings did.
+        </p>
       )}
     </section>
   );

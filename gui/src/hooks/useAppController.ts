@@ -88,7 +88,6 @@ export function useAppController() {
       runQueue.runs.some((run) => batch.keys.includes(run.key))
     );
   }, [legacyBatchActive, runQueue.runs]);
-  const closeProtection = useNativeCloseProtection(navigation.unsavedRef);
   const theme = useAppTheme();
   useAppRouteCommits(
     navigation,
@@ -109,6 +108,15 @@ export function useAppController() {
     { enqueue, enqueueBatch, enqueueRerun },
     navigation,
   );
+  /** What quitting, or a restart for an update, would interrupt now. */
+  const currentWork = () => ({
+    unsavedChanges: Object.values(navigation.unsavedRef.current).some(Boolean),
+    reviewDraft: reviewLaunch.hasUnstartedReview(),
+    reviews: runningReviews > 0 || legacyBatchActive,
+    waitingReviews: activeRuns.length - runningReviews,
+    conversations: attention.workspaceActive,
+  });
+  const closeProtection = useNativeCloseProtection(currentWork);
   const closePipeline = async () => {
     if (!(await router.navigate({ page: "main" }))) return;
     navigation.setWorkflowDirty(false);
@@ -163,6 +171,7 @@ export function useAppController() {
       toggleNavRail: navRail.toggle,
     },
     projects,
+    currentWork,
     closePipeline,
     openActivityReview,
     reviewView: {

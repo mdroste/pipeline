@@ -1,7 +1,7 @@
 //! The LaTeX a plan looks in: one paper of the project's folder and every
 //! file it includes. Earlier drafts kept beside it are never searched.
 
-use super::{plan, AcceptedChange, Placed, Plan, Unplaced};
+use super::{plan, source_of, AcceptedChange, Placed, Plan, Reason, Unplaced};
 use crate::workbench::project::map::{tex_papers, tex_sources, Folder, Prepared, SourceFile};
 use crate::workbench::project::{files, hash, inventory};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
@@ -34,13 +34,25 @@ pub struct EditPlan {
     pub files: Vec<ProposedFile>,
     pub placed: Vec<Placed>,
     pub unplaced: Vec<Unplaced>,
+    /// How many changes the paper already has.
+    pub done: usize,
 }
 
-/// One draft of the paper with the changes worked into it.
+/// The LaTeX of one paragraph, for the author to write their own from.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParagraphSource {
+    /// The main file, or None when the project has no LaTeX paper.
+    pub root: Option<String>,
+    pub text: Option<String>,
+    /// Why there is no text, when there is a paper.
+    pub reason: Option<Reason>,
+}
+
+/// One draft of the paper: its main file, and every file it includes.
 struct Draft {
     root: String,
     texts: Vec<(String, String)>,
-    made: Plan,
 }
 
 fn stem(path: &str) -> String {
@@ -50,21 +62,15 @@ fn stem(path: &str) -> String {
         .to_lowercase()
 }
 
-/// Plan `changes` for the project's paper. `reviewed` is the file the Review
-/// read, whose name tells its paper from others; `root` is the researcher's
-/// own choice of main file. The folder is read, never written.
-pub fn review_edit_plan(
+/// Every LaTeX paper of the project, likeliest first, and the drafts to look
+/// in. `reviewed` is the file the Review read, whose name tells its paper from
+/// others; `root` is the researcher's own choice of main file. The folder is
+/// read, never written.
+fn drafts(
     prepared: &Prepared,
-    changes: &[AcceptedChange],
     reviewed: &str,
     root: Option<&str>,
-    tex: bool,
-) -> WorkbenchResult<EditPlan> {
-    if changes.len() > MAX_CHANGES {
-        return Err(WorkbenchError::invalid(
-            "Accept at most 2,000 changes at a time",
-        ));
-    }
+) -> WorkbenchResult<(Vec<String>, Vec<Draft>)> {
     let (folder, ignored, main) = prepared.paper();
     let listing = inventory::listing_at(folder, ignored, true)?;
     let sources: Vec<SourceFile> = listing
@@ -99,7 +105,7 @@ pub fn review_edit_plan(
     // The paper that builds the PDF the Review read.
     let named = stem(reviewed);
     roots.sort_by_key(|path| stem(path) != named);
-    let drafts = match root {
+    let chosen = match root {
         Some(chosen) if roots.iter().any(|path| path == chosen) => vec![chosen.to_string()],
         Some(_) => {
             return Err(WorkbenchError::invalid(
@@ -111,23 +117,47 @@ pub fn review_edit_plan(
             roots[..same.clamp(1, MAX_DRAFTS).min(roots.len())].to_vec()
         }
     };
+    let drafts = chosen
+        .into_iter()
+        .map(|root| Draft {
+            texts: tex_sources(&folder, &root)
+                .into_iter()
+                .filter_map(|path| read(&path).map(|text| (path, text)))
+                .collect(),
+            root,
+        })
+        .collect();
+    Ok((roots, drafts))
+}
+
+/// Plan `changes` for the project's paper. `tex` says the Review read LaTeX.
+pub fn review_edit_plan(
+    prepared: &Prepared,
+    changes: &[AcceptedChange],
+    reviewed: &str,
+    root: Option<&str>,
+    tex: bool,
+) -> WorkbenchResult<EditPlan> {
+    if changes.len() > MAX_CHANGES {
+        return Err(WorkbenchError::invalid(
+            "Accept at most 2,000 changes at a time",
+        ));
+    }
+    let (roots, drafts) = drafts(prepared, reviewed, root)?;
     // Drafts can share the PDF's name. The one it was built from has the most
-    // of the text to change.
-    let mut best: Option<Draft> = None;
-    for root in drafts {
-        let texts: Vec<(String, String)> = tex_sources(&folder, &root)
-            .into_iter()
-            .filter_map(|path| read(&path).map(|text| (path, text)))
-            .collect();
-        let made = plan(&texts, changes, tex);
+    // of the text to change, or of what was changed before.
+    let had = |plan: &Plan| (plan.placed.len() + plan.done, plan.done);
+    let mut best: Option<(Draft, Plan)> = None;
+    for draft in drafts {
+        let made = plan(&draft.texts, changes, tex);
         if best
             .as_ref()
-            .is_none_or(|other| made.placed.len() > other.made.placed.len())
+            .is_none_or(|(_, other)| had(&made) > had(other))
         {
-            best = Some(Draft { root, texts, made });
+            best = Some((draft, made));
         }
     }
-    let Some(Draft { root, texts, made }) = best else {
+    let Some((Draft { root, texts }, made)) = best else {
         return Ok(EditPlan::default());
     };
     let files = made
@@ -148,7 +178,37 @@ pub fn review_edit_plan(
         files,
         placed: made.placed,
         unplaced: made.unplaced,
+        done: made.done,
     })
+}
+
+/// The LaTeX the project's paper has for `passage`, read as a plan reads it.
+pub fn paragraph_source(
+    prepared: &Prepared,
+    passage: &AcceptedChange,
+    reviewed: &str,
+    root: Option<&str>,
+    tex: bool,
+) -> WorkbenchResult<ParagraphSource> {
+    let (_, drafts) = drafts(prepared, reviewed, root)?;
+    let mut first = ParagraphSource::default();
+    for draft in drafts {
+        match source_of(&draft.texts, passage, tex) {
+            Ok(text) => {
+                return Ok(ParagraphSource {
+                    root: Some(draft.root),
+                    text: Some(text),
+                    reason: None,
+                })
+            }
+            Err(reason) if first.root.is_none() => {
+                first.root = Some(draft.root);
+                first.reason = Some(reason);
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(first)
 }
 
 #[cfg(test)]
@@ -170,13 +230,14 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        let paper = |body: &str| {
-            format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
-        };
         write("draft/schools.tex", &paper("\\input{sections/intro}"));
         write("draft/sections/intro.tex", INTRO);
         write("main.tex", &paper(&format!("An earlier draft.\n\n{INTRO}")));
         f
+    }
+
+    fn paper(body: &str) -> String {
+        format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
     }
 
     fn accept(edit: &str) -> [crate::models::EditChoice; 1] {
@@ -242,7 +303,7 @@ mod tests {
         .unwrap();
         let made = plan("schools.pdf", None).unwrap();
         assert_eq!(made.root.as_deref(), Some("draft/schools.tex"));
-        std::fs::remove_dir_all(other).unwrap();
+        std::fs::remove_dir_all(&other).unwrap();
         // Planning wrote nothing.
         let intro = f.root.join("draft/sections/intro.tex");
         assert_eq!(std::fs::read_to_string(&intro).unwrap(), INTRO);
@@ -281,6 +342,52 @@ mod tests {
             },
         );
         assert_eq!(std::fs::read_to_string(&intro).unwrap(), file.content);
+
+        // Now it is there, also when a draft that never had it is.
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join("schools.tex"), paper(INTRO)).unwrap();
+        let made = plan("schools.pdf", None).unwrap();
+        assert_eq!(made.root.as_deref(), Some("draft/schools.tex"));
+        assert!(made.files.is_empty() && made.placed.is_empty() && made.unplaced.is_empty());
+    }
+
+    #[test]
+    fn a_paragraph_is_read_from_the_paper_the_review_read() {
+        let f = project();
+        let prepared = prepare(&f.store, &f.ws).unwrap();
+        let passage = &changes(
+            "Small schools teach most pupils in the region (Lee, 2020). In order to see why, we follow them for ten years.",
+            "",
+        )[0];
+        let source =
+            |root: Option<&str>| paragraph_source(&prepared, passage, "schools.pdf", root, false);
+        let made = source(None).unwrap();
+        assert_eq!(made.root.as_deref(), Some("draft/schools.tex"));
+        assert_eq!(made.text.as_deref(), Some(INTRO.trim()));
+        assert_eq!(
+            source(Some("main.tex")).unwrap().root.as_deref(),
+            Some("main.tex")
+        );
+        assert!(source(Some("gone.tex")).is_err());
+
+        // What the author writes from it goes into the same file.
+        let mut change = passage.clone();
+        change.whole = true;
+        change.source = made.text;
+        change.replacement = "We follow small schools \\citep{lee-2020} for a decade.".into();
+        let made =
+            review_edit_plan(&prepared, &[change.clone()], "schools.pdf", None, false).unwrap();
+        assert_eq!(made.files[0].path, "draft/sections/intro.tex");
+        assert_eq!(made.files[0].content, format!("{}\n", change.replacement));
+
+        // Without the paragraph there is a reason, and without a paper neither.
+        std::fs::write(f.root.join("draft/sections/intro.tex"), "Gone.\n").unwrap();
+        let made = source(None).unwrap();
+        assert_eq!((made.text, made.reason), (None, Some(Reason::NotFound)));
+        let empty = fixture();
+        let prepared = prepare(&empty.store, &empty.ws).unwrap();
+        let made = paragraph_source(&prepared, passage, "schools.pdf", None, false).unwrap();
+        assert!(made.root.is_none() && made.text.is_none() && made.reason.is_none());
     }
 
     #[test]

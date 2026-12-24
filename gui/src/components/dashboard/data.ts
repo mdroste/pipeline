@@ -9,6 +9,8 @@ import {
 } from "../../lib/automationClient";
 import { projectClient } from "../../lib/projectClient";
 import { projectMapClient } from "../../lib/project-map/client";
+import type { HistoryCommit } from "../../lib/project-map/types";
+import { folderClient } from "../../lib/projectFolders";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { AppRoute } from "../../lib/router";
 import type { ProjectIndexItem } from "../../lib/projectIndex";
@@ -171,7 +173,38 @@ export function useUpdates() {
 }
 export const actions = (id: string) =>
   projectClient.taskPage(id, null, "", "open");
-export const commits = (id: string) => projectMapClient.history(id, 0);
+export type FolderCommit = HistoryCommit & {
+  /** The further folder it was made in; nothing for the main one. */
+  folderId?: string;
+};
+/** Recent commits from each of the project's folders on this computer. One
+ * folder that can't be read leaves the others' commits in the list. */
+export async function commits(id: string) {
+  const folders = (await folderClient.list(id)).filter(
+    (folder) => folder.root && !folder.missingRootAt,
+  );
+  const pages = await Promise.allSettled(
+    folders.map((folder) => projectMapClient.history(folder.id, 0)),
+  );
+  const problems = pages.flatMap((page, i) =>
+    page.status === "rejected"
+      ? [`${folders[i].name}: ${workbenchErrorMessage(page.reason)}`]
+      : [],
+  );
+  if (problems.length && problems.length === pages.length)
+    throw Error(problems.join(" "));
+  return {
+    problems,
+    commits: pages.flatMap((page, i): FolderCommit[] =>
+      page.status === "fulfilled"
+        ? page.value.commits.map((commit) => ({
+            ...commit,
+            ...(folders[i].main ? {} : { folderId: folders[i].id }),
+          }))
+        : [],
+    ),
+  };
+}
 export const chats = (id: string, tile: Tile) =>
   conversationClient.index(
     !!tile.archived,

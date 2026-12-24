@@ -52,6 +52,7 @@ const UNKNOWN: Entry = {
 /** Keys are states with separators removed and lowercased. */
 const STATES: Record<string, Entry> = {
   attention: needsYou(),
+  awaitinginput: needsYou("Waiting for your answer"),
   awaitingselection: needsYou("Choose which projects to continue"),
   awaitingapproval: needsYou("Waiting for your approval"),
   waitingforapproval: needsYou("Waiting for your approval"),

@@ -67,8 +67,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The open section's name, then its views as tabs, after the project's name.
-   Every section draws the same header; the sidebar chooses the section. */
+/* The open section's views as tabs, after the project's name. A section with
+   one view shows its own name instead; the sidebar chooses the section. */
 .workspace-desk-tabs {
   display: flex;
   align-items: center;

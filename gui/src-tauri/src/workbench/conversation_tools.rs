@@ -1,10 +1,14 @@
 //! Provider-neutral file and web tools. Admission and completion use database
 //! workers; network waits never hold a worker or the archive gate.
 //! Receipts precede side effects. A repeated or interrupted call is never rerun.
+//! Under Ask before changes, `file_changes` has the researcher decide on each
+//! write to the project's own files first; `calls` tells it when the provider
+//! has given up on a call.
 use super::{
     research::EffectiveHarness,
     runtime::run_store,
     store::{Store, WorkbenchError, WorkbenchResult},
+    turn_loop::TurnEvents,
 };
 use crate::connections::{ApiConnection, ConnectionId};
 use rusqlite::{params, OptionalExtension};
@@ -12,9 +16,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 use tokio::sync::watch;
+
+pub(crate) mod calls;
+mod change_text;
+pub(crate) mod file_changes;
 
 type Cancellations = HashMap<(String, String), watch::Sender<bool>>;
 static CANCEL: OnceLock<Mutex<Cancellations>> = OnceLock::new();
@@ -185,6 +193,7 @@ pub(crate) fn catalog(effective: &EffectiveHarness, connection: ConnectionId) ->
 struct Context {
     session: String,
     binding: String,
+    thread: String,
     turn: String,
     receipt: String,
     tool: String,
@@ -283,7 +292,7 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
     let count: i64 = transaction.query_row("SELECT COUNT(*) FROM conversation_tool_receipts WHERE binding_id=?1 AND provider_turn_id=?2",params![binding,turn],|r|r.get(0)).map_err(err)?;
     if count >= 64 {
         return Err(WorkbenchError::invalid(
-            "This turn exhausted its 64-call file/web tool budget",
+            "This message has used all 64 file, command and web requests it may make. Work with what you have, and say what you did and what remains, so the researcher can ask you to continue.",
         ));
     }
     transaction.execute("INSERT INTO conversation_tool_receipts(id,session_id,binding_id,provider_turn_id,call_id,tool_name,arguments_json,state,started_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'running',?8)",params![receipt,session,binding,turn,call,tool,encoded_arguments,chrono::Utc::now().to_rfc3339()]).map_err(err)?;
@@ -291,6 +300,7 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
     Ok(Admission::Run(Context {
         session,
         binding,
+        thread: thread.into(),
         turn: turn.into(),
         receipt,
         tool: tool.into(),
@@ -317,15 +327,26 @@ fn active(store: &Store, context: &Context) -> WorkbenchResult<EffectiveHarness>
     Ok(current)
 }
 
-pub(crate) async fn handle(input: Value) -> WorkbenchResult<Value> {
-    handle_on(input, None).await
+/// A call from ChatGPT or Claude Code. `events` shows the researcher a change
+/// that waits for them.
+pub(crate) async fn handle(input: Value, events: &dyn TurnEvents) -> WorkbenchResult<Value> {
+    run(input, None, events).await
 }
 
 /// `connection` is the API connection that runs the turn, whose provider and
 /// key a search uses.
 pub(crate) async fn handle_on(
     input: Value,
+    connection: &ApiConnection,
+    events: &dyn TurnEvents,
+) -> WorkbenchResult<Value> {
+    run(input, Some(connection), events).await
+}
+
+async fn run(
+    input: Value,
     connection: Option<&ApiConnection>,
+    events: &dyn TurnEvents,
 ) -> WorkbenchResult<Value> {
     let thread = input["threadId"].as_str().unwrap_or_default().to_owned();
     let turn = input["turnId"].as_str().unwrap_or_default().to_owned();
@@ -335,6 +356,7 @@ pub(crate) async fn handle_on(
         .entry((thread.clone(), turn))
         .or_insert_with(|| watch::channel(false).0)
         .subscribe();
+    let call = calls::Call::begin(&thread, input["callId"].as_str().unwrap_or_default());
     // Native tool requests can race the turn/start acknowledgement. Wait for
     // the owner to attach the immutable snapshots before admitting any work.
     // Only this conversation's setup matters; others start on their own.
@@ -347,7 +369,7 @@ pub(crate) async fn handle_on(
         Admission::Recorded(value) => return Ok(value),
         Admission::Run(context) => context,
     };
-    let work = execute(context.clone(), input, connection);
+    let work = execute(context.clone(), &call, input, connection, events);
     let (result, interrupted) = tokio::select! { result=work => (result,false), _=cancel.changed() => (Err(WorkbenchError::invalid("Conversation tool was interrupted; its outcome may be unknown. Inspect its result before retrying")),true) };
     let result = match result {
         Ok(value) => value,
@@ -374,11 +396,19 @@ async fn on_chatgpt(context: &Context) -> WorkbenchResult<bool> {
 
 async fn execute(
     context: Context,
+    call: &calls::Call,
     input: Value,
     connection: Option<&ApiConnection>,
+    events: &dyn TurnEvents,
 ) -> WorkbenchResult<Value> {
     let tool = input["tool"].as_str().unwrap_or_default();
     let args = input["arguments"].clone();
+    if matches!(tool, "project_edit" | "project_create") {
+        let tool = tool.to_owned();
+        let change = file_changes::Change::Text { tool, args };
+        let saved = file_changes::write(&context, call, change, events).await?;
+        return Ok(response(true, saved));
+    }
     if tool.starts_with("project_") {
         let name = tool.to_owned();
         let value = run_store(move |store| {
@@ -432,15 +462,9 @@ async fn execute(
                     WorkbenchError::invalid("A project-relative destination is required")
                 })?
                 .to_owned();
-            let value = run_store(move |store| {
-                let turn = active(&store,&context)?;
-                use base64::Engine as _;
-                let mut saved = super::project::assistant_files::call_as(&store,&context.session,Some(&turn),"project_artifact",&json!({"path":path,"base64":base64::engine::general_purpose::STANDARD.encode(downloaded.bytes)}),&context.receipt)?;
-                saved["sourceUrl"] = json!(downloaded.url);
-                saved["mime"] = json!(downloaded.mime);
-                saved["retrievedAt"] = json!(chrono::Utc::now().to_rfc3339());
-                Ok(saved)
-            }).await?;
+            let file = Arc::new(downloaded);
+            let change = file_changes::Change::Download { path, file };
+            let value = file_changes::write(&context, call, change, events).await?;
             Ok(response(true, value))
         }
         "shell" => {

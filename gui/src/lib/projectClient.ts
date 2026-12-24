@@ -131,9 +131,26 @@ export const projectClient = {
       workspaceId,
       checkpointId,
     }),
-  previewExecution: (profileId: string) =>
+  /** `writtenFirst` names inputs that an earlier run in a plan writes, which
+   * may not exist yet. */
+  previewExecution: (profileId: string, writtenFirst?: string[]) =>
     invoke<HostExecutionPreview>("workbench_preview_host_execution", {
       profileId,
+      ...(writtenFirst && { writtenFirst }),
+    }),
+  /** Authorizes a step of a plan as `reviewed`, whose inputs may have changed
+   * since only where the plan's own runs wrote them. */
+  authorizePlannedExecution: (
+    reviewed: HostExecutionPreview,
+    writtenFirst: { path: string; writtenBy: string[] }[],
+  ) =>
+    invoke<HostExecutionPreview>("workbench_authorize_planned_execution", {
+      request: {
+        profileId: reviewed.profileId,
+        fingerprint: reviewed.fingerprint,
+        inputs: reviewed.inputs,
+        writtenFirst,
+      },
     }),
   authorizeExecution: (profileId: string, fingerprint: string) =>
     invoke<HostExecutionPreview>("workbench_authorize_host_execution", {

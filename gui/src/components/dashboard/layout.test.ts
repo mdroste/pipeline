@@ -1,5 +1,6 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
+  dashboardKey,
   defaults,
   heightOf,
   limitOf,
@@ -10,6 +11,34 @@ import {
   tile,
 } from "./layout";
 import { keySize, snapHeight, snapWide } from "./arrange";
+
+const backend = vi.hoisted(() => ({ folder: "/old", library: "library-1" }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (command: string) =>
+    command === "dashboard_library"
+      ? backend.library
+      : { activeDirectory: backend.folder },
+}));
+
+it("keeps the views and dates of a research data folder that moves", async () => {
+  const earlier = "pipeline.dashboard.v1./old";
+  localStorage.setItem(earlier, "views");
+  localStorage.setItem(`${earlier}.plan`, "dates");
+  const saved = await dashboardKey();
+  localStorage.setItem(`${saved}.plan`, "new dates");
+  expect(await dashboardKey()).toBe(saved);
+  backend.folder = "/moved";
+  expect(await dashboardKey()).toBe(saved);
+  expect(localStorage.getItem(saved)).toBe("views");
+  expect(localStorage.getItem(`${saved}.plan`)).toBe("new dates");
+  expect(localStorage.getItem(`${earlier}.plan`)).toBe("dates");
+  // Another library, opened later in the folder it left, has its own.
+  Object.assign(backend, { folder: "/old", library: "library-2" });
+  const other = await dashboardKey();
+  expect(other).not.toBe(saved);
+  expect(localStorage.getItem(other)).toBeNull();
+  expect(localStorage.getItem(`${other}.plan`)).toBeNull();
+});
 
 const key = "pipeline.dashboard.v1./layout-test";
 afterEach(() => localStorage.clear());

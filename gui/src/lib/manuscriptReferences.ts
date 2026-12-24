@@ -58,12 +58,39 @@ export function suggestedRoot(path: string, paths: string[], text = "") {
 
 const blank = (s: string) => s.replace(/[^\n\r]/g, " ");
 
+/** Blank each `\iffalse` branch, up to its own `\else` or `\fi`. `\iff` is an
+ * arrow, and `\ifthenelse{...}` and its like have no `\fi`. */
+function withoutIffalse(text: string) {
+  let out = text;
+  let from = -1;
+  let depth = 0;
+  for (const m of text.matchAll(
+    /\\(?:(iffalse)|(else|fi)|(?!iff(?![a-zA-Z@]))if[a-zA-Z@]*(?!\{))(?![a-zA-Z@])/g,
+  )) {
+    const end = m.index + m[0].length;
+    if (from < 0) {
+      if (m[1]) from = m.index;
+      continue;
+    }
+    if (!m[2]) depth++;
+    else if (depth) {
+      if (m[2] === "fi") depth--;
+    } else {
+      out = out.slice(0, from) + blank(text.slice(from, end)) + out.slice(end);
+      from = -1;
+    }
+  }
+  return out;
+}
+
 /** Blank examples and comments without moving any offsets. */
 function visible(text: string, quarto: boolean) {
   if (!quarto) {
-    return text.replace(
-      /\\\\|\\%|%[^\n\r]*|\\verb\*?([^a-zA-Z\s])[^\r\n]*?\1|\\begin\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}[\s\S]*?(?:\\end\{\2\}|$)/g,
-      blank,
+    return withoutIffalse(
+      text.replace(
+        /\\\\|\\%|%[^\n\r]*|\\verb\*?([^a-zA-Z\s])[^\r\n]*?\1|\\begin\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}[\s\S]*?(?:\\end\{\2\}|$)/g,
+        blank,
+      ),
     );
   }
   let fence = "";

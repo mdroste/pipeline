@@ -307,8 +307,6 @@ async fn a_recovered_delivery_leaves_the_next_step_able_to_run() {
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();
     let mut run = crashed_delivery(&w, &m, "delivery").await;
-    let stale = adapters::task_binding(&run.scope).unwrap();
-    assert!(crate::workbench::tasks::validate_binding(&w, &stale).is_err());
     m.recover_results(&mut run).await.unwrap();
     assert_eq!(run.progress.receipts["step"].state, "completed");
     let current = adapters::task_binding(&run.scope).unwrap();

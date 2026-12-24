@@ -31,7 +31,11 @@ Object.defineProperty(globalThis, "localStorage", {
   value: new MemoryStorage(),
 });
 import { afterEach } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
+
+// The first test in a file also loads its lazy views, which can take longer than
+// the default second on a busy machine. Passing tests do not wait any longer.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();

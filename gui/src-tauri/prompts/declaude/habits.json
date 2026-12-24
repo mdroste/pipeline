@@ -1,0 +1,43 @@
+{
+  "about": "What Deslopify looks for inside a paragraph that reads as AI. A habit is a reason to edit, never the reason a paragraph was flagged. Models change: before each release, count every entry in economics prose from before November 2022 and in text from current models, and drop one that is no longer twice as common in the second.",
+  "checked": "2026-12-23",
+  "habits": [
+    {
+      "name": "Empty caveat",
+      "support": "strong",
+      "evidence": "Asked for text that survives review, GPT-6 Astra wrote 1.30 unsupported qualifications per 100 words, and the papers' authors 0.04. Of 60 that readers judged, 16 were needed.",
+      "source": "https://arxiv.org/abs/2610.11355"
+    },
+    {
+      "name": "Unasked contrast",
+      "support": "strong",
+      "evidence": "Per 1,000 words, \"rather than\" appears 0.13 times in computational linguistics papers from 2019 and about 2 times in papers written by GPT-6. \"X, not Y\" goes from 0.05 to between 1.2 and 1.9.",
+      "source": "https://arxiv.org/abs/2610.10092"
+    },
+    {
+      "name": "Said already",
+      "support": "moderate",
+      "evidence": "Later sections that copy earlier ones separate papers written by AI agents from human ones with an AUC of 0.73.",
+      "source": "https://arxiv.org/abs/2610.00531"
+    },
+    {
+      "name": "Dressed-up wording",
+      "support": "moderate",
+      "evidence": "Against published statistics articles, models use more abstract nouns and stacked adjectives and fewer plain forms of \"be\", each by about one to one and a half standard deviations.",
+      "source": "https://arxiv.org/abs/2606.22735"
+    },
+    {
+      "name": "Trailing comment",
+      "support": "moderate",
+      "evidence": "Clauses that open with an -ing verb are about five times as common in GPT-4o text as in matched human text. Not measured on newer models.",
+      "source": "https://arxiv.org/abs/2410.16107"
+    },
+    {
+      "name": "Closing verdict",
+      "support": "weak",
+      "evidence": "Frontier models name it as a clue to GPT's prose. Nobody has counted it, so one alone is not reported.",
+      "source": "https://arxiv.org/abs/2611.26216",
+      "least": 3
+    }
+  ]
+}

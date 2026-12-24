@@ -219,3 +219,59 @@ fn preparation_is_durable_before_planning_and_remains_independent() {
         1
     );
 }
+
+#[tokio::test]
+async fn a_failed_call_repeats_the_same_prompt_and_costs_no_repair() {
+    let reply = |content: Value| json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":content}}]});
+    let mut wrong = answer();
+    wrong["orientation"]["review_plan"]["selection_notes"][0]["references"] = json!(["page:900"]);
+    // Two calls bring nothing, two answers need correcting, and the fifth is
+    // right: neither kind of failure uses up the other's tries.
+    let (url, server) = crate::pipeline::api_common::web_tests::server(vec![
+        (200, reply(json!(""))),
+        (200, reply(json!(wrong.to_string()))),
+        (200, reply(json!(""))),
+        (200, reply(json!(wrong.to_string()))),
+        (200, reply(json!(answer().to_string()))),
+    ])
+    .await;
+    let run = crate::run_scope::ActiveScope::begin("planning-retry-test");
+    let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let planned = crate::run_scope::scoped(run.scope().clone(), async {
+        let _settings = crate::settings::freeze_for_run(crate::settings::Settings {
+            preferred_provider: "local".into(),
+            default_orientation_agent: "local".into(),
+            local_base_url: url,
+            local_model: "fixture".into(),
+            ..Default::default()
+        });
+        let schema = auto_review::orientation_schema();
+        build(
+            &app,
+            &extraction(),
+            None,
+            None,
+            &schema,
+            None,
+            None,
+            None,
+            &[],
+        )
+        .await
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        planned.orientation["review_plan"]["method_specialist_ids"],
+        json!(["formal_proofs"])
+    );
+    let requests = server.await.unwrap();
+    let corrected: Vec<bool> = requests
+        .iter()
+        .map(|request| request.to_string().contains("was not accepted"))
+        .collect();
+    assert_eq!(corrected, [false, false, true, true, true]);
+    assert!(!requests
+        .iter()
+        .any(|r| r.to_string().contains("empty output")));
+}

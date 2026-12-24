@@ -331,3 +331,87 @@ fn recognizes_the_starting_point_of_step_automations() {
         vec!["input"]
     );
 }
+
+#[test]
+fn a_run_waiting_for_an_answer_is_listed_as_needing_you() {
+    let root = tempfile::tempdir().unwrap();
+    let s = Store::open(root.path()).unwrap();
+    let c = s.connection().unwrap();
+    let set = |table: &str, id: &str, path: &str, value: serde_json::Value| {
+        c.execute(
+            &format!("UPDATE {table} SET body=json_set(body,'{path}',json(?2)) WHERE id=?1"),
+            params![id, value.to_string()],
+        )
+        .unwrap();
+    };
+    let receipts = |state: &str| json!({"ask":{"state":state}});
+    for (id, state, receipt) in [
+        ("question", "waiting", "input"),
+        // Another branch is still at work.
+        ("branches", "running", "input"),
+        ("clock", "waiting", "timer"),
+        ("held", "paused", "input"),
+    ] {
+        insert(&s, "task", id, state, 10);
+        set(
+            "runs",
+            id,
+            "$.progress",
+            json!({"receipts": receipts(receipt)}),
+        );
+    }
+    for (id, disposition) in [("asks", "waitForInput"), ("watches", "waitForChange")] {
+        insert(&s, "research", id, "waiting", 10);
+        set(
+            "missions",
+            id,
+            "$.rounds",
+            json!([{"plan":{"disposition":"investigate"}},{"plan":{"disposition":disposition}}]),
+        );
+    }
+    insert(&s, "discovery", "limited", "running", 10);
+    set("discovery_runs", "limited", "$.retryAt", json!(500));
+
+    let rows = s.automations("active", 0).unwrap();
+    let state = |id: &str| rows.iter().find(|r| r.id == id).unwrap().state.clone();
+    for id in ["question", "branches", "asks"] {
+        assert_eq!(state(id), "awaitingInput", "{id}");
+    }
+    assert_eq!(state("clock"), "waiting");
+    assert_eq!(state("held"), "paused");
+    assert_eq!(state("watches"), "waiting");
+    assert_eq!(state("limited"), "retrying");
+
+    let ids = |filters: AutomationFilters| {
+        let mut ids: Vec<_> = s
+            .filtered_automations("active", 0, &filters)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+        ids.sort();
+        ids
+    };
+    let asking = ["asks", "branches", "question"];
+    assert_eq!(
+        ids(AutomationFilters {
+            attention_only: true,
+            ..Default::default()
+        }),
+        asking
+    );
+    assert_eq!(
+        ids(AutomationFilters {
+            states: vec!["attention".into(), "awaitingInput".into()],
+            ..Default::default()
+        }),
+        asking
+    );
+    assert_eq!(
+        ids(AutomationFilters {
+            state: "waiting".into(),
+            ..Default::default()
+        }),
+        ["clock", "watches"]
+    );
+}

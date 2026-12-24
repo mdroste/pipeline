@@ -243,7 +243,7 @@ export default function ProvenancePanel({
           )}
         </div>
         {report?.products?.edits && (
-          <EditingFacts set={report.products.edits} />
+          <EditingFacts set={report.products.edits} provenance={provenance} />
         )}
         <StepUsageTable provenance={provenance} report={report} />
         {report && <ReviewerDecisions report={report} />}

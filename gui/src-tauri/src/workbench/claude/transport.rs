@@ -2,22 +2,36 @@
 use super::super::turn_loop::{ModelClock, TurnEvents, HOST_TIME_LIMIT};
 use super::budget::OutputBudget;
 use super::input::{Input, INPUT_FRAME_LIMIT};
+use super::output::Output;
 use super::*;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, BufReader};
-use tokio::process::{Child, ChildStdout};
+use tokio::io::AsyncReadExt;
+use tokio::process::Child;
 
 /// The largest tool reply that fits in an input frame with its envelope.
 pub(super) const TOOL_REPLY_LIMIT: usize = INPUT_FRAME_LIMIT - 4096;
-/// The most Claude Code may write in one frame. It echoes each tool result, and
-/// the echo can carry the result twice, so this is twice the input limit.
-const OUTPUT_FRAME_LIMIT: usize = 2 * INPUT_FRAME_LIMIT;
+/// Limits Claude Code sets on a tool that is still working. Pipeline bounds the
+/// turn itself, and a request may wait hours for the researcher.
+const TOOL_TIMEOUT: &str = "MCP_TOOL_TIMEOUT";
+const TOOL_IDLE_TIMEOUTS: [&str; 2] = [
+    "CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT",
+    "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT",
+];
+
+/// Removes an inherited limit for each call, whose default is over a day, and
+/// turns off the one for a call that reports no progress.
+pub(super) fn let_tools_wait(command: &mut tokio::process::Command) {
+    command.env_remove(TOOL_TIMEOUT);
+    for limit in TOOL_IDLE_TIMEOUTS {
+        command.env(limit, "0");
+    }
+}
 
 pub(super) struct Process {
     child: Child,
     pub(super) input: Input,
-    stdout: BufReader<ChildStdout>,
+    output: Output,
     pid: u32,
     _directory: tempfile::TempDir,
     pub(super) usage_account: Option<String>,
@@ -79,13 +93,11 @@ impl Process {
         } else {
             let (resolved, status) =
                 crate::agent_runtime::claude::verified_auth_with_status(mode).await?;
-            (
-                crate::agent_runtime::claude::verified_auth_command(
-                    &resolved, mode, sandbox, &args, cwd,
-                ),
-                status,
-                None,
-            )
+            let mut command = crate::agent_runtime::claude::verified_auth_command(
+                &resolved, mode, sandbox, &args, cwd,
+            );
+            let_tools_wait(&mut command);
+            (command, status, None)
         };
         Self::attach(command, directory, super::usage::account_key(&status), wsl)
     }
@@ -111,7 +123,7 @@ impl Process {
             .stdin
             .take()
             .ok_or("Claude Code stdin is unavailable")?;
-        let stdout = BufReader::new(
+        let output = Output::new(
             child
                 .stdout
                 .take()
@@ -127,7 +139,7 @@ impl Process {
         Ok(Self {
             child,
             input: Input::new(stdin),
-            stdout,
+            output,
             pid,
             _directory: directory,
             usage_account,
@@ -150,14 +162,7 @@ impl Process {
 
     /// One frame and its size on the wire, which a turn counts against its budget.
     async fn read_sized(&mut self) -> Result<(Value, usize), String> {
-        let line = crate::pipeline::logging::next_bounded_line(&mut self.stdout, OUTPUT_FRAME_LIMIT).await.map_err(|e| e.to_string())?
-            .ok_or("Claude Code closed its output before completing the turn. Check its selected sign-in and CLI version.")?;
-        if line.truncated {
-            return Err("Claude output exceeded its frame limit".into());
-        }
-        serde_json::from_str(&line.text)
-            .map(|value| (value, line.text.len()))
-            .map_err(|_| "Claude Code emitted invalid stream-json".into())
+        self.output.read().await
     }
 
     pub async fn initialize(&mut self, specs: &[Value]) -> Result<Value, String> {
@@ -250,11 +255,35 @@ async fn control_answer(
 ) -> Result<Value, String> {
     let request = &value["request"];
     let response = match request["subtype"].as_str() {
-        Some("mcp_message") => tools::message(request, specs, turn).await?,
+        Some("mcp_message") => {
+            let turn = turn.zip(events.map(|events| events as &dyn TurnEvents));
+            tools::message(request, specs, turn).await?
+        }
         Some("can_use_tool") => approval::answer(value, turn.zip(events)).await?,
         _ => return Err("Claude requested an unsupported control operation".into()),
     };
     Ok(protocol::control_response(&value["request_id"], response))
+}
+
+/// Tool and approval requests one turn may make, as an API turn may
+/// (`api::drive`). Those over the limit are refused, so Claude can still answer.
+/// One that goes on asking ends the turn.
+const TOOL_REQUESTS: usize = 400;
+const REFUSED_REQUESTS: usize = 50;
+const STEPS_USED: &str = "This did not run: this message has used all the tool requests it may make. Do not use any more tools. Say what you did, what you found and what remains to be done, so the researcher can ask you to continue.";
+
+/// The answer to a tool or approval request over the limit. Claude's other
+/// requests are answered as usual.
+pub(super) fn over_limit(value: &Value) -> Option<Value> {
+    let request = &value["request"];
+    let response = match request["subtype"].as_str()? {
+        "mcp_message" if request["message"]["method"] == "tools/call" => {
+            tools::refused(&request["message"]["id"], STEPS_USED)
+        }
+        "can_use_tool" => json!({"behavior":"deny","message":STEPS_USED}),
+        _ => return None,
+    };
+    Some(protocol::control_response(&value["request_id"], response))
 }
 
 /// Model time allowed for one turn, including exchanges with Claude's stdin
@@ -347,19 +376,52 @@ pub(super) async fn drive_within(
             match value["type"].as_str() {
                 Some("control_request") => {
                     calls += 1;
-                    if calls > 128 {
-                        return Err("Claude turn exceeded its tool/control request budget".into());
+                    if calls > TOOL_REQUESTS + REFUSED_REQUESTS {
+                        return Err("Claude kept asking for tools after this message had used all it may make. Send another message to continue.".into());
+                    }
+                    if let Some(refusal) = over_limit(&value).filter(|_| calls > TOOL_REQUESTS) {
+                        answers.cut_off = true;
+                        let written = clock
+                            .model(process.write_sized(&refusal))
+                            .await
+                            .ok_or(MODEL_TIMEOUT)?
+                            .map_err(|error| process.output.ended().unwrap_or(error))?;
+                        budget.supplied(&value, written);
+                        continue;
                     }
                     // Only the tool work is host time. Claude must still read
-                    // the answer within the model time.
+                    // the answer within the model time. When Claude no longer
+                    // waits for it, a request to the researcher is withdrawn.
+                    // Other work, such as a local job, still finishes and is
+                    // recorded.
                     let answer = clock
-                        .host(control_answer(&value, &specs, Some(turn), Some(app)))
+                        .host(async {
+                            let work = control_answer(&value, &specs, Some(turn), Some(app));
+                            tokio::pin!(work);
+                            tokio::select! {
+                                biased;
+                                answer = &mut work => return answer,
+                                () = process.output.given_up(&value) => {}
+                            }
+                            super::super::conversation_tools::calls::give_up_all(&turn.thread);
+                            // A command's question can still be on its way. Dropping
+                            // it withdraws the card, or keeps it from appearing.
+                            if value["request"]["subtype"] == "can_use_tool" {
+                                return Ok(protocol::control_response(
+                                    &value["request_id"],
+                                    json!({"behavior":"deny","message":"The sandboxed command was not approved."}),
+                                ));
+                            }
+                            super::super::host_requests::withdraw_turn(&turn.thread, &turn.id);
+                            work.await
+                        })
                         .await
                         .ok_or(HOST_TIMEOUT)??;
                     let written = clock
                         .model(process.write_sized(&answer))
                         .await
-                        .ok_or(MODEL_TIMEOUT)??;
+                        .ok_or(MODEL_TIMEOUT)?
+                        .map_err(|error| process.output.ended().unwrap_or(error))?;
                     budget.supplied(&value, written);
                 }
                 Some("stream_event") if value["parent_tool_use_id"].is_null() => {

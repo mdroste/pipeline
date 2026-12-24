@@ -20,6 +20,7 @@ import {
   statusFacts,
   statusPills,
 } from "./derive";
+import type { MapExhibit } from "./types";
 
 const { map } = projectMapFixture();
 const exhibit = (id: string) => map.exhibits.find((item) => item.id === id)!;
@@ -28,6 +29,34 @@ it("names exhibits as the paper does", () => {
   expect(exhibitName(exhibit("e4"))).toBe("Table 3");
   expect(exhibitName({ ...exhibit("e1"), number: null })).toBe("Table");
   expect(exhibitPlace(exhibit("e4"), map)).toBe("4 Main results · page 21");
+});
+
+it("lists an undefined reference under the section that includes its file", () => {
+  const included = {
+    ...map,
+    references: [{ ...map.references[0], path: "paper/results.tex", line: 12 }],
+    extents: [
+      { path: "paper/main.tex", from: 40, to: 41, section: "s4" },
+      { path: "paper/results.tex", from: 1, to: 30, section: "s4" },
+    ],
+  };
+  const owners = sectionRows(included)
+    .filter((row) =>
+      row.items.some((item) => item.text === "1 undefined reference"),
+    )
+    .map((row) => row.section.id);
+  expect(owners).toEqual(["s4"]);
+});
+
+it("does not call a table typed when it cannot tell what the paper shows", () => {
+  const unread = {
+    ...exhibit("e1"),
+    files: [],
+    state: { ...exhibit("e1").state, state: "unknown" as const },
+  };
+  expect(stateSentence(unread, 0)).toBe(
+    "Pipeline couldn’t tell which file the paper shows here",
+  );
 });
 
 it("counts what needs a look and says so in the status line", () => {
@@ -175,6 +204,28 @@ it("explains a state and traces an exhibit back to its data", () => {
   );
   expect(stateSentence(exhibit("e2"), now)).toBe(
     "No script in the folder names this file",
+  );
+  const unknown = (patch: Partial<MapExhibit["state"]>, id = "e5") => ({
+    ...exhibit(id),
+    state: {
+      state: "unknown" as const,
+      because: null,
+      becauseMs: null,
+      writtenMs: null,
+      basis: null,
+      ...patch,
+    },
+  });
+  expect(
+    stateSentence(
+      unknown({ because: "code/05_event_study.R", becauseMs: now }),
+      now,
+    ),
+  ).toMatch(
+    /^05_event_study\.R was committed today at .+, after this file; commit dates can’t show whether it was run again$/,
+  );
+  expect(stateSentence(unknown({}, "e2"), now)).toBe(
+    "Not all of the folder’s code was read, and no script that was read names this file",
   );
   const steps = lineage(exhibit("e4"), map, now);
   expect(steps.map((step) => [step.kind, step.path, step.line])).toEqual([

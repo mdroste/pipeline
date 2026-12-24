@@ -192,8 +192,9 @@ pub fn plan(m: &Mission, p: &Plan) -> Result<()> {
                 .find(|c| c.unavailable && Some(&c.id) == chosen.capability_id.as_ref())
             {
                 return Err(format!(
-                    "The plan chose '{}' while it was waiting for your approval. Approve it in the project's Results view if you haven't, then retry, or choose Reconsider the agenda.",
-                    c.name
+                    "The plan chose '{}' while it was waiting for your approval. {}. Then retry, or choose Reconsider the agenda.",
+                    c.name,
+                    crate::orchestration::APPROVE_CHECK
                 ));
             }
             if m.goals.iter().any(|g| {
@@ -248,8 +249,8 @@ pub fn plan(m: &Mission, p: &Plan) -> Result<()> {
         {
             return Err("Waiting for input requires a concrete unanswered question".into())
         }
-        Disposition::WaitForChange if m.definition.policy.monitor_ids.is_empty() => {
-            return Err("Waiting for change requires a selected project monitor".into())
+        Disposition::WaitForChange if !m.tracks_changes() => {
+            return Err("Only project maintenance can wait for a project change".into())
         }
         _ => {
             if p.selected_id.is_some() {

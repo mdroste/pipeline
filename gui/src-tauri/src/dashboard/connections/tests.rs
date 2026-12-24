@@ -5,7 +5,7 @@ const REPO: &str = "https://github.com/example/paper";
 
 fn store(dir: &Path) -> Store {
     Store {
-        path: location(dir, Path::new("/research")),
+        path: location(dir, b"/research"),
         key: || Ok([2; 32]),
     }
 }
@@ -124,7 +124,7 @@ fn invalid_inputs_bad_keys_and_failed_writes_leave_originals_intact() {
     db.apply(&mut session, save(Some(&id), None, true)).unwrap();
     let initial = fs::read(&db.path).unwrap();
     let other = Store {
-        path: location(dir.path(), Path::new("/other")),
+        path: location(dir.path(), b"/other"),
         key: db.key,
     };
     assert!(other.read().unwrap().is_empty());
@@ -190,6 +190,8 @@ fn saved_links_survive_a_process_restart() {
                 "dashboard::connections::tests::saved_links_survive_a_process_restart",
             ])
             .env("HOME", home.path())
+            // Another test may point this process at a store of its own.
+            .env_remove("PIPELINE_WORKBENCH_DEV_ROOT")
             .env(PHASE, phase)
             .output()
             .unwrap();
@@ -274,4 +276,35 @@ fn token_sources_keep_their_service_name_and_take_no_calendar_options() {
         .is_err());
     let listed = serde_json::to_string(&db.apply(&mut session, Change::List).unwrap()).unwrap();
     assert!(!listed.contains("secret-token"));
+}
+
+#[test]
+fn a_moved_library_keeps_the_connections_saved_under_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let earlier = store(dir.path());
+    let library = Store {
+        path: location(dir.path(), b"library:1"),
+        key: || Ok([2; 32]),
+    };
+    library.adopt(&earlier).unwrap();
+    assert!(!library.path.exists());
+    let mut session = Vec::new();
+    let saved = earlier
+        .apply(&mut session, save(None, Some(LINK), true))
+        .unwrap();
+    library.adopt(&earlier).unwrap();
+    let id = saved[0].id.clone();
+    assert_eq!(library.read().unwrap()[0].connection.id, id);
+    // Adopted once: a connection removed since doesn't come back.
+    library.apply(&mut session, Change::Remove { id }).unwrap();
+    library.adopt(&earlier).unwrap();
+    assert!(library.read().unwrap().is_empty());
+    assert_eq!(earlier.read().unwrap().len(), 1);
+    // Another library opened later in the same folder has its own.
+    let another = Store {
+        path: location(dir.path(), b"library:2"),
+        key: || Ok([2; 32]),
+    };
+    another.adopt(&earlier).unwrap();
+    assert!(another.read().unwrap().is_empty());
 }

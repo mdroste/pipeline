@@ -1,12 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { isolate } from "../lib/isolate";
 
 const activeDialogs: HTMLElement[] = [];
-
-/**
- * Marks the layer that holds the app's confirmations and notifications. They
- * can appear over any dialog, so one that makes the window inert skips it.
- */
-export const ABOVE_DIALOGS = "data-above-dialogs";
 
 /**
  * Puts a dialog on top of the stack, so the ones below leave Escape and Tab to
@@ -58,27 +53,7 @@ export default function useModalDialog<T extends HTMLElement>(
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    const inertSiblings: Array<{ element: HTMLElement; wasInert: boolean }> =
-      [];
-    if (inertBackground) {
-      // Inert siblings along the whole ancestor path, never the dialog itself.
-      // Remember existing values so closing the modal does not enable content
-      // that was already disabled by its owner.
-      let branch: HTMLElement | null = dialogRef.current;
-      while (branch?.parentElement) {
-        for (const sibling of branch.parentElement.children) {
-          if (sibling === branch || !(sibling instanceof HTMLElement)) continue;
-          if (sibling.hasAttribute(ABOVE_DIALOGS)) continue;
-          inertSiblings.push({
-            element: sibling,
-            wasInert: sibling.hasAttribute("inert"),
-          });
-          sibling.setAttribute("inert", "");
-        }
-        branch = branch.parentElement;
-        if (branch === document.body) break;
-      }
-    }
+    const release = inertBackground ? isolate([element]) : null;
     const externalTarget = () =>
       externalFocusRef.current
         ? document.querySelector<HTMLElement>(externalFocusRef.current)
@@ -145,9 +120,7 @@ export default function useModalDialog<T extends HTMLElement>(
       unstack();
       window.clearTimeout(focusInitial);
       document.removeEventListener("keydown", onKeyDown);
-      for (const { element, wasInert } of inertSiblings) {
-        if (!wasInert) element.removeAttribute("inert");
-      }
+      release?.();
       if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
     };
   }, [active, inertBackground]);

@@ -77,6 +77,8 @@ function useConversationState(
   // a conversation the researcher has since left.
   const [submissionOwner, setSubmissionOwner] =
     useState<SubmissionOwner | null>(null);
+  // Goes up when the host changes the queue of the conversation on screen.
+  const [queueRevision, setQueueRevision] = useState(0);
   const { activeTurns, refreshActiveTurn, observeActiveTurn } =
     useActiveTurn(readActiveTurns);
   const activeTurnsRef = useRef(activeTurns);
@@ -394,6 +396,8 @@ function useConversationState(
     setWarnings,
     submissionOwner,
     setSubmissionOwner,
+    queueRevision,
+    setQueueRevision,
     activeTurns,
     activeTurnsRef,
     refreshActiveTurn,

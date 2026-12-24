@@ -19,6 +19,8 @@ export interface AccountStatus {
   /** The first-use notes this account has seen. */
   seen?: string[];
   error?: string | null;
+  /** Why the last sign-in failed. The account in use may be fine. */
+  signInError?: string | null;
 }
 
 /** Where ChatGPT shows usage and lets people limit each connected app. */

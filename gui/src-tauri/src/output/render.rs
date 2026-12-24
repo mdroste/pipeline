@@ -5,9 +5,30 @@ use crate::models::PipelineReport;
 use crate::settings::Settings;
 use std::time::Duration;
 
-/// Render a PipelineReport to a markdown string.
+/// The workflow's name as a heading: one line of plain text.
+fn report_title(workflow: &str) -> String {
+    let name = workflow.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return "Review".to_string();
+    }
+    let mut title = String::with_capacity(name.len());
+    for character in name.chars() {
+        if matches!(
+            character,
+            '\\' | '*' | '_' | '`' | '<' | '[' | ']' | '$' | '#'
+        ) {
+            title.push('\\');
+        }
+        title.push(character);
+    }
+    title
+}
+
+/// Render a PipelineReport to a markdown string, titled with the name of the
+/// workflow that produced it.
 pub fn render_markdown(
     report: &PipelineReport,
+    workflow: &str,
     diff_text: Option<&str>,
     elapsed: Duration,
     settings: &Settings,
@@ -31,13 +52,7 @@ pub fn render_markdown(
         .or_else(|| Some(report.products.edits.as_ref()?.brief.title.clone()))
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| "Selected input".to_string());
-    md.push_str(if report.products.edits.is_some() {
-        "# Deslopify review\n\n"
-    } else if report.products.pangram.is_some() {
-        "# Pangram Check\n\n"
-    } else {
-        "# Referee Report\n\n"
-    });
+    md.push_str(&format!("# {}\n\n", report_title(workflow)));
 
     let models = if called_no_model(report) {
         String::new()
@@ -404,7 +419,7 @@ mod tests {
             preferred_provider: "preferred-provider".to_string(),
             ..Default::default()
         };
-        let markdown = render_markdown(report, None, Duration::from_secs(1), &settings);
+        let markdown = render_markdown(report, "Review", None, Duration::from_secs(1), &settings);
         let line = markdown.lines().find(|line| line.contains("**LLM**"));
         line.unwrap().to_string()
     }
@@ -470,6 +485,7 @@ mod tests {
         };
         let markdown = render_markdown(
             &report(vec![check]),
+            "Pangram Check",
             None,
             Duration::from_secs(1),
             &Settings::default(),

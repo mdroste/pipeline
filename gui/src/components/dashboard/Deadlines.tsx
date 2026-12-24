@@ -88,8 +88,7 @@ export default function Deadlines({
       title,
       at,
       kind: String(data.get("kind")) as DeadlineKind,
-      projectId:
-        projects.length === 1 ? projects[0].id : String(data.get("project")),
+      projectId: String(data.get("project") ?? projects[0].id),
     };
     const rest = (plan.deadlines ?? []).filter((d) => d.id !== next.id);
     if (update({ ...plan, deadlines: [...rest, next] })) edit(null);
@@ -101,6 +100,7 @@ export default function Deadlines({
           key={editing === "new" ? "new" : editing.id}
           value={editing === "new" ? undefined : editing}
           projects={projects}
+          limited={!ids.includes("all") && projects.length === 1}
           save={save}
           cancel={() => edit(null)}
         />
@@ -167,11 +167,14 @@ export default function Deadlines({
 function DeadlineForm({
   value,
   projects,
+  limited,
   save,
   cancel,
 }: {
   value?: Deadline;
   projects: Props["projects"];
+  /** The section shows one project, so there is nothing to choose. */
+  limited: boolean;
   save: (form: HTMLFormElement) => void;
   cancel: () => void;
 }) {
@@ -212,7 +215,7 @@ function DeadlineForm({
         }))}
         onChange={setKind}
       />
-      {projects.length !== 1 && (
+      {!limited && (
         <>
           <input type="hidden" name="project" value={projectId} />
           <Select

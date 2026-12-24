@@ -20,6 +20,7 @@ import {
   rowsFor,
   sizeLabel,
   starter,
+  isFiltered,
   type Board,
   type Height,
   type Kind,
@@ -184,7 +185,7 @@ function SectionSettings({
   const label = modules[item.kind][0];
   const index = board.tiles.indexOf(item);
   const height = heightOf(item);
-  const filtered = !!(item.runFilter || item.query || item.archived);
+  const filtered = isFiltered(item);
   return (
     <div className="dash-panel-stack">
       <h3 className="dash-panel-title">{label}</h3>

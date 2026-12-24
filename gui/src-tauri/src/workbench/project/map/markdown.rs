@@ -8,6 +8,7 @@
 use super::chunks::{self, Options};
 use super::expr::{self, Vars, WILD};
 use super::flat::Flat;
+use super::floats;
 use super::outline::{self, Heading};
 use super::paper::{self, Chunk, Float};
 use super::paths::{self, Index};
@@ -42,6 +43,7 @@ pub(super) struct Read {
     pub references: Vec<BrokenReference>,
     pub markers: Vec<Marker>,
     pub prose: Vec<(usize, usize)>,
+    pub inline_math: Vec<(usize, usize)>,
 }
 
 /// Markdown as a reader would see it, on one line: for titles and captions.
@@ -214,6 +216,8 @@ struct Draft {
     files: Vec<(String, bool)>,
     chunk: Option<Chunk>,
     grid: Option<Grid>,
+    /// See `Float::unread`.
+    unread: bool,
 }
 
 /// A fenced div that is open. One labelled `fig-` or `tbl-` owns what is
@@ -232,6 +236,8 @@ struct Scanner<'a> {
     headings: Vec<Heading>,
     /// Each label, and where it is defined.
     labels: HashMap<String, usize>,
+    /// Labels of chunks whose panels have labels of their own.
+    panels: Vec<String>,
     drafts: Vec<Draft>,
     marks: Vec<(usize, String, String)>,
     /// The lines that are the paper's own text.
@@ -362,6 +368,9 @@ impl<'a> Scanner<'a> {
             // bookdown's names for the same chunk.
             self.label(&format!("fig:{label}"), at);
             self.label(&format!("tab:{label}"), at);
+            if options.panels {
+                self.panels.push(label.clone());
+            }
         }
         static KABLE: OnceLock<Regex> = OnceLock::new();
         let kable = regex(
@@ -423,40 +432,31 @@ impl<'a> Scanner<'a> {
             files: shown,
             chunk: made,
             grid: None,
+            unread: false,
         });
     }
 
     /// A raw LaTeX float: its caption, label, and the files it shows.
     fn tex_float(&mut self, name: &str, at: usize, end: usize) {
-        static CAPTION: OnceLock<Regex> = OnceLock::new();
         let inside = &self.flat.text[at..end];
-        let caption = regex(&CAPTION, r"\\caption\*?")
-            .find(inside)
-            .and_then(|found| {
-                let mut next = found.end();
-                if let Some((_, after)) = tex::bracketed(inside, next) {
-                    next = after;
-                }
-                let (long, _) = tex::braced(inside, next)?;
-                Some(tex::plain(long, 160)).filter(|text| !text.is_empty())
-            });
+        let (caption, label, _) = floats::caption_and_label(inside);
         let mut files = self.tex_files(inside, at);
         files.dedup();
         let typed = files.is_empty() && inside.contains("\\begin{tabular");
+        let unread = files.is_empty() && !floats::typed_out(inside, name);
         self.push(Draft {
             kind: if name.contains("figure") {
                 "figure"
             } else {
                 "table"
             },
-            label: paper::label()
-                .captures(inside)
-                .map(|found| found[1].trim().to_owned()),
+            label,
             caption,
             at,
             files,
             chunk: None,
             grid: typed.then(|| tables::parse("typed.tex", inside)).flatten(),
+            unread,
         });
     }
 
@@ -525,6 +525,7 @@ impl<'a> Scanner<'a> {
             files: Vec::new(),
             chunk: None,
             grid: Some(grid(&rows)),
+            unread: false,
         });
     }
 
@@ -646,6 +647,7 @@ impl<'a> Scanner<'a> {
                             files: Vec::new(),
                             chunk: None,
                             grid: None,
+                            unread: false,
                         });
                         self.drafts.len() - 1
                     });
@@ -715,6 +717,7 @@ impl<'a> Scanner<'a> {
                         files: self.resolve(image.target, at, &[]).into_iter().collect(),
                         chunk: None,
                         grid: None,
+                        unread: false,
                     });
                 }
                 i += 1;
@@ -735,6 +738,7 @@ impl<'a> Scanner<'a> {
                         files: vec![file],
                         chunk: None,
                         grid: None,
+                        unread: false,
                     });
                 }
                 i += 1;
@@ -815,8 +819,14 @@ fn quarto_include() -> &'static Regex {
 }
 
 /// The stretches of one line of text that are words a reader sees: outside
-/// inline code, inline mathematics and attribute blocks.
-fn inline_prose(line: &str, at: usize, prose: &mut Vec<(usize, usize)>) {
+/// inline code, inline mathematics and attribute blocks. The mathematics goes
+/// into `math`.
+fn inline_prose(
+    line: &str,
+    at: usize,
+    prose: &mut Vec<(usize, usize)>,
+    math: &mut Vec<(usize, usize)>,
+) {
     let bytes = line.as_bytes();
     let mut start = 0;
     let mut i = 0;
@@ -847,6 +857,9 @@ fn inline_prose(line: &str, at: usize, prose: &mut Vec<(usize, usize)>) {
         match stop {
             Some(stop) => {
                 close(start, i, prose);
+                if bytes[i] == b'$' {
+                    math.push((at + i, at + stop));
+                }
                 i = stop;
                 start = stop;
             }
@@ -905,6 +918,7 @@ pub(super) fn read(
         left,
         headings: Vec::new(),
         labels: HashMap::new(),
+        panels: Vec::new(),
         drafts: Vec::new(),
         marks: Vec::new(),
         text_lines: Vec::new(),
@@ -915,6 +929,7 @@ pub(super) fn read(
     let Scanner {
         headings,
         mut labels,
+        panels,
         drafts,
         marks,
         text_lines,
@@ -922,9 +937,9 @@ pub(super) fn read(
     } = scanner;
     let text = flat.text.as_str();
     written_labels(text, &mut labels);
-    let mut prose = Vec::new();
+    let (mut prose, mut inline_math) = (Vec::new(), Vec::new());
     for (at, length) in &text_lines {
-        inline_prose(&text[*at..at + length], *at, &mut prose);
+        inline_prose(&text[*at..at + length], *at, &mut prose, &mut inline_math);
     }
     let (sections, spans) = outline::sections(&flat, &headings, text.len(), &prose);
 
@@ -942,6 +957,7 @@ pub(super) fn read(
                 files: draft.files,
                 chunk: draft.chunk,
                 grid: draft.grid,
+                unread: draft.unread,
                 ..Float::default()
             }
         })
@@ -1013,6 +1029,15 @@ pub(super) fn read(
         for found in quarto_reference().captures_iter(line) {
             let name = found.get(1).or(found.get(2)).expect("group");
             let label = name.as_str().trim_end_matches(['.', ':', '-']);
+            // `fig-plots-2` is the second panel of `fig-plots`.
+            let label = label
+                .rsplit_once('-')
+                .filter(|(whole, panel)| {
+                    panel.bytes().all(|byte| byte.is_ascii_digit())
+                        && !labels.contains_key(label)
+                        && panels.iter().any(|known| known == whole)
+                })
+                .map_or(label, |(whole, _)| whole);
             note(label, at + name.start(), true, &mut references);
         }
         for found in paper::reference().captures_iter(line) {
@@ -1047,6 +1072,7 @@ pub(super) fn read(
         references,
         markers,
         prose,
+        inline_math,
         flat,
     }
 }

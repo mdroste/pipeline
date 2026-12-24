@@ -90,6 +90,12 @@ pub(crate) trait TurnEvents: Send + Sync {
     fn publish_request(&self, event: NormalizedEvent) -> Result<(), String> {
         self.publish(&event)
     }
+
+    /// Tells a provider that would otherwise move its turn on that the turn
+    /// waits for the researcher, until the returned value is dropped.
+    fn hold_for_person(&self, _thread: &str) -> Option<tokio::sync::oneshot::Sender<()>> {
+        None
+    }
 }
 
 /// Persist the event before exposing it to the live transcript.

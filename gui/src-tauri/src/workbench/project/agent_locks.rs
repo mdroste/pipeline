@@ -1,18 +1,243 @@
 //! Researcher-managed path rules. The lease spans each admitted agent write so
 //! a successful lock also covers commands which were already starting. A rule
 //! follows the file or folder it protects when Files moves or renames it.
+//! An unlocked path keeps its row, dated, so the change can reach the
+//! researcher's other computers (see `sync/locks.rs`).
 use super::*;
+use rusqlite::Connection;
+use std::collections::HashMap;
 
 pub fn list(store: &Store, ws: &str) -> WorkbenchResult<BTreeSet<String>> {
     valid_id(ws)?;
     let conn = store.pooled_connection()?;
     let mut query = conn
-        .prepare("SELECT path FROM agent_file_locks WHERE workspace_id=?1")
+        .prepare("SELECT path FROM agent_file_locks WHERE workspace_id=?1 AND locked=1")
         .map_err(err)?;
     let rows = query
         .query_map([ws], |r| r.get::<_, String>(0))
         .map_err(err)?;
     rows.collect::<rusqlite::Result<BTreeSet<_>>>().map_err(err)
+}
+
+/// One path's lock, or its removal, as each computer writes it for the others.
+/// Clocks can be wrong, so a date never decides whether a path is locked: it
+/// names one lock, and an unlock lists the locks it took off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Rule {
+    workspace_id: String,
+    path: String,
+    locked: bool,
+    /// When the lock was set or taken off. Empty for a lock older than dates.
+    changed_at: String,
+    /// The `changed_at` of every lock taken off this path.
+    #[serde(default)]
+    removed: BTreeSet<String>,
+    /// The lock left because its file or folder moved, not because the
+    /// researcher unlocked it.
+    #[serde(default)]
+    moved: bool,
+}
+
+/// A date in the one form that sorts as text, or none for an undated lock.
+fn dated(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|date| date.to_utc())
+}
+fn stamp(date: chrono::DateTime<chrono::Utc>) -> String {
+    date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+const RULE_COLUMNS: &str = "workspace_id,path,locked,changed_at,removed_json,moved";
+fn read_rule(row: &rusqlite::Row<'_>) -> rusqlite::Result<Rule> {
+    Ok(Rule {
+        workspace_id: row.get(0)?,
+        path: row.get(1)?,
+        locked: row.get(2)?,
+        changed_at: row.get(3)?,
+        removed: serde_json::from_str(&row.get::<_, String>(4)?).unwrap_or_default(),
+        moved: row.get(5)?,
+    })
+}
+
+fn saved_rule(conn: &Connection, ws: &str, path: &str) -> WorkbenchResult<Option<Rule>> {
+    conn.query_row(
+        &format!("SELECT {RULE_COLUMNS} FROM agent_file_locks WHERE workspace_id=?1 AND path=?2"),
+        [ws, path],
+        read_rule,
+    )
+    .optional()
+    .map_err(err)
+}
+
+fn save_rule(conn: &Connection, rule: &Rule) -> WorkbenchResult<()> {
+    conn.execute(
+        "INSERT INTO agent_file_locks(workspace_id,path,locked,changed_at,removed_json,moved) VALUES (?1,?2,?3,?4,?5,?6)
+         ON CONFLICT(workspace_id,path) DO UPDATE SET locked=excluded.locked,changed_at=excluded.changed_at,removed_json=excluded.removed_json,moved=excluded.moved",
+        params![
+            rule.workspace_id,
+            rule.path,
+            rule.locked,
+            rule.changed_at,
+            serde_json::to_string(&rule.removed).map_err(err)?,
+            rule.moved
+        ],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Change {
+    Lock,
+    Unlock,
+    /// The file or folder is no longer at this path.
+    Moved,
+}
+
+/// Locks or unlocks one path here. The change is dated after every one it
+/// follows, so no two locks of a path share a date.
+fn write_rule(conn: &Connection, ws: &str, path: &str, change: Change) -> WorkbenchResult<()> {
+    let saved = saved_rule(conn, ws, path)?;
+    let locked = change == Change::Lock;
+    if saved.as_ref().map_or(!locked, |rule| rule.locked == locked) {
+        return Ok(());
+    }
+    let mut removed = BTreeSet::new();
+    let mut at = chrono::Utc::now();
+    if let Some(before) = saved {
+        let known = before.removed.iter().chain([&before.changed_at]);
+        if let Some(last) = known.filter_map(|date| dated(date)).max() {
+            at = at.max(last + chrono::Duration::milliseconds(1));
+        }
+        removed = before.removed;
+        if before.locked {
+            removed.insert(before.changed_at);
+        }
+    }
+    save_rule(
+        conn,
+        &Rule {
+            workspace_id: ws.into(),
+            path: path.into(),
+            locked,
+            changed_at: stamp(at),
+            removed,
+            moved: change == Change::Moved,
+        },
+    )
+}
+
+/// Every path a lock was set on or taken off, for sync.
+pub(crate) fn rules(conn: &Connection) -> WorkbenchResult<Vec<Rule>> {
+    let mut query = conn
+        .prepare(&format!(
+            "SELECT {RULE_COLUMNS} FROM agent_file_locks ORDER BY workspace_id,path"
+        ))
+        .map_err(err)?;
+    let rows = query.query_map([], read_rule).map_err(err)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(err)
+}
+
+/// What two computers know about one path, together. A lock stays until someone
+/// who had it takes it off, so one computer's unlock never removes a lock the
+/// other set meanwhile. Of two locks, the later replaces the earlier.
+fn combined(here: Rule, mut other: Rule) -> Rule {
+    let mut removed = here.removed.clone();
+    removed.append(&mut other.removed);
+    let mut locks: Vec<_> = [&here, &other]
+        .into_iter()
+        .filter(|rule| rule.locked && !removed.contains(&rule.changed_at))
+        .map(|rule| rule.changed_at.clone())
+        .collect();
+    locks.sort();
+    locks.dedup();
+    let lock = locks.pop();
+    removed.extend(locks);
+    Rule {
+        locked: lock.is_some(),
+        moved: lock.is_none() && [&here, &other].iter().all(|rule| rule.locked || rule.moved),
+        changed_at: lock.unwrap_or_else(|| here.changed_at.clone().max(other.changed_at)),
+        removed,
+        ..here
+    }
+}
+
+/// Whether a file or folder is at this path here. One that can't be looked up,
+/// as on a drive that is not connected, counts as there.
+fn present(conn: &Connection, rule: &Rule) -> WorkbenchResult<bool> {
+    let root: Option<String> = conn
+        .query_row(
+            "SELECT root FROM workspaces WHERE id=?1",
+            [&rule.workspace_id],
+            |row| row.get(0),
+        )
+        .map_err(err)?;
+    Ok(root
+        .map(PathBuf::from)
+        .is_none_or(|root| !root.is_dir() || fs::symlink_metadata(root.join(&rule.path)).is_ok()))
+}
+
+/// Takes on the changes other computers made, and says how many locks changed
+/// here. A project that hasn't arrived is left for a later sync, as is a file
+/// that moved there and not yet here. The caller holds every conversation, so
+/// no assistant is writing.
+pub(crate) fn adopt(conn: &Connection, incoming: &[Rule]) -> WorkbenchResult<usize> {
+    // A project can hold thousands of locks, and nearly all are the same on
+    // every computer.
+    let mut saved: HashMap<_, _> = rules(conn)?
+        .into_iter()
+        .map(|rule| ((rule.workspace_id.clone(), rule.path.clone()), rule))
+        .collect();
+    let mut changed = 0;
+    for rule in incoming {
+        let key = (rule.workspace_id.clone(), rule.path.clone());
+        let here = saved.get(&key);
+        if here == Some(rule) {
+            continue;
+        }
+        let tidy = |date: &str| dated(date).map(stamp).unwrap_or_default();
+        let other = Rule {
+            changed_at: tidy(&rule.changed_at),
+            removed: rule
+                .removed
+                .iter()
+                .filter(|date| date.is_empty() || dated(date).is_some())
+                .map(|date| tidy(date))
+                .collect(),
+            ..rule.clone()
+        };
+        let next = combined(here.cloned().unwrap_or_else(|| other.clone()), other);
+        if here == Some(&next) || files::recorded(&rule.path).is_err() {
+            continue;
+        }
+        let arrived: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1)",
+                [&rule.workspace_id],
+                |row| row.get(0),
+            )
+            .map_err(err)?;
+        let was = here.is_some_and(|rule| rule.locked);
+        if !arrived || (was && next.moved && present(conn, &next)?) {
+            continue;
+        }
+        save_rule(conn, &next)?;
+        changed += usize::from(was != next.locked);
+        saved.insert(key, next);
+    }
+    Ok(changed)
+}
+
+/// Sets every lock of one project folder on the folder that takes its place.
+pub(crate) fn hand_over(conn: &Connection, from: &str, to: &str) -> WorkbenchResult<()> {
+    for rule in rules(conn)? {
+        if rule.workspace_id == from && rule.locked {
+            write_rule(conn, to, &rule.path, Change::Lock)?;
+        }
+    }
+    Ok(())
 }
 
 fn lease(store: &Store, ws: &str, exclusive: bool) -> WorkbenchResult<fs::File> {
@@ -158,11 +383,7 @@ fn update(
             {
                 continue;
             }
-            tx.execute(
-                "INSERT OR IGNORE INTO agent_file_locks (workspace_id,path) VALUES (?1,?2)",
-                params![ws, path],
-            )
-            .map_err(err)?;
+            write_rule(&tx, ws, path, Change::Lock)?;
             covered.insert(key);
             rules.insert(path.to_owned());
         }
@@ -174,11 +395,7 @@ fn update(
             .cloned()
             .collect();
         for rule in exact {
-            tx.execute(
-                "DELETE FROM agent_file_locks WHERE workspace_id=?1 AND path=?2",
-                params![ws, rule],
-            )
-            .map_err(err)?;
+            write_rule(&tx, ws, &rule, Change::Unlock)?;
             rules.remove(&rule);
         }
     }
@@ -232,9 +449,9 @@ pub(super) fn carry_through_move(
         .map(|(_, new)| new.as_str())
         .filter(|new| !rules.contains(*new))
         .collect();
-    write_rules(store, ws, &added, true)?;
+    write_rules(store, ws, &added, Change::Lock)?;
     if let Err(error) = operation() {
-        let _ = write_rules(store, ws, &added, false);
+        let _ = write_rules(store, ws, &added, Change::Unlock);
         return Err(error);
     }
     let removed: Vec<&str> = moved
@@ -244,7 +461,7 @@ pub(super) fn carry_through_move(
         .collect();
     // The entry has moved. A rule left on its old path would only protect a
     // path that no longer exists, so this cleanup cannot fail the move.
-    let _ = write_rules(store, ws, &removed, false);
+    let _ = write_rules(store, ws, &removed, Change::Moved);
     Ok(())
 }
 
@@ -261,19 +478,14 @@ fn below<'a>(path: &'a str, prefix: &str) -> Option<Vec<&'a str>> {
     Some(parts.collect())
 }
 
-fn write_rules(store: &Store, ws: &str, paths: &[&str], insert: bool) -> WorkbenchResult<()> {
+fn write_rules(store: &Store, ws: &str, paths: &[&str], change: Change) -> WorkbenchResult<()> {
     if paths.is_empty() {
         return Ok(());
     }
-    let sql = if insert {
-        "INSERT OR IGNORE INTO agent_file_locks (workspace_id,path) VALUES (?1,?2)"
-    } else {
-        "DELETE FROM agent_file_locks WHERE workspace_id=?1 AND path=?2"
-    };
     let mut db = store.connection()?;
     let tx = db.transaction().map_err(err)?;
     for path in paths {
-        tx.execute(sql, params![ws, path]).map_err(err)?;
+        write_rule(&tx, ws, path, change)?;
     }
     tx.commit().map_err(err)
 }

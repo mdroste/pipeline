@@ -63,32 +63,37 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
   for (const zone of cal.getAllSubcomponents("vtimezone"))
     ICAL.TimezoneService.register(zone);
   const events = cal.getAllSubcomponents("vevent");
+  const uidOf = (c: ICAL.Component) => String(c.getFirstPropertyValue("uid"));
   const exceptions = new Map<string, typeof events>();
+  const series = new Set<string>();
   for (const c of events)
-    if (c.hasProperty("recurrence-id")) {
-      const uid = String(c.getFirstPropertyValue("uid"));
-      exceptions.set(uid, [...(exceptions.get(uid) ?? []), c]);
-    }
+    if (c.hasProperty("recurrence-id"))
+      exceptions.set(uidOf(c), [...(exceptions.get(uidOf(c)) ?? []), c]);
+    else series.add(uidOf(c));
   const until = now + 60 * DAY,
     lookback = now - LOOKBACK_DAYS * DAY,
     results: Meeting[] = [];
   let total = 0;
   for (const c of events) {
     if (total > CALENDAR_STEPS) break;
+    // An invitation to one date of someone else's series comes without the
+    // series, so it is an event of its own.
+    const alone = c.hasProperty("recurrence-id") && !series.has(uidOf(c));
     if (
-      c.hasProperty("recurrence-id") ||
+      (c.hasProperty("recurrence-id") && !alone) ||
       !c.hasProperty("dtstart") ||
       c.getFirstPropertyValue("status") === "CANCELLED"
     )
       continue;
+    if (alone) c.removeAllProperties("recurrence-id");
     const event = new ICAL.Event(c, {
-      exceptions: exceptions.get(String(c.getFirstPropertyValue("uid"))) ?? [],
+      exceptions: alone ? [] : (exceptions.get(uidOf(c)) ?? []),
     });
     const iter = event.iterator(seriesStart(c, event, lookback));
     const uid = String(c.getFirstPropertyValue("uid") || "");
     const seriesId =
       uid.length > 0 && uid.length <= 512 ? uid : crypto.randomUUID();
-    const series: Meeting[] = [];
+    const upcoming: Meeting[] = [];
     let previous: number | undefined;
     let steps = 0;
     let overflow = false;
@@ -113,7 +118,7 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
         continue;
       }
       if (start > until) continue;
-      series.push({
+      upcoming.push({
         id: JSON.stringify([seriesId, start]),
         series: seriesId,
         title: busy
@@ -125,7 +130,7 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
       });
     }
     if (overflow) continue;
-    for (const item of series.sort((a, b) => a.start - b.start)) {
+    for (const item of upcoming.sort((a, b) => a.start - b.start)) {
       results.push({ ...item, previous });
       previous = item.start;
     }

@@ -88,12 +88,35 @@ function savedReplies(steps: Step[]) {
     ),
   );
 }
+/** Where a step ran: `key` is the same for every pass of a loop, whose latest
+ *  result is the one that counts, and differs for each item of a **For each
+ *  item**, whose results all count. `item` names those. */
+function place(address: string, kinds: Map<string, Step["kind"]>) {
+  const key: string[] = [];
+  const items: number[] = [];
+  const parts = address.split("/");
+  for (let at = 0; at < parts.length; at++) {
+    key.push(parts[at]);
+    const kind = kinds.get(parts[at]);
+    if (kind === "repeat" || kind === "while") at++;
+    else if (kind === "forEach" && at + 1 < parts.length) {
+      key.push(parts[++at]);
+      items.push(Number(parts[at]) + 1);
+    }
+  }
+  return {
+    key: key.join("/"),
+    item: items.length ? ` · item ${items.join(".")}` : "",
+  };
+}
 /** A receipt's preview lists at most 12 items of a longer list. */
 const PREVIEW_ITEMS = 12;
-const paperCount = (count: number) =>
-  count >= PREVIEW_ITEMS
-    ? `${count} or more papers found`
-    : `${count} paper${count === 1 ? "" : "s"} found`;
+const paperCount = (count: number, more: boolean) =>
+  more
+    ? "The 40 newest papers. More matched."
+    : count >= PREVIEW_ITEMS
+      ? `${count} or more papers found`
+      : `${count} paper${count === 1 ? "" : "s"} found`;
 const excerpt = (text: string, max = 280) => {
   const plain = text.replace(/\s+/g, " ").trim();
   return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
@@ -101,7 +124,8 @@ const excerpt = (text: string, max = 280) => {
 
 /** What each step of a step automation produced: its reply, the papers it
  *  found, whether its check passed, its final file and its review. A step that
- *  ran in a loop keeps only its latest result. */
+ *  ran in a loop keeps only its latest result. Versions of one file, and a
+ *  review that a later step passed on, are one row. The final file is first. */
 export function taskResults(
   run: TaskRun,
   onError: (error: string) => void,
@@ -109,6 +133,7 @@ export function taskResults(
 ): ResultItem[] {
   const steps = flattenSteps(run.chain.steps);
   const saved = savedReplies(run.chain.steps);
+  const kinds = new Map(steps.map((step) => [step.id, step.kind]));
   const latest = new Map<string, TaskRun["progress"]["receipts"][string]>();
   for (const receipt of Object.values(run.progress.receipts).sort(
     (a, b) => (a.sequence ?? 0) - (b.sequence ?? 0),
@@ -117,8 +142,11 @@ export function taskResults(
       receipt.output !== null &&
       (receipt.state === "completed" || receipt.state === "finished")
     )
-      latest.set(receipt.address.replace(/\[\d+\]/g, ""), receipt);
-  return [...latest.values()].flatMap((receipt) => {
+      latest.set(place(receipt.address, kinds).key, receipt);
+  const files = new Map<string, ResultItem>();
+  const reviews = new Set<string>();
+  const others = [...latest.values()].flatMap((receipt) => {
+    const { item } = place(receipt.address, kinds);
     const parts = outputParts(receipt.output);
     const items: ResultItem[] = [];
     const step = steps.find((item) => item.id === receipt.stepId);
@@ -126,7 +154,7 @@ export function taskResults(
     if (step?.kind === "workspace" && parts.text && !saved.has(step.id))
       items.push({
         key: `${receipt.operation}:reply`,
-        name: receipt.label,
+        name: `${receipt.label}${item}`,
         detail: excerpt(parts.text),
         ...(session && onConversation
           ? {
@@ -141,13 +169,16 @@ export function taskResults(
     if (step?.kind === "paperSearch" && Array.isArray(parts.result?.works))
       items.push({
         key: `${receipt.operation}:papers`,
-        name: receipt.label,
-        detail: paperCount(parts.result.works.length),
+        name: `${receipt.label}${item}`,
+        detail: paperCount(
+          parts.result.works.length,
+          parts.result.more === true,
+        ),
       });
     if (step?.kind === "check" || step?.kind === "capturedCheck")
       items.push({
         key: `${receipt.operation}:check`,
-        name: receipt.label,
+        name: `${receipt.label}${item}`,
         detail: parts.result?.passed === true ? "Passed" : "Did not pass",
       });
     // A revision of the paper's own files also waits in the project.
@@ -162,10 +193,12 @@ export function taskResults(
         detail: "Accept or discard them in Assistant edits",
         showIn: "edits",
       });
-    if (parts.saved)
-      items.push({
+    if (parts.saved) {
+      const name = `${parts.filename ?? receipt.label}${item}`;
+      files.delete(name);
+      files.set(name, {
         key: `${receipt.operation}:file`,
-        name: parts.filename ?? receipt.label,
+        name,
         detail: receipt.label,
         save: () =>
           void taskClient
@@ -173,11 +206,13 @@ export function taskResults(
             .catch((e) => onError(String(e))),
         showIn: "files",
       });
-    if (parts.reviewRunId) {
+    }
+    if (parts.reviewRunId && !reviews.has(parts.reviewRunId)) {
       const runId = parts.reviewRunId;
+      reviews.add(runId);
       items.push({
         key: `${receipt.operation}:review`,
-        name: `Review · ${receipt.label}`,
+        name: `Review · ${receipt.label}${item}`,
         open: () => void router.navigate({ page: "history", runId }),
         openLabel: "Open review",
         showIn: "reviews",
@@ -185,4 +220,5 @@ export function taskResults(
     }
     return items;
   });
+  return [...[...files.values()].reverse(), ...others];
 }

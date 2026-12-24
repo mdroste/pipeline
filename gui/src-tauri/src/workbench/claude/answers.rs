@@ -25,6 +25,8 @@ pub(super) struct Answers {
     pub index: usize,
     pending: Option<String>,
     pub final_received: bool,
+    /// Tools were refused at the turn's limit, so its answer may be partial.
+    pub cut_off: bool,
 }
 
 impl Answers {
@@ -85,8 +87,12 @@ impl Answers {
         final_answer: bool,
     ) -> NormalizedEvent {
         let item_id = format!("{}-assistant-{}", turn.id, self.index);
-        let item = json!({"id":item_id,"type":"agentMessage","text":text,"runtime":turn.auth_mode.runtime(),"model":turn.model,
-            "phase": if final_answer { "final_answer" } else { "commentary" }});
+        let phase = match (final_answer, self.cut_off) {
+            (true, true) => "incomplete",
+            (true, false) => "final_answer",
+            (false, _) => "commentary",
+        };
+        let item = json!({"id":item_id,"type":"agentMessage","text":text,"runtime":turn.auth_mode.runtime(),"model":turn.model,"phase":phase});
         if complete {
             NormalizedEvent::ItemCompleted {
                 epoch: turn.epoch,

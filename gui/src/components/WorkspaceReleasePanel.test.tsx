@@ -150,6 +150,7 @@ it("reports a finished export without a native alert", async () => {
     blobCount: 4,
     portabilityNote: "Folders are not included.",
     omittedFiles: [],
+    leftOut: [],
   });
   render(panel());
   fireEvent.click(
@@ -183,6 +184,7 @@ it("asks before leaving out missing files and reports what it left out", async (
     blobCount: 3,
     portabilityNote: "Folders are not included.",
     omittedFiles: ["Dataset “Survey”", "Paper “Wages”"],
+    leftOut: [],
   });
   render(panel());
   fireEvent.click(
@@ -203,6 +205,42 @@ it("asks before leaving out missing files and reports what it left out", async (
   expect(report).toContain("Left out because their files were missing");
   expect(report).toContain("Paper “Wages”");
   expect(reportOptions.acknowledgeOnly).toBe(true);
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+it("names every file it left out in a dialog that stays open", async () => {
+  mocks.confirmDialog.mockResolvedValue(true);
+  mocks.save.mockResolvedValue("/backups/out.pwrx");
+  const names = Array.from(
+    { length: 20 },
+    (_, i) => `Paper “Wages”: ${i}?.pdf`,
+  );
+  mocks.exportResearchArchive.mockResolvedValue({
+    workspaceCount: 1,
+    sessionCount: 1,
+    blobCount: 3,
+    portabilityNote: "Folders are not included.",
+    omittedFiles: [],
+    leftOut: [
+      { reason: "Windows can't use these names.", items: names },
+      { reason: "One paper in Your writing was left out.", items: [] },
+    ],
+  });
+  render(panel());
+  fireEvent.click(
+    screen.getByRole("button", { name: "Export research backup" }),
+  );
+  await waitFor(() => expect(mocks.confirmDialog).toHaveBeenCalledTimes(1));
+  const [message, options] = mocks.confirmDialog.mock.calls[0];
+  expect(message).toContain("Exported 1 project");
+  expect(message).toContain("Windows can't use these names.\n• Paper");
+  for (const name of names) expect(message).toContain(`• ${name}`);
+  expect(message).toContain("One paper in Your writing was left out.");
+  expect(message).toContain("Folders are not included.");
+  expect(options).toMatchObject({
+    title: "Backup saved without some files",
+    acknowledgeOnly: true,
+  });
   expect(mocks.notify).not.toHaveBeenCalled();
 });
 
@@ -248,7 +286,7 @@ it("warns before restoring a backup with left-out files and lists them after", a
     value: location,
   });
   expect(mocks.confirmDialog.mock.calls[0][0]).toContain(
-    "made without 2 files",
+    "no file for 2 saved items, so they come back as unavailable",
   );
   const [report, options] = mocks.confirmDialog.mock.calls[1];
   expect(report).toContain("Paper “Wages”");

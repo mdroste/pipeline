@@ -156,7 +156,9 @@ pub fn created_before(first: &str, second: &str) -> bool {
     creation_order(first) < creation_order(second)
 }
 
-fn creation_order(created: &str) -> (Option<chrono::DateTime<chrono::Utc>>, String) {
+/// Sorts creation times by instant. Their text carries the local offset, so
+/// it puts reviews from two time zones in the wrong order.
+pub(crate) fn creation_order(created: &str) -> (Option<chrono::DateTime<chrono::Utc>>, String) {
     let instant = chrono::DateTime::parse_from_rfc3339(created)
         .ok()
         .map(|time| time.with_timezone(&chrono::Utc));
@@ -196,22 +198,122 @@ pub fn load_latest_report_for_input(
     if input_path.trim().is_empty() || Path::new(input_path).is_dir() {
         return Ok(None);
     }
-    load_latest_report_for_lineage(&super::input_identity(
-        input_path, "document", paper_hash, None,
-    ))
+    let identity = super::input_identity(input_path, "document", paper_hash, None);
+    let mut found = prior_reports(&runs_dir()?, &identity, &[])?;
+    Ok(found.find_map(|prior| prior.report()))
 }
 
-/// Locate the newest completed report of the same interpreted input.
-pub(crate) fn load_latest_report_for_lineage(
-    current: &super::InputIdentity,
-) -> Result<Option<crate::models::PipelineReport>, String> {
-    if current.lineage_id.is_empty() {
-        return Ok(None);
+/// The earlier report a new one is compared with.
+pub(crate) enum PriorReport {
+    /// The newest one the same workflow made of this document.
+    Same(Box<crate::models::PipelineReport>),
+    /// Only other workflows have reported on it.
+    OtherWorkflow,
+    None,
+}
+
+/// The workflow a run used, however it was started. A schedule names the same
+/// saved workflow in its own way.
+pub(crate) struct WorkflowIdentity<'a> {
+    pub profile_id: &'a str,
+    pub source: &'a str,
+}
+
+impl WorkflowIdentity<'_> {
+    fn matches(&self, prior: &RunManifest) -> bool {
+        let source = |value: &str| value.trim().trim_start_matches("task-").to_string();
+        let (mine, other) = (source(self.source), source(&prior.workflow_source));
+        if mine.is_empty() || other.is_empty() {
+            // Older manifests recorded only the profile.
+            return self.profile_id == prior.profile_id;
+        }
+        mine == other
     }
-    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+}
+
+/// Locate the newest completed report the same workflow made of the same
+/// interpreted input. `handoffs` are every review copy of the same project
+/// document, because each revision is reviewed from a copy of its own.
+pub(crate) fn load_prior_report(
+    current: &super::InputIdentity,
+    handoffs: &[String],
+    workflow: &WorkflowIdentity<'_>,
+) -> Result<PriorReport, String> {
+    prior_report_in(&runs_dir()?, current, handoffs, workflow)
+}
+
+fn prior_report_in(
+    runs: &Path,
+    current: &super::InputIdentity,
+    handoffs: &[String],
+    workflow: &WorkflowIdentity<'_>,
+) -> Result<PriorReport, String> {
+    let mut others = false;
+    for prior in prior_reports(runs, current, handoffs)? {
+        if !workflow.matches(&prior.manifest) {
+            others = true;
+        } else if let Some(report) = prior.report() {
+            return Ok(PriorReport::Same(Box::new(report)));
+        }
+    }
+    Ok(if others {
+        PriorReport::OtherWorkflow
+    } else {
+        PriorReport::None
+    })
+}
+
+struct PriorRun {
+    dir: PathBuf,
+    manifest: RunManifest,
+}
+
+impl PriorRun {
+    fn report(&self) -> Option<crate::models::PipelineReport> {
+        let path = self.dir.join("report.json");
+        let json = read_utf8_at_most(&path, MAX_REPORT_BYTES, "Run report").ok()?;
+        serde_json::from_str(&json).ok()
+    }
+}
+
+/// The part of a selection inside a project document's review copy: empty for
+/// the document itself, or the path of one file in a folder.
+fn within_handoff(selection: &str, handoff: &str) -> Option<String> {
+    let mut parts = selection
+        .split(['/', '\\'])
+        .skip_while(|part| *part != handoff);
+    parts.next()?;
+    parts.next()?;
+    Some(parts.collect::<Vec<_>>().join("/"))
+}
+
+fn same_project_document(
+    prior: &RunManifest,
+    current: &super::InputIdentity,
+    handoffs: &[String],
+) -> bool {
+    let (Some(mine), Some(other)) = (
+        current.review_handoff_id.as_deref(),
+        prior.input_identity.review_handoff_id.as_deref(),
+    ) else {
+        return false;
+    };
+    handoffs.iter().any(|id| id == other)
+        && within_handoff(&current.selection_key, mine).is_some_and(|inside| {
+            within_handoff(&prior.input_path, other).as_deref() == Some(inside.as_str())
+        })
+}
+
+/// Completed runs of the same interpreted input, newest first.
+fn prior_reports(
+    runs: &Path,
+    current: &super::InputIdentity,
+    handoffs: &[String],
+) -> Result<impl Iterator<Item = PriorRun>, String> {
+    let mut candidates: Vec<PriorRun> = Vec::new();
     let mut walk =
         crate::safety::WalkBudget::new_cancellable("Prior report discovery").without_time_limit();
-    for entry in fs::read_dir(runs_dir()?).map_err(|e| format!("Failed to list runs: {e}"))? {
+    for entry in fs::read_dir(runs).map_err(|e| format!("Failed to list runs: {e}"))? {
         walk.entry()?;
         let Ok(entry) = entry else { continue };
         if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
@@ -232,7 +334,7 @@ pub(crate) fn load_latest_report_for_lineage(
         {
             continue;
         }
-        let mut prior = manifest.input_identity;
+        let mut prior = manifest.input_identity.clone();
         if prior.lineage_id.is_empty() && !manifest.input_path.is_empty() {
             // Older manifests predate saved identities. A file with no declared
             // interpretation is a document; a legacy folder is ambiguous.
@@ -247,20 +349,15 @@ pub(crate) fn load_latest_report_for_lineage(
                 prior = super::input_identity(&manifest.input_path, interpretation, "", None);
             }
         }
-        if same_lineage(&prior, current) {
-            candidates.push((manifest.created, entry.path().join("report.json")));
+        if same_lineage(&prior, current) || same_project_document(&manifest, current, handoffs) {
+            candidates.push(PriorRun {
+                dir: entry.path(),
+                manifest,
+            });
         }
     }
-    sort_newest_first(&mut candidates, |candidate| &candidate.0);
-    for (_, path) in candidates {
-        let Ok(json) = read_utf8_at_most(&path, MAX_REPORT_BYTES, "Run report") else {
-            continue;
-        };
-        if let Ok(report) = serde_json::from_str(&json) {
-            return Ok(Some(report));
-        }
-    }
-    Ok(None)
+    sort_newest_first(&mut candidates, |candidate| &candidate.manifest.created);
+    Ok(candidates.into_iter())
 }
 
 /// Update a run's user-assigned title and tags in place. Tags are trimmed and
@@ -304,5 +401,118 @@ mod lineage_tests {
             &id("/paper", "document"),
             &id("/paper", "document")
         ));
+    }
+    fn finished(
+        runs: &Path,
+        id: &str,
+        day: u32,
+        workflow: &str,
+        input: &str,
+        handoff: Option<&str>,
+    ) {
+        let mut writer = super::super::RunWriter::create_in(runs, id).unwrap();
+        let mut identity = super::super::input_identity(input, "document", "hash", None);
+        identity.review_handoff_id = handoff.map(str::to_string);
+        writer
+            .set_pending_meta(super::super::RunFinishMeta {
+                input_path: input.into(),
+                input_identity: identity,
+                profile_id: workflow.into(),
+                workflow_source: format!("profile:{workflow}"),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut manifest = writer.current_manifest();
+        manifest.status = "done".into();
+        manifest.created = format!("2026-12-{day:02}T09:00:00-08:00");
+        let mut report = crate::models::PipelineReport {
+            orientation: serde_json::Value::Null,
+            step_outputs: Vec::new(),
+            stage_usage: Vec::new(),
+            failed_steps: Vec::new(),
+            products: Default::default(),
+            quality: Default::default(),
+            referee_reports: Vec::new(),
+            editor: None,
+            report_date: chrono::Local::now().date_naive(),
+            paper_hash: String::new(),
+        };
+        report.paper_hash = id.into();
+        let dir = writer.dir().to_owned();
+        std::mem::forget(writer);
+        fs::write(
+            dir.join("report.json"),
+            serde_json::to_vec(&report).unwrap(),
+        )
+        .unwrap();
+        write_manifest(&dir, &manifest).unwrap();
+    }
+
+    #[test]
+    fn a_project_document_is_compared_with_the_same_workflows_last_report() {
+        let temp = tempfile::tempdir().unwrap();
+        let runs = temp.path();
+        let copy = |handoff: &str, file: &str| format!("/data/handoffs/{handoff}/{file}");
+        finished(
+            runs,
+            "first",
+            1,
+            "paper",
+            &copy("h1", "draft.pdf"),
+            Some("h1"),
+        );
+        finished(
+            runs,
+            "references",
+            2,
+            "refs",
+            &copy("h1", "draft.pdf"),
+            Some("h1"),
+        );
+        finished(
+            runs,
+            "unrelated",
+            3,
+            "paper",
+            &copy("h9", "other.pdf"),
+            Some("h9"),
+        );
+        finished(
+            runs,
+            "chapter",
+            4,
+            "paper",
+            &copy("h1", "book/one.pdf"),
+            Some("h1"),
+        );
+        let current = |file: &str| {
+            let mut identity =
+                super::super::input_identity(&copy("h2", file), "document", "hash", None);
+            identity.review_handoff_id = Some("h2".into());
+            identity
+        };
+        let find = |file: &str, workflow: &str, handoffs: &[&str]| {
+            let handoffs: Vec<String> = handoffs.iter().map(|id| id.to_string()).collect();
+            let source = format!("task-profile:{workflow}");
+            let workflow = WorkflowIdentity {
+                profile_id: workflow,
+                source: &source,
+            };
+            match prior_report_in(runs, &current(file), &handoffs, &workflow).unwrap() {
+                PriorReport::Same(report) => report.paper_hash,
+                PriorReport::OtherWorkflow => "other workflow".into(),
+                PriorReport::None => "none".into(),
+            }
+        };
+        // A renamed revision is still the same document.
+        assert_eq!(find("draft v2.pdf", "paper", &["h1", "h2"]), "first");
+        assert_eq!(
+            find("draft v2.pdf", "slides", &["h1", "h2"]),
+            "other workflow"
+        );
+        assert_eq!(find("draft v2.pdf", "paper", &["h2"]), "none");
+        // One file of a folder is compared with that file, not another.
+        assert_eq!(find("book/one.pdf", "paper", &["h1", "h2"]), "chapter");
+        assert_eq!(find("book/two.pdf", "paper", &["h1", "h2"]), "none");
     }
 }

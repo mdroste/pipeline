@@ -296,7 +296,7 @@ fn original_document(run: &LoadedRun, extension: &str) -> Result<(PathBuf, Vec<u
     Ok((original, bytes))
 }
 
-/// Text as the existing Review DOCX reader extracts it.
+/// The text that `paper_hash` covers for a Word file.
 fn docx_text(bytes: &[u8]) -> Result<String, String> {
     let directory = tempfile::Builder::new()
         .prefix("pipeline_docx_check_")
@@ -305,7 +305,7 @@ fn docx_text(bytes: &[u8]) -> Result<String, String> {
     let path = directory.path().join("document.docx");
     std::fs::write(&path, bytes)
         .map_err(|error| format!("Could not prepare the Word file for checking: {error}"))?;
-    crate::document_bundle::extract_docx_text(&path)
+    crate::document_bundle::docx_text_and_identity(&path).map(|(_, identity)| identity)
 }
 
 /// The stem every saved file of one review shares, as in "draft review.pdf"

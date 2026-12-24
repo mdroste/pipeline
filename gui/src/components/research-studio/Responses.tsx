@@ -146,7 +146,7 @@ export default function Responses({
           <ReportIssueLink />
         </Notice>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="project-section-row grid gap-4 lg:grid-cols-2">
         <section className={panel}>
           <h2 className="font-semibold">Import referee or editor comments</h2>
           <Button

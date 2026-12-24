@@ -7,7 +7,8 @@
 //! place it came from, so a label on the sent text can be drawn on the
 //! document's own words.
 
-use crate::pipeline::analyzers::prose::{latex, passages};
+use crate::document_bundle::docx_text::NOTES;
+use crate::pipeline::analyzers::prose::{latex, layout, passages};
 
 /// The name `passages` gives everything after the conclusion.
 const BACK: &str = "Figures, tables, and appendices";
@@ -51,14 +52,13 @@ impl Selection {
 }
 
 /// The parts of `source`, a readable document, that a check covers.
-/// `layout` is true for text from a PDF's own text layer, which has no
-/// headings of its own.
-pub(super) fn select(source: &str, layout: bool, appendices: bool) -> Selection {
-    let rebuilt = if layout {
-        Some(super::layout::readable(source))
-    } else {
-        with_reference_heading(source)
-    };
+/// `method` says how it was read.
+pub(super) fn select(source: &str, method: &str, appendices: bool) -> Selection {
+    let prose = layout::by_method(source, method);
+    let source = prose.as_deref().unwrap_or(source);
+    let rebuilt = (method != layout::METHOD)
+        .then(|| with_reference_heading(source))
+        .flatten();
     let source = rebuilt.as_deref().unwrap_or(source);
     let passages = passages::read(source);
     // The prose reader finds the back matter of a long document. A short one
@@ -68,7 +68,12 @@ pub(super) fn select(source: &str, layout: bool, appendices: bool) -> Selection 
     let before_end = end.map_or(passages.len(), |end| {
         passages::read(&source[..end]).len().min(passages.len())
     });
-    let is_back = |index: usize| index >= before_end || passages[index].chapter == BACK;
+    // Word's notes come after everything else, whatever part they belong to.
+    let is_notes = |index: usize| {
+        passages[index].footnote && NOTES.contains(&passages[index].section.as_str())
+    };
+    let is_back =
+        |index: usize| !is_notes(index) && (index >= before_end || passages[index].chapter == BACK);
     let mut selection = Selection {
         bounded: end.is_some() || (0..passages.len()).any(is_back),
         ..Default::default()
@@ -106,7 +111,11 @@ pub(super) fn select(source: &str, layout: bool, appendices: bool) -> Selection 
             selection.paragraphs.push(Paragraph {
                 text: words.to_string(),
                 section: passage.section.clone(),
-                chapter: chapters[index].clone(),
+                chapter: if is_notes(index) {
+                    passage.section.clone()
+                } else {
+                    chapters[index].clone()
+                },
                 page: passage.pages.first().copied().flatten(),
                 footnote,
                 start,
@@ -642,7 +651,7 @@ mod tests {
 
     #[test]
     fn a_check_covers_the_argument_and_names_what_it_leaves_out() {
-        let main = select(PAPER, false, false);
+        let main = select(PAPER, "llm", false);
         assert!(main.bounded);
         assert!(main.text.contains("eleven routes.\n\nThe first line"));
         // Footnotes are the author's prose; exhibit notes, headings, and
@@ -659,7 +668,7 @@ mod tests {
         }
         assert_eq!(main.unchecked, ["Appendices", "References"]);
 
-        let whole = select(PAPER, false, true);
+        let whole = select(PAPER, "llm", true);
         assert!(whole.text.contains("matched the addresses"));
         assert!(!whole.text.contains("Card, David"));
         assert_eq!(whole.unchecked, ["References"]);
@@ -668,7 +677,7 @@ mod tests {
 
     #[test]
     fn paragraphs_say_where_they_are_in_the_sent_text() {
-        let selection = select(PAPER, false, false);
+        let selection = select(PAPER, "llm", false);
         for paragraph in &selection.paragraphs {
             let sent = &selection.text[paragraph.start..paragraph.end];
             assert_eq!(sent.len(), paragraph.map.len());
@@ -681,7 +690,7 @@ mod tests {
     fn a_reference_list_without_a_heading_mark_is_still_left_out() {
         let paper = PAPER.replace("# References", "References");
         for appendices in [false, true] {
-            let selection = select(&paper, false, appendices);
+            let selection = select(&paper, "llm", appendices);
             assert!(
                 !selection.text.contains("Card, David"),
                 "{}",
@@ -706,7 +715,7 @@ mod tests {
                 )
             ),
         ] {
-            let selection = select(&paper, false, true);
+            let selection = select(&paper, "llm", true);
             assert!(!selection.text.contains("Hiroaki"), "{}", selection.text);
             assert!(selection.text.contains("The first line opened"));
         }
@@ -715,7 +724,7 @@ mod tests {
     #[test]
     fn a_section_that_opens_with_a_subsection_keeps_its_name() {
         let paper = "# 1 Introduction\n\nThe first line opened in 2009 and cut the trip to the port.\n\n# 2 Data\n\n## 2.1 Sample\n\nWe keep every adult between eighteen and sixty in the survey.\n\n# 3 Conclusion\n\nThe line mattered because it reached the harbor and the port.\n";
-        let selection = select(paper, false, true);
+        let selection = select(paper, "llm", true);
         assert_eq!(selection.paragraphs[1].chapter, "2 Data");
         assert_eq!(selection.paragraphs[1].section, "2.1 Sample");
     }
@@ -725,7 +734,7 @@ mod tests {
         // Both the title page and the paper have the title, and a subsection
         // was read at the level of a section.
         let paper = "# Buses and Work\n\nSubmitted to a journal on buses, for review by readers.\n\n# Buses and Work\n\n## 1 Introduction\n\nThe first line opened in 2009 and cut the trip to the port.\n\n## 2 Data\n\nWe use a survey of every household in the city for ten years.\n\n## 2.1 Sample\n\nWe keep every adult between eighteen and sixty in the survey.\n\n### Attrition\n\nFew households leave the survey before its last quarter ends.\n\n## 3 Conclusion\n\nThe line mattered because it reached the harbor and the port.\n";
-        let selection = select(paper, false, true);
+        let selection = select(paper, "llm", true);
         let chapters: Vec<_> = selection
             .paragraphs
             .iter()
@@ -749,7 +758,7 @@ mod tests {
     #[test]
     fn a_latex_paper_is_sent_as_plain_sentences() {
         let paper = "\\begin{document}\n\\begin{abstract}\nWe study a bus line between the hills and the port.\n\\end{abstract}\n\\section{Introduction}\n\\noindent The line cut the trip\\footnote{The old trip took 50\\% longer, by $\\alpha$ hours.} in half \\citep{card1994}. \\textcolor{red}{Women gained the most from it.}\n\\begin{equation}\ny = \\beta x\n\\end{equation}\n\\section{Conclusion}\nThe line helped the people of the hills.\n\\bibliography{refs}\n\\begin{appendices}\nWe matched every address to the nearest station.\n\\end{appendices}\n\\end{document}\n";
-        let selection = select(paper, false, false);
+        let selection = select(paper, "llm", false);
         assert_eq!(
             selection.text.split(BREAK).collect::<Vec<_>>(),
             [
@@ -764,7 +773,7 @@ mod tests {
         for paragraph in &selection.paragraphs {
             assert_eq!(paragraph.map.len(), paragraph.end - paragraph.start);
         }
-        assert!(select(paper, false, true)
+        assert!(select(paper, "llm", true)
             .text
             .ends_with("nearest station."));
     }
@@ -772,9 +781,52 @@ mod tests {
     #[test]
     fn a_document_without_an_end_is_checked_whole() {
         let memo = "# Memo\n\nBuses run every ten minutes from the harbor to the hills.\n";
-        let selection = select(memo, false, false);
+        let selection = select(memo, "llm", false);
         assert!(!selection.bounded);
         assert_eq!(selection.paragraphs.len(), 1);
         assert!(selection.unchecked.is_empty());
+    }
+
+    #[test]
+    fn a_word_papers_notes_are_sent_one_by_one_and_its_cells_are_not() {
+        let paper = "# Introduction\n\nThe first line cut the trip to the port for women in the hills.\n\nTable 1. Coverage\n\nDistrict\n\nCoverage starts in 2009 and ends in 2015.\n\nHarbor\n\nYes\n\n# Conclusion\n\nThe line mattered because it reached the harbor and little else.\n\n# References\n\nLee, A. 2019. Buses and work in the city. Journal of Buses.\n\n## Extracted tables\n\n### Table 1\n\n| District | Coverage starts in 2009 and ends in 2015. |\n| --- | --- |\n| Harbor | Yes |\n\n## Footnotes\n\n1. The survey asks every adult about paid work.\n2. Wages are in 2010 dollars throughout the paper.\n\n";
+        let selection = select(paper, "docx", false);
+        assert!(
+            !selection.text.contains("Coverage starts"),
+            "{}",
+            selection.text
+        );
+        assert!(!selection.text.contains("Journal of Buses"));
+        assert_eq!(selection.unchecked, ["References"]);
+        let notes: Vec<_> = selection
+            .paragraphs
+            .iter()
+            .filter(|p| p.footnote)
+            .map(|p| (p.text.as_str(), p.chapter.as_str()))
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                ("The survey asks every adult about paid work.", "Footnotes"),
+                (
+                    "Wages are in 2010 dollars throughout the paper.",
+                    "Footnotes"
+                ),
+            ]
+        );
+        assert_eq!(select(paper, "docx", true).text, selection.text);
+    }
+
+    #[test]
+    fn a_check_of_a_plain_pdf_stops_at_the_references() {
+        let paper = layout::tests::paper();
+        let selection = select(&paper, layout::METHOD, false);
+        assert!(selection.bounded);
+        assert!(selection.text.contains("The first line opened"));
+        assert!(!selection.text.contains("Krueger"), "{}", selection.text);
+        assert_eq!(selection.unchecked, ["References"]);
+        let pages: Vec<_> = selection.paragraphs.iter().map(|p| p.page).collect();
+        assert_eq!(pages.first(), Some(&Some(1)));
+        assert_eq!(pages.last(), Some(&Some(3)));
     }
 }

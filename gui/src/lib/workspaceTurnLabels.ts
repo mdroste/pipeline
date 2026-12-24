@@ -1,4 +1,4 @@
-import { payloadText } from "./workspaceTranscript";
+import { payloadText, savedFailure } from "./workspaceTranscript";
 import { dateTimeLabel } from "./time";
 import type {
   ConversationTurn,
@@ -20,6 +20,11 @@ export function turnStateLabel(
     TURN_STATE_LABELS[turn.state] ?? (turn.terminalAt ? "Finished" : "Working")
   );
 }
+
+/** The newest turn. The store lists turns oldest first. */
+export const newestTurn = (
+  turns: readonly ConversationTurn[] | undefined,
+): ConversationTurn | undefined => turns?.[turns.length - 1];
 
 /** Providers can send pages of text; one failure line stays readable. */
 const MAX_FAILURE_CHARACTERS = 600;
@@ -90,8 +95,8 @@ export interface TurnFailures {
 }
 
 /**
- * Failed turns to show in the transcript. API and Claude turns already saved
- * their failure as a message, so a reason a message repeats is left out.
+ * Failed turns to show in the transcript. API and Claude turns also saved the
+ * reason as a message, which the transcript leaves out in favor of this line.
  */
 export function turnFailures(
   turns: ConversationTurn[],
@@ -99,11 +104,12 @@ export function turnFailures(
 ): TurnFailures {
   const afterItem = new Map<string, TurnFailure>();
   let atEnd: TurnFailure | null = null;
-  // The store lists the newest turn first.
-  for (const turn of turns) {
+  for (const turn of [...turns].reverse()) {
     const reason = turnFailureReason(turn.error);
     if (!reason || !turn.terminalAt || turn.state === "completed") continue;
-    const own = items.filter((item) => item.turnId === turn.id);
+    const own = items.filter(
+      (item) => item.turnId === turn.id && !savedFailure(item),
+    );
     if (own.some((item) => payloadText(item).includes(reason.slice(0, 80))))
       continue;
     const failure: TurnFailure = {

@@ -1,4 +1,5 @@
 import { moduleName, moduleDescription } from "./harness-editor/harnessCopy";
+import { hasSwitch, modulesForCopy } from "./harness-editor/harnessHelpers";
 import { useState } from "react";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
@@ -24,7 +25,9 @@ export default function WorkspaceAssistantPresetForm({
   const [instructions, setInstructions] = useState(
     effective.preset.instructions,
   );
-  const [modules, setModules] = useState(effective.preset.modules);
+  const [modules, setModules] = useState(() =>
+    modulesForCopy(catalog, effective.preset),
+  );
   return (
     <details className="border-t border-line pt-3">
       <summary className="cursor-pointer text-ui-label font-medium">
@@ -39,7 +42,7 @@ export default function WorkspaceAssistantPresetForm({
           onChange={(event) => setInstructions(event.target.value)}
         />
         <div className="space-y-2">
-          {catalog.modules.map((module) => {
+          {catalog.modules.filter(hasSwitch).map((module) => {
             const availability = effective.moduleAvailability?.find(
               (item) => item.id === module.id,
             );

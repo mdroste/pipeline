@@ -1,9 +1,9 @@
 # Third-party software notices
 
 Pipeline is released under the [MIT License](LICENSE). Its installers also
-contain Rust and JavaScript libraries and the Poppler PDF tools, which keep
-their own licenses as described below. The optional Windows graphics card
-download contains llama.cpp.
+contain Rust and JavaScript libraries, the Poppler PDF tools, and passages from
+research papers, which keep their own licenses as described below. The optional
+Windows graphics card download contains llama.cpp.
 
 Every installer includes this notice, Pipeline's MIT license,
 `THIRD_PARTY_LIBRARIES.txt`, and the Poppler license text that came with that
@@ -68,6 +68,38 @@ in `THIRD_PARTY_LIBRARIES.txt`, under `katex` and `pdfjs-dist`.
 | OpenJPEG decoder, in pdf.js | JPEG 2000 images in PDFs | BSD-2-Clause |
 | qcms, in pdf.js | PDF color management | MIT |
 | QuickJS, in pdf.js | Scripts in PDF forms | Distributed with pdf.js |
+
+## Test passages in Deslopify
+
+Deslopify tests whether a model can tell AI writing from human writing. It uses
+short passages based on the papers below, which their authors released under the
+[Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/).
+Half of the passages are excerpts. The other half were changed: a language model
+rewrote a paragraph of the same paper, or wrote one from notes on it, so those
+aren't the authors' words. The authors had no part in the test. The passages are
+in `gui/src-tauri/prompts/declaude/test_passages.json`, each with its source.
+
+| Paper | Authors |
+| --- | --- |
+| [Ensemble Learning with Statistical and Structural Models](https://arxiv.org/abs/2006.05308) | Jiaming Mao, Jingzhi Xu |
+| [Testable Implications of Multiple Equilibria in Discrete Games with Correlated Types](https://arxiv.org/abs/2012.00787) | Aureo de Paula, Xun Tang |
+| [Impact of COVID-19 on the trade of goods and services in Spain](https://arxiv.org/abs/2012.01903) | Asier Minondo |
+| [The Managerial Effects of Algorithmic Fairness Activism](https://arxiv.org/abs/2012.02393) | Bo Cowgill, Fabrizio Dell’Acqua, Sandra Matz |
+| [Policy Maker’s Credibility with Predetermined Instruments for Forward-Looking Targets](https://arxiv.org/abs/2012.02806) | Jean-Bernard Chatelain, Kirsten Ralf |
+| [New Formulations of Ambiguous Volatility with an Application to Optimal Dynamic Contracting](https://arxiv.org/abs/2101.12306) | Peter G. Hansen |
+| [Hierarchical Regularizers for Mixed-Frequency Vector Autoregressions](https://arxiv.org/abs/2102.11780) | Alain Hecq, Marie Ternes, Ines Wilms |
+| [Fiscal Stimulus of Last Resort](https://arxiv.org/abs/2104.02753) | Alessandro Piergallini |
+| [Search and Competition with Flexible Investigations](https://arxiv.org/abs/2104.13159) | Vasudha Jain, Mark Whitmeyer |
+| [Social Norms Offer Explanation for Inconsistent Effects of Incentives on Prosocial Behavior](https://arxiv.org/abs/2104.13652) | Caroline Graf, Eva-Maria Merz, Bianca Suanet, Pamala Wiepking |
+| [Habits and demand changes after COVID-19](https://arxiv.org/abs/2107.00909) | Mauro Bambi, Daria Ghilli, Fausto Gozzi, Marta Leocata |
+| [Submission Fees in Risk-Taking Contests](https://arxiv.org/abs/2108.13506) | Mark Whitmeyer |
+| [Short and Simple Confidence Intervals when the Directions of Some Effects are Known](https://arxiv.org/abs/2109.08222) | Philipp Ketz, Adam McCloskey |
+| [Knowledge Accumulation, Privacy, and Growth in a Data Economy](https://arxiv.org/abs/2109.10028) | Lin William Cong, Danxia Xie, Longtian Zhang |
+| [Game Dynamics Structure Control by Design: an Example from Experimental Economics](https://arxiv.org/abs/2203.06088) | Wang Zhijian |
+| [Improving Macroeconomic Model Validity and Forecasting Performance with Pooled Country Data using Structural, Reduced Form, and Neural Network Model](https://arxiv.org/abs/2203.06540) | Cameron Fen, Samir Undavia |
+| [The spillover effect of neighboring port on regional industrial diversification and regional economic resilience](https://arxiv.org/abs/2204.00189) | Jung-In Yeon, Sojung Hwang, Bogang Jun |
+| [Same environment, stratified impacts? Air pollution, extreme temperatures, and birth weight in south China](https://arxiv.org/abs/2204.00219) | Xiaoying Liu, Jere R. Behrman, Emily Hannum, Fan Wang, Qingguo Zhao |
+| [Technology and jobs: A systematic literature review](https://arxiv.org/abs/2204.01296) | Kerstin Hötte, Melline Somers, Angelos Theodorakopoulos |
 
 ## Bundled interface and report fonts
 

@@ -9,18 +9,26 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
+  remove: vi.fn(),
+  confirm: vi.fn(),
+  schedules: vi.fn(),
   authorizeExecution: vi.fn(),
   runExecution: vi.fn(),
 }));
 vi.mock("../../lib/workbench/executionClient", () => ({
   executionClient: {
     saveExecutionProfile: mocks.save,
+    deleteExecutionProfile: mocks.remove,
     runExecution: mocks.runExecution,
   },
 }));
 vi.mock("../../lib/projectClient", () => ({
   projectClient: { authorizeExecution: mocks.authorizeExecution },
 }));
+vi.mock("../../lib/taskClient", () => ({
+  taskClient: { schedules: mocks.schedules },
+}));
+vi.mock("../DialogService", () => ({ confirmDialog: mocks.confirm }));
 vi.mock("./ToolchainPicker", () => ({ default: () => null }));
 
 const profile: ExecutionProfile = {
@@ -58,8 +66,10 @@ function Tab({
   script,
   onExecutionStarted,
   target,
+  profiles = [profile],
 }: {
   reviewing?: boolean;
+  profiles?: ExecutionProfile[];
   executions?: unknown[];
   script?: string;
   onExecutionStarted?: (run: ResearchExecution) => void;
@@ -96,7 +106,7 @@ function Tab({
       setInputs={setInputs}
       outputs={outputs}
       setOutputs={setOutputs}
-      profiles={[profile]}
+      profiles={profiles}
       hostPreview={reviewing ? (preview as never) : null}
       setHostPreview={vi.fn()}
       executions={executions as never}
@@ -201,7 +211,7 @@ it("edits a saved profile in place and keeps what the form does not show", async
     timeoutSeconds: 7200,
     expectedRevision: 4,
   });
-  await screen.findByText("New execution profile");
+  await screen.findByText("New command");
 });
 
 it("names every field of the profile form", () => {
@@ -244,4 +254,58 @@ it("opens the same run again on a second request after it was closed", () => {
   row.open = false;
   view.rerender(<Tab executions={[run]} target={{ id: "a", request: 2 }} />);
   expect(row.open).toBe(true);
+});
+
+it("opens a script's saved command instead of starting a second one", async () => {
+  const saved = { ...profile, entrypoint: "main.do", argv: ["stata-se"] };
+  const view = render(<Tab script="main.do" profiles={[]} />);
+  expect(
+    screen.getByText("New command", { selector: ":not(button)" }),
+  ).toBeInTheDocument();
+  // The saved profiles are read after the sheet opens.
+  view.rerender(<Tab script="main.do" profiles={[saved]} />);
+  expect(screen.getByText("Edit Estimate")).toBeInTheDocument();
+  mocks.save.mockResolvedValue({ ...saved, revision: 5 });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  expect(mocks.save.mock.calls[0][0]).toMatchObject({
+    profileId: "profile",
+    argv: ["stata-se"],
+    expectedRevision: 4,
+  });
+  // Saving again changes the same setup, at its new revision.
+  fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+  await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+  expect(mocks.save.mock.calls[1][0]).toMatchObject({
+    profileId: "profile",
+    expectedRevision: 5,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "New command" }));
+  expect(
+    screen.getByText("New command", { selector: ":not(button)" }),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText("Profile name")).toHaveValue("main.do");
+  expect(screen.getByLabelText("Time limit (seconds)")).toHaveValue(300);
+});
+
+it("deletes a saved profile after naming the automations that use it", async () => {
+  render(<Tab />);
+  mocks.schedules.mockResolvedValue([
+    { name: "Nightly", chain: { steps: [{ profileId: "profile" }] } },
+    { name: "Other", chain: { steps: [{ profileId: "another" }] } },
+  ]);
+  mocks.confirm.mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+  expect(mocks.confirm.mock.calls[0][0]).toBe(
+    "Its past runs are kept. The automation “Nightly” uses it and will need another command.",
+  );
+  expect(mocks.remove).not.toHaveBeenCalled();
+  mocks.confirm.mockResolvedValueOnce(true);
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await vi.waitFor(() =>
+    expect(mocks.remove).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "w", profileId: "profile" }),
+    ),
+  );
 });

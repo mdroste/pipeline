@@ -41,8 +41,14 @@ pub fn pipeline_is_running() -> bool {
 
 fn lock_run_file() -> Result<std::fs::File, String> {
     let file = crate::runs::open_run_lock(&crate::runs::run_lock_path()?)?;
-    file.try_lock()
-        .map_err(|e| format!("Another Pipeline process is already running a job ({e})"))?;
+    file.try_lock().map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => {
+            format!("Another Pipeline process is already running a job ({error})")
+        }
+        std::fs::TryLockError::Error(error) => {
+            format!("Pipeline could not lock its review history: {error}")
+        }
+    })?;
     Ok(file)
 }
 
@@ -139,6 +145,40 @@ pub(super) fn acquire_run_slot() -> Result<PipelineGuard, String> {
     })
 }
 
+/// How often a waiting command-line batch tries for the lock again.
+const SLOT_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A run slot for the next file of a command-line batch, which releases the
+/// lock between files. The app may take it then, so wait for the app to finish
+/// instead of failing the file. Stopping the batch ends the wait.
+pub(super) async fn wait_for_run_slot(
+    app: &crate::emit::EventBus,
+) -> Result<PipelineGuard, String> {
+    wait_for_slot(app, SLOT_RETRY, acquire_run_slot).await
+}
+
+async fn wait_for_slot<T>(
+    app: &crate::emit::EventBus,
+    every: std::time::Duration,
+    mut acquire: impl FnMut() -> Result<T, String>,
+) -> Result<T, String> {
+    let mut told = false;
+    loop {
+        match acquire() {
+            Err(error) if error.contains("already running") => {
+                if !std::mem::replace(&mut told, true) {
+                    crate::pipeline::logging::emit(
+                        app,
+                        "Waiting for another Pipeline review to finish…".into(),
+                    );
+                }
+            }
+            answer => return answer,
+        }
+        crate::cancellation::await_or_cancel(tokio::time::sleep(every), None).await?;
+    }
+}
+
 /// Run an exclusive job (run comparison, calibration drafting) in a
 /// scope of its own, holding the pipeline guard until the job ends. The
 /// guard then drops inside that scope, so its cleanup stops only the job's
@@ -231,5 +271,43 @@ mod tests {
         assert!(!lock.maintenance);
         lock.enter(GuardMode::Shared, open).unwrap();
         lock.leave(GuardMode::Shared);
+    }
+    #[tokio::test]
+    async fn a_batch_waits_for_another_process_and_stops_when_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("run.lock");
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let every = std::time::Duration::from_millis(5);
+        let run = crate::run_scope::ActiveScope::begin("batch-wait-test");
+        let held = crate::runs::open_run_lock(&path).unwrap();
+        held.try_lock().unwrap();
+        let mut tries = 0;
+        let taken = crate::run_scope::scoped(
+            run.scope().clone(),
+            wait_for_slot(&app, every, || {
+                tries += 1;
+                if tries == 3 {
+                    held.unlock().unwrap();
+                }
+                let file = crate::runs::open_run_lock(&path)?;
+                file.try_lock()
+                    .map_err(|_| "Another Pipeline process is already running a job")?;
+                Ok(file)
+            }),
+        )
+        .await;
+        assert!(taken.is_ok());
+        assert_eq!(tries, 3);
+        // A problem that waiting can't fix is reported at once.
+        let refused = wait_for_slot(&app, every, || Err::<(), _>("No such folder".to_string()));
+        assert_eq!(refused.await.unwrap_err(), "No such folder");
+
+        run.scope().request_cancel();
+        let stopped = crate::run_scope::scoped(
+            run.scope().clone(),
+            wait_for_slot(&app, every, || Err::<(), _>("already running".to_string())),
+        )
+        .await;
+        assert_eq!(stopped.unwrap_err(), "Pipeline cancelled");
     }
 }

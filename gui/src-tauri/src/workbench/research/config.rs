@@ -196,12 +196,22 @@ pub fn harness_catalog(
     workspace_id: Option<&str>,
 ) -> WorkbenchResult<HarnessCatalog> {
     let mut presets = builtin_presets();
+    let copy_modules = presets
+        .iter()
+        .map(|preset| (preset.id.clone(), modules_for_copy(preset)))
+        .filter(|(id, modules)| {
+            presets
+                .iter()
+                .any(|preset| &preset.id == id && &preset.modules != modules)
+        })
+        .collect();
     presets.extend(custom_presets(store, workspace_id)?);
     Ok(HarnessCatalog {
         schema_version: HARNESS_SCHEMA_VERSION,
         tool_catalog_version: TOOL_CATALOG_VERSION,
         modules: harness_modules(),
         presets,
+        copy_modules,
         prompt_layers: vec![InstructionSection {
             id: "preamble".into(),
             label: "Pipeline Workspace instructions".into(),
@@ -228,6 +238,17 @@ pub(super) fn find_preset(
         .ok_or_else(|| WorkbenchError::invalid("Harness preset is unavailable in this workspace"))
 }
 
+/// The built-in Writing profile uses Your writing without listing it, so a copy
+/// lists it to keep working the same way.
+fn modules_for_copy(source: &HarnessPreset) -> Vec<String> {
+    let own_writing = super::catalog::OWN_WRITING;
+    let mut modules = source.modules.clone();
+    if source.built_in && source.id == "writing" && !modules.iter().any(|m| m == own_writing) {
+        modules.push(own_writing.to_string());
+    }
+    modules
+}
+
 pub fn clone_preset(store: &Store, request: ClonePresetRequest) -> WorkbenchResult<HarnessPreset> {
     let source = find_preset(
         store,
@@ -240,18 +261,7 @@ pub fn clone_preset(store: &Store, request: ClonePresetRequest) -> WorkbenchResu
     let name = validate_text("Preset name", &request.name, 300)?;
     let id = new_id("preset")?;
     let timestamp = now();
-    // The built-in Writing profile uses Your writing without listing it, so a
-    // copy lists it to keep working the same way.
-    let mut source_modules = source.modules.clone();
-    if source.built_in
-        && source.id == "writing"
-        && !source_modules
-            .iter()
-            .any(|m| m == super::catalog::OWN_WRITING)
-    {
-        source_modules.push(super::catalog::OWN_WRITING.to_string());
-    }
-    let modules = serde_json::to_string(&source_modules)
+    let modules = serde_json::to_string(&modules_for_copy(&source))
         .map_err(|error| WorkbenchError::storage("Failed to encode preset modules", error))?;
     let mut connection = open_connection(store)?;
     let transaction = connection

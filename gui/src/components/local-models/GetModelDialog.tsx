@@ -29,7 +29,7 @@ const needs = (bytes: number) => bytes * 1.1 + 2e9;
 
 function facts(listing: HubListing): string {
   return [
-    listing.parameters && `${(listing.parameters / 1e9).toFixed(1)}B`,
+    listing.parameters && `${+(listing.parameters / 1e9).toFixed(1)}B`,
     listing.tools ? "Tools" : "No tools",
     listing.longest && `Up to ${tokens(listing.longest)} tokens`,
     listing.license,

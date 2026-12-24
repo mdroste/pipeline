@@ -200,7 +200,10 @@ async fn a_document_with_no_bibliography_says_so() {
     let prepared = prepare(&word_file(directory.path(), &body, None)).await;
     let output = prepared.run().await;
     assert_eq!(output["reference_count"], 0);
-    assert_eq!(finding_ids(&output), ["references-limitation-1"]);
+    assert_eq!(
+        finding_ids(&output),
+        ["references-limitation-no-bibliography"]
+    );
     let finding = &output["findings"][0];
     assert_eq!(finding["severity"], "info");
     assert!(finding["problem"]
@@ -412,7 +415,10 @@ async fn an_oversized_bibliography_is_a_limitation_and_not_undefined_keys() {
         }]
     );
     let output = prepared.run().await;
-    assert_eq!(finding_ids(&output), ["references-limitation-1"]);
+    assert_eq!(
+        finding_ids(&output),
+        ["references-limitation-unread-bibliography"]
+    );
     assert_eq!(
         output["findings"][0]["problem"],
         "No bibliography could be read for this LaTeX source: refs.bib (larger than the 4 MB limit). Its citations could not be compared with one, so undefined citations are not reported."
@@ -424,7 +430,10 @@ async fn no_bibliography_at_all_is_a_limitation_and_not_undefined_keys() {
     let source = project(&[("paper.tex", &tex("\\cite{card} and \\cite{neumark}."))]);
     let prepared = prepare(&source.path().join("paper.tex")).await;
     let output = prepared.run().await;
-    assert_eq!(finding_ids(&output), ["references-limitation-1"]);
+    assert_eq!(
+        finding_ids(&output),
+        ["references-limitation-unread-bibliography"]
+    );
     assert!(output["findings"][0]["problem"]
         .as_str()
         .unwrap()

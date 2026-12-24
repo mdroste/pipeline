@@ -3,6 +3,9 @@ export interface UsageEstimate {
   documentTokens: number;
   callsLow: number;
   callsHigh: number;
+  /** Requests a call limit counts, at most. Direct API and local connections
+   *  send one for each round trip. */
+  requestsHigh?: number;
   inputTokensLow: number;
   inputTokensHigh: number;
   /** Input that repeats earlier requests of an agent turn. */
@@ -31,8 +34,10 @@ export function formatTokens(value: number): string {
   return String(value);
 }
 
+/** Dollars and cents, with a tenth of a cent only for amounts under ten
+ * cents, where whole cents would hide the difference. */
 export function formatUsd(value: number): string {
-  return value >= 1 ? `$${value.toFixed(2)}` : `$${value.toFixed(3)}`;
+  return `$${value.toFixed(value > 0 && value < 0.0995 ? 3 : 2)}`;
 }
 
 /** "20–50 minutes" or "2–5 hours", rounded to what an estimate can support. */

@@ -436,6 +436,43 @@ fn write_to_sink(line: &str, level: &str, session: Option<u64>, label: Option<&s
 mod tests {
     use super::*;
 
+    /// A line sent straight to the event bus shows while the review runs and
+    /// is missing from its saved Activity log.
+    #[test]
+    fn every_log_line_goes_through_this_module() {
+        fn visit(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if !path.ends_with("tests") {
+                        visit(&path, found);
+                    }
+                    continue;
+                }
+                let name = path.file_name().unwrap().to_string_lossy();
+                if !name.ends_with(".rs") || name.ends_with("tests.rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                let production = source.split("#[cfg(test)]").next().unwrap();
+                if production.contains("\"pipeline:log\"") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        visit(&root, &mut found);
+        found.sort();
+        let expected = [
+            // Prints the lines the command-line app receives.
+            "emit.rs",
+            "pipeline/logging/response.rs",
+            "pipeline/logging.rs",
+        ];
+        assert_eq!(found, expected.map(|name| root.join(name)));
+    }
+
     #[test]
     fn classify_by_prefix() {
         assert_eq!(classify("ERROR: boom"), "error");

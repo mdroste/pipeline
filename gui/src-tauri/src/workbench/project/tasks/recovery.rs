@@ -151,7 +151,7 @@ pub(in crate::workbench::project) fn discard_settled_copy(
         ));
     }
     let mut c: Checkpoint = decode(&r)?;
-    if !matches!(c.state.as_str(), "accepted" | "rejected" | "undone") {
+    if !super::is_settled(&c.state) {
         return Err(WorkbenchError::conflict(
             "Finish or discard the edit before removing its copy",
         ));

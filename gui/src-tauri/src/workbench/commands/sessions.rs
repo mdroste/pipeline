@@ -2,7 +2,9 @@
 
 use super::run_store;
 use crate::workbench::{
-    chat_approval, research,
+    chat_approval,
+    conversation_tools::file_changes,
+    research,
     runtime::{hold_turns, turns, TurnHold, TurnScope},
     store::{
         ConversationSnapshot, CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest,
@@ -65,7 +67,12 @@ pub(super) fn default_session_overrides(
 pub async fn workbench_update_session(
     request: UpdateSessionRequest,
 ) -> WorkbenchResult<Mutation<WorkbenchSession>> {
-    run_store(move |store| store.update_session(request)).await
+    let access = request.overrides.is_some() || request.preset_id.is_some();
+    let updated = run_store(move |store| store.update_session(request)).await?;
+    if access {
+        file_changes::access_saved();
+    }
+    Ok(updated)
 }
 
 #[tauri::command]

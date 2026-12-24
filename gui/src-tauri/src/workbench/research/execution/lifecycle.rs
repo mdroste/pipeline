@@ -14,7 +14,7 @@ use super::outputs::{
     failure_reasons, observed_dependencies, snapshot_execution_inputs, stage_execution_outputs,
     StagedFiles,
 };
-use super::profiles::get_execution_profile;
+use super::profiles::{get_execution_profile, NOT_APPROVED};
 use super::types::{
     CancelExecutionRequest, ExecutionProfile, HostExecutionPreview, RunExecutionRequest,
 };
@@ -125,7 +125,7 @@ impl OutputStamp {
 pub(crate) enum PreparedOrExisting {
     /// The file is the project lock. The queue keeps it until the job is listed
     /// as active, so no writer can slip between preparing and listing.
-    Prepared(Box<PreparedExecution>, fs::File),
+    Prepared(Box<PreparedExecution>, crate::workbench::project::FileLock),
     Existing(Box<ResearchExecution>),
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn prepare_owned_execution(
     }
     // A running command holds the job slot; an idle session holds nothing.
     if super::console::project_use(&profile.workspace_id).is_some_and(|(_, busy)| busy) {
-        return Err(WorkbenchError::conflict("The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, then try again.").transient());
+        return Err(WorkbenchError::conflict("The Files interpreter session in this project is running a command. Wait for it to finish, or stop it in Files, then try again.").transient());
     }
     let mut authorization = if request.plan_id.is_none() {
         // The profile read above is the revision that runs, so the preview
@@ -172,17 +172,12 @@ pub(crate) fn prepare_owned_execution(
         None
     };
     if authorization.as_ref().is_some_and(|a| !a.authorized) {
-        return Err(WorkbenchError::invalid("Review and authorize this exact host command and its current inputs before testing or running it"));
+        return Err(WorkbenchError::invalid(NOT_APPROVED));
     }
     if let Some(session_id) = &request.session_id {
-        if store
-            .session_snapshot(session_id)?
-            .session
-            .overrides
-            .get("projectCheckpointId")
-            .is_some()
-        {
-            return Err(WorkbenchError::invalid("Workspace host profiles are unavailable in isolated task sessions; use the task sandbox"));
+        let snapshot = store.session_snapshot(session_id)?;
+        if crate::workbench::project::conversation_copy::live_copy(store, &snapshot)?.is_some() {
+            return Err(WorkbenchError::invalid("This conversation's edits are in a review copy, and checks run on your project folder. Accept or discard the edits in Assistant edits, then run the check."));
         }
     }
     if request.plan_id.is_none()

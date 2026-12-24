@@ -61,6 +61,15 @@ export interface SyncStatus {
   received: number;
   published: number;
 }
+/** What one batch of writing sent, and what is left. */
+export interface SyncPublished {
+  published: number;
+  /** Files still to write to the folder. */
+  remaining: number;
+  unpublished: number;
+  computers: SyncComputer[];
+  lastSyncAt: string | null;
+}
 export interface SyncResolution {
   kind: string;
   entityId: string;
@@ -80,6 +89,12 @@ export const dropboxSyncClient = {
   }) => invoke<SyncStatus>("workbench_sync_configure", { request }),
   sync: (layout: WorkspaceLayout, resolution: SyncResolution | null = null) =>
     invoke<SyncStatus>("workbench_sync_now", { layout, resolution }),
+  /** Writes the next changes to the folder. Call it until none remain. */
+  publish: () => invoke<SyncPublished>("workbench_sync_publish"),
+  /** Forgets the library on this computer, keeping its research and the folder. */
+  stop: () => invoke<SyncStatus>("workbench_sync_stop"),
+  forgetComputer: (deviceId: string) =>
+    invoke<SyncStatus>("workbench_sync_forget_computer", { deviceId }),
   version: (versionId: string) =>
     invoke<unknown>("workbench_sync_read_version", { versionId }),
 };

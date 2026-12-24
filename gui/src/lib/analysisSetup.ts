@@ -1,4 +1,5 @@
 import { adapterTemplate, type ExecutionAdapter } from "./workbench/toolchains";
+import type { ExecutionProfile } from "./workbench/executionTypes";
 
 export function scriptAdapter(path: string): ExecutionAdapter | null {
   const extension = path.split(".").at(-1)?.toLowerCase();
@@ -15,6 +16,18 @@ export function scriptAdapter(path: string): ExecutionAdapter | null {
         rmd: "quarto",
       } as Record<string, ExecutionAdapter>
     )[extension ?? ""] ?? null
+  );
+}
+
+/** The saved profile that runs `path`: the one tested last, preferring those
+ * whose test passed. */
+export function profileFor(profiles: ExecutionProfile[], path: string) {
+  const matching = profiles.filter((profile) => profile.entrypoint === path);
+  const tested = matching.filter((profile) => profile.testStatus === "passed");
+  return (
+    [...(tested.length ? tested : matching)].sort((a, b) =>
+      (b.testedAt ?? "").localeCompare(a.testedAt ?? ""),
+    )[0] ?? null
   );
 }
 

@@ -59,9 +59,9 @@ function DeletedProjectList({ onRestored }: { onRestored: () => void }) {
             detail: workbenchErrorMessage(cause),
           });
       });
-    const off = appEvents.on("projects-changed", ({ updated }) => {
-      if (updated) setAttempt((n) => n + 1);
-    });
+    const off = appEvents.on("projects-changed", () =>
+      setAttempt((n) => n + 1),
+    );
     return () => {
       live = false;
       off();

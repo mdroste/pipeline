@@ -152,6 +152,14 @@ export function confirmationReasons(plans: ExecutionPlanEnvelope[]): string[] {
       reasons.add(
         "This estimate may exceed your limit. At the limit, Pipeline skips steps that have not started and saves completed results as a partial report.",
       );
+    if (
+      estimate?.exceedsCallLimit &&
+      estimate.maxCalls &&
+      (estimate.requestsHigh ?? 0) > estimate.callsHigh
+    )
+      reasons.add(
+        `On an API or local connection, a reviewer sends a request each time it reads or searches, and each one counts toward your limit of ${estimate.maxCalls} model calls. This review may send up to ${estimate.requestsHigh}.`,
+      );
     if (estimate && unpricedStopped(estimate))
       reasons.add(
         "Your cost limit will stop unpriced API calls before they start.",

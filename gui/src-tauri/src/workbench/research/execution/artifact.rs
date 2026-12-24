@@ -338,15 +338,20 @@ pub(crate) fn output_tail(bytes: &[u8]) -> (String, bool) {
 }
 
 pub(super) fn read_batch_log(path: &Path) -> Option<(String, bool)> {
+    read_log_since(path, 0)
+}
+
+/// The end of what a log gained after its first `start` bytes.
+pub(super) fn read_log_since(path: &Path, start: u64) -> Option<(String, bool)> {
     let mut file = crate::safety::open_regular_file(path).ok()?;
     let len = file.metadata().ok()?.len();
-    file.seek(SeekFrom::Start(len.saturating_sub(OUTPUT_LIMIT as u64)))
-        .ok()?;
+    let from = len.saturating_sub(OUTPUT_LIMIT as u64).max(start);
+    file.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
     file.take(OUTPUT_LIMIT as u64)
         .read_to_end(&mut bytes)
         .ok()?;
-    Some((output_tail(&bytes).0, len > OUTPUT_LIMIT as u64))
+    Some((output_tail(&bytes).0, from > start))
 }
 
 pub(super) fn launch_profile(

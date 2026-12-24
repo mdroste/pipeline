@@ -1,7 +1,7 @@
 //! Keeps a refreshed ledger within the limits its validator enforces, so a
 //! long-lived project drops its oldest history instead of failing to refresh.
 
-use super::{push_warning, refresh_issue, ProjectIssue};
+use super::{push_warning, refresh_issue, seen_order, ProjectIssue};
 use super::{MAX_LEDGER_ISSUES, MAX_LEDGER_OCCURRENCES};
 use std::collections::HashSet;
 
@@ -11,13 +11,6 @@ fn occurrence_count(issues: &[ProjectIssue]) -> usize {
 
 fn over_limits(issues: &[ProjectIssue]) -> bool {
     issues.len() > MAX_LEDGER_ISSUES || occurrence_count(issues) > MAX_LEDGER_OCCURRENCES
-}
-
-fn last_seen(issue: &ProjectIssue) -> &str {
-    issue
-        .occurrences
-        .last()
-        .map_or("", |occurrence| occurrence.observed_at.as_str())
 }
 
 /// `issues` must list existing issues before the ones this refresh created,
@@ -32,7 +25,7 @@ pub(super) fn fit_within_limits(issues: &mut Vec<ProjectIssue>, warnings: &mut V
         .filter(|issue| {
             issue.archived && issue.decision_updated.is_empty() && issue.note.is_empty()
         })
-        .map(|issue| (last_seen(issue).to_string(), issue.id.clone()))
+        .map(|issue| (issue.occurrences.last().map(seen_order), issue.id.clone()))
         .collect::<Vec<_>>();
     disposable.sort();
     let mut issue_total = issues.len();
@@ -80,9 +73,7 @@ pub(super) fn fit_within_limits(issues: &mut Vec<ProjectIssue>, warnings: &mut V
         .iter()
         .flat_map(|issue| {
             let keep = issue.occurrences.len().saturating_sub(1);
-            issue.occurrences[..keep]
-                .iter()
-                .map(|occurrence| (occurrence.observed_at.clone(), occurrence.key.clone()))
+            issue.occurrences[..keep].iter().map(seen_order)
         })
         .collect::<Vec<_>>();
     older.sort();

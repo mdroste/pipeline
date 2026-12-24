@@ -47,6 +47,18 @@ pub struct SendTurnRequest {
     /// Set when the conversation's second model takes this turn.
     #[serde(default)]
     pub(crate) second: Option<SecondTurn>,
+    /// Set by the host when the message waited in the conversation's queue.
+    #[serde(skip)]
+    pub(crate) queued: Option<QueuedTurn>,
+}
+
+/// A message that waited for a response. It is sent like a typed one, except
+/// that whatever the message box holds by now is not its text.
+#[derive(Debug, Clone)]
+pub struct QueuedTurn {
+    /// The connection and project it was written for. It goes to no other.
+    pub(crate) runtime: String,
+    pub(crate) workspace_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,9 +125,17 @@ pub struct SecondTurn {
     pub(crate) history_before: Option<crate::workbench::store::TranscriptCursor>,
 }
 
+/// Refuses a queued message whose conversation has moved on from what it was
+/// written for.
+pub(crate) const QUEUED_FOR_ANOTHER: &str = "The conversation's project or connection changed after this message was queued. Choose Edit to check the message, then send it again.";
+
 impl SendTurnRequest {
-    /// Generated prompts leave the researcher's own draft in place.
+    /// Generated prompts and queued messages leave the researcher's own draft
+    /// in place.
     pub(crate) fn keeps_draft(&self) -> bool {
+        if self.queued.is_some() {
+            return true;
+        }
         match &self.second {
             Some(second) => second.kind != SecondKind::Reply,
             None => self
@@ -128,6 +148,11 @@ impl SendTurnRequest {
     /// Draft acknowledgement and working-copy preparation may advance the
     /// revision after admission. Recheck the exact routing fields at dispatch.
     pub(crate) fn check_primary(&self, saved: &Value) -> Result<(), WorkbenchError> {
+        if let Some(queued) = &self.queued {
+            if queued.runtime != saved["runtime"].as_str().unwrap_or("codex") {
+                return Err(WorkbenchError::conflict(QUEUED_FOR_ANOTHER));
+            }
+        }
         if let Some(primary) = &self.expected_primary {
             if primary.runtime != saved["runtime"].as_str().unwrap_or("codex")
                 || self.model.as_deref().unwrap_or_default()
@@ -143,7 +168,7 @@ impl SendTurnRequest {
         Ok(())
     }
 
-    // Explicit automation model choices do not inherit another model's effort.
+    // An explicit model choice does not inherit another model's effort.
     pub(crate) fn inherit_selection(&mut self, overrides: &Value) {
         if self.model.is_none() {
             self.model = overrides["model"].as_str().map(str::to_owned);

@@ -38,7 +38,6 @@ interface Props {
   onContextBusy: (value: boolean) => void;
   onEditHarness: () => void;
   onMove?: () => void;
-  onDispatch: (value: boolean) => void;
   onRefresh: () => Promise<void>;
   onBranch: (id: string) => Promise<void>;
 }
@@ -63,7 +62,6 @@ export default function WorkspaceInspectors({
   onContextBusy,
   onEditHarness,
   onMove,
-  onDispatch,
   onRefresh,
   onBranch,
 }: Props) {
@@ -138,7 +136,6 @@ export default function WorkspaceInspectors({
                 model={model}
                 effort={effort}
                 onError={setError}
-                onDispatch={onDispatch}
                 onRefresh={onRefresh}
                 onBranch={onBranch}
               />
@@ -180,6 +177,7 @@ export default function WorkspaceInspectors({
         <WorkspaceContextInspector
           hideHeader
           sessionId={sessionId}
+          runtime={runtime}
           workspaceName={snapshot?.workspace?.name ?? null}
           onClose={() => closeInspector()}
           onOpenSettings={onOpenSettings}

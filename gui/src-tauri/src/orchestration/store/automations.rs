@@ -44,6 +44,41 @@ macro_rules! template_sql {
     };
 }
 
+/// The state the lists show and filter by. A run that waits for the researcher's
+/// answer is `awaitingInput`, whatever its other branches do, and one whose
+/// action waits to try again is `retrying`; the saved state says neither. A
+/// paused run stays paused.
+macro_rules! listed_state_sql {
+    ($state:literal, $body:literal) => {
+        concat!(
+            "(CASE WHEN ",
+            $state,
+            " IN ('waiting','running','queued')",
+            " AND EXISTS (SELECT 1 FROM json_each(",
+            $body,
+            ",'$.progress.receipts')",
+            " WHERE json_extract(value,'$.state')='input') THEN 'awaitingInput'",
+            " WHEN ",
+            $state,
+            "='waiting' AND json_type(",
+            $body,
+            ",'$.rounds')='array'",
+            " AND json_extract(",
+            $body,
+            ",'$.rounds[#-1].plan.disposition') IS NOT 'waitForChange'",
+            " THEN 'awaitingInput'",
+            " WHEN ",
+            $state,
+            "='running' AND json_extract(",
+            $body,
+            ",'$.retryAt') IS NOT NULL",
+            " THEN 'retrying' ELSE ",
+            $state,
+            " END)"
+        )
+    };
+}
+
 /// One page of top-level automations, newest first. Each kind reads its
 /// newest-first index and stops once the page is full, so validating bodies
 /// stays proportional to the page rather than to all history.
@@ -68,7 +103,12 @@ pub(super) const PAGE: &str = concat!(
                     WHEN 'task' THEN json_extract(r.body,'$.name')
                     WHEN 'research' THEN json_extract(m.body,'$.definition.name')
                     ELSE substr(json_extract(d.body,'$.definition.prompt'),1,240) END,
-                COALESCE(r.state,m.state,d.state),
+                ",
+    listed_state_sql!(
+        "COALESCE(r.state,m.state,d.state)",
+        "COALESCE(r.body,m.body,d.body)"
+    ),
+    ",
                 json_extract(COALESCE(r.body,m.body,d.body),'$.reason'),
                 page.updated_at,
                 CASE page.kind WHEN 'task' THEN r.due_at ELSE NULL END,
@@ -123,9 +163,15 @@ impl Store {
             "AND json_valid(body)
             AND (?3='' OR instr(lower(COALESCE(json_extract(body,'$.name'),json_extract(body,'$.definition.name'),json_extract(body,'$.definition.prompt'),'')),lower(?3))>0)
             AND (?4='' OR instr(lower(COALESCE(json_extract(body,'$.scope.projectName'),json_extract(body,'$.sourceScope.projectName'),'')),lower(?4))>0)
-            AND (?6='' OR state=?6)
-            AND (?9='[]' OR state IN (SELECT value FROM json_each(?9)))
-            AND (NOT ?8 OR state IN ('attention','awaitingSelection','awaitingApproval','waitingForApproval','interrupted','blocked'))
+            AND (?6='' OR ",
+            listed_state_sql!("state", "body"),
+            "=?6)
+            AND (?9='[]' OR ",
+            listed_state_sql!("state", "body"),
+            " IN (SELECT value FROM json_each(?9)))
+            AND (NOT ?8 OR ",
+            listed_state_sql!("state", "body"),
+            " IN ('attention','awaitingInput','awaitingSelection','awaitingApproval','waitingForApproval','interrupted','blocked'))
             AND (?10='' OR ",
             template_sql!("body"),
             "=?10)"

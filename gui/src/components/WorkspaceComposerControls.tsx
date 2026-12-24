@@ -279,7 +279,7 @@ function ModelPanel({
           </span>
         )}
       </div>
-      {isApiProvider(runtime) && (
+      {isApiProvider(runtime) && runtime !== "local" && (
         <p className="px-3 pb-2 text-ui-meta text-ink-muted">
           Billed per call through your saved connection.
         </p>

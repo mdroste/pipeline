@@ -6,11 +6,31 @@ import {
   type CitationIndex,
   type ZoteroPreview,
 } from "../../lib/projectIntegrations";
+import { doiUrl } from "../../lib/issues";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Checkbox, Notice, TextField } from "../../ui";
+import Select from "../../ui/Select";
 import { useAction, useRevealOnError } from "./shared";
 
-function ZoteroImport({ workspaceId }: { workspaceId: string }) {
+const count = (n: number) => `${n} ${n === 1 ? "reference" : "references"}`;
+
+function ZoteroImport({
+  workspaceId,
+  checkpointId,
+  bibliographies,
+  disabled,
+  onImported,
+}: {
+  workspaceId: string;
+  checkpointId: string | null;
+  /** The `.bib` files references can go to. */
+  bibliographies: string[];
+  disabled: boolean;
+  onImported: (path: string) => void;
+}) {
+  const files = bibliographies.length ? bibliographies : ["references.bib"];
+  const [chosen, setChosen] = useState("");
+  const target = files.includes(chosen) ? chosen : files[0];
   const [preview, setPreview] = useState<ZoteroPreview | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
@@ -33,8 +53,8 @@ function ZoteroImport({ workspaceId }: { workspaceId: string }) {
       <summary>Import references from Zotero</summary>
       <p className="text-xs">
         Open Zotero and turn on “Allow other applications on this computer to
-        communicate with Zotero” in its Advanced settings. Selected references
-        are kept in Sources without their attachments.
+        communicate with Zotero” in its Advanced settings. References go at the
+        end of the bibliography file, without their attachments.
       </p>
       <Button disabled={busy} onClick={() => load(null)}>
         Choose collection
@@ -94,26 +114,47 @@ function ZoteroImport({ workspaceId }: { workspaceId: string }) {
             </Button>
           )}
           {preview.collection && (
-            <Button
-              disabled={busy || !selected.length}
-              onClick={() =>
-                void run(async () => {
-                  await projectIntegrations.importZotero(
-                    workspaceId,
-                    preview,
-                    selected,
-                  );
-                  setNotice(
-                    selected.length === 1
-                      ? "Added 1 reference to Sources."
-                      : `Added ${selected.length} references to Sources.`,
-                  );
-                  setSelected([]);
-                })
-              }
-            >
-              Import selected references
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {files.length > 1 && (
+                <Select
+                  label="Add to"
+                  value={target}
+                  options={files.map((path) => ({ value: path, label: path }))}
+                  onChange={setChosen}
+                />
+              )}
+              <Button
+                disabled={busy || disabled || !selected.length}
+                onClick={() =>
+                  void run(async () => {
+                    const { added, present } =
+                      await projectIntegrations.importZotero({
+                        workspaceId,
+                        checkpointId,
+                        path: target,
+                        serverId: preview.serverId,
+                        items: selected,
+                      });
+                    setNotice(
+                      [
+                        added.length
+                          ? `Added ${count(added.length)} to ${target}.`
+                          : "",
+                        present.length
+                          ? `Already there: ${present.join(", ")}.`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ") || "Zotero returned no references.",
+                    );
+                    setSelected([]);
+                    if (added.length) onImported(target);
+                  })
+                }
+              >
+                Add selected to {target}
+              </Button>
+            </div>
           )}
         </>
       )}
@@ -149,6 +190,35 @@ export default function Citations({
   const signature = [sourceText, sourcePath, checkpointId, bibliographies];
   const checkedThisText =
     basis !== null && basis.every((value, at) => value === signature[at]);
+  const files = bibliographies
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const check = async (paths: string[], signed: readonly (string | null)[]) => {
+    const result = await projectIntegrations.citations(workspaceId, {
+      bibliographies: paths,
+      sourcePath,
+      sourceText,
+      checkpointId,
+    });
+    setIndex(result);
+    setBasis(signed);
+  };
+  const imported = (path: string) => {
+    appEvents.emit("projects-changed", {});
+    const listed = files.includes(path)
+      ? bibliographies
+      : [...files, path].join("\n");
+    setBibliographies(listed);
+    void run(() =>
+      check(files.includes(path) ? files : [...files, path], [
+        sourceText,
+        sourcePath,
+        checkpointId,
+        listed,
+      ]),
+    );
+  };
   const rows =
     index?.entries.filter((entry) =>
       `${entry.key} ${entry.title} ${entry.author} ${entry.year}`
@@ -169,21 +239,7 @@ export default function Citations({
         />
         <Button
           disabled={busy || !bibliographies.trim()}
-          onClick={() =>
-            void run(async () => {
-              const result = await projectIntegrations.citations(workspaceId, {
-                bibliographies: bibliographies
-                  .split("\n")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-                sourcePath,
-                sourceText,
-                checkpointId,
-              });
-              setIndex(result);
-              setBasis(signature);
-            })
-          }
+          onClick={() => void run(() => check(files, signature))}
         >
           Index and check citations
         </Button>
@@ -203,8 +259,17 @@ export default function Citations({
             </p>
             {index.missing.length > 0 ? (
               <p role="status">Missing keys: {index.missing.join(", ")}</p>
+            ) : index.checked === "all" ? (
+              <p>
+                {index.citations.length
+                  ? "No missing keys in the checked text."
+                  : "No citations in the checked text."}
+              </p>
             ) : (
-              <p>No missing keys in the checked text.</p>
+              // The warnings say what was not read.
+              index.checked === "some" && (
+                <p>No missing keys among the citations that could be read.</p>
+              )
             )}
             {index.warnings.map((warning) => (
               <p key={warning}>{warning}</p>
@@ -253,11 +318,7 @@ export default function Citations({
                 {entry.doi && (
                   <Button
                     size="sm"
-                    onClick={() =>
-                      void open(
-                        `https://doi.org/${encodeURIComponent(entry.doi!)}`,
-                      )
-                    }
+                    onClick={() => void open(doiUrl(entry.doi!))}
                   >
                     Open DOI
                   </Button>
@@ -284,7 +345,13 @@ export default function Citations({
             )}
           </>
         )}
-        <ZoteroImport workspaceId={workspaceId} />
+        <ZoteroImport
+          workspaceId={workspaceId}
+          checkpointId={checkpointId}
+          bibliographies={files.filter((path) => /\.bib$/i.test(path))}
+          disabled={disabled}
+          onImported={imported}
+        />
       </div>
     </details>
   );

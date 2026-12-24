@@ -3,6 +3,7 @@
  * Only setup and link replacement send an address across the bridge. */
 import {
   dashboardClient,
+  rowsOf,
   type Change,
   type Connection,
   type Work,
@@ -25,6 +26,8 @@ export type Feed = Connection & {
   checked?: number;
   error?: string;
   refreshing?: boolean;
+  /** The service had more than Pipeline reads. */
+  more?: boolean;
   events: Meeting[];
   issues: Issue[];
   tasks: Task[];
@@ -33,9 +36,7 @@ export type Feed = Connection & {
 const TASK_LINK =
   /^https:\/\/(app\.todoist\.com\/app\/task|trello\.com\/c)\/[\w-]+$/;
 export function tasks(text: string): Task[] {
-  const list: unknown = JSON.parse(text);
-  if (!Array.isArray(list)) throw Error();
-  return list
+  return rowsOf(text)
     .filter(
       (t) =>
         typeof t?.id === "string" &&
@@ -53,9 +54,7 @@ export function tasks(text: string): Task[] {
     }));
 }
 export function works(text: string): Work[] {
-  const list: unknown = JSON.parse(text);
-  if (!Array.isArray(list)) throw Error();
-  return list.filter(
+  return rowsOf(text).filter(
     (w) =>
       typeof w?.id === "string" &&
       typeof w.title === "string" &&
@@ -87,9 +86,7 @@ function parse(text: string, busy: boolean): Promise<Meeting[]> {
   });
 }
 export function issues(text: string): Issue[] {
-  const list: unknown = JSON.parse(text);
-  if (!Array.isArray(list)) throw Error();
-  return list
+  return rowsOf(text)
     .filter(
       (i) =>
         !i.pull_request &&
@@ -168,7 +165,11 @@ function refresh(feed: Feed) {
                     ? googleEvents(raw, busy)
                     : await parse(raw, busy),
                 };
-      result = { ...rows, updated: Date.now(), error: undefined };
+      // A calendar link answers with the calendar file itself.
+      const more =
+        (provider === "GitHub" || !!feed.account) &&
+        JSON.parse(raw).more === true;
+      result = { ...rows, more, updated: Date.now(), error: undefined };
     } catch (e) {
       result = {
         error: typeof e === "string" ? e : "Couldn't read this source.",

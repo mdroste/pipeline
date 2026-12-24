@@ -1,6 +1,8 @@
 //! The host analyzers a workflow step may run, with their declared inputs,
 //! network use, and options. Ids and versions are pinned in saved workflows;
 //! a changed behavior gets a new version rather than altering an old one.
+//! `code` tells a resumed review when even a small change made a saved result
+//! out of date.
 
 use serde::Serialize;
 use serde_json::Value;
@@ -29,6 +31,7 @@ pub const PAPER_CODE_MAP: &str = super::paper_code::MAP;
 pub const PAPER_CODE_PLAN: &str = super::paper_code::PLAN;
 pub const PAPER_CODE_REPORT: &str = super::paper_code::REPORT;
 pub const PROSE_FIND: &str = crate::pipeline::editorial::v3::FIND;
+pub const PROSE_VERDICTS: &str = crate::pipeline::editorial::v3::VERDICTS;
 pub const PROSE_MARKS: &str = crate::pipeline::editorial::v3::MARKS;
 pub const PROSE_VERSIONS: &str = crate::pipeline::editorial::v3::VERSIONS;
 pub const PROSE_REPORT: &str = crate::pipeline::editorial::v3::REPORT;
@@ -97,6 +100,21 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         bookkeeping: true,
     },
     AnalyzerInfo {
+        id: PROSE_VERDICTS,
+        version: 1,
+        label: "Paragraphs that read as AI",
+        description: "Matches the reader's answers to the document's paragraphs, scores the reader on passages of known origin, and chooses the paragraphs to edit. A reader that can't tell AI prose from human prose gives no verdicts.",
+        reads: &[
+            "Extracted document",
+            "Earlier draft (named input)",
+            "Paragraphs to read",
+            "Readings",
+        ],
+        network_services: &[],
+        network_payload: "",
+        bookkeeping: true,
+    },
+    AnalyzerInfo {
         id: PROSE_MARKS,
         version: 1,
         label: "Check the marks",
@@ -142,6 +160,21 @@ pub fn find(id: &str, version: u32) -> Option<&'static AnalyzerInfo> {
     ANALYZERS
         .iter()
         .find(|info| info.id == id && info.version == version)
+}
+
+/// Identifies the code behind a check. A resumed review reuses a result only
+/// while this is the same, because a later step reads it with today's code.
+/// `build.rs` lists the files; a check it doesn't cover changes with each
+/// version of Pipeline.
+pub(crate) fn code(id: &str) -> &'static str {
+    match id {
+        REFERENCE_AUDIT => env!("PIPELINE_CHECK_REFERENCES"),
+        REPLICATION_STATIC => env!("PIPELINE_CHECK_REPLICATION"),
+        PANGRAM_CHECK => env!("PIPELINE_CHECK_PANGRAM"),
+        _ if id.starts_with("paper_code_") => env!("PIPELINE_CHECK_PAPER_CODE"),
+        _ if id.starts_with("prose_") => env!("PIPELINE_CHECK_PROSE"),
+        _ => env!("CARGO_PKG_VERSION"),
+    }
 }
 
 /// Whether a step's options turn on the analyzer's declared network use.
@@ -190,7 +223,11 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         REPLICATION_STATIC => &["max_files"],
         PAPER_CODE_MAP | PAPER_CODE_PLAN => &["code_input"],
         PANGRAM_CHECK => &["network", "approval", "max_words", "appendices"],
-        PROSE_FIND => &[crate::pipeline::editorial::v3::PART_WORDS_OPTION],
+        PROSE_FIND => &[
+            crate::pipeline::editorial::v3::PART_WORDS_OPTION,
+            crate::pipeline::editorial::v3::TEST_OPTION,
+        ],
+        PROSE_VERDICTS => &[crate::pipeline::editorial::v3::EARLIER_OPTION],
         _ => &[],
     };
     if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -204,11 +241,15 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         }
         REPLICATION_STATIC => check_count(map, "max_files", 1..=20_000),
         PAPER_CODE_MAP | PAPER_CODE_PLAN => check_key(map, "code_input"),
-        PROSE_FIND => check_count(
-            map,
-            crate::pipeline::editorial::v3::PART_WORDS_OPTION,
-            500..=100_000,
-        ),
+        PROSE_FIND => {
+            check_bool(map, crate::pipeline::editorial::v3::TEST_OPTION)?;
+            check_count(
+                map,
+                crate::pipeline::editorial::v3::PART_WORDS_OPTION,
+                500..=100_000,
+            )
+        }
+        PROSE_VERDICTS => check_key(map, crate::pipeline::editorial::v3::EARLIER_OPTION),
         PANGRAM_CHECK => {
             check_bool(map, "network")?;
             check_bool(map, "appendices")?;
@@ -284,6 +325,15 @@ mod tests {
         assert!(find(REFERENCE_AUDIT, 1).is_some());
         assert!(find(REFERENCE_AUDIT, 2).is_none());
         assert!(find("unknown", 1).is_none());
+    }
+
+    #[test]
+    fn every_check_is_identified_by_its_own_code() {
+        for info in ANALYZERS {
+            assert_eq!(code(info.id).len(), 64, "{} is not in build.rs", info.id);
+        }
+        assert_ne!(code(REFERENCE_AUDIT), code(PROSE_FIND));
+        assert_eq!(code(PROSE_FIND), code(PROSE_MARKS));
     }
 
     #[test]

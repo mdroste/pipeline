@@ -2,6 +2,7 @@
 //! `Document` defined here is what every format's reader fills.
 
 use super::flat::{self, Flat};
+use super::floats;
 use super::paths::{self, Index};
 use super::tex::{self, regex};
 use super::{
@@ -53,6 +54,8 @@ pub(super) struct Stored {
 pub(super) struct Float {
     pub kind: &'static str,
     pub label: Option<String>,
+    /// The label is a panel's: the float has none of its own.
+    pub panel_label: bool,
     pub caption: Option<String>,
     pub path: String,
     pub line: usize,
@@ -74,6 +77,9 @@ pub(super) struct Float {
     pub copies: Vec<Stored>,
     /// The cells of a table typed into the paper itself.
     pub grid: Option<super::Grid>,
+    /// It names no file, and nothing in it is typed out either: a command
+    /// this reading does not follow shows it.
+    pub unread: bool,
 }
 
 pub(super) struct Document {
@@ -89,6 +95,8 @@ pub(super) struct Document {
     pub flat: Flat,
     /// Stretches of the body that are prose, in order.
     pub prose: Vec<(usize, usize)>,
+    /// Mathematics within a line of the text, dollar signs included, in order.
+    pub inline_math: Vec<(usize, usize)>,
     /// Each top-level section's extent in the flat text, with its id.
     pub spans: Vec<(usize, usize, String)>,
     /// Labels and their numbers and pages from LaTeX's last run.
@@ -142,7 +150,7 @@ impl Document {
     }
 }
 
-const FLOATS: &[&str] = &[
+pub(super) const FLOATS: &[&str] = &[
     "figure",
     "table",
     "sidewaysfigure",
@@ -171,7 +179,8 @@ fn heading() -> &'static Regex {
 
 pub(super) fn label() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    regex(&PATTERN, r"\\label\s*\{([^{}]*)\}")
+    // cleveref takes the kind of what is labelled: `\label[appendix]{app:data}`.
+    regex(&PATTERN, r"\\label\s*(?:\[[^\[\]]*\]\s*)?\{([^{}]*)\}")
 }
 
 pub(super) fn reference() -> &'static Regex {
@@ -239,7 +248,45 @@ pub(super) fn candidates(folder: &Folder<'_>, coverage: &mut Coverage) -> Vec<Ca
             size: file.size,
         });
     }
+    // Papers are ranked by size, and a main file may be only a list of the
+    // sections it includes.
+    if found.iter().filter(|one| one.is_paper()).count() > 1 {
+        let index = Index::new(folder.files);
+        for candidate in found.iter_mut().filter(|one| one.is_paper()).take(50) {
+            candidate.size =
+                flat::flatten(folder, &index, &candidate.path, &mut Coverage::default())
+                    .files
+                    .iter()
+                    .filter_map(|path| index.size(path))
+                    .sum();
+        }
+    }
     found
+}
+
+/// Folders that keep earlier versions.
+const ARCHIVES: &[&str] = &[
+    "archive",
+    "archives",
+    "archived",
+    "old",
+    "old versions",
+    "old_versions",
+    "old drafts",
+    "old_drafts",
+    "backup",
+    "backups",
+    "previous",
+];
+
+/// Whether a document is set aside while another could be the paper: a letter
+/// or a response, by its class or name, or an earlier version in an archive.
+fn set_aside(candidate: &Candidate) -> bool {
+    candidate.class == "letter"
+        || super::papers::says_other(&candidate.path)
+        || paths::folder(&candidate.path)
+            .split('/')
+            .any(|folder| ARCHIVES.contains(&folder.to_ascii_lowercase().as_str()))
 }
 
 /// The main file: the one a build names, else the likeliest standalone
@@ -278,17 +325,25 @@ pub(super) fn choose(
         .position(|usual| *usual == name)
         .unwrap_or(usize::MAX)
     };
-    papers.sort_by(|a, b| {
-        usual(&a.path)
-            .cmp(&usual(&b.path))
-            .then(
-                a.path
-                    .matches('/')
-                    .count()
-                    .cmp(&b.path.matches('/').count()),
-            )
-            .then(b.size.cmp(&a.size))
-            .then(a.path.cmp(&b.path))
+    let largest = papers
+        .iter()
+        .filter(|candidate| !set_aside(candidate))
+        .map(|candidate| candidate.size)
+        .max()
+        .unwrap_or(0);
+    papers.sort_by_cached_key(|candidate| {
+        let usual = usual(&candidate.path);
+        // A document much shorter than another is a note or a template. One
+        // with a usual name may still be the paper beside a long appendix.
+        let ratio = if usual == usize::MAX { 2 } else { 10 };
+        (
+            set_aside(candidate),
+            candidate.size.saturating_mul(ratio) < largest,
+            candidate.path.matches('/').count(),
+            usual,
+            std::cmp::Reverse(candidate.size),
+            candidate.path.as_str(),
+        )
     });
     let root = named
         .filter(|path| matches!(paths::extension(path).as_str(), "tex" | "ltx"))
@@ -502,8 +557,13 @@ pub(super) fn read(
 
     let taken = environments(text, body, end);
     let mut skip: Vec<(usize, usize)> = taken.iter().map(|range| (range.0, range.1)).collect();
-    skip.extend(mathematics(text, body, end, &taken));
+    let mathematics = mathematics(text, body, end, &taken);
+    skip.extend(&mathematics);
     skip.sort_unstable();
+    let inline_math = mathematics
+        .into_iter()
+        .filter(|(from, _)| !text[*from..].starts_with("$$") && !text[*from..].starts_with("\\["))
+        .collect();
     let prose = tex::prose(text, body, end, &skip);
 
     let (sections, spans, numbered_within) = sections(&flat, body, end, &skip, &prose);
@@ -522,6 +582,7 @@ pub(super) fn read(
         bibliographies: bibliographies(&flat, index),
         flat,
         prose,
+        inline_math,
         spans,
         aux: aux
             .as_ref()
@@ -529,7 +590,7 @@ pub(super) fn read(
             .unwrap_or_default(),
         statements: Vec::new(),
     };
-    document.floats = floats(&document, folder, index, &taken, &root);
+    document.floats = floats::read(&document, folder, index, &taken, &root);
     // A table that code writes is read in place, but it is not the paper's
     // source.
     let generated: Vec<&str> = document
@@ -542,7 +603,7 @@ pub(super) fn read(
         .files
         .retain(|path| !generated.contains(&path.as_str()));
     coverage.tex_files = document.paper.files.len();
-    number_floats(
+    floats::number(
         &mut document,
         aux.as_ref().map(|(_, labels)| labels),
         numbered_within,
@@ -777,112 +838,6 @@ fn bibliographies(flat: &Flat, index: &Index<'_>) -> Vec<String> {
     found
 }
 
-fn floats(
-    document: &Document,
-    folder: &Folder<'_>,
-    index: &Index<'_>,
-    taken: &[(usize, usize, String)],
-    root: &str,
-) -> Vec<Float> {
-    static CAPTION: OnceLock<Regex> = OnceLock::new();
-    static GRAPHICS: OnceLock<Regex> = OnceLock::new();
-    let caption = regex(&CAPTION, r"\\caption\*?");
-    let graphics = regex(&GRAPHICS, r"\\includegraphics\*?");
-    let flat = &document.flat;
-    let text = flat.text.as_str();
-    let graphics_folders = graphics_folders(flat);
-    let mut floats = Vec::new();
-    for (start, end, name) in taken {
-        if !FLOATS.contains(&name.as_str()) {
-            continue;
-        }
-        let inside = &text[*start..*end];
-        let kind = if name.contains("figure") {
-            "figure"
-        } else {
-            "table"
-        };
-        let (path, line) = flat.locate(*start);
-        let from = paths::folder(path).to_owned();
-        let caption_text = caption.find(inside).and_then(|found| {
-            let mut at = found.end();
-            let short = tex::bracketed(inside, at).map(|(short, next)| {
-                at = next;
-                short
-            });
-            let long = tex::braced(inside, at).map(|(long, _)| long)?;
-            let text = tex::plain(
-                short
-                    .filter(|short| !short.trim().is_empty())
-                    .unwrap_or(long),
-                160,
-            );
-            Some(text).filter(|text| !text.is_empty())
-        });
-        let mut files: Vec<(String, bool)> = Vec::new();
-        fn add(files: &mut Vec<(String, bool)>, file: (String, bool)) {
-            if !files.iter().any(|known| known.0 == file.0) {
-                files.push(file);
-            }
-        }
-        for found in graphics.find_iter(inside) {
-            let mut at = found.end();
-            while let Some((_, next)) = tex::bracketed(inside, at) {
-                at = next;
-            }
-            let Some((target, _)) = tex::braced(inside, at) else {
-                continue;
-            };
-            if let Some(file) = flat.resolve(
-                index,
-                target,
-                &from,
-                &graphics_folders,
-                &["pdf", "png", "jpg", "jpeg", "eps"],
-            ) {
-                add(&mut files, file);
-            }
-        }
-        for include in &flat.includes {
-            if (*start..*end).contains(&include.at) {
-                add(&mut files, (include.path.clone(), include.exists));
-            }
-        }
-        // A table written whole by code: the file holds the float and nothing
-        // else, so the file itself is the exhibit.
-        if files.is_empty() && path != root {
-            let rest = (folder.read)(path).map_or(usize::MAX, |file| {
-                let visible = |text: &str| text.chars().filter(|c| !c.is_whitespace()).count();
-                visible(&tex::without_comments(&file)).saturating_sub(visible(inside))
-            });
-            if rest < 200 {
-                add(&mut files, (path.to_owned(), true));
-            }
-        }
-        floats.push(Float {
-            kind,
-            label: label()
-                .captures(inside)
-                .map(|found| found[1].trim().to_owned()),
-            caption: caption_text,
-            path: path.to_owned(),
-            line,
-            at: *start,
-            section: document.section_at(*start).map(str::to_owned),
-            discussed: None,
-            appendix: document
-                .section_at(*start)
-                .and_then(|id| document.sections.iter().find(|section| section.id == id))
-                .is_some_and(|section| section.appendix),
-            files,
-            number: None,
-            page: None,
-            ..Float::default()
-        });
-    }
-    floats
-}
-
 /// The folders `\graphicspath` adds, relative to the main file.
 pub(super) fn graphics_folders(flat: &Flat) -> Vec<String> {
     static GRAPHICS_PATH: OnceLock<Regex> = OnceLock::new();
@@ -902,56 +857,6 @@ pub(super) fn graphics_folders(flat: &Flat) -> Vec<String> {
             folders
         })
         .unwrap_or_default()
-}
-
-/// Number each float from LaTeX's last run, or by counting when there is none.
-/// `numbered_within` is where the source starts numbering within sections.
-fn number_floats(document: &mut Document, aux: Option<&AuxLabels>, numbered_within: Option<usize>) {
-    if let Some(labels) = aux {
-        for float in &mut document.floats {
-            if let Some((number, page)) = float.label.as_ref().and_then(|label| labels.get(label)) {
-                float.number = Some(number.clone()).filter(|number| !number.is_empty());
-                float.page = Some(page.clone()).filter(|page| !page.is_empty());
-            }
-        }
-        return;
-    }
-    // Appendix exhibits are usually A1, A2, ...: a paper that resets the
-    // counter there says so in its source.
-    let text = document.flat.text.as_str();
-    let lettered = numbered_within.is_some()
-        || [
-            "\\thetable",
-            "\\thefigure",
-            "\\setcounter{table}{0}",
-            "\\setcounter{figure}{0}",
-        ]
-        .iter()
-        .any(|command| text.contains(command));
-    let mut counts: HashMap<(&'static str, String), usize> = HashMap::new();
-    let sections = &document.sections;
-    for float in &mut document.floats {
-        let section = float
-            .section
-            .as_ref()
-            .and_then(|id| sections.iter().find(|section| &section.id == id));
-        let prefix = match section {
-            Some(section) if float.appendix && lettered => {
-                section.number.chars().take(1).collect::<String>()
-            }
-            // An unnumbered section has no number to lead with.
-            Some(section)
-                if numbered_within.is_some_and(|from| float.at >= from)
-                    && !section.number.is_empty() =>
-            {
-                format!("{}.", section.number)
-            }
-            _ => String::new(),
-        };
-        let count = counts.entry((float.kind, prefix.clone())).or_insert(0);
-        *count += 1;
-        float.number = Some(format!("{prefix}{count}"));
-    }
 }
 
 /// Say which section discusses each float. A float belongs with the text that
@@ -1062,12 +967,17 @@ fn references(document: &Document, body: usize, end: usize) -> Vec<BrokenReferen
     let flat = &document.flat;
     let text = flat.text.as_str();
     // Labels in a file this reading could not open would all look undefined,
-    // and another document's labels are not in this one's source.
-    if flat.unresolved > 0 || text.contains("\\externaldocument") {
+    // so would those of a macro it does not follow, and another document's
+    // labels are not in this one's source.
+    if flat.unresolved > 0 || flat.unfollowed || text.contains("\\externaldocument") {
         return Vec::new();
     }
+    // `\begin{lstlisting}[label=lst:model]` sets a label too.
+    static OPTION: OnceLock<Regex> = OnceLock::new();
+    let option = regex(&OPTION, r"[\[,]\s*label\s*=\s*\{?([^{}\[\],\s]+)");
     let labels: HashMap<&str, usize> = label()
         .captures_iter(text)
+        .chain(option.captures_iter(text))
         .map(|found| {
             let name = found.get(1).expect("group");
             (name.as_str().trim(), name.start())

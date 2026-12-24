@@ -69,14 +69,14 @@ pub fn digest(store: &Store, days: u32) -> WorkbenchResult<Value> {
             "SELECT body FROM research_notes WHERE workspace_id=?1 AND state='accepted' AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
             ws, &since)?;
         let (done, done_list) = listed(&connection,
-            "SELECT json_extract(body_json,'$.objective') FROM project_records WHERE workspace_id=?1 AND kind='task' AND json_extract(body_json,'$.status')='completed' AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
+            "SELECT json_extract(body_json,'$.objective') FROM project_records WHERE workspace_id=?1 AND kind='task' AND json_type(body_json,'$.origin') IS NULL AND json_extract(body_json,'$.status')='completed' AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
             ws, &since)?;
         let (talks, talk_list) = listed(&connection,
             "SELECT title FROM sessions WHERE workspace_id=?1 AND archived_at IS NULL AND julianday(updated_at)>=julianday(?2) ORDER BY updated_at DESC",
             ws, &since)?;
         let (runs, failed): (i64, i64) = connection
             .query_row(
-                "SELECT count(*), sum(outcome IN ('failed','interrupted','timed_out')) FROM research_executions WHERE workspace_id=?1 AND julianday(created_at)>=julianday(?2)",
+                "SELECT count(*), sum(outcome IN ('failed','interrupted','timed_out')) FROM research_executions WHERE workspace_id IN (SELECT id FROM workspaces WHERE id=?1 OR parent_id=?1) AND julianday(created_at)>=julianday(?2)",
                 params![ws, since],
                 |row| Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?.unwrap_or(0))),
             )
@@ -158,6 +158,17 @@ mod tests {
         assert_eq!(projects[0]["notesAccepted"], 1);
         assert_eq!(projects[0]["notes"], json!(["Use county pairs"]));
         assert_eq!(projects[0]["failedRuns"], 1);
+        // Runs in a project's other folder count for the project.
+        c.execute(
+            "UPDATE workspaces SET parent_id=?1 WHERE id=?2",
+            params![ids[0], ids[1]],
+        )
+        .unwrap();
+        c.execute("UPDATE research_executions SET workspace_id=?1", [&ids[1]])
+            .unwrap();
+        let value = digest(&store, 7).unwrap();
+        assert_eq!(value["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(value["projects"][0]["codeRuns"], 1);
         assert!(digest(&store, 0).is_err());
     }
 }

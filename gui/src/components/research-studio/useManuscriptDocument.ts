@@ -1,18 +1,29 @@
 /** Owns draft identity, persistence, external changes and save/discard races.
  * Build and PDF navigation call document intents; they never mutate draft refs. */
-import { useState, useRef, useEffect } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { manuscriptDraftStorage } from "../../lib/manuscriptDraftStorage";
 import {
+  listFileDraftPaths,
   readFileDraft,
   writeFileDraft,
   publishFileDraft,
   subscribeFileDrafts,
   projectFileScope,
+  removeFileDraft,
 } from "../../lib/sharedFileDrafts";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useDraftFlush } from "../../hooks/useDraftFlush";
 import { studioClient } from "../../lib/studioClient";
 import type { EditorFile } from "../../lib/studioTypes";
+import { textBase64 } from "../../lib/textBase64";
 import { confirmDialog } from "../DialogService";
+import {
+  alreadyExists,
+  askNewFilePath,
+  hasOwnDraft,
+  isFileMissing,
+  MISSING_FILE,
+} from "../file-workspace/draftOfMissingFile";
 import type { StudioProps, useAction } from "./shared";
 type Options = Pick<
   StudioProps,
@@ -51,7 +62,7 @@ export function useManuscriptDocument({
   const draftOwner = useRef({});
   // How the file on disk relates to the text the open draft started from.
   const [fileState, setFileState] = useState<
-    "current" | "changed" | "compared"
+    "current" | "changed" | "compared" | "missing"
   >("current");
   const [notice, setNotice] = useState(
     cached.current
@@ -93,6 +104,8 @@ export function useManuscriptDocument({
           draftState.current = next;
           setFile(next.file);
           setDraft(next.draft);
+          // Files read or wrote the file, so this draft starts from it now.
+          if (next.file.hash !== current.hash) setFileState("current");
         },
       ),
     [workspaceId, checkpoint],
@@ -131,12 +144,27 @@ export function useManuscriptDocument({
   };
   const openFile = async (target: string, inCopy: string) => {
     onOpen();
-    const next = await studioClient.editor(workspaceId, target, inCopy || null);
     const legacy = draftStorage.readFile(inCopy, target) ?? cached.current;
-    const shared = readFileDraft(
-      projectFileScope(workspaceId, inCopy),
-      next.path,
-    );
+    const shared = readFileDraft(projectFileScope(workspaceId, inCopy), target);
+    let gone = false;
+    let next: EditorFile;
+    try {
+      next = await studioClient.editor(workspaceId, target, inCopy || null);
+    } catch (cause) {
+      // The file went while its draft was closed. The draft still opens.
+      const checkpointId = inCopy || null;
+      const kept =
+        legacy?.file.path === target &&
+        legacy.file.checkpointId === checkpointId
+          ? { hash: legacy.file.hash, content: legacy.file.content }
+          : null;
+      const base = shared
+        ? { hash: shared.file.hash, content: shared.file.text }
+        : kept;
+      if (!isFileMissing(cause) || !base) throw cause;
+      gone = true;
+      next = { path: target, checkpointId, ...base };
+    }
     const retained = shared
       ? {
           file: { ...next, hash: shared.file.hash, content: shared.file.text },
@@ -159,7 +187,13 @@ export function useManuscriptDocument({
     ) {
       setFile(retained.file);
       setDraft(retained.draft);
-      setFileState(retained.file.hash === next.hash ? "current" : "changed");
+      setFileState(
+        gone
+          ? "missing"
+          : retained.file.hash === next.hash
+            ? "current"
+            : "changed",
+      );
       setNotice("Restored unsaved draft");
     } else {
       setFile(next);
@@ -197,6 +231,15 @@ export function useManuscriptDocument({
       /* Current draft is still discarded. */
     }
   };
+  /** Notes that the open file is gone when that is why `cause` happened. */
+  const noteMissing = (cause: unknown, opened: EditorFile) => {
+    if (!isFileMissing(cause)) return false;
+    if (draftState.current.file === opened) {
+      setFileState("missing");
+      setNotice(MISSING_FILE);
+    }
+    return true;
+  };
   // A confirmation applies to the text and file the user saw. Never clear
   // retained text until the replacement has arrived and both still match.
   const discard = async (reload = false) => {
@@ -206,7 +249,9 @@ export function useManuscriptDocument({
       !(await confirmDialog(
         reload
           ? `Reload ${opened.path} from the project and discard your unsaved draft?`
-          : `Discard your unsaved draft of ${opened.path}?`,
+          : fileState === "missing"
+            ? `Discard your unsaved draft of ${opened.path}? The file was moved or deleted, so this text can't be brought back.`
+            : `Discard your unsaved draft of ${opened.path}?`,
         {
           title: "Discard unsaved draft?",
           confirmLabel: reload ? "Discard and reload" : "Discard changes",
@@ -220,11 +265,27 @@ export function useManuscriptDocument({
         draftState.current.file === opened &&
         draftState.current.draft === confirmed;
       if (!unchanged()) return;
-      const current = await studioClient.editor(
-        workspaceId,
-        opened.path,
-        opened.checkpointId,
-      );
+      let current: EditorFile;
+      try {
+        current = await studioClient.editor(
+          workspaceId,
+          opened.path,
+          opened.checkpointId,
+        );
+      } catch (cause) {
+        if (!noteMissing(cause, opened)) throw cause;
+        // Reload promised the file in place of the draft, so the draft stays.
+        if (reload || !unchanged()) return;
+        forgetDraft();
+        share(opened, opened.content);
+        draftState.current = { file: null, draft: "" };
+        setFile(null);
+        setDraft("");
+        setPath("");
+        setFileState("current");
+        setNotice("Draft discarded");
+        return;
+      }
       if (!unchanged()) return;
       forgetDraft();
       setFile(current);
@@ -254,13 +315,19 @@ export function useManuscriptDocument({
     if (!opened) return;
     const current = await studioClient
       .editor(workspaceId, opened.path, opened.checkpointId)
-      .catch(() => null);
+      .catch((cause) => {
+        noteMissing(cause, opened);
+        return null;
+      });
     // Typing can land during that read, and a save or another file replaces
     // the record, so decide from the editor as it is now.
     const now = draftState.current;
     if (!current || now.file !== opened) return;
     if (current.hash === opened.hash) {
-      setFileState((old) => (old === "changed" ? "current" : old));
+      setFileState((old) =>
+        old === "changed" || old === "missing" ? "current" : old,
+      );
+      setNotice((old) => (old === MISSING_FILE ? "" : old));
     } else if (now.draft !== opened.content) {
       setFileState("changed");
     } else {
@@ -284,9 +351,14 @@ export function useManuscriptDocument({
   const compare = () =>
     run(async () => {
       if (!file) return;
-      setFile(
-        await studioClient.editor(workspaceId, file.path, file.checkpointId),
-      );
+      try {
+        setFile(
+          await studioClient.editor(workspaceId, file.path, file.checkpointId),
+        );
+      } catch (cause) {
+        if (noteMissing(cause, file)) return;
+        throw cause;
+      }
       setFileState("compared");
       onCompare();
     });
@@ -302,14 +374,21 @@ export function useManuscriptDocument({
         content: draft,
       });
     } catch (e) {
+      if (noteMissing(e, file)) return false;
       // A conflict is a newer file, or a save refused while a response runs.
       if ((e as { code?: unknown } | null)?.code !== "storage_conflict")
         throw e;
-      const current = await studioClient.editor(
-        workspaceId,
-        file.path,
-        file.checkpointId,
-      );
+      let current: EditorFile;
+      try {
+        current = await studioClient.editor(
+          workspaceId,
+          file.path,
+          file.checkpointId,
+        );
+      } catch (cause) {
+        if (noteMissing(cause, file)) return false;
+        throw cause;
+      }
       if (current.hash === file.hash) throw e;
       setFileState("changed");
       return false;
@@ -331,6 +410,77 @@ export function useManuscriptDocument({
     return true;
   };
   const save = () => run(saveCurrent);
+  /** Saves the draft of a file that is gone as a new file. The draft stays under
+   * its old path until the new file holds it. */
+  const saveAsNew = async () => {
+    const opened = draftState.current.file;
+    if (!opened) return;
+    let target: string | null;
+    try {
+      target = await askNewFilePath(opened.path);
+    } catch (cause) {
+      return setError(workbenchErrorMessage(cause));
+    }
+    if (target === null) return;
+    const to = target;
+    await run(async () => {
+      const { file: current, draft: text } = draftState.current;
+      if (current !== opened) return;
+      const scope = projectFileScope(workspaceId, opened.checkpointId);
+      if (to !== opened.path && listFileDraftPaths(scope).includes(to))
+        throw new Error(hasOwnDraft(to));
+      let created: { hash: string };
+      try {
+        created = await studioClient.mutate(workspaceId, {
+          action: "createFile",
+          checkpointId: opened.checkpointId,
+          path: to,
+          base64: textBase64(text),
+        });
+      } catch (cause) {
+        const taken = await studioClient
+          .editor(workspaceId, to, opened.checkpointId)
+          .catch(() => null);
+        if (!taken) {
+          const { message } = (cause ?? {}) as { message?: unknown };
+          throw new Error(
+            `Couldn't save ${to}. ${workbenchErrorMessage({ message })}`,
+          );
+        }
+        // The file came back at its own path, so this is an ordinary save, which
+        // never replaces a version the draft didn't start from.
+        if (to === opened.path)
+          return taken.hash === opened.hash ? saveCurrent() : checkFile();
+        throw new Error(alreadyExists(to));
+      }
+      const saved = {
+        path: to,
+        checkpointId: opened.checkpointId,
+        hash: created.hash,
+        content: text,
+      };
+      const latest = draftState.current;
+      if (latest.file !== opened) return;
+      draftState.current = { file: saved, draft: latest.draft };
+      setPath(to);
+      setFile(saved);
+      setFileState("current");
+      share(saved, latest.draft);
+      // Only now is the draft under the old path a second copy.
+      if (to !== opened.path) removeFileDraft(scope, opened.path);
+      if (recoveredDraft === null) forgetDraft();
+      setNotice(`Saved as ${to}.`);
+      await onRefresh();
+    });
+  };
+  /** Files here with a draft kept, so one whose file is gone can be reopened. */
+  const draftPaths = useMemo(() => {
+    try {
+      return listFileDraftPaths(projectFileScope(workspaceId, checkpoint));
+    } catch {
+      return [];
+    }
+  }, [workspaceId, checkpoint, file?.path]);
   return {
     path,
     setPath,
@@ -354,6 +504,8 @@ export function useManuscriptDocument({
     compare,
     saveCurrent,
     save,
+    saveAsNew,
+    draftPaths,
     /** A draft saved before shared drafts, kept with its file and copy. */
     hasLegacyDraft: Boolean(cached.current),
     hasDraftIn,

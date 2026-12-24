@@ -1,16 +1,191 @@
-//! Interactive Edit turns acquire a review copy without creating another chat.
-//! The turn permit and project lock cover preparation. Existing manual copies
-//! and automation scopes are never redirected. Acceptance/undo remain in tasks.
-//! A settled copy is reclaimed here, when the next turn moves off it, rather
-//! than at acceptance: until then the conversation can undo back onto it.
-use super::super::store;
+//! The review copy an Edit conversation works in: which one is live, making it,
+//! bringing it up to date before each turn, and giving it back.
+//!
+//! One rule, `live_copy`, decides whether a conversation has a copy. Its files,
+//! instructions, tools, commands and automations all follow it. An automatic
+//! copy ends when its edit is accepted or discarded, and the conversation then
+//! reads the project folder until its next turn gets a new one. A copy the
+//! researcher made by hand is never redirected, refreshed or replaced.
+//!
+//! The turn permit and project lock cover preparation. Acceptance and undo stay
+//! in tasks. A settled copy is reclaimed here, when the next turn moves off it,
+//! rather than at acceptance: until then the conversation can undo back onto it.
+use super::super::runtime::{hold_turns, TurnScope};
+use super::super::store::{self, SessionSnapshot};
 use super::*;
 
+const COPY: &str = "projectCheckpointId";
+/// Set for a copy Pipeline made, and absent for one the researcher made.
+const AUTOMATIC: &str = "automaticWorkingCopy";
+/// The conversation whose copy this one works in, as an investigation's planner
+/// and reviewer work in its investigator's.
+const SHARED: &str = "sharesCopyOf";
+
+fn automatic(overrides: &Value) -> bool {
+    overrides[AUTOMATIC].as_bool() == Some(true)
+}
+
+/// The copy the conversation works in now. A copy of the researcher's own is
+/// always returned, so using one that has ended is refused rather than sent to
+/// the project folder.
+pub(crate) fn live_copy(
+    store: &Store,
+    snapshot: &SessionSnapshot,
+) -> WorkbenchResult<Option<String>> {
+    let (Some(copy), Some(folder)) = (
+        snapshot.session.overrides[COPY].as_str(),
+        snapshot.working_folder(),
+    ) else {
+        return Ok(None);
+    };
+    if !automatic(&snapshot.session.overrides) {
+        return Ok(Some(copy.into()));
+    }
+    let state: Option<String> = store
+        .connection()?
+        .query_row(
+            "SELECT json_extract(body_json,'$.state') FROM project_records WHERE id=?1 AND workspace_id=?2 AND kind='checkpoint'",
+            [copy, folder.id.as_str()],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    let ended = state.as_deref().is_some_and(is_settled);
+    Ok((!ended).then(|| copy.into()))
+}
+
+/// Whether the conversation works in a copy the researcher made.
+pub(crate) fn has_own_copy(snapshot: &SessionSnapshot) -> bool {
+    let overrides = &snapshot.session.overrides;
+    overrides[COPY].is_string() && !automatic(overrides)
+}
+
+/// Whether a conversation with these settings gets a review copy for its turns.
+pub(crate) fn gets_copy(snapshot: &SessionSnapshot, mode: &str, file_mode: &str) -> bool {
+    mode == "edit"
+        && file_mode == "review"
+        && !has_own_copy(snapshot)
+        && snapshot
+            .working_folder()
+            .is_some_and(|folder| folder.root.is_some())
+}
+
+/// The folder an automation remembers for a conversation: the project's own,
+/// whatever review copy the conversation has at the time.
+pub(crate) fn home_root(store: &Store, session_id: &str) -> WorkbenchResult<PathBuf> {
+    let snapshot = store.session_snapshot(session_id)?;
+    match snapshot.working_folder() {
+        Some(folder)
+            if automatic(&snapshot.session.overrides)
+                && !crate::workbench::discovery::is_role(store, session_id)? =>
+        {
+            store.registered_root(folder)
+        }
+        _ => store.runtime_root(session_id),
+    }
+}
+
+/// Whether `root` is, or was, a review copy of the conversation's folder.
+pub(crate) fn was_copy(store: &Store, session_id: &str, root: &str) -> WorkbenchResult<bool> {
+    let snapshot = store.session_snapshot(session_id)?;
+    Ok(!has_own_copy(&snapshot)
+        && snapshot.working_folder().is_some_and(|folder| {
+            Path::new(root).parent()
+                == Some(connections::private_copy_parent(store, &folder.id).as_path())
+        }))
+}
+
+/// The folder that holds `path` for this conversation now: its review copy, or
+/// the project folder when there is no copy or the copy leaves the file out.
+pub(crate) fn folder_of(store: &Store, session_id: &str, path: &str) -> WorkbenchResult<PathBuf> {
+    let snapshot = store.session_snapshot(session_id)?;
+    if let (Some(copy), Some(folder)) = (live_copy(store, &snapshot)?, snapshot.working_folder()) {
+        let c: Checkpoint = decode(&record(store, &folder.id, &copy, "checkpoint")?)?;
+        if c.left_out.iter().any(|out| out.covers(path)) {
+            return home_root(store, session_id);
+        }
+    }
+    store.runtime_root(session_id)
+}
+
+/// What the assistant must know about its copy: files it can't see there, and
+/// files the researcher has since changed. `None` when it holds everything.
+pub(crate) fn differences(
+    store: &Store,
+    folder: &str,
+    copy: &str,
+) -> WorkbenchResult<Option<String>> {
+    const NAMED: usize = 30;
+    let c: Checkpoint = decode(&record(store, folder, copy, "checkpoint")?)?;
+    let named = |paths: Vec<String>| {
+        let more = paths.len().saturating_sub(NAMED);
+        let mut text = paths[..paths.len() - more].join("; ");
+        if more > 0 {
+            text.push_str(&format!("; and {more} more"));
+        }
+        text
+    };
+    let mut text = Vec::new();
+    if !c.left_out.is_empty() {
+        let files = c.left_out.iter().map(|out| {
+            let why = match out.reason.as_str() {
+                "link" => "a link",
+                "large" => "over 32 MB",
+                "space" => "over the 256 MB a copy holds",
+                "online" => "online only, not downloaded to this computer",
+                _ => "could not be read",
+            };
+            format!("{} ({why})", out.path)
+        });
+        text.push(format!("The working copy leaves out these project files, so they exist but you cannot see them here: {}. Do not create or replace them. If the task needs one, say so.", named(files.collect())));
+    }
+    if !c.newer_in_folder.is_empty() {
+        text.push(format!("The researcher's folder has a newer version of these files than this working copy, because this edit changed them too: {}. Your copy does not show their latest text. Say so when it matters.", named(c.newer_in_folder)));
+    }
+    Ok((!text.is_empty()).then(|| text.join("\n")))
+}
+
+/// Saves which copy the conversation works in, or that it works in none.
+fn bind(store: &Store, session_id: &str, copy: Option<&str>) -> WorkbenchResult<()> {
+    let session = store.session_snapshot(session_id)?.session;
+    let mut overrides = session.overrides.clone();
+    let fields = overrides
+        .as_object_mut()
+        .ok_or_else(|| WorkbenchError::invalid("Invalid conversation settings"))?;
+    fields.remove(COPY);
+    fields.remove(AUTOMATIC);
+    if let Some(copy) = copy {
+        fields.insert(COPY.into(), json!(copy));
+        fields.insert(AUTOMATIC.into(), json!(true));
+    }
+    if overrides == session.overrides {
+        return Ok(());
+    }
+    store.update_session(store::UpdateSessionRequest {
+        session_id: session.id,
+        expected_revision: session.revision,
+        operation_id: id("conversation-copy")?,
+        overrides: Some(overrides),
+        title: None,
+        draft: None,
+        archived: None,
+        preset_id: None,
+        paper_id: None,
+        clear_paper: None,
+    })?;
+    Ok(())
+}
+
+/// Readies the conversation's files for a turn, whoever sends it.
 pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     if crate::workbench::discovery::is_role(store, session_id)? {
         return Ok(());
     }
+    release_lost_copy(store, session_id)?;
     let snapshot = store.session_snapshot(session_id)?;
+    if let Some(owner) = snapshot.session.overrides[SHARED].as_str() {
+        return share(store, &snapshot, owner);
+    }
     // Settings are the project's; files are those of the folder it works in.
     let project = snapshot.workspace.as_ref().map(|w| w.id.clone());
     let Some(workspace) = snapshot
@@ -20,13 +195,15 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     else {
         return Ok(());
     };
-    let mut session = snapshot.session;
+    if has_own_copy(&snapshot) {
+        return Ok(());
+    }
     let mut mode = "inspect".to_owned();
     let mut file_mode = "review".to_owned();
     for values in [
         research::load_config(store, None)?.body,
         research::load_config(store, project.as_deref())?.body,
-        session.overrides.clone(),
+        snapshot.session.overrides.clone(),
     ] {
         if let Some(value) = values["mode"].as_str() {
             mode = value.into();
@@ -35,16 +212,10 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
             file_mode = value.into();
         }
     }
-    let automatic = session.overrides["automaticWorkingCopy"].as_bool() == Some(true);
-    let existing = session.overrides["projectCheckpointId"]
-        .as_str()
-        .map(str::to_owned);
-    if existing.is_some() && !automatic {
-        return Ok(());
-    }
+    let existing = snapshot.session.overrides[COPY].as_str();
     // With no copy to keep or make there is only housekeeping, so a turn never
     // waits on, or fails over, a background scan holding the project lock.
-    let needs_copy = mode == "edit" && file_mode == "review";
+    let needs_copy = gets_copy(&snapshot, &mode, &file_mode);
     if existing.is_none() && !needs_copy {
         if let Ok(_guard) = lock(store, &workspace.id) {
             close_settled_conversation_tasks(store, &workspace.id);
@@ -53,81 +224,44 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
     }
     let _guard = lock_waiting(store, &workspace.id)?;
     close_settled_conversation_tasks(store, &workspace.id);
-    let mut replaced = None;
-    if let Some(cp) = existing {
-        let checkpoint: Checkpoint = decode(&record(store, &workspace.id, &cp, "checkpoint")?)?;
-        if ["isolated", "review"].contains(&checkpoint.state.as_str()) {
-            session_task_root(store, &workspace.id, &cp)?;
-            // The assistant must not find a file an unfinished save set aside
-            // missing from its copy.
-            tasks::recover_saves(store, &workspace.id, &cp)?;
-            if file_mode == "direct" {
-                return Err(WorkbenchError::conflict("Accept or discard this conversation's changes in Review edits before switching to direct edits."));
-            }
-            return Ok(());
+    let settings: ProjectHomeSettings = decode(&home_record(store, &workspace.id)?)?;
+    if let (Some(cp), true) = (existing, live_copy(store, &snapshot)?.is_some()) {
+        // An update of the copy that Pipeline stopped during comes first.
+        tasks::resume_update(store, &workspace.id, cp)?;
+        session_task_root(store, &workspace.id, cp)?;
+        // The assistant must not find a file an unfinished save set aside
+        // missing from its copy.
+        tasks::recover_saves(store, &workspace.id, cp)?;
+        if file_mode != "direct" {
+            return tasks::refresh_copy(store, &workspace.id, cp, &settings.ignored_paths);
         }
-        session
-            .overrides
-            .as_object_mut()
-            .ok_or_else(|| WorkbenchError::invalid("Invalid conversation settings"))?
-            .remove("projectCheckpointId");
-        session
-            .overrides
-            .as_object_mut()
-            .unwrap()
-            .remove("automaticWorkingCopy");
-        replaced = Some(cp);
+        if !discard_unchanged(store, &workspace.id, cp)? {
+            return Err(WorkbenchError::conflict("Accept or discard this conversation's changes in Assistant edits before switching to direct edits."));
+        }
     }
     let mut created = None;
     if needs_copy {
         let source = store.registered_root(&workspace)?;
-        let settings: ProjectHomeSettings = decode(&home_record(store, &workspace.id)?)?;
-        let inventory = capture_inventory_at(&source, &settings.ignored_paths)?;
-        if !inventory.complete {
-            return Err(WorkbenchError::invalid("This project is too large or contains files that cannot be copied safely. Select files in Review edits, exclude large data folders in Project settings, or choose Direct edits under File changes in Assistant settings. Each copied file must fit within 32 MB and the copy within 256 MB."));
+        let contents = tasks::contents(&source, &settings.ignored_paths)?;
+        if contents.incomplete {
+            return Err(WorkbenchError::invalid("This project has more than 5,000 files, too many for a review copy. Leave out folders the assistant doesn't need in Project settings, or choose Direct edits under File changes in Assistant settings."));
         }
         let task = tasks::create_conversation_task(
             store,
             &workspace.id,
-            format!("Conversation: {}", session.title),
+            format!("Conversation: {}", snapshot.session.title),
         )?;
-        let cp = match tasks::checkpoint(
-            store,
-            &workspace.id,
-            &task.id,
-            inventory.files.into_iter().map(|f| f.path).collect(),
-            "copy",
-        ) {
-            Ok(cp) => cp,
+        match tasks::conversation_checkpoint(store, &workspace.id, &task.id, contents) {
+            Ok(cp) => created = Some(cp.id),
             Err(error) => {
                 // Without a copy the task is empty; a retry makes a new one.
                 let _ =
                     tasks::update_task(store, &workspace.id, &task.id, task.revision, "rejected");
                 return Err(error);
             }
-        };
-        session.overrides["projectCheckpointId"] = json!(cp.id);
-        session.overrides["automaticWorkingCopy"] = json!(true);
-        created = Some(cp.id);
-    }
-    let bind = || -> WorkbenchResult<()> {
-        if session.overrides != store.session_snapshot(session_id)?.session.overrides {
-            store.update_session(super::super::store::UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: session.revision,
-                operation_id: id("conversation-copy")?,
-                overrides: Some(session.overrides.clone()),
-                title: None,
-                draft: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
-            })?;
         }
-        Ok(())
-    };
-    if let Err(error) = bind() {
+    }
+    if let Err(error) = bind(store, session_id, created.as_deref()) {
         if let Some(cp) = created {
             // No conversation refers to the new copy: reject it, which also
             // closes its task, and take its folder back.
@@ -137,12 +271,113 @@ pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
         }
         return Err(error);
     }
-    if let Some(cp) = replaced {
+    if let Some(cp) = existing {
         // Only disk space is at stake, so a copy that can't go yet never stops
         // the turn. It stays where the researcher can still find it.
-        let _ = tasks::reclaim_replaced_copy(store, &workspace.id, &cp);
+        let _ = tasks::reclaim_replaced_copy(store, &workspace.id, cp);
     }
     Ok(())
+}
+
+/// Brings a copy the conversation already has up to date, for a turn that only
+/// reads it. It never makes one.
+pub(crate) fn refresh(store: &Store, session_id: &str) -> WorkbenchResult<()> {
+    match live_copy(store, &store.session_snapshot(session_id)?)? {
+        Some(_) => prepare(store, session_id),
+        None => Ok(()),
+    }
+}
+
+/// Works in the copy of the conversation `owner`, readied as its next turn
+/// would ready it. While a response runs there, its copy is only read.
+fn share(store: &Store, snapshot: &SessionSnapshot, owner: &str) -> WorkbenchResult<()> {
+    let owner = store.session_snapshot(owner)?;
+    if owner.session.overrides[SHARED].is_string() {
+        return Err(WorkbenchError::invalid("Invalid conversation settings"));
+    }
+    if let Some(_hold) = hold_turns(TurnScope::Conversation(owner.session.id.clone())) {
+        prepare(store, &owner.session.id)?;
+    }
+    let copy = live_copy(store, &store.session_snapshot(&owner.session.id)?)?;
+    bind(store, &snapshot.session.id, copy.as_deref())?;
+    let previous = snapshot.session.overrides[COPY].as_str();
+    if let (Some(previous), Some(folder)) = (previous, snapshot.working_folder()) {
+        if copy.as_deref() != Some(previous) {
+            let _guard = lock_waiting(store, &folder.id)?;
+            let _ = tasks::reclaim_replaced_copy(store, &folder.id, previous);
+        }
+    }
+    Ok(())
+}
+
+/// Settings for a new conversation that starts from another's. It gets a review
+/// copy of its own, or with `owner`, works in that conversation's.
+pub(crate) fn without_copy(overrides: &mut Value, owner: Option<&str>) {
+    if !automatic(overrides) && overrides[COPY].is_string() {
+        return;
+    }
+    if let Some(fields) = overrides.as_object_mut() {
+        fields.remove(COPY);
+        fields.remove(AUTOMATIC);
+        fields.remove(SHARED);
+        if let Some(owner) = owner {
+            fields.insert(SHARED.into(), json!(owner));
+        }
+    }
+}
+
+/// Gives back a conversation's copy when nothing in it changed, as the end of
+/// an automation's run does. Anything else keeps it. Best effort: only disk
+/// space is at stake.
+pub(crate) fn give_back_unchanged(store: &Store, session_id: &str) {
+    let _ = (|| -> WorkbenchResult<()> {
+        // A response running there still needs the copy.
+        let Some(_hold) = hold_turns(TurnScope::Conversation(session_id.into())) else {
+            return Ok(());
+        };
+        let snapshot = store.session_snapshot(session_id)?;
+        let (Some(folder), Some(copy)) = (
+            snapshot.working_folder(),
+            snapshot.session.overrides[COPY].as_str(),
+        ) else {
+            return Ok(());
+        };
+        if !automatic(&snapshot.session.overrides) {
+            return Ok(());
+        }
+        let _guard = lock_waiting(store, &folder.id)?;
+        if live_copy(store, &snapshot)?.is_none() || discard_unchanged(store, &folder.id, copy)? {
+            bind(store, session_id, None)?;
+            tasks::reclaim_replaced_copy(store, &folder.id, copy)?;
+        }
+        Ok(())
+    })();
+}
+
+/// Frees a conversation from a copy made in a folder it no longer works in,
+/// such as one taken out of the project on another computer. The copy stays
+/// with that folder and comes back with it.
+fn release_lost_copy(store: &Store, session_id: &str) -> WorkbenchResult<()> {
+    let snapshot = store.session_snapshot(session_id)?;
+    let (Some(folder), Some(copy)) = (
+        snapshot.working_folder(),
+        snapshot.session.overrides["projectCheckpointId"].as_str(),
+    ) else {
+        return Ok(());
+    };
+    let owner: Option<String> = store
+        .connection()?
+        .query_row(
+            "SELECT workspace_id FROM project_records WHERE id=?1 AND kind='checkpoint'",
+            [copy],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    if owner.is_none_or(|owner| owner == folder.id) {
+        return Ok(());
+    }
+    bind(store, session_id, None)
 }
 
 /// Moves a conversation to another of its project's folders. `None` is the main
@@ -153,6 +388,7 @@ pub(crate) fn work_in(
     session_id: &str,
     folder_id: Option<&str>,
 ) -> WorkbenchResult<store::SessionSnapshot> {
+    release_lost_copy(store, session_id)?;
     let snapshot = store.session_snapshot(session_id)?;
     let project = snapshot
         .workspace
@@ -217,28 +453,40 @@ pub(crate) fn work_in(
     store.session_snapshot(session_id)
 }
 
+/// Whether two lists name the same files with the same contents.
+pub(super) fn same_files(
+    left: &BTreeMap<String, FileEntry>,
+    right: &BTreeMap<String, FileEntry>,
+) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .all(|(path, file)| right.get(path).is_some_and(|other| other.hash == file.hash))
+}
+
 /// Closes an automatic copy nobody has changed, or refuses.
 pub(super) fn settle_unchanged_copy(store: &Store, ws: &str, copy: &str) -> WorkbenchResult<()> {
     let saved: Checkpoint = decode(&record(store, ws, copy, "checkpoint")?)?;
     if !["isolated", "review"].contains(&saved.state.as_str()) {
         return Ok(());
     }
-    {
-        let _guard = lock_waiting(store, ws)?;
-        let captured: Checkpoint = decode(&tasks::capture_changes(store, ws, copy)?)?;
-        let hashes = |files: &BTreeMap<String, FileEntry>| {
-            files
-                .iter()
-                .map(|(path, file)| (path.clone(), file.hash.clone()))
-                .collect::<Vec<_>>()
-        };
-        if hashes(&captured.base) != hashes(&captured.proposed) {
-            return Err(WorkbenchError::conflict(
-                "Accept or discard this conversation's changes before it works in another folder.",
-            ));
-        }
+    let _guard = lock_waiting(store, ws)?;
+    if !discard_unchanged(store, ws, copy)? {
+        return Err(WorkbenchError::conflict(
+            "Accept or discard this conversation's changes before it works in another folder.",
+        ));
     }
-    tasks::reject(store, ws, copy).map(|_| ())
+    Ok(())
+}
+
+/// Closes a copy whose files are all as it started, or says that some aren't.
+fn discard_unchanged(store: &Store, ws: &str, copy: &str) -> WorkbenchResult<bool> {
+    let captured: Checkpoint = decode(&tasks::capture_changes(store, ws, copy)?)?;
+    if !tasks::changed(&captured).is_empty() {
+        return Ok(false);
+    }
+    tasks::reject(store, ws, copy)?;
+    Ok(true)
 }
 
 /// Close automatic tasks whose edit settled or whose copy failed. Older tasks
@@ -558,7 +806,7 @@ mod tests {
         let f = fixture();
         fs::write(f.root.join("a.md"), "a").unwrap();
         fs::write(f.root.join("b.md"), "b").unwrap();
-        // Part of the edit was never accepted.
+        // Part of the edit was never accepted, so it stays the conversation's.
         let partial = session(&f, "edit");
         let (cp, root) = working_copy(&f, &partial);
         fs::write(root.join("a.md"), "a2").unwrap();
@@ -566,7 +814,7 @@ mod tests {
         assistant_files::capture_session(&f.store, &partial).unwrap();
         let captured = record(&f.store, &f.ws, &cp, "checkpoint").unwrap();
         tasks::apply(&f.store, &f.ws, &cp, vec!["a.md".into()], captured.revision).unwrap();
-        working_copy(&f, &partial);
+        assert_eq!(working_copy(&f, &partial), (cp, root.clone()));
         assert_eq!(fs::read_to_string(root.join("b.md")).unwrap(), "b2");
         // Nobody has reviewed what changed after the last capture.
         let unreviewed = session(&f, "edit");
@@ -736,12 +984,14 @@ mod tests {
         assert!(records(&f.store, &f.ws, "checkpoint").unwrap().is_empty());
     }
     #[test]
-    fn oversized_input_fails_without_binding_a_partial_copy() {
+    fn too_many_files_refuse_a_copy_without_binding_one() {
         let f = fixture();
-        let file = fs::File::create(f.root.join("data.bin")).unwrap();
-        file.set_len(MAX_FILE + 1).unwrap();
+        for n in 0..=MAX_FILES {
+            fs::write(f.root.join(format!("{n}.txt")), "").unwrap();
+        }
         let session = session(&f, "edit");
-        assert!(prepare(&f.store, &session).is_err());
+        let error = prepare(&f.store, &session).unwrap_err();
+        assert!(error.message.contains("more than 5,000 files"), "{error:?}");
         assert!(f
             .store
             .session_snapshot(&session)

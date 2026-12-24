@@ -1,8 +1,9 @@
 //! Accept, recover, and undo project changes through the application journal.
 
-use super::{copies::task_root_path, Application, AppliedFile, Checkpoint};
+use super::{copies::task_root_path, Application, AppliedFile, Author, Checkpoint};
 use crate::workbench::project::{
-    blob, blob_read, decode, err, files, hash, id, put, record, root, FileEntry, ProjectRecord,
+    blob, blob_read, decode, err, files, hash, id, lock, now, put, record, records::put_checked,
+    records_with_values, root, FileEntry, ProjectRecord,
 };
 use crate::workbench::{
     research,
@@ -11,20 +12,34 @@ use crate::workbench::{
 use rusqlite::params;
 use std::collections::BTreeSet;
 
-/// `Application::direction` of changes accepted from within one file. Unlike a
-/// file-level acceptance, a finished one leaves the rest of its edit open.
+/// `Application::direction` of whole files, and of changes accepted from within
+/// one file. Both move the edit's base to what was accepted, so a finished one
+/// leaves the rest of its edit open.
+const ACCEPT_FILES: &str = "accept_files";
 const ACCEPT_CHANGES: &str = "accept_changes";
+/// Whole files accepted by an earlier version, which left the edit's base alone.
+const ACCEPT_LEGACY: &str = "accept";
 
 pub(super) fn ensure_no_application(
     store: &Store,
     ws: &str,
     checkpoint_id: &str,
 ) -> WorkbenchResult<()> {
-    let exists: bool=store.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND json_extract(body_json,'$.checkpointId')=?2 AND json_extract(body_json,'$.state') <> 'rolled_back' AND NOT (json_extract(body_json,'$.direction')=?3 AND json_extract(body_json,'$.state')='applied'))",params![ws,checkpoint_id,ACCEPT_CHANGES],|r|r.get(0)).map_err(err)?;
-    if exists {
-        return Err(WorkbenchError::conflict("This task has an acceptance journal. Inspect its recovery/undo history before continuing."));
+    if application_blocks(store, ws, checkpoint_id, "")? {
+        return Err(WorkbenchError::conflict("Part of this edit was accepted, or Pipeline stopped while accepting it. Open Assistant edits and choose Undo or Restore original files, then try again."));
     }
     Ok(())
+}
+
+/// Whether an acceptance other than `except` keeps the edit from being accepted
+/// further: one that stopped partway, or one from an earlier version.
+fn application_blocks(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: &str,
+    except: &str,
+) -> WorkbenchResult<bool> {
+    store.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND id<>?4 AND json_extract(body_json,'$.checkpointId')=?2 AND json_extract(body_json,'$.state') <> 'rolled_back' AND NOT (json_extract(body_json,'$.direction') <> ?3 AND json_extract(body_json,'$.state')='applied'))",params![ws,checkpoint_id,ACCEPT_LEGACY,except],|r|r.get(0)).map_err(err)
 }
 
 /// The project root for paths from saved edits and their journals, which earlier
@@ -44,7 +59,7 @@ pub(super) fn original(
     }
     files::SafeRoot::for_records(&p)
 }
-pub(super) fn changed(c: &Checkpoint) -> BTreeSet<String> {
+pub(in crate::workbench::project) fn changed(c: &Checkpoint) -> BTreeSet<String> {
     c.base
         .keys()
         .chain(c.proposed.keys())
@@ -69,8 +84,8 @@ fn external_change(
     let interrupted: bool = store
         .connection()?
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM project_records a, json_each(a.body_json,'$.files') f WHERE a.workspace_id=?1 AND a.kind='application' AND json_extract(a.body_json,'$.checkpointId')=?2 AND json_extract(a.body_json,'$.direction')=?3 AND json_extract(a.body_json,'$.state')='applied' AND json_extract(f.value,'$.path')=?4 AND json_extract(f.value,'$.before') IS ?5 AND json_extract(f.value,'$.after') IS ?6)",
-            params![ws, checkpoint_id, ACCEPT_CHANGES, path, before, current],
+            "SELECT EXISTS(SELECT 1 FROM project_records a, json_each(a.body_json,'$.files') f WHERE a.workspace_id=?1 AND a.kind='application' AND json_extract(a.body_json,'$.checkpointId')=?2 AND json_extract(a.body_json,'$.direction')<>?3 AND json_extract(a.body_json,'$.state')='applied' AND json_extract(f.value,'$.path')=?4 AND json_extract(f.value,'$.before') IS ?5 AND json_extract(f.value,'$.after') IS ?6)",
+            params![ws, checkpoint_id, ACCEPT_LEGACY, path, before, current],
             |r| r.get(0),
         )
         .map_err(err)?;
@@ -105,6 +120,7 @@ pub(in crate::workbench::project) fn save_editor_file(
     path: &str,
     expected: Option<&str>,
     bytes: &[u8],
+    author: Author,
 ) -> WorkbenchResult<(String, Option<ProjectRecord>)> {
     if let Some(cp) = checkpoint {
         stage_file(store, ws, cp, path, expected, bytes)?;
@@ -120,14 +136,8 @@ pub(in crate::workbench::project) fn save_editor_file(
     } else {
         ("Create", Vec::new(), Vec::new())
     };
-    let task = super::create_task(
-        store,
-        ws,
-        format!("{action} {path}"),
-        None,
-        vec![path.into()],
-        checks,
-    )?;
+    let task =
+        super::create_save_task(store, ws, format!("{action} {path}"), path, checks, author)?;
     let cp = match super::checkpoint(store, ws, &task.id, inputs, "copy") {
         Ok(copy) => copy.id,
         Err(error) => {
@@ -199,6 +209,8 @@ pub(in crate::workbench::project) fn apply(
     apply_selection(store, ws, checkpoint_id, paths, expected)
 }
 
+/// Accepts whole files. Like `accept_changes`, it moves the edit's base to what
+/// was accepted, so the files left over can still be accepted afterwards.
 fn apply_selection(
     store: &Store,
     ws: &str,
@@ -264,23 +276,31 @@ fn apply_selection(
         root_identity: c.root_identity.clone(),
         state: "applying".into(),
         files,
-        direction: "accept".into(),
+        direction: ACCEPT_FILES.into(),
         error: None,
         checks_valid: false,
     };
     let result = run_application(store, ws, &app_id, application, 0)?;
-    c.state = if selection == changes {
-        "accepted"
-    } else {
-        "partially_accepted"
+    for path in &selection {
+        match c.proposed.get(path).cloned() {
+            Some(accepted) => c.base.insert(path.clone(), accepted),
+            None => c.base.remove(path),
+        };
     }
-    .into();
-    if selection != changes {
-        c.limitations.push("Only selected files were accepted. Prior task checks do not certify the assembled project.".into());
-    }
+    finish_acceptance(&mut c);
     put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
     super::settle_automatic_task(store, ws, &c);
     Ok(result)
+}
+/// An edit is over once nothing in it is left to accept.
+fn finish_acceptance(c: &mut Checkpoint) {
+    const LIMITATION: &str =
+        "Only selected changes were accepted. Prior task checks do not certify the assembled project.";
+    if changed(c).is_empty() {
+        c.state = "accepted".into();
+    } else if !c.limitations.iter().any(|known| known == LIMITATION) {
+        c.limitations.push(LIMITATION.into());
+    }
 }
 /// Accept part of one file's changes. `content` is the file with the selected
 /// hunks applied. It reaches the project through the same journal as `apply`,
@@ -366,13 +386,7 @@ pub(in crate::workbench::project) fn accept_changes(
             ..before
         },
     );
-    const LIMITATION: &str =
-        "Only selected changes were accepted. Prior task checks do not certify the assembled project.";
-    if changed(&c).is_empty() {
-        c.state = "accepted".into();
-    } else if !c.limitations.iter().any(|known| known == LIMITATION) {
-        c.limitations.push(LIMITATION.into());
-    }
+    finish_acceptance(&mut c);
     put(store, ws, checkpoint_id, "checkpoint", r.revision, &c)?;
     super::settle_automatic_task(store, ws, &c);
     Ok(result)
@@ -483,13 +497,26 @@ fn run_application(
     Ok(saved)
 }
 /// Undo reopens an edit only while its copy exists to reopen. Once the copy is
-/// gone the edit is over: its project files are back, and nothing can continue.
-fn state_after_undo(store: &Store, ws: &str, checkpoint_id: &str, c: &Checkpoint) -> &'static str {
+/// gone the edit is over: what was undone is back, and nothing can continue. It
+/// stays accepted while another acceptance of the same edit stands.
+fn state_after_undo(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: &str,
+    c: &Checkpoint,
+) -> WorkbenchResult<&'static str> {
     if task_root_path(store, ws, checkpoint_id, c).is_ok() {
-        "review"
-    } else {
-        "undone"
+        return Ok("review");
     }
+    let stands: bool = store
+        .connection()?
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND json_extract(body_json,'$.checkpointId')=?2 AND json_extract(body_json,'$.state')='applied')",
+            params![ws, checkpoint_id],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    Ok(if stands { "accepted" } else { "undone" })
 }
 pub(in crate::workbench::project) fn recover(
     store: &Store,
@@ -511,34 +538,169 @@ pub(in crate::workbench::project) fn recover(
     restore_files(store, ws, application_id, &source, &mut a)?;
     a.state = "rolled_back".into();
     a.error = None;
-    let result = put(store, ws, application_id, "application", r.revision, &a)?;
     let checkpoint = record(store, ws, &a.checkpoint_id, "checkpoint")?;
     let mut c: Checkpoint = decode(&checkpoint)?;
-    if a.direction == ACCEPT_CHANGES {
+    if a.direction != ACCEPT_LEGACY {
         // Their project files are back, so the edit's base must follow, or the
         // next acceptance would read them as an external change.
         for f in &a.files {
-            if let (Some(entry), Some(before)) = (c.base.get_mut(&f.path), &f.before) {
-                entry.size = blob_read(store, ws, before)?.len() as u64;
-                entry.hash = Some(before.clone());
-            }
+            move_base(
+                store,
+                ws,
+                &mut c,
+                &f.path,
+                &f.after,
+                &f.before,
+                f.before_executable,
+            )?;
         }
-        if c.state == "accepted" && ensure_no_application(store, ws, &a.checkpoint_id).is_ok() {
-            c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
+        if c.state == "accepted"
+            && !application_blocks(store, ws, &a.checkpoint_id, application_id)?
+        {
+            c.state = state_after_undo(store, ws, &a.checkpoint_id, &c)?.into();
         }
     } else {
-        c.state = state_after_undo(store, ws, &a.checkpoint_id, &c).into();
+        c.state = state_after_undo(store, ws, &a.checkpoint_id, &c)?.into();
     }
-    put(
+    // Saved together. An edit whose base still held an undone change would take
+    // the folder's older text as the researcher's and drop the change.
+    let undone = serde_json::to_string(&a).map_err(err)?;
+    put_checked(
         store,
         ws,
         &checkpoint.id,
         "checkpoint",
         checkpoint.revision,
         &c,
+        |tx| {
+            let saved = tx
+                .execute(
+                    "UPDATE project_records SET revision=revision+1,body_json=?1,updated_at=?2 WHERE id=?3 AND workspace_id=?4 AND kind='application' AND revision=?5",
+                    params![undone, now(), application_id, ws, r.revision],
+                )
+                .map_err(err)?;
+            if saved == 1 {
+                Ok(())
+            } else {
+                Err(WorkbenchError::conflict(
+                    "This project record changed; refresh before editing",
+                ))
+            }
+        },
     )?;
     super::settle_automatic_task(store, ws, &c);
-    Ok(result)
+    record(store, ws, application_id, "application")
+}
+/// Moves the base of one file from the content `from` to `to`, where `None` is
+/// no file. A base that has moved on since stays as it is.
+fn move_base(
+    store: &Store,
+    ws: &str,
+    c: &mut Checkpoint,
+    path: &str,
+    from: &Option<String>,
+    to: &Option<String>,
+    executable: bool,
+) -> WorkbenchResult<()> {
+    if c.base.get(path).and_then(|file| file.hash.as_ref()) != from.as_ref() {
+        return Ok(());
+    }
+    match to {
+        Some(content) => {
+            let file = FileEntry {
+                path: path.into(),
+                size: blob_read(store, ws, content)?.len() as u64,
+                hash: Some(content.clone()),
+                status: "captured".into(),
+                executable,
+            };
+            c.base.insert(path.into(), file);
+        }
+        None => {
+            c.base.remove(path);
+        }
+    }
+    Ok(())
+}
+/// Reopens every edit an earlier version closed once some of its files were
+/// accepted, so the others can still be accepted. Runs when Pipeline starts. An
+/// edit that can't be reopened yet, because its project is busy or missing, is
+/// tried again the next time.
+pub(crate) fn reopen_partly_accepted(store: &Store) -> WorkbenchResult<()> {
+    let closed = {
+        let connection = store.connection()?;
+        let mut statement = connection
+            .prepare("SELECT workspace_id,id FROM project_records WHERE kind='checkpoint' AND json_extract(body_json,'$.state')='partially_accepted' AND json_extract(body_json,'$.copyDiscarded') IS NOT 1")
+            .map_err(err)?;
+        let rows = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        rows
+    };
+    for (ws, edit) in closed {
+        let reopened = lock(store, &ws).and_then(|_guard| reopen(store, &ws, &edit));
+        if let Err(error) = reopened {
+            eprintln!(
+                "A partly accepted edit could not be reopened: {}",
+                error.message
+            );
+        }
+    }
+    Ok(())
+}
+/// Each acceptance moves the edit's base on, as it does now. Stopped partway,
+/// this can start again: a base already moved stays where it is.
+fn reopen(store: &Store, ws: &str, edit: &str) -> WorkbenchResult<()> {
+    let r = record(store, ws, edit, "checkpoint")?;
+    let mut c: Checkpoint = decode(&r)?;
+    let mut accepted = records_with_values(store, ws, "application", "$.checkpointId", &[edit])?;
+    // Newest first; the base moves through them in the order they were accepted.
+    accepted.reverse();
+    let mut applied = Vec::new();
+    for application in &accepted {
+        let a: Application = decode(application)?;
+        match a.state.as_str() {
+            "applied" => applied.push((application, a)),
+            "rolled_back" => (),
+            // An interrupted one needs recovering first.
+            _ => return Ok(()),
+        }
+    }
+    for (application, mut a) in applied {
+        for f in &a.files {
+            move_base(
+                store,
+                ws,
+                &mut c,
+                &f.path,
+                &f.before,
+                &f.after,
+                f.after_executable,
+            )?;
+        }
+        if a.direction == ACCEPT_LEGACY {
+            a.direction = ACCEPT_FILES.into();
+            put(
+                store,
+                ws,
+                &application.id,
+                "application",
+                application.revision,
+                &a,
+            )?;
+        }
+    }
+    c.state = if changed(&c).is_empty() {
+        "accepted"
+    } else {
+        "review"
+    }
+    .into();
+    put(store, ws, edit, "checkpoint", r.revision, &c)?;
+    super::settle_automatic_task(store, ws, &c);
+    Ok(())
 }
 /// Puts back each file an application replaced, last first, and marks it
 /// restored. Saving the application is left to the caller.

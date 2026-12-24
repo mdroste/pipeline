@@ -17,7 +17,8 @@ export interface ChatgptAccount {
   status: AccountStatus | null;
   /** The last background read failed. */
   pollError: string | null;
-  /** What to show: a failed action, a failed read, or the account's own error. */
+  /** What to show: a failed action, a failed read, the account's own error, or
+   *  why the last sign-in failed. */
   error: string | null;
   busy: boolean;
   signedIn: boolean;
@@ -149,7 +150,8 @@ export default function useChatgptAccount({
   return {
     status,
     pollError,
-    error: actionError || pollError || status?.error || null,
+    error:
+      actionError || pollError || status?.error || status?.signInError || null,
     busy,
     signedIn: status?.account.status === "chatgpt",
     identity,

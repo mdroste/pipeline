@@ -116,9 +116,15 @@ pub(super) async fn capture_named_inputs(
         )?;
         resolved_inputs.insert(slot.key.clone(), p);
         extra_tmps.push(tf);
-        app.emit_event("pipeline:log", serde_json::json!({
-            "line": format!("Extra input '{}' extracted via {} ({} chars)", slot.key, ex.method, ex.text.len())
-        })).ok();
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "Extra input '{}' extracted via {} ({} chars)",
+                slot.key,
+                ex.method,
+                ex.text.len()
+            ),
+        );
         planning_inputs.push(crate::pipeline::orient::SupportingInput {
             key: slot.key.clone(),
             text: ex.text,

@@ -73,6 +73,23 @@ pub(crate) fn arguments(said: &str) -> Option<Value> {
     read(&mended(text))
 }
 
+/// How a call's arguments go back to the server beside its result. Some servers
+/// refuse a whole request that repeats arguments they can't read.
+pub(crate) fn repeated(tool: &str, said: &str) -> String {
+    if serde_json::from_str::<Value>(said).is_ok_and(|value| value.is_object()) {
+        return said.to_owned();
+    }
+    if said.trim().is_empty() {
+        return "{}".into();
+    }
+    let read = arguments(said).filter(|_| !changes(tool));
+    read.unwrap_or_else(|| {
+        let most = said.char_indices().nth(2_000).map_or(said.len(), |at| at.0);
+        serde_json::json!({ "unreadable": &said[..most] })
+    })
+    .to_string()
+}
+
 /// Rewrites the text outside and around its strings. What is inside a string is
 /// kept as it is.
 fn mended(text: &str) -> String {
@@ -187,6 +204,14 @@ mod tests {
         assert_eq!(
             arguments("{'all': True, 'note': 'It\\'s \"fine\"', 'none': None}"),
             Some(json!({"all": true, "note": "It's \"fine\"", "none": null}))
+        );
+        // The next request repeats only what a server can read.
+        assert_eq!(repeated("Read", "{ \"a\": 1 }"), "{ \"a\": 1 }");
+        assert_eq!(repeated("Read", "{'a': 1}"), "{\"a\":1}");
+        assert_eq!(repeated("Read", ""), "{}");
+        assert_eq!(
+            repeated("shell", "{'a': 1}"),
+            "{\"unreadable\":\"{'a': 1}\"}"
         );
         for lost in [r#"{"file_path": "/a/b"#, "read the file", "[1, 2]", "{]}"] {
             assert_eq!(arguments(lost), None, "{lost}");

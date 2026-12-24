@@ -1,5 +1,4 @@
 import { localModelLabel } from "../lib/localModels";
-import { connectionDescription } from "../lib/connections";
 import { startTiming } from "../lib/performanceTrace";
 import { assistantLabel } from "../lib/secondModel";
 import useSecondModel from "../hooks/workspace/useSecondModel";
@@ -140,7 +139,8 @@ function WorkspacePage({
       pendingUser,
       active,
       submitting,
-      submittingRef,
+      startingQueued,
+      queueRevision,
       hydrate,
       exportCurrent,
       stopCurrent,
@@ -160,7 +160,6 @@ function WorkspacePage({
       notice,
       warnings,
       acceptSnapshot,
-      setSubmitting,
     },
     persistence: {
       destination: draftDestination,
@@ -879,10 +878,6 @@ function WorkspacePage({
                         }
                       : undefined
                   }
-                  onDispatch={(value) => {
-                    submittingRef.current = value;
-                    setSubmitting(value);
-                  }}
                   onRefresh={() => hydrate()}
                   onBranch={async (id) => {
                     await loadSessions(workspaceId, undefined, true);
@@ -950,10 +945,12 @@ function WorkspacePage({
                 snapshot?.session.id !== sessionId ||
                 submitting ||
                 Boolean(active) ||
+                startingQueued ||
                 contextBusy ||
                 Boolean(deletedProject)
               }
-              active={Boolean(active)}
+              active={Boolean(active) || startingQueued}
+              starting={startingQueued}
               stopping={stopping}
               submitting={submitting}
               contextBusy={contextBusy}
@@ -964,15 +961,10 @@ function WorkspacePage({
               queue={
                 snapshot
                   ? {
-                      // A direct API request can't take a message once sent.
-                      joinable:
-                        connectionDescription(runtime)?.access !== "api",
+                      joinable: Boolean(active),
                       model,
                       effort,
-                      onDispatch: (value) => {
-                        submittingRef.current = value;
-                        setSubmitting(value);
-                      },
+                      revision: queueRevision,
                       onRefresh: () => hydrate(),
                       onError: setError,
                     }

@@ -64,8 +64,8 @@ pub use artifacts::{
 };
 pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
 pub use exhibits::{list_exhibits, read_page_region, PageRegionImage, RunExhibit};
-pub(crate) use history::load_latest_report_for_lineage;
 pub use history::{created_before, list_runs, load_latest_report_for_input, update_run_meta};
+pub(crate) use history::{creation_order, load_prior_report, PriorReport, WorkflowIdentity};
 pub use identity::{
     input_identity, new_run_id, open_run_lock, run_lock_path, runs_dir, validate_run_id,
 };
@@ -79,7 +79,7 @@ pub use records::{
     RunsDiskUsage,
 };
 pub(crate) use recovery::captured_document_rel_path;
-pub use recovery::{recover_resumable_runs, recover_stopped_run};
+pub use recovery::{can_resume, close_stopped_run, recover_resumable_runs, recover_stopped_run};
 pub use retention::{
     disk_usage, hold_from_retention, preview_purge_runs_with_limits,
     purge_runs_with_expected_preview, purge_runs_with_limits, read_annotations, write_annotations,
@@ -111,9 +111,9 @@ use persistence::{
 use records::input_basename;
 #[cfg(test)]
 use recovery::{
-    manifest_is_foreign_but_valid, recover_orphan_manifest, recover_resumable_run_dir,
-    recover_resumable_runs_at, recover_runs_in, recover_stopped_run_dir, run_has_resume_files,
-    store_walk, DELETE_TOMBSTONE,
+    close_stopped_run_dir, manifest_is_foreign_but_valid, recover_orphan_manifest,
+    recover_resumable_run_dir, recover_resumable_runs_at, recover_runs_in, recover_stopped_run_dir,
+    run_has_resume_files, store_walk, DELETE_TOMBSTONE,
 };
 #[cfg(test)]
 pub(crate) use retention::trash_unheld;

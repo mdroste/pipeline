@@ -57,10 +57,11 @@ fn entry_stat(metadata: &libc::stat) -> EntryStat {
         online_only: dataless(metadata),
     }
 }
-/// A File Provider file whose contents are not on disk (SF_DATALESS).
+/// Marks a File Provider file whose contents are not on disk.
+#[cfg(target_os = "macos")]
+pub(super) const SF_DATALESS: u32 = 0x4000_0000;
 #[cfg(target_os = "macos")]
 fn dataless(metadata: &libc::stat) -> bool {
-    const SF_DATALESS: u32 = 0x4000_0000;
     metadata.st_flags & SF_DATALESS != 0
 }
 #[cfg(all(unix, not(target_os = "macos")))]

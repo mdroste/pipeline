@@ -363,8 +363,7 @@ mod tests {
             }),
             validation_dispositions: Vec::new(),
             named: Vec::new(),
-            edits: None,
-            pangram: None,
+            ..Default::default()
         };
         let config = crate::pipeline_config::workflow_template().unwrap().config;
         let first = build_report_quality(&extraction, None, &sample, &config, &[], &[], &products);
@@ -402,8 +401,7 @@ mod tests {
             }),
             validation_dispositions: Vec::new(),
             named: Vec::new(),
-            edits: None,
-            pangram: None,
+            ..Default::default()
         };
         let config = crate::pipeline_config::workflow_template().unwrap().config;
         let quality = |statuses: &[&str]| {
@@ -453,8 +451,7 @@ mod tests {
             findings: None,
             validation_dispositions: Vec::new(),
             named: Vec::new(),
-            edits: None,
-            pangram: None,
+            ..Default::default()
         };
         let config = crate::pipeline_config::workflow_template().unwrap().config;
         let quality = build_report_quality(
@@ -493,8 +490,7 @@ mod tests {
             findings: None,
             validation_dispositions: Vec::new(),
             named: Vec::new(),
-            edits: None,
-            pangram: None,
+            ..Default::default()
         };
         let config = crate::pipeline_config::workflow_template().unwrap().config;
         let call = |attempt_count: u32| crate::models::StepCallRecord {
@@ -556,8 +552,7 @@ mod tests {
                 findings: None,
                 validation_dispositions: Vec::new(),
                 named: Vec::new(),
-                edits: None,
-                pangram: None,
+                ..Default::default()
             };
             let config = crate::pipeline_config::workflow_template().unwrap().config;
             build_report_quality(&extraction, None, &sample, &config, &[], &[], &products)

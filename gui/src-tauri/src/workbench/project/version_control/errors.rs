@@ -193,6 +193,8 @@ fn explain_with(
         format!("Could not reach {host}. Check your internet connection.")
     } else if has("GH001") || has("exceeds GitHub's file size limit") {
         "GitHub refused a file over its 100 MB limit. Use Undo last commit, add the file to .gitignore, and commit again.".to_string()
+    } else if has("not be found on any remote") {
+        "A submodule here has commits that aren't on its own remote yet. Publish them from the submodule's folder, then push again.".to_string()
     } else if rejected_push(&text) {
         // Pull appears only once the page knows about those commits.
         "The remote has commits you don't have yet. Check for updates in the … menu, then Pull and push again.".to_string()

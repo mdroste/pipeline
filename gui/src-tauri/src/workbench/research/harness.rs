@@ -10,6 +10,7 @@ use super::{
     FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_CONTEXT_BYTES, MAX_FIELD_CONVENTIONS_BYTES,
     MAX_INSTRUCTIONS_BYTES, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
+use crate::workbench::project::conversation_copy;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Map, Value};
 
@@ -60,7 +61,18 @@ fn preferred_examples(
 }
 
 pub fn resolve_harness(store: &Store, session_id: &str) -> WorkbenchResult<EffectiveHarness> {
-    resolve(store, session_id, None, None)
+    resolve(store, session_id, None, None, false)
+}
+
+/// The harness an automation is held to. A conversation that keeps its edits in
+/// a review copy gets one for each turn, so this describes it with its copy
+/// whether or not it has one now, and never names which. Accepting the edits,
+/// or a turn that makes the next copy, then changes nothing here.
+pub(crate) fn resolve_automation_harness(
+    store: &Store,
+    session_id: &str,
+) -> WorkbenchResult<EffectiveHarness> {
+    resolve(store, session_id, None, None, true)
 }
 
 /// The harness for one turn that sees `overrides` in place of the
@@ -70,17 +82,17 @@ pub(crate) fn resolve_harness_as(
     session_id: &str,
     overrides: &Value,
 ) -> WorkbenchResult<EffectiveHarness> {
-    resolve(store, session_id, None, Some(overrides))
+    resolve(store, session_id, None, Some(overrides), false)
 }
 
-/// The fingerprint this conversation would have without one returned result,
-/// which separates that delivery's change from any other.
+/// `resolve_automation_harness`'s fingerprint without one returned result, which
+/// separates that delivery's change from any other.
 pub fn fingerprint_without_result(
     store: &Store,
     session_id: &str,
     result_id: &str,
 ) -> WorkbenchResult<String> {
-    Ok(resolve(store, session_id, Some(result_id), None)?.fingerprint)
+    Ok(resolve(store, session_id, Some(result_id), None, true)?.fingerprint)
 }
 
 fn resolve(
@@ -88,11 +100,15 @@ fn resolve(
     session_id: &str,
     left_out: Option<&str>,
     overrides: Option<&Value>,
+    automation: bool,
 ) -> WorkbenchResult<EffectiveHarness> {
     validate_id("session id", session_id)?;
     let mut snapshot = store.session_snapshot(session_id)?;
     if let Some(overrides) = overrides {
         snapshot.session.overrides = overrides.clone();
+    }
+    if automation {
+        conversation_copy::without_copy(&mut snapshot.session.overrides, None);
     }
     let global = load_config(store, None)?;
     let workspace = match snapshot.workspace.as_ref() {
@@ -160,12 +176,10 @@ fn resolve(
         ).map_err(|error| WorkbenchError::storage("Failed to inspect execution capabilities", error))
     }).transpose()?.unwrap_or(false);
     let catalog = harness_modules();
+    let copy = conversation_copy::live_copy(store, &snapshot)?;
     let in_task_copy = crate::workbench::discovery::is_role(store, session_id)?
-        || snapshot
-            .session
-            .overrides
-            .get("projectCheckpointId")
-            .is_some();
+        || copy.is_some()
+        || (automation && conversation_copy::gets_copy(&snapshot, mode, file_mode));
     // Everything else runs in a project. This folder holds nothing of the
     // researcher's, so its writes do not depend on the project access mode.
     let private_folder = !in_task_copy
@@ -484,6 +498,8 @@ fn resolve(
     if has_workspace {
         let text = if mode == "edit" && in_task_copy {
             "Work in the isolated project working copy. Shell writes stay in this copy; Pipeline captures changes for review and acceptance. Use project_create and project_edit for recoverable file operations."
+        } else if conversation_copy::gets_copy(&snapshot, mode, file_mode) {
+            "File changes go to a review copy, which the researcher's next message in this conversation makes. Until then read files and explain findings: the file tools refuse changes and commands can only read the project."
         } else if mode == "edit" {
             "Use project_read, project_edit and project_create for project file changes. They preserve recovery and detect concurrent edits. Shell commands can read the project; shell writes require an isolated working copy. Use authorized research execution tools for tested local jobs."
         } else {
@@ -496,6 +512,20 @@ fn resolve(
             label: "Project access".into(),
             text: text.into(),
         });
+    }
+    let described = copy
+        .as_ref()
+        .filter(|_| !conversation_copy::has_own_copy(&snapshot));
+    if let (Some(copy), Some(folder)) = (described, snapshot.working_folder()) {
+        if let Some(text) = conversation_copy::differences(store, &folder.id, copy)? {
+            developer.push_str("\n\n");
+            developer.push_str(&text);
+            sections.push(InstructionSection {
+                id: "copy_differences".into(),
+                label: "Files that differ from your folder".into(),
+                text,
+            });
+        }
     }
     if private_folder {
         let text = "When a command tool is offered, it runs in this conversation's private working folder. Commands can create and change scripts, data, and other files there, and those files stay available in later messages. Save work there rather than in temporary folders, and refer to saved files by their relative paths so the researcher can open them.";
@@ -548,8 +578,11 @@ fn resolve(
         private_folder || (mode == "edit" && in_task_copy),
     )?;
     capabilities.private_folder = private_folder;
-    let locked = match snapshot.session.workspace_id.as_deref() {
-        Some(ws) => !crate::workbench::project::agent_locks::list(store, ws)?.is_empty(),
+    // Commands write in the folder the conversation works in, so its locks count.
+    let locked = match snapshot.working_folder() {
+        Some(folder) => {
+            !crate::workbench::project::agent_locks::list(store, &folder.id)?.is_empty()
+        }
         None => false,
     };
     if locked {
@@ -648,8 +681,8 @@ fn resolve(
     }
     // A fresh copy must start a successor native thread with transferred history,
     // even when the file permissions and other instructions have not changed.
-    if let Some(checkpoint) = snapshot.session.overrides["projectCheckpointId"].as_str() {
-        fingerprint_body.extend_from_slice(checkpoint.as_bytes());
+    if let Some(copy) = &copy {
+        fingerprint_body.extend_from_slice(copy.as_bytes());
     }
     effective.fingerprint = hash_bytes(&fingerprint_body);
     // Derived views are attached only after hashing so that a harness whose
@@ -666,9 +699,7 @@ fn resolve(
                 .into_owned()
         })
         .collect();
-    effective.project_checkpoint_id = snapshot.session.overrides["projectCheckpointId"]
-        .as_str()
-        .map(str::to_owned);
+    effective.project_checkpoint_id = copy;
     Ok(effective)
 }
 

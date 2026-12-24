@@ -23,7 +23,10 @@ pub(crate) use tool_result::{compact_tool_replay, tool_detail, tool_summary};
 mod types;
 
 pub(crate) use authorization::input_manifest;
-pub use authorization::{authorize_host_execution, preview_host_execution};
+pub use authorization::{
+    authorize_host_execution, authorize_planned_execution, preview_host_execution,
+    preview_planned_execution,
+};
 pub(super) use file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
 pub(super) use launch::launch_manifest;
 #[cfg(test)]
@@ -38,11 +41,12 @@ pub(crate) use lifecycle::{
 pub(super) use lifecycle::{observe_execution, record_execution, stage_outputs};
 pub(super) use outputs::validate_execution_outputs;
 pub(crate) use process::{cancelled_executions, run_profile_process};
-pub(crate) use profiles::get_execution_profile;
+pub(crate) use profiles::enables_shell_escape;
 #[cfg(test)]
 use profiles::latex_engine;
 pub(super) use profiles::safe_relative_path;
-pub use profiles::{list_execution_profiles, save_execution_profile};
+pub use profiles::{delete_execution_profile, list_execution_profiles, save_execution_profile};
+pub(crate) use profiles::{get_execution_profile, tested_command, NOT_APPROVED};
 pub use recent::{recent_executions, RecentExecution};
 pub(crate) use results::validate_result;
 pub use results::{
@@ -50,12 +54,13 @@ pub use results::{
 };
 pub(crate) use toolchains::tex_program;
 pub use toolchains::{
-    detect_toolchains, DetectedToolchain, EnvironmentFile, ProjectEnvironment, PythonEnvironment,
-    ToolchainReport,
+    automatic_python, detect_toolchains, DetectedToolchain, EnvironmentFile, ProjectEnvironment,
+    PythonEnvironment, ToolchainReport,
 };
 pub(crate) use types::ExecutionOutput;
 pub use types::{
-    CancelExecutionRequest, CompareResultsRequest, ExecutionProfile, HostExecutionPreview,
+    AuthorizePlannedExecutionRequest, CancelExecutionRequest, CompareResultsRequest,
+    DeleteExecutionProfileRequest, ExecutionProfile, HostExecutionPreview, PlannedInput,
     RecordStructuredResultRequest, ResearchExecution, ResearchResultV1, ResultComparison,
     RunExecutionRequest, SaveExecutionProfileRequest, VerificationRecord,
     VerifyEvidenceResultsRequest,

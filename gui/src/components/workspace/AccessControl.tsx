@@ -17,8 +17,8 @@ import { ChoicePanel, ClearApprovals, ComposerChip } from "./composerChoices";
 export interface AccessProps {
   /** Who answers, as the transcript names it. */
   assistant: string;
-  /** Whether the connection asks before tool use (not API or local). */
-  approvals: boolean;
+  /** Whether the connection can review requests itself (not API or local). */
+  reviews: boolean;
   approvalMode: ChatApprovalMode;
   /** The conversation's own access mode; null while it inherits one. */
   savedMode: AccessMode | null;
@@ -48,7 +48,7 @@ export function useAccessOpened(open: boolean, onOpen?: () => void) {
 /** The list of levels, for a menu of its own or inside the combined menu. */
 export function AccessChoices({
   assistant,
-  approvals,
+  reviews,
   approvalMode,
   savedMode,
   inheritedMode,
@@ -58,12 +58,8 @@ export function AccessChoices({
   onClearApprovals,
   onDone,
 }: Omit<AccessProps, "onOpen"> & { onDone?: () => void }) {
-  const options = accessOptions(assistant, approvals);
-  const level = accessLevel(
-    savedMode ?? inheritedMode,
-    approvalMode,
-    approvals,
-  );
+  const options = accessOptions(assistant, reviews);
+  const level = accessLevel(savedMode ?? inheritedMode, approvalMode, reviews);
   const source = inProject ? "project" : "default";
   return (
     <ChoicePanel<AccessLevel>
@@ -81,7 +77,7 @@ export function AccessChoices({
         onDone?.();
       }}
     >
-      {(savedMode || (approvals && onClearApprovals)) && (
+      {(savedMode || onClearApprovals) && (
         <div className="space-y-1 border-t border-line px-3 py-2">
           {savedMode && (
             <Button
@@ -98,7 +94,7 @@ export function AccessChoices({
                 : "Use the default access"}
             </Button>
           )}
-          {approvals && onClearApprovals && (
+          {onClearApprovals && (
             <ClearApprovals
               disabled={disabled}
               onClearApprovals={onClearApprovals}
@@ -113,17 +109,13 @@ export function AccessChoices({
 /** The Access chip under the message box and its menu. */
 export default function AccessControl(props: AccessProps) {
   const { onOpen, ...choices } = props;
-  const { assistant, approvals, approvalMode, savedMode, inheritedMode } =
+  const { assistant, reviews, approvalMode, savedMode, inheritedMode } =
     choices;
   const chip = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useAccessOpened(open, onOpen);
-  const level = accessLevel(
-    savedMode ?? inheritedMode,
-    approvalMode,
-    approvals,
-  );
-  const current = accessOptions(assistant, approvals).find(
+  const level = accessLevel(savedMode ?? inheritedMode, approvalMode, reviews);
+  const current = accessOptions(assistant, reviews).find(
     (option) => option.level === level,
   );
   return (

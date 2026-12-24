@@ -197,6 +197,7 @@ async fn run_check(
             source_path: "",
             crossref_api: &check.api,
             extra_input_sources: &Default::default(),
+            extra_inputs: &Default::default(),
             steps: &[],
             run: "",
         },
@@ -352,6 +353,7 @@ async fn an_analyzer_over_the_run_output_limit_fails_only_that_check() {
         source_path: package.path().to_str().unwrap(),
         crossref_api: "",
         extra_input_sources: &Default::default(),
+        extra_inputs: &Default::default(),
         steps: &[],
         run: "",
     };

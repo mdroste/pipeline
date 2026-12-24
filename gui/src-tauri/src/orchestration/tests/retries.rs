@@ -330,3 +330,30 @@ fn new_steps_keep_the_permissions_and_checks_already_approved() {
         scope("", &[("tables", "v1"), ("figures", "v2")]).checks
     );
 }
+
+#[tokio::test]
+async fn an_edit_prepares_only_what_the_schedule_does_not_have() {
+    let check = |id: &str| {
+        chain(vec![step(
+            id,
+            Action::Check {
+                profile_id: id.into(),
+            },
+        )])
+    };
+    // This check needs approval again, or is gone; the schedule still has it.
+    let saved = Scope {
+        checks: [("tables".to_string(), "v1".to_string())].into(),
+        ..Scope::default()
+    };
+    let inputs = json!({});
+    let kept = adapters::prepare_with(&check("tables"), None, &inputs, &saved)
+        .await
+        .unwrap();
+    assert_eq!(kept.checks, saved.checks);
+    assert!(
+        adapters::prepare_with(&check("figures"), None, &inputs, &saved)
+            .await
+            .is_err()
+    );
+}

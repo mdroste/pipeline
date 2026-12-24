@@ -14,7 +14,7 @@ mod schema;
 pub use parse::parse_value;
 pub use products::{build_run_products, canonical_findings, ensure_legacy_products};
 pub use render::render_markdown;
-pub(crate) use render::{display_order, printed_labels, severity_rank};
+pub(crate) use render::{display_order, grouped_by_category, printed_labels, severity_rank};
 pub(crate) use schema::strip_blank_evidence_strings;
 pub use schema::{
     evidence_schema, legacy_evidence_schema, legacy_output_schema, output_schema,

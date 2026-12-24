@@ -241,6 +241,138 @@ fn stata_estimate_exports() {
     }
 }
 
+/// The first file each one-line script writes, or `-`.
+fn first_write(language: &str, source: &str) -> String {
+    let scan = scanned(&[(language, source)]);
+    match written_by(&scan, language).first() {
+        Some((_, code::Shape::Path(path) | code::Shape::Tail(path))) => path.clone(),
+        Some((_, code::Shape::Pattern { folder, name })) => format!("{folder}/{name}"),
+        None => "-".into(),
+    }
+}
+
+#[test]
+fn stata_adds_the_extension_a_command_leaves_out() {
+    for (source, written) in [
+        (
+            "esttab using \"tables/t1\", booktabs replace",
+            "tables/t1.tex",
+        ),
+        ("outreg2 using tables/t1, tex replace", "tables/t1.tex"),
+        (
+            "outreg2 [m1 m2] using tables/t1, tex(frag)",
+            "tables/t1.tex",
+        ),
+        ("texsave * using \"tables/t1\", replace", "tables/t1.tex"),
+        ("esttab using \"tables/t1\", rtf", "tables/t1.rtf"),
+        ("export delimited id year using \"x\"", "x.csv"),
+        ("export excel using x, replace", "x.xls"),
+        ("putdocx save \"out/a\", replace", "out/a.docx"),
+        ("estimates save est/m1, replace", "est/m1.ster"),
+        // The title names an option, and `fragment` alone adds nothing.
+        ("esttab using \"tables/t1\", title(\"tex\") fragment", "-"),
+        ("estout using tables/t1, replace", "-"),
+    ] {
+        assert_eq!(first_write("t.do", source), written, "{source}");
+    }
+}
+
+#[test]
+fn stata_commands_that_name_their_file_after_other_words() {
+    for (source, written) in [
+        ("export delimited id year using \"x.csv\", replace", "x.csv"),
+        ("export delimited \"x.csv\", replace", "x.csv"),
+        (
+            "export excel id if inlist(year, 2000, 2001) using \"x.xlsx\", replace",
+            "x.xlsx",
+        ),
+        ("file open fh using \"n.tex\", write replace", "n.tex"),
+        ("listtab a b using \"t.tex\", replace", "t.tex"),
+        ("balancetable t x using \"t.tex\", replace", "t.tex"),
+        ("iebaltab x, grpvar(t) savetex(\"t.tex\")", "t.tex"),
+        ("qui: graph export \"f.pdf\"", "f.pdf"),
+        ("file open fh using \"n.tex\", read", "-"),
+    ] {
+        assert_eq!(first_write("t.do", source), written, "{source}");
+    }
+}
+
+#[test]
+fn python_and_r_calls_that_write_a_file() {
+    for (language, source, written) in [
+        (
+            "t.py",
+            "OUT = \"out\"\n(OUT / \"t.tex\").write_text(s)",
+            "out/t.tex",
+        ),
+        ("t.py", "Path(\"t.tex\").write_text(df.to_latex())", "t.tex"),
+        (
+            "t.py",
+            "path = Path(\"out\") / \"t.tex\"\npath.write_text(s)",
+            "out/t.tex",
+        ),
+        (
+            "t.py",
+            "OUT = Path(\"out\")\nOUT.joinpath(\"t.tex\").write_text(s)",
+            "out/t.tex",
+        ),
+        (
+            "t.py",
+            "OUT = Path(\"out\")\nwith (OUT / \"t.tex\").open(\"w\") as f:\n    f.write(s)",
+            "out/t.tex",
+        ),
+        (
+            "t.py",
+            "with (OUT / \"t.tex\").open() as f:\n    s = f",
+            "-",
+        ),
+        ("t.py", "s = Path(\"t.tex\").read_text()", "-"),
+        (
+            "t.py",
+            "Path(\"t.tex\").with_suffix(\".csv\").write_text(s)",
+            "-",
+        ),
+        ("t.R", "cowplot::save_plot(\"f.pdf\", p)", "f.pdf"),
+        ("t.R", "ragg::agg_png(\"f.png\")", "f.png"),
+        ("t.R", "readr::write_file(tab, \"t.tex\")", "t.tex"),
+        ("t.R", "rio::export(d, \"d.csv\")", "d.csv"),
+        ("t.R", "fixest::esttex(m, file = \"t.tex\")", "t.tex"),
+        ("t.R", "CairoPDF(\"f.pdf\")", "f.pdf"),
+        ("t.py", "pf.etable([m], file_name=\"t.tex\")", "t.tex"),
+    ] {
+        assert_eq!(first_write(language, source), written, "{source}");
+    }
+}
+
+#[test]
+fn a_script_that_was_not_read_leaves_a_table_not_compared() {
+    let files = [
+        (
+            "main.tex",
+            r"\documentclass{article}\begin{document}
+\begin{table}\caption{Main}\label{tab:t}\input{t.tex}\end{table}
+\end{document}",
+        ),
+        ("t.tex", TABLE),
+    ];
+    let mut inputs = memory(&files);
+    // Listed, but its text can't be had, as for a file kept online only.
+    inputs.files.push(SourceFile {
+        path: "make.do".into(),
+        size: 20,
+    });
+    let (map, _) = read_with(&inputs, &Context::default());
+    assert_eq!(exhibit(&map, "tab:t").state.state, "unknown");
+    let found = checks::from_map(&map);
+    let named = found
+        .iter()
+        .find(|check| check.id == "not_in_code")
+        .unwrap();
+    assert_eq!(named.status, "unknown");
+    let (map, _) = read_with(&memory(&files), &Context::default());
+    assert_eq!(exhibit(&map, "tab:t").state.state, "not_in_code");
+}
+
 #[test]
 fn an_unrelated_script_with_the_same_output_suffix_does_not_date_a_table() {
     let inputs = memory(&[
@@ -395,3 +527,58 @@ fn a_looped_name_stays_in_its_own_folder() {
     assert_eq!(writes("pilot/code/figures.do"), ["pilot/figs/fig_1.pdf"]);
     assert!(writes("everywhere.do").is_empty());
 }
+
+#[test]
+fn only_what_a_script_writes_and_nothing_shows_is_an_unused_output() {
+    let map = map_of(&[
+        (
+            "main.tex",
+            r"\documentclass{article}\usepackage{graphicx}\begin{document}
+\includegraphics[width=5cm]{figures/logo.pdf}
+\begin{figure}\includegraphics{figures/event.pdf}\caption{Event}\label{fig:e}\end{figure}
+\end{document}",
+        ),
+        ("figures/event.pdf", "%PDF"),
+        // The same figure in another format.
+        ("figures/event.png", "png"),
+        ("figures/logo.pdf", "%PDF"),
+        ("figures/drawn_by_hand.pdf", "%PDF"),
+        ("figures/spare.pdf", "%PDF"),
+        ("figures/spare.png", "png"),
+        (
+            "plots.R",
+            r#"for (one in 1) {
+  ggsave("figures/event.pdf")
+  ggsave("figures/event.png")
+  ggsave("figures/logo.pdf")
+  ggsave("figures/spare.pdf")
+  ggsave("figures/spare.png")
+}"#,
+        ),
+    ]);
+    assert_eq!(map.unused_outputs, ["figures/spare.pdf"]);
+}
+
+#[test]
+fn a_deck_shows_a_figure_on_some_overlays() {
+    let map = map_of(&[
+        ("main.tex", TEX_PAPER),
+        (
+            "talk.tex",
+            r"\documentclass{beamer}\begin{document}
+\includegraphics<2>[width=5cm]{b}
+\includegraphics<1-3>{c.pdf}
+\end{document}",
+        ),
+        ("b.pdf", "%PDF"),
+        ("c.pdf", "%PDF"),
+    ]);
+    let files: Vec<&str> = map.decks[0]
+        .files
+        .iter()
+        .map(|file| file.path.as_str())
+        .collect();
+    assert_eq!(files, ["b.pdf", "c.pdf"]);
+}
+
+const TEX_PAPER: &str = r"\documentclass{article}\begin{document}Text.\end{document}";

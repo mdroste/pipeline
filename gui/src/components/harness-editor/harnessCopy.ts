@@ -14,12 +14,12 @@ const displayCopy: Readonly<Record<string, string>> = {
   "Draft, edit, and revise the manuscript and referee responses.":
     "Draft, edit, and revise manuscripts and referee responses. Uses your style notes and writing samples when About you is enabled and you have added them.",
   "Task chains": "Automations",
-  "Research ledger": "Notes, claims & evidence",
+  "Research ledger": "Notes & sources",
+  "Suggests notes, claims, and evidence for you to review.":
+    "Suggest notes and sources for you to review.",
   "Research execution": "Local analysis",
   "Runs only locally configured and tested execution profiles.":
     "Run commands you have configured and tested on this computer.",
-  "Results inspector": "Results",
-  "Evidence inspector": "Evidence",
   "Native web-search control is unavailable in the pinned App Server protocol; it remains disabled.":
     "Web search is unavailable with this version of the connection.",
   "Research execution is disabled until an execution profile passes its test action.":
@@ -49,7 +49,7 @@ export function moduleDescription(module: HarnessModule): string {
 /**
  * Who writes the connection's built-in base prompt. The ChatGPT connection
  * runs Codex and both Claude Code connections run Claude Code. API and local
- * connections have none, so Pipeline starts them from one line (workbench/api).
+ * connections have none, so Pipeline supplies one (workbench/api/guidance.rs).
  */
 export function basePromptOwner(
   runtime: ConversationProvider,
@@ -78,7 +78,7 @@ export function systemPromptNote(
     : "";
   return owner
     ? `Keeps ${owner}’s built-in base prompt and adds Pipeline’s instructions${added}.`
-    : `Starts from Pipeline’s one-line base prompt and adds Pipeline’s instructions${added}.`;
+    : `Starts from Pipeline’s base prompt and adds Pipeline’s instructions${added}.`;
 }
 
 /** Short form of {@link systemPromptNote} for compact summaries. */
@@ -88,5 +88,5 @@ export function systemPromptSource(
 ): string {
   if (preset.baseInstructions != null) return "This profile’s prompt";
   const owner = basePromptOwner(runtime);
-  return owner ? `${owner} built-in` : "Pipeline one-line default";
+  return owner ? `${owner} built-in` : "Pipeline’s base prompt";
 }

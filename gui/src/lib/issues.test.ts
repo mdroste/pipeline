@@ -279,6 +279,7 @@ describe("issues parsing", () => {
     ["10.1000/xyz123", "https://doi.org/10.1000/xyz123"],
     ["doi:10.1000/xyz123", "https://doi.org/10.1000/xyz123"],
     ["https://doi.org/10.1000/xyz123", "https://doi.org/10.1000/xyz123"],
+    ["10.1007/s1\\_2", "https://doi.org/10.1007/s1_2"],
     ["http://dx.doi.org/10.1000/a b", "https://doi.org/10.1000/a%20b"],
   ])("links the DOI %s", (doi, url) => {
     expect(doiUrl(doi)).toBe(url);
@@ -464,8 +465,8 @@ describe("renderStructuredMarkdown", () => {
         ],
       }),
     );
-    expect(markdown).toContain("**summary**: Two entries");
-    expect(markdown).toContain("| name | value |");
+    expect(markdown).toContain("**Summary:** Two entries");
+    expect(markdown).toContain("| Name | Value |");
     expect(markdown).toContain("| a | 1 |");
   });
 

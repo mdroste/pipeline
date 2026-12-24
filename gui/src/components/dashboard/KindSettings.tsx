@@ -1,10 +1,11 @@
 /** Settings that only some kinds of section have, shown in Customize →
  * Section under Projects. Each value is a small field on the tile. The
  * Zotero choice lists the desktop app's collections when it is running. */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
+import useDraftText from "../../hooks/useDraftText";
 import { projectIntegrations } from "../../lib/projectIntegrations";
 import type { Tile } from "./layout";
 
@@ -43,18 +44,42 @@ export default function KindSettings({
       </div>
     );
   if (item.kind === "papers")
-    return (
-      <TextField
-        label="Search terms"
-        placeholder="minimum wage employment"
-        maxLength={200}
-        value={item.query ?? ""}
-        onChange={(e) => change({ query: e.target.value || undefined })}
-      />
-    );
+    return <SearchTerms key={item.id} value={item.query} change={change} />;
   if (item.kind === "reading")
     return <ZoteroChoice value={item.zotero} change={change} />;
   return null;
+}
+
+/** How long to wait after the last key before the terms are searched. */
+const SETTLE_MS = 800;
+
+/** The section behind the panel searches as soon as its terms change, and
+ * arXiv takes one request every three seconds, so a half-typed word must not
+ * become a search. */
+function SearchTerms({
+  value = "",
+  change,
+}: {
+  value: string | undefined;
+  change: (patch: Partial<Tile>) => void;
+}) {
+  const commit = (text: string) => change({ query: text || undefined });
+  const field = useDraftText(value, commit);
+  const latest = useRef(commit);
+  latest.current = commit;
+  useEffect(() => {
+    if (field.value === value) return;
+    const timer = setTimeout(() => latest.current(field.value), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [field.value, value]);
+  return (
+    <TextField
+      label="Search terms"
+      placeholder="minimum wage employment"
+      maxLength={200}
+      {...field}
+    />
+  );
 }
 
 function ZoteroChoice({

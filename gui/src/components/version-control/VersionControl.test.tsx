@@ -492,6 +492,122 @@ it("offers a Bitbucket token, not a bug report, when no sign-in is saved", async
   );
 });
 
+it("names files a pull would write over, with no bug report", async () => {
+  const message =
+    "This pull would write over a file that isn't in Git, so there would be no copy to go back to: output/table1.tex.";
+  stub(repository({}, { behind: 1 }));
+  page();
+  mock.mockImplementation(async (command: string) => {
+    if (command === "workbench_version_control_action")
+      throw { code: "git_files_in_the_way", message };
+    return repository({}, { behind: 1 });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Pull 1" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(screen.queryByText(/report/i)).toBeNull();
+});
+
+it("asks where a branch goes instead of naming one of several remotes", async () => {
+  const remote = (name: string) => ({
+    name,
+    host: "github.com",
+    owner: "ada",
+    repo: name,
+    provider: "github" as const,
+    webUrl: null,
+  });
+  stub(
+    repository(
+      { remotes: [remote("journal"), remote("private")] },
+      {
+        branch: "confidential",
+        upstream: null,
+        remote: null,
+        destinationNeeded: true,
+      },
+    ),
+  );
+  page();
+  const choose = await screen.findByRole("button", {
+    name: "Choose destination",
+  });
+  expect(screen.getByText("No destination chosen")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Publish|Connect/ })).toBeNull();
+  const section = screen
+    .getByText("Remote destinations")
+    .closest("details") as HTMLDetailsElement;
+  expect(section.open).toBe(false);
+  fireEvent.click(choose);
+  expect(section.open).toBe(true);
+  expect(actions()).toEqual([]);
+
+  // Nothing is preselected but the branch's own name.
+  const select = screen.getByRole("button", { name: "Select destination" });
+  expect(select).toBeDisabled();
+  fireEvent.click(screen.getByRole("combobox", { name: "Remote" }));
+  fireEvent.click(
+    screen.getByRole("option", { name: "private · github.com/ada/private" }),
+  );
+  fireEvent.click(select);
+  await waitFor(() =>
+    expect(actions()).toEqual([
+      { kind: "selectRemote", name: "private", branch: "confidential" },
+    ]),
+  );
+});
+
+it("says why it can't publish, and where Push goes when that differs", async () => {
+  const at = (owner: string) => ({
+    name: "origin",
+    host: "github.com",
+    owner,
+    repo: "paper",
+    provider: "github" as const,
+    webUrl: null,
+  });
+  const remotes = [at("ada"), { ...at("lab"), name: "lab" }];
+  const status = { ahead: 2, remote: at("ada"), pushRemote: at("lab") };
+  stub(repository({ remotes, operation: "rebase" }, status));
+  const view = page();
+  expect(await screen.findByText("Finish the rebase first")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Push 2" })).toBeDisabled();
+  expect(
+    screen.getByText("ada/paper on GitHub, pushes to lab/paper on GitHub"),
+  ).toBeVisible();
+  view.unmount();
+
+  project = `${project}-detached`;
+  stub(repository({ remotes }, { branch: null, upstream: null, ...status }));
+  page();
+  expect(await screen.findByText("Switch to a branch first")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Publish branch" })).toBeDisabled();
+});
+
+it("shows each branch's own destination after a switch", async () => {
+  const remote = (name: string) => ({
+    name,
+    host: "github.com",
+    owner: "ada",
+    repo: name,
+    provider: "github" as const,
+    webUrl: null,
+  });
+  const on = (branch: string) =>
+    repository(
+      { remotes: [remote("origin")] },
+      { branch, upstream: `origin/${branch}`, remote: remote("origin") },
+    );
+  stub(on("main"), on("draft"));
+  page();
+  const destination = () =>
+    screen.getByLabelText<HTMLInputElement>("Destination branch").value;
+  await screen.findByText("Remote destinations");
+  expect(destination()).toBe("main");
+  fireEvent.click(screen.getByRole("button", { name: /^Branch/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "draft" }));
+  await waitFor(() => expect(destination()).toBe("draft"));
+});
+
 it("moves an old Bitbucket SSH address in one click", async () => {
   const { pending } = pendingPush(
     repository(),
@@ -704,6 +820,7 @@ it("names the remote that Change remote edits", async () => {
       {},
       {
         upstream: "overleaf/main",
+        destinationNeeded: false,
         remote: {
           name: "overleaf",
           host: "git.overleaf.com",
@@ -725,6 +842,8 @@ it("names the remote that Change remote edits", async () => {
   expect(
     await screen.findByLabelText("Replace the address of overleaf"),
   ).toBeVisible();
+  // `origin` is likely taken when there is a remote already.
+  expect(screen.getByLabelText("Remote name")).toHaveValue("research");
 });
 
 it("says what Discard does to a deleted file", async () => {

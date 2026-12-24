@@ -15,6 +15,7 @@ use quick_xml::{
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use super::docx_styles::{outline_level, HeadingStyles};
 use super::docx_symbols::{symbol_char, UNREADABLE_SYMBOL};
 
 /// Deepest element nesting a Word part may use, the same bound as `equations`.
@@ -27,6 +28,8 @@ pub(super) struct Paragraph {
     pub(super) text: String,
     /// Level 1 to 6 from a `HeadingN` paragraph style.
     pub(super) heading: Option<usize>,
+    /// The level the style has under any other ID, or the paragraph itself.
+    pub(super) outline: Option<usize>,
 }
 
 /// Every paragraph of a document part in reading order, table cells included,
@@ -52,6 +55,10 @@ struct OpenParagraph {
     paragraph: Paragraph,
     /// Paragraphs that finished inside this one, such as text box contents.
     nested: Vec<Paragraph>,
+    /// Its style and its own level are read. What a tracked change says they
+    /// were comes later.
+    style_read: bool,
+    level_read: bool,
 }
 
 #[derive(Default)]
@@ -83,6 +90,7 @@ enum Frame {
 
 #[derive(Default)]
 struct Walk {
+    styles: HeadingStyles,
     stack: Vec<Frame>,
     hidden: usize,
     in_text: bool,
@@ -171,12 +179,21 @@ impl Walk {
         let Some(open) = self.open_paragraphs.last_mut() else {
             return;
         };
+        let style = element.try_get_attribute("w:val").ok().flatten();
         if open.paragraph.heading.is_none() {
-            open.paragraph.heading = element
-                .try_get_attribute("w:val")
-                .ok()
-                .flatten()
-                .and_then(|style| heading_level(&style.value));
+            open.paragraph.heading = style.as_ref().and_then(|style| heading_level(&style.value));
+        }
+        if !std::mem::replace(&mut open.style_read, true) {
+            open.paragraph.outline =
+                style.and_then(|style| self.styles.get(style.value.as_ref()).copied());
+        }
+    }
+
+    fn record_level(&mut self, element: &BytesStart<'_>) {
+        if let Some(open) = self.open_paragraphs.last_mut() {
+            if !std::mem::replace(&mut open.level_read, true) {
+                open.paragraph.outline = outline_level(element);
+            }
         }
     }
 
@@ -247,6 +264,8 @@ impl Walk {
             self.visible(character.encode_utf8(&mut [0; 4]));
         } else if name == b"w:pStyle" {
             self.record_heading(element);
+        } else if name == b"w:outlineLvl" {
+            self.record_level(element);
         }
         let in_row = self
             .open_tables
@@ -367,9 +386,12 @@ impl Walk {
     }
 }
 
-fn walk(xml: &str, note: Option<&[u8]>) -> Result<Walk, String> {
+fn walk(xml: &str, note: Option<&[u8]>, styles: &HeadingStyles) -> Result<Walk, String> {
     let mut reader = Reader::from_str(xml);
-    let mut walk = Walk::default();
+    let mut walk = Walk {
+        styles: styles.clone(),
+        ..Walk::default()
+    };
     loop {
         let event = reader
             .read_event()
@@ -392,9 +414,10 @@ fn walk(xml: &str, note: Option<&[u8]>) -> Result<Walk, String> {
     Ok(walk)
 }
 
-/// Paragraphs and tables of `word/document.xml`.
-pub(super) fn body(xml: &str) -> Result<Body, String> {
-    let walk = walk(xml, None)?;
+/// Paragraphs and tables of `word/document.xml`. `styles` has the levels of
+/// the heading styles in `word/styles.xml`.
+pub(super) fn body(xml: &str, styles: &HeadingStyles) -> Result<Body, String> {
+    let walk = walk(xml, None, styles)?;
     Ok(Body {
         paragraphs: walk.paragraphs,
         tables: walk.tables,
@@ -405,7 +428,7 @@ pub(super) fn body(xml: &str) -> Result<Body, String> {
 /// The substantive notes of a footnotes or endnotes part, each joined into one
 /// line. `element` is the note's tag name, such as `w:footnote`.
 pub(super) fn notes(xml: &str, element: &[u8]) -> Result<Notes, String> {
-    let walk = walk(xml, Some(element))?;
+    let walk = walk(xml, Some(element), &HeadingStyles::default())?;
     Ok(Notes {
         items: walk.notes,
         omitted: walk.notes_omitted,

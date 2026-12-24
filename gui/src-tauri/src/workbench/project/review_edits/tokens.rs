@@ -4,6 +4,10 @@
 //! citation or a result macro, is kept as one token that stands for it.
 
 use super::super::map::tex::{braced, bracketed, group, silent, skip_space};
+use super::dollars::formula;
+use regex::Regex;
+use std::ops::Range;
+use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +76,7 @@ pub(super) const TEXT: &[&str] = &[
 ];
 
 /// Commands that print nothing and take nothing.
-const QUIET: &[&str] = &[
+pub(super) const QUIET: &[&str] = &[
     "noindent",
     "indent",
     "par",
@@ -129,6 +133,14 @@ const QUIET: &[&str] = &[
     "hline",
     "unskip",
     "ignorespaces",
+    "nobreak",
+    "allowbreak",
+    "leavevmode",
+    "null",
+    "strut",
+    "thinspace",
+    "negthinspace",
+    "enspace",
 ];
 
 const MATH: &[&str] = &[
@@ -166,12 +178,30 @@ struct Reader<'a> {
 }
 
 fn folded(text: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
-    text.nfkd().filter(|c| !is_combining_mark(*c))
+    text.nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(|c| {
+            // LaTeX has commands for these, such as `\o`, read as plain letters.
+            let (first, second) = match c {
+                'ø' => ('o', None),
+                'Ø' => ('O', None),
+                'ł' => ('l', None),
+                'Ł' => ('L', None),
+                'ı' => ('i', None),
+                'ß' => ('s', Some('s')),
+                'æ' => ('a', Some('e')),
+                'Æ' => ('A', Some('E')),
+                'œ' => ('o', Some('e')),
+                'Œ' => ('O', Some('E')),
+                other => (other, None),
+            };
+            std::iter::once(first).chain(second)
+        })
 }
 
 /// A formula without the spacing and grouping that two writings of it differ
 /// in.
-fn math_key(inner: &str) -> String {
+pub(super) fn math_key(inner: &str) -> String {
     let mut key: String = inner.chars().filter(|c| !c.is_whitespace()).collect();
     for gone in [
         "\\left",
@@ -199,7 +229,7 @@ fn math_key(inner: &str) -> String {
 }
 
 /// `^{5}` or `^{[10]}`: a footnote's number.
-fn is_note_mark(inner: &str) -> bool {
+pub(super) fn is_note_mark(inner: &str) -> bool {
     let key = math_key(inner);
     key.strip_prefix('^').is_some_and(|rest| {
         let rest = rest.trim_matches(['[', ']', '*']);
@@ -280,6 +310,10 @@ impl<'a> Reader<'a> {
             let from = self.tokens.len();
             self.plain(inner.0, inner.1);
             self.end_word();
+            for token in &mut self.tokens[from..] {
+                // `\%` has its backslash.
+                token.start -= usize::from(self.text[..token.start].ends_with('\\'));
+            }
             // The dollar signs go with the number.
             if let Some(first) = self.tokens.get_mut(from) {
                 first.start = start;
@@ -404,10 +438,21 @@ impl<'a> Reader<'a> {
         if name == "begin" {
             return self.environment(at, after, to);
         }
-        if matches!(name, "footnote" | "footnotetext" | "thanks") {
+        if matches!(
+            name,
+            "footnote"
+                | "footnotetext"
+                | "endnote"
+                | "endnotetext"
+                | "tablefootnote"
+                | "sidenote"
+                | "marginpar"
+                | "marginnote"
+                | "thanks"
+        ) {
             let after = bracketed(text, after).map_or(after, |(_, end)| end);
             if let Some((_, end)) = braced(text, after) {
-                if name == "footnote" {
+                if !name.ends_with("text") {
                     self.push(Kind::Note, "note", at, end);
                 }
                 self.notes
@@ -416,7 +461,7 @@ impl<'a> Reader<'a> {
             }
             return after;
         }
-        if name == "footnotemark" {
+        if matches!(name, "footnotemark" | "endnotemark") {
             let end = self.arguments(after);
             self.push(Kind::Note, "note", at, end);
             return end;
@@ -475,7 +520,7 @@ impl<'a> Reader<'a> {
         if matches!(name, "c" | "v" | "u" | "H" | "k" | "r") {
             return after;
         }
-        if silent(name) {
+        if silent(name) || name == "index" {
             self.end_word();
             if matches!(name, "input" | "include" | "subfile" | "import" | "end") {
                 self.push(Kind::Break, "", at, after);
@@ -563,17 +608,106 @@ pub(super) fn tex(source: &str) -> Vec<Token> {
     reader.tokens
 }
 
-/// Whether the dollar sign that `rest` starts with opens a formula rather than
-/// a price: "$ \mu $", not "$3,350 per $1 million".
-fn opens_formula(rest: &str) -> bool {
-    let Some(close) = rest[1..].find('$') else {
-        return false;
+/// The numbers between dollar signs in `text`, each as a range of its `tokens`:
+/// the first has the sign that opens it, and the last the one that closes it.
+pub(super) fn numbers(text: &str, tokens: &[Token]) -> Vec<Range<usize>> {
+    let written = |token: &Token| &text[token.start..token.end];
+    let opens = |token: &Token| {
+        matches!(token.kind, Kind::Word | Kind::Mark)
+            && token.key != "$"
+            && ["$", "\\(", "\\["]
+                .iter()
+                .any(|sign| written(token).starts_with(sign))
     };
-    let inner = &rest[1..1 + close];
-    !inner.starts_with(|c: char| c.is_ascii_digit())
-        || !inner
-            .split_whitespace()
-            .any(|word| word.len() > 1 && word.bytes().all(|b| b.is_ascii_lowercase()))
+    let closes = |token: &Token| {
+        ["$", "\\)", "\\]"]
+            .iter()
+            .any(|sign| written(token).ends_with(sign))
+    };
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(start) = (from..tokens.len()).find(|at| opens(&tokens[*at])) {
+        from = (start..tokens.len())
+            .find(|at| closes(&tokens[*at]))
+            .unwrap_or(start)
+            + 1;
+        found.push(start..from);
+    }
+    found
+}
+
+/// A token of such a number, or all of it, without the signs around it.
+pub(super) fn digits(written: &str) -> &str {
+    let digit = |c: char| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '−' | '+' | '%');
+    let from = written.find(digit).unwrap_or(0);
+    let to = written.trim_end_matches(|c| !digit(c)).len();
+    &written[from..to.max(from)]
+}
+
+/// The whole number that has the tokens `part`, unless there is more to it than
+/// digits and their marks.
+pub(super) fn number_around(
+    text: &str,
+    tokens: &[Token],
+    part: Range<usize>,
+) -> Option<Range<usize>> {
+    let joined = |at: usize| tokens[at - 1].end == tokens[at].start;
+    let mut number = part;
+    while number.start > 0 && joined(number.start) {
+        number.start -= 1;
+    }
+    while number.end < tokens.len() && joined(number.end) {
+        number.end += 1;
+    }
+    let last = |at: usize| matches!(&*tokens[at].key, "." | "," | "-");
+    while number.len() > 1 && last(number.end - 1) {
+        number.end -= 1;
+    }
+    // A footnote's own text comes later, and starts earlier in the file.
+    let all = text.get(tokens[number.start].start..tokens[number.end - 1].end)?;
+    is_number(&all.replace('−', "-")).then_some(number)
+}
+
+/// Whether an odd number of backslashes comes right before `at`.
+pub(super) fn is_escaped(text: &str, at: usize) -> bool {
+    text[..at].bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1
+}
+
+/// How many groups close in `text` without opening there, and the reverse.
+pub(super) fn unpaired(text: &str) -> (usize, usize) {
+    let (mut closes, mut opens) = (0, 0);
+    for (at, c) in text.char_indices() {
+        match c {
+            '{' if !is_escaped(text, at) => opens += 1,
+            '}' if !is_escaped(text, at) && opens > 0 => opens -= 1,
+            '}' if !is_escaped(text, at) => closes += 1,
+            _ => {}
+        }
+    }
+    (closes, opens)
+}
+
+/// Whether a new paragraph starts within `text`.
+pub(super) fn has_empty_line(text: &str) -> bool {
+    text.match_indices('\n').any(|(at, _)| {
+        let line = text[at + 1..].split_once('\n');
+        line.is_some_and(|(line, _)| line.trim().is_empty())
+    })
+}
+
+/// The end of the HTML tag that `text` starts with. Only the tags a PDF reader
+/// writes are one: "age <x and income >y" compares two things.
+pub(super) fn tag(text: &str) -> Option<usize> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?xi)^</?(?:a|b|blockquote|br|caption|center|code|dd|del|div|dl|dt|em|figcaption
+            |figure|font|footer|h[1-6]|header|hr|i|img|ins|li|mark|ol|p|pre|s|small|span|strike
+            |strong|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul)
+            (?:\s+[a-z][a-z-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))*\s*/?>"#,
+        )
+        .expect("valid tag pattern")
+    });
+    TAG.find(text).map(|tag| tag.end())
 }
 
 /// Text a PDF or Word reader produced: prose with formulas between dollar
@@ -584,28 +718,23 @@ pub(super) fn readable(text: &str) -> Vec<Token> {
     while at < text.len() {
         let rest = &text[at..];
         let c = rest.chars().next().expect("inside the text");
-        if c == '$' && !rest.starts_with("$$") && !opens_formula(rest) {
-            reader.mark('$', at, at + 1);
-            at += 1;
+        if c == '$' {
+            match formula(text, at).filter(|_| !is_escaped(text, at)) {
+                Some((inner, end)) => {
+                    reader.formula((inner.start, inner.end), at, end);
+                    at = end;
+                }
+                None => {
+                    reader.mark('$', at, at + 1);
+                    at += 1;
+                }
+            }
             continue;
         }
-        if c == '$' {
-            let open = if rest.starts_with("$$") { "$$" } else { "$" };
-            if let Some(end) = reader.closes(at + open.len(), text.len(), open) {
-                reader.formula((at + open.len(), end - open.len()), at, end);
-                at = end;
-                continue;
-            }
-        }
-        if c == '<' {
-            let tag = rest
-                .find('>')
-                .filter(|_| rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || c == '/'));
-            if let Some(end) = tag {
-                reader.end_word();
-                at += end + 1;
-                continue;
-            }
+        if let Some(length) = tag(rest).filter(|_| c == '<') {
+            reader.end_word();
+            at += length;
+            continue;
         }
         if rest.starts_with("...") {
             reader.mark('…', at, at + 3);

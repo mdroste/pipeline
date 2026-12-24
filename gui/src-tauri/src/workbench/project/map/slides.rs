@@ -12,9 +12,10 @@ use std::sync::OnceLock;
 const MAX_DECKS: usize = 32;
 const MAX_FILES: usize = 300;
 
+/// The command, with the overlays it is shown on, as in `\includegraphics<2>`.
 fn graphics() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
-    regex(&PATTERN, r"\\includegraphics\*?")
+    regex(&PATTERN, r"\\includegraphics\*?(?:\s*<[^<>]*>)?")
 }
 
 /// Each deck's included files, in the order the deck shows them.

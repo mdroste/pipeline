@@ -2,7 +2,7 @@
 //! Reads refresh opted-in manuscript inputs through the project owner without
 //! rewriting the saved profile; preview and launch fingerprint the expanded view.
 
-use super::types::{ExecutionProfile, SaveExecutionProfileRequest};
+use super::types::{DeleteExecutionProfileRequest, ExecutionProfile, SaveExecutionProfileRequest};
 use crate::workbench::research::{
     append_change, json_object, new_id, now, open_connection, validate_id, validate_text,
 };
@@ -28,6 +28,27 @@ pub(super) fn latex_engine(program: &str, windows: bool) -> Option<String> {
         "latexmk" | "tectonic" | "pdflatex" | "xelatex" | "lualatex"
     )
     .then(|| name.to_owned())
+}
+
+/// Whether an argument would let TeX run any program. TeX accepts an option
+/// shortened to any unambiguous start, latexmk passes options on inside its own
+/// (`-latexoption=…`), and `-cnf-line` can replace the list of programs that
+/// the restricted mode allows.
+pub(crate) fn enables_shell_escape(argument: &str) -> bool {
+    if argument == "-no-shell-escape" {
+        return false;
+    }
+    argument.contains("shell-escape")
+        || argument.contains("shell_escape")
+        || argument.contains("write18")
+        || argument
+            .split(|c: char| c.is_whitespace() || matches!(c, '=' | '"' | '\''))
+            .filter_map(|word| word.strip_prefix('-'))
+            .map(|option| option.trim_start_matches('-'))
+            .any(|option| {
+                option.len() > "shell-".len() && "shell-escape".starts_with(option)
+                    || option.len() > 1 && "enable-write18".starts_with(option)
+            })
 }
 
 pub(in crate::workbench::research) fn safe_relative_path(
@@ -110,10 +131,10 @@ fn validate_profile_request(
     )?;
     if request.adapter == "latex"
         && (latex_engine(&request.argv[0], cfg!(windows)).is_none()
-            || request.argv.iter().any(|argument| {
-                (argument.contains("shell-escape") && argument != "-no-shell-escape")
-                    || argument.contains("write18")
-            }))
+            || request
+                .argv
+                .iter()
+                .any(|argument| enables_shell_escape(argument)))
     {
         return Err(WorkbenchError::invalid(
             "LaTeX profiles require a supported engine and cannot enable shell escape",
@@ -157,7 +178,10 @@ fn profile_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExecutionProfil
     let mut argv: Vec<String> = serde_json::from_str(&argv).unwrap_or_default();
     let engine = argv.first().and_then(|s| latex_engine(s, cfg!(windows)));
     if adapter == "latex" && engine.as_deref() != Some("tectonic") {
-        if !argv.iter().any(|s| s == "-no-shell-escape") {
+        if !argv
+            .iter()
+            .any(|s| s == "-no-shell-escape" || s == "-shell-restricted")
+        {
             argv.insert(1.min(argv.len()), "-no-shell-escape".into());
         }
         if engine.as_deref() == Some("latexmk") && !argv.iter().any(|s| s == "-norc") {
@@ -270,6 +294,68 @@ pub fn save_execution_profile(
     get_execution_profile(store, &id)
 }
 
+/// Deletes a saved run setup and its authorization. Its past runs keep their own
+/// copy of the command.
+pub fn delete_execution_profile(
+    store: &Store,
+    request: DeleteExecutionProfileRequest,
+) -> WorkbenchResult<()> {
+    let DeleteExecutionProfileRequest {
+        workspace_id,
+        profile_id,
+        operation_id,
+    } = request;
+    validate_id("workspace id", &workspace_id)?;
+    validate_id("execution profile id", &profile_id)?;
+    // A run is queued under the same lock, so none can start in between.
+    let _guard = crate::workbench::project::execution_lock(store, &workspace_id)?;
+    let mut connection = open_connection(store)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| WorkbenchError::storage("Failed to start deleting a run setup", error))?;
+    let (name, build, active): (String, bool, bool) = transaction
+        .query_row(
+            "SELECT name,
+                EXISTS(SELECT 1 FROM project_records r WHERE r.workspace_id=p.workspace_id
+                    AND r.kind='build' AND json_valid(r.body_json)
+                    AND json_extract(r.body_json,'$.recordType')='configuration'
+                    AND json_extract(r.body_json,'$.profile.id')=p.id),
+                EXISTS(SELECT 1 FROM research_executions e WHERE e.profile_id=p.id
+                    AND e.outcome IN ('queued','running'))
+             FROM execution_profiles p WHERE p.id=?1 AND p.workspace_id=?2",
+            params![profile_id, workspace_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|error| WorkbenchError::storage("Failed to read a run setup", error))?
+        .ok_or_else(|| WorkbenchError::invalid("Execution profile was not found"))?;
+    if build {
+        return Err(WorkbenchError::invalid(
+            "A manuscript’s build uses this setup. Change it in the manuscript’s Build settings.",
+        ));
+    }
+    if active {
+        return Err(WorkbenchError::conflict(
+            "This setup is running. Stop the run or wait for it to finish, then delete the setup.",
+        ));
+    }
+    transaction
+        .execute("DELETE FROM execution_profiles WHERE id=?1", [&profile_id])
+        .map_err(|error| WorkbenchError::storage("Failed to delete a run setup", error))?;
+    append_change(
+        &transaction,
+        &operation_id,
+        "execution_profile",
+        &profile_id,
+        (Some(&workspace_id), None),
+        "deleted",
+        &json!({"name":name}),
+    )?;
+    transaction
+        .commit()
+        .map_err(|error| WorkbenchError::storage("Failed to delete a run setup", error))
+}
+
 pub(crate) fn get_execution_profile(
     store: &Store,
     profile_id: &str,
@@ -285,6 +371,72 @@ pub(crate) fn get_execution_profile(
         .ok_or_else(|| WorkbenchError::invalid("Execution profile was not found"))?;
     crate::workbench::project::refresh_manuscript_inputs(store, &mut profile)?;
     Ok(profile)
+}
+
+/// Why a command whose approval no longer covers it does not run.
+pub(crate) const NOT_APPROVED: &str = "Review and authorize this exact host command and its current inputs before testing or running it";
+
+/// The tested command an assistant names by its script's path, its name or its
+/// ID. A name that fits none, or several, is answered with what there is.
+pub(crate) fn tested_command(
+    store: &Store,
+    workspace_id: &str,
+    wanted: &str,
+) -> WorkbenchResult<ExecutionProfile> {
+    const LISTED: usize = 40;
+    let commands = list_execution_profiles(store, workspace_id)?;
+    let wanted = wanted.trim().replace('\\', "/");
+    let wanted = wanted.trim_start_matches("./");
+    let named: Vec<&ExecutionProfile> = commands
+        .iter()
+        .filter(|command| {
+            command.id == wanted
+                || command.entrypoint.as_deref() == Some(wanted)
+                || command.name.eq_ignore_ascii_case(wanted)
+        })
+        .collect();
+    let tested = |command: &&ExecutionProfile| command.test_status.as_deref() == Some("passed");
+    let matches: Vec<&ExecutionProfile> = named.iter().copied().filter(tested).collect();
+    if let [command] = matches.as_slice() {
+        return Ok((*command).clone());
+    }
+    let describe = |command: &ExecutionProfile| {
+        let script = command
+            .entrypoint
+            .as_deref()
+            .map(|script| format!(", script {script}"))
+            .unwrap_or_default();
+        format!("- {}{script}, ID {}", command.name, command.id)
+    };
+    let list = |of: Vec<&ExecutionProfile>| {
+        let mut lines: Vec<String> = of.iter().take(LISTED).map(|c| describe(c)).collect();
+        if of.len() > LISTED {
+            lines.push(format!("and {} more", of.len() - LISTED));
+        }
+        lines.join("\n")
+    };
+    let message = if matches.len() > 1 {
+        format!(
+            "Several commands fit {wanted}. Give the ID of one:\n{}",
+            list(matches)
+        )
+    } else if let Some(untested) = named.first() {
+        format!(
+            "The command {} has not passed its test. The researcher can test it in Project settings, on the Commands tab.",
+            untested.name
+        )
+    } else {
+        let tested: Vec<&ExecutionProfile> = commands.iter().filter(tested).collect();
+        if tested.is_empty() {
+            "This project has no tested commands. The researcher can add and test one in Project settings, on the Commands tab.".into()
+        } else {
+            format!(
+                "No tested command fits {wanted}. This project's tested commands are:\n{}",
+                list(tested)
+            )
+        }
+    };
+    Err(WorkbenchError::invalid(message))
 }
 
 pub fn list_execution_profiles(

@@ -139,7 +139,9 @@ export default function Detail({
   }
   // The run can move on between events. Pause and Stop mean the same thing on
   // the newer run, so they go through. Anything else is asked again.
-  async function control(action: "pause" | "resume" | "stop" | "retry") {
+  async function control(
+    action: "pause" | "resume" | "stop" | "retry" | "tryNow",
+  ) {
     if (action === "stop" && !(await confirmStop("this discovery"))) return;
     return act(async () => {
       try {
@@ -155,6 +157,8 @@ export default function Detail({
       }
     });
   }
+  const retrying = run.state === "running" && !!run.retryAt;
+  const shown = retrying ? "retrying" : run.state;
   const choices = choosing
     ? candidates.filter((c) => run.selection?.shortlist.includes(c.id))
     : candidates;
@@ -173,8 +177,8 @@ export default function Detail({
       <p className="task-muted">{discoveryNames[run.definition.mode]}</p>
       <p>{run.definition.prompt}</p>
       <p role="status">
-        <strong>{run.phaseLabel}</strong> · <Status state={run.state} />
-        <StatusDetail state={run.state} kind="discovery" />
+        <strong>{run.phaseLabel}</strong> · <Status state={shown} />
+        <StatusDetail state={shown} kind="discovery" />
       </p>
       <p>{run.reason}</p>
       <p className="task-muted">
@@ -207,6 +211,11 @@ export default function Detail({
         }
       />
       <div className="task-actions">
+        {retrying && (
+          <Button disabled={busy} onClick={() => void control("tryNow")}>
+            Try now
+          </Button>
+        )}
         {run.state === "paused" ? (
           <Button
             variant="primary"

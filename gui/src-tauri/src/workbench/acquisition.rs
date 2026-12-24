@@ -402,31 +402,15 @@ pub async fn download_pdf(url: &str) -> WorkbenchResult<Vec<u8>> {
 /// This probe runs outside the database worker and never acquires its gate.
 pub(crate) fn validate_pdf_pages(data: &[u8]) -> WorkbenchResult<usize> {
     use std::io::Write;
-    let bin = crate::deps::resolve_command("pdfinfo").ok_or_else(|| {
-        WorkbenchError::invalid("Install Poppler (pdfinfo) to check acquired PDFs before import")
-    })?;
     let mut file = tempfile::Builder::new()
         .prefix("pipeline-acquired-")
         .suffix(".pdf")
         .tempfile()
         .map_err(err)?;
     file.write_all(data).map_err(err)?;
-    let mut command = bin.command([file.path().as_os_str()]);
-    command.env("LC_ALL", "C");
-    let output = crate::process::run_bounded(&mut command, Duration::from_secs(10), 16 * 1024)
-        .map_err(|_| WorkbenchError::invalid("PDF page inspection failed or timed out"))?;
-    if !output.status.success() || output.stdout_truncated {
-        return Err(WorkbenchError::invalid(
-            "Acquired PDF has an unreadable page tree",
-        ));
-    }
-    let pages = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix("Pages:")
-                .and_then(|n| n.trim().parse::<usize>().ok())
-        })
-        .ok_or_else(|| WorkbenchError::invalid("Acquired PDF page count is unavailable"))?;
+    let pages = crate::pipeline::extract::pdf_page_count(file.path())
+        .ok_or_else(|| WorkbenchError::invalid("Acquired PDF has an unreadable page tree"))?
+        as usize;
     if !(1..=300).contains(&pages) {
         return Err(WorkbenchError::invalid(
             "Acquired PDFs must contain between 1 and 300 pages",

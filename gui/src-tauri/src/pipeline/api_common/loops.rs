@@ -629,7 +629,12 @@ pub async fn openai_tool_loop(
                     }
                 }
                 // Append assistant message with tool calls
-                request.messages.push(choice.message.clone());
+                let mut said = choice.message.clone();
+                for call in said.tool_calls.iter_mut().flatten() {
+                    let function = &mut call.function;
+                    function.arguments = repair::repeated(&function.name, &function.arguments);
+                }
+                request.messages.push(said);
 
                 // Execute each tool and append results
                 let mut stuck = false;
@@ -657,7 +662,9 @@ pub async fn openai_tool_loop(
                     };
                     let result = super::given::leave_out(result, access.given.as_deref());
                     let result = match &result {
-                        ToolResult::Text(text) | ToolResult::Error(text) => {
+                        // A call the budget refused never ran, so it says
+                        // nothing about going in circles.
+                        ToolResult::Text(text) | ToolResult::Error(text) if budget_left => {
                             let (name, given) = (&tc.function.name, &tc.function.arguments);
                             match repeats.add(name, given, text) {
                                 Seen::New => result,

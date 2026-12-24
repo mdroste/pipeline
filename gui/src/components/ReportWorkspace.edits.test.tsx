@@ -110,6 +110,41 @@ it("opens a prose edit on its edits, with the brief in Details", async () => {
   expect(checks).not.toHaveTextContent("Quotations");
 });
 
+it("counts a paragraph and its sentences as one edit in the tab", async () => {
+  const read = structuredClone(report);
+  const edits = read.products!.edits!;
+  const [edit] = edits.edits;
+  const text = `${edit.original} They hold in every state.`;
+  edits.edits = [
+    { ...edit, id: "P1", original: text, whole: true, paragraph: 1 },
+    { ...edit, paragraph: 1 },
+  ];
+  edits.reading = {
+    test: {
+      finished: true,
+      passed: true,
+      human: 24,
+      human_wrong: 0,
+      ai: 24,
+      ai_missed: 0,
+    },
+    paragraphs: [
+      {
+        number: 1,
+        chapter: "1. Results",
+        verdict: "ai",
+        quote: "",
+        reason: "",
+        text,
+      },
+    ],
+  };
+  render(<ReportWorkspace runId="run" report={read} markdown="# Report" />);
+  expect(await screen.findByRole("tab", { name: /^Edits/ })).toHaveTextContent(
+    /^Edits1$/,
+  );
+});
+
 it("says in the header what the editors did not read", async () => {
   pages = { count: 9 };
   const partial = structuredClone(report);

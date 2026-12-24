@@ -20,18 +20,18 @@ export interface AccessOption {
 }
 
 /**
- * The choices a connection offers. API and local connections have no approval
- * prompts, so they only choose between reading and editing.
+ * The choices a connection offers. API and local connections have no reviewer
+ * of their own, so they leave out Automatic review.
  */
 export function accessOptions(
   assistant: string,
-  approvals: boolean,
+  reviews: boolean,
 ): AccessOption[] {
   const read: AccessOption = {
     level: "read",
     label: "Read only",
     short: "Read",
-    description: approvals
+    description: reviews
       ? "Reads project files and asks before anything else."
       : "Reads project files and explains what it finds.",
   };
@@ -41,20 +41,22 @@ export function accessOptions(
     short: "Work",
     description: "Edits files and runs allowed commands without asking.",
   };
-  if (!approvals) return [read, free];
+  const ask: AccessOption = {
+    level: "ask",
+    label: "Ask before changes",
+    short: "Ask",
+    description:
+      "Asks before changing project files or running commands you haven’t tested. Edits to a review copy aren’t asked about, because you review them afterwards.",
+  };
+  if (!reviews) return [read, ask, free];
   return [
     read,
-    {
-      level: "ask",
-      label: "Ask before changes",
-      short: "Ask",
-      description: "Asks before editing files or running commands.",
-    },
+    ask,
     {
       level: "review",
       label: "Automatic review",
       short: "Review",
-      description: `${assistant} reviews each request and allows the ones it judges safe.`,
+      description: `Edits files without asking. ${assistant} reviews requests to run commands and allows the ones it judges safe.`,
     },
     free,
   ];
@@ -63,29 +65,29 @@ export function accessOptions(
 /**
  * What the conversation may do now. `mode` is its saved access mode or the one
  * it inherits. Approvals say how edits are approved, not whether they are
- * allowed, so without a mode the level is unknown and null.
+ * allowed, so without a mode the level is unknown and null. A connection with
+ * no reviewer asks where one was chosen (`workbench/chat_approval.rs`).
  */
 export function accessLevel(
   mode: AccessMode,
   approvalMode: ChatApprovalMode,
-  approvals: boolean,
+  reviews: boolean,
 ): AccessLevel;
 export function accessLevel(
   mode: AccessMode | null,
   approvalMode: ChatApprovalMode,
-  approvals: boolean,
+  reviews: boolean,
 ): AccessLevel | null;
 export function accessLevel(
   mode: AccessMode | null,
   approvalMode: ChatApprovalMode,
-  approvals: boolean,
+  reviews: boolean,
 ): AccessLevel | null {
   if (!mode) return null;
   if (mode === "inspect") return "read";
-  if (!approvals) return "free";
   return approvalMode === "sandbox"
     ? "free"
-    : approvalMode === "auto"
+    : approvalMode === "auto" && reviews
       ? "review"
       : "ask";
 }
@@ -117,15 +119,13 @@ export function savedAccessMode(
 
 /**
  * The approval setting the backend applies while a conversation has not chosen
- * one (`workbench/runtime/submission.rs`). Both Claude Code connections run
- * sandboxed commands without prompts; ChatGPT asks.
+ * one (`workbench/chat_approval.rs`). ChatGPT asks; every other connection runs
+ * sandboxed commands without prompts.
  */
 export function defaultApprovalMode(
   runtime: ConversationProvider | undefined,
 ): ChatApprovalMode {
-  return runtime === "claude" || runtime === "claude-code-api"
-    ? "sandbox"
-    : "ask";
+  return !runtime || runtime === "codex" ? "ask" : "sandbox";
 }
 
 /** The saved approval setting, or the connection's default. */
@@ -148,13 +148,13 @@ export function accessLabel(
   assistant: string,
   inheritedMode?: AccessMode | null,
 ): string | undefined {
-  const approvals = !isApiProvider(runtime);
+  const reviews = !isApiProvider(runtime);
   const level = accessLevel(
     savedAccessMode(overrides) ?? inheritedMode ?? null,
     savedApprovalMode(overrides?.approvalMode, runtime),
-    approvals,
+    reviews,
   );
-  return accessOptions(assistant, approvals).find(
+  return accessOptions(assistant, reviews).find(
     (option) => option.level === level,
   )?.label;
 }

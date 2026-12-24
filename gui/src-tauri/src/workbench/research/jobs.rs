@@ -336,7 +336,7 @@ pub(crate) fn ensure_project_idle(ws: &str, before: &str) -> WorkbenchResult<()>
             job.name
         )
     } else if console_busy(ws) {
-        format!("The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, before {before}.")
+        format!("The Files interpreter session in this project is running a command. Wait for it to finish, or stop it in Files, before {before}.")
     } else {
         return Ok(());
     };

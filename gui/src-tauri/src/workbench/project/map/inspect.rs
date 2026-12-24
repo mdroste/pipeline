@@ -6,7 +6,9 @@ use super::super::{
     decode, err, files, home_record, inventory, now, records_with_values, root, valid_id,
     ProjectHomeSettings,
 };
-use super::{checks, paths, Changed, Context, Folder, Grid, ProjectMap, SourceFile};
+use super::{
+    checks, fresh, lineage, paths, Changed, Context, Folder, Grid, ProjectMap, SourceFile,
+};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -30,11 +32,13 @@ const MAX_DISMISSED: usize = 2_000;
 const MAX_COMMITS: &str = "3000";
 /// LaTeX logs are text, but a long run writes more than a source file holds.
 const MAX_LOG_BYTES: usize = 16 * 1024 * 1024;
-/// A PDF this much older than a source is behind it.
-const SLACK_MS: u64 = 2_000;
 /// Said when the folder's listing stopped at its limits.
 const LISTING_CUT: &str =
     "The folder holds more files than one reading lists, so part of it was not read: tables, figures and scripts there may not appear here. Leave large data folders out in Project settings.";
+/// Said when the listing had room for the paper and the code, but not for
+/// every other file.
+const DATA_CUT: &str =
+    "The folder holds more files than one reading lists. The paper and the code were read, and some data files and figures were left out. Leave large data folders out in Project settings.";
 /// The largest Word paper read, with its pictures, and the most Word files
 /// whose times are looked up to choose among them.
 pub(super) const MAX_WORD_BYTES: usize = 128 * 1024 * 1024;
@@ -166,46 +170,71 @@ fn modified_ms(root: &Path, path: &str) -> Option<u64> {
     u64::try_from(since.as_millis()).ok()
 }
 
-/// The newest commit of each path in `git log --name-only -z` output written
-/// with `--format=%x01%ct`. The log is newest first.
-fn commits(log: &[u8]) -> HashMap<String, u64> {
-    let mut found = HashMap::new();
-    let mut time = None;
+/// What a `git log --name-only -z` written with `--format=%x01%ct %H %P` says.
+#[derive(Default)]
+struct Commits {
+    /// The newest commit of each path: its time, and its place in the log.
+    paths: HashMap<String, (u64, usize)>,
+    /// The parents of each commit, by their places in the log.
+    parents: Vec<Vec<usize>>,
+}
+
+/// Read such a log, which is newest first.
+fn commits(log: &[u8]) -> Commits {
+    let mut found = Commits::default();
+    let mut names: HashMap<String, usize> = HashMap::new();
+    let mut parents: Vec<Vec<String>> = Vec::new();
+    let mut current = None;
     for field in log.split(|byte| *byte == 0) {
         let field = String::from_utf8_lossy(field);
         let mut field = field.trim_matches('\n');
         if let Some(header) = field.strip_prefix('\u{1}') {
-            let digits = header.bytes().take_while(u8::is_ascii_digit).count();
-            time = header[..digits]
-                .parse::<u64>()
-                .ok()
-                .map(|seconds| seconds * 1_000);
-            field = header[digits..].trim_matches('\n');
+            let (header, rest) = header.split_once('\n').unwrap_or((header, ""));
+            let mut words = header.split(' ').map(str::to_owned);
+            let seconds = words.next().and_then(|time| time.parse::<u64>().ok());
+            current = seconds.map(|seconds| (seconds * 1_000, parents.len()));
+            names.insert(words.next().unwrap_or_default(), parents.len());
+            parents.push(words.collect());
+            field = rest.trim_matches('\n');
         }
-        if let (false, Some(time)) = (field.is_empty(), time) {
-            found.entry(field.to_owned()).or_insert(time);
+        if let (false, Some(commit)) = (field.is_empty(), current) {
+            found.paths.entry(field.to_owned()).or_insert(commit);
         }
     }
+    // A parent past the end of the log is left out.
+    found.parents = parents
+        .iter()
+        .map(|parents| {
+            parents
+                .iter()
+                .filter_map(|parent| names.get(parent).copied())
+                .collect()
+        })
+        .collect();
     found
 }
 
 /// What Git says of when the folder's files last changed.
 struct History {
-    /// When each committed and unchanged file was last committed.
-    times: HashMap<String, u64>,
+    /// The last commit of each committed and unchanged file.
+    commits: Commits,
     /// The clone holds only its newest commits, so older times are not there.
     shallow: bool,
+    /// In a shallow clone, the oldest commits it holds. Git gives one of them
+    /// for every file that has not changed since.
+    undated: HashSet<usize>,
+    /// Where these commits start in the reading's `Lineage`.
+    start: usize,
 }
 
 /// `None` when the folder is not in a repository, has no commit, or Git
-/// cannot be read. Git is only ever asked to read. Whether the clone is
-/// shallow costs one more process, so it is asked only when `ask_shallow`.
-fn history(root: &Path, ask_shallow: bool) -> Option<History> {
+/// cannot be read. Git is only ever asked to read.
+fn history(root: &Path) -> Option<History> {
     let git = Git::open(root)?;
     // Paths come back as the folder names them, whatever part of the
-    // repository the folder is. The two reads are independent, so each Git
-    // process runs while the other does.
-    let (changed, log) = std::thread::scope(|scope| {
+    // repository the folder is. The reads are independent, so each Git
+    // process runs while the others do.
+    let (changed, shallow, log) = std::thread::scope(|scope| {
         let changed = scope.spawn(|| {
             git.read_listing(&[
                 "diff",
@@ -216,28 +245,40 @@ fn history(root: &Path, ask_shallow: bool) -> Option<History> {
                 "HEAD",
             ])
         });
+        let shallow = scope.spawn(|| {
+            git.read_text(&["rev-parse", "--is-shallow-repository"])
+                .is_ok_and(|answer| answer.trim() == "true")
+        });
         let log = git.read_listing(&[
             "log",
             "--name-only",
             "--no-renames",
             "--relative",
             "-z",
-            "--format=%x01%ct",
+            "--format=%x01%ct %H %P",
             "-n",
             MAX_COMMITS,
         ]);
-        (changed.join().ok().and_then(Result::ok), log.ok())
+        (
+            changed.join().ok().and_then(Result::ok),
+            shallow.join().unwrap_or(false),
+            log.ok(),
+        )
     });
     let (changed, log) = (changed?, log?);
-    let mut times = commits(&log);
+    let mut commits = commits(&log);
     for path in changed.split(|byte| *byte == 0) {
-        times.remove(String::from_utf8_lossy(path).as_ref());
+        commits.paths.remove(String::from_utf8_lossy(path).as_ref());
     }
-    let shallow = ask_shallow
-        && git
-            .read_text(&["rev-parse", "--is-shallow-repository"])
-            .is_ok_and(|answer| answer.trim() == "true");
-    Some(History { times, shallow })
+    let undated = (0..commits.parents.len())
+        .filter(|at| shallow && commits.parents[*at].is_empty())
+        .collect();
+    Some(History {
+        commits,
+        shallow,
+        undated,
+        start: 0,
+    })
 }
 
 fn pages(log: &str) -> Option<u32> {
@@ -297,9 +338,6 @@ pub(crate) struct Inputs {
     /// Paths left out of the listing on purpose. A cut listing does not look
     /// for them on disk.
     pub ignored: Vec<String>,
-    /// Ask Git whether the clone is shallow, so the reader can say why
-    /// older changes have no commit time.
-    pub ask_shallow: bool,
     /// The project's other folders. Their files are read with the main
     /// folder's, under `@Name/`, so a table kept with the paper is tied to the
     /// script that writes it from the folder of the code.
@@ -321,8 +359,10 @@ struct Place {
     root: PathBuf,
     safe: files::SafeRoot,
     ignored: Vec<String>,
-    /// Its listing stopped at the limits.
+    /// Its listing left files out.
     cut: bool,
+    /// Its listing stopped before it had seen every folder.
+    stopped: bool,
 }
 
 /// The place a path of the reading is in, and the path there.
@@ -563,7 +603,7 @@ impl Prepared {
         let Reading { view, grids } = self.shared(asked)?;
         let mut found = checks::from_map(&view.map);
         if !view.map.scripts.is_empty() {
-            let options = serde_json::json!({});
+            let options = serde_json::json!({ "main_script": view.map.roles.main_script });
             match crate::pipeline::analyzers::replication::run(&folder, &options) {
                 Ok(report) => found.extend(checks::from_replication(&report)),
                 Err(message) => found.push(checks::unread("replication", message)),
@@ -583,8 +623,9 @@ impl Prepared {
 }
 
 /// A listing cut short at its limits: say so, and look on disk for the files
-/// the paper and its slides show that the listing left out.
-fn past_the_cut(map: &mut ProjectMap, on_disk: &dyn Fn(&str) -> bool) {
+/// the paper and its slides show that the listing left out. `stopped` when it
+/// did not see every folder.
+fn past_the_cut(map: &mut ProjectMap, stopped: bool, on_disk: &dyn Fn(&str) -> bool) {
     for exhibit in &mut map.exhibits {
         for file in &mut exhibit.files {
             file.exists = file.exists || on_disk(&file.path);
@@ -596,7 +637,10 @@ fn past_the_cut(map: &mut ProjectMap, on_disk: &dyn Fn(&str) -> bool) {
         }
     }
     map.coverage.complete = false;
-    map.coverage.notes.push(LISTING_CUT.into());
+    map.coverage.files_unlisted = true;
+    map.coverage.code_unread |= stopped;
+    let note = if stopped { LISTING_CUT } else { DATA_CUT };
+    map.coverage.notes.push(note.into());
 }
 
 fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
@@ -609,7 +653,6 @@ fn read_folder(prepared: &Prepared) -> WorkbenchResult<Reading> {
         tables: prepared.kept.tables.clone(),
         dismissed: prepared.kept.dismissed.clone(),
         ignored: prepared.ignored.clone(),
-        ask_shallow: false,
         linked: prepared.linked.clone(),
     };
     let FolderRead { view, grids, .. } = read_listing(root, &listing, inputs)?;
@@ -634,7 +677,6 @@ pub(crate) fn read_listing(
         tables,
         dismissed,
         ignored,
-        ask_shallow,
         linked,
     } = inputs;
     // The listing stops at its limits, and a large data folder can use them up
@@ -645,6 +687,7 @@ pub(crate) fn read_listing(
         safe: files::SafeRoot::open(root)?,
         ignored,
         cut: inventory::scan_limited(listing),
+        stopped: listing.stopped,
     }];
     let mut source: Vec<SourceFile> = listing
         .files
@@ -674,6 +717,7 @@ pub(crate) fn read_listing(
             safe,
             ignored: folder.ignored,
             cut: inventory::scan_limited(&listed),
+            stopped: listed.stopped,
         });
     }
     let cut = places.iter().any(|place| place.cut);
@@ -701,10 +745,7 @@ pub(crate) fn read_listing(
         let (place, path) = place(&places, path);
         let safe = &place.safe;
         let (file, stat) = safe.open_read(path).ok()??;
-        if stat.kind != files::EntryKind::File
-            || stat.size > most as u64
-            || files::ensure_available(&file).is_err()
-        {
+        if stat.kind != files::EntryKind::File || stat.size > most as u64 || stat.online_only {
             return None;
         }
         let mut bytes = Vec::new();
@@ -739,7 +780,7 @@ pub(crate) fn read_listing(
             let file_ms = modified_ms(&file.path)?;
             let changed = Changed {
                 file_ms,
-                commit_ms: None,
+                ..Changed::default()
             };
             Some((file.path.clone(), changed))
         })
@@ -754,6 +795,7 @@ pub(crate) fn read_listing(
             .into_iter()
             .collect(),
         changed: word_times,
+        lineage: lineage::Lineage::default(),
         earlier_tables: tables.into_iter().collect(),
         dismissed,
     };
@@ -773,16 +815,21 @@ pub(crate) fn read_listing(
         .iter()
         .map(|place| {
             let root = place.root.clone();
-            std::thread::spawn(move || history(&root, ask_shallow))
+            std::thread::spawn(move || history(&root))
         })
         .collect();
     let (mut map, grids) = super::read_outputs(&folder, Some(&raw), &context, selected_only);
-    let histories: Vec<Option<History>> = reading_git
+    let mut histories: Vec<Option<History>> = reading_git
         .into_iter()
         .map(|reading| reading.join().ok().flatten())
         .collect();
+    for history in histories.iter_mut().flatten() {
+        let parents = std::mem::take(&mut history.commits.parents);
+        history.start = context.lineage.add(parents);
+    }
     if cut {
-        past_the_cut(&mut map, &on_disk);
+        let stopped = places.iter().any(|place| place.stopped);
+        past_the_cut(&mut map, stopped, &on_disk);
     }
 
     // Only the files that decide a state are looked up, and Git is asked once.
@@ -797,6 +844,25 @@ pub(crate) fn read_listing(
         }),
     };
     let saved = paper.and_then(|paper| paper.saved.clone());
+    let changed = |path: &str| {
+        let file_ms = modified_ms(path)?;
+        let (place, inside) = place(&places, path);
+        let history = places
+            .iter()
+            .zip(&histories)
+            .find(|(other, _)| other.prefix == place.prefix)
+            .and_then(|(_, history)| history.as_ref());
+        let commit = history.and_then(|git| {
+            let (ms, at) = git.commits.paths.get(inside).copied()?;
+            Some((ms, git.start + at, git.undated.contains(&at)))
+        });
+        Some(Changed {
+            file_ms,
+            commit_ms: commit.map(|(ms, ..)| ms),
+            commit: commit.map(|(_, at, _)| at),
+            undated: commit.is_some_and(|(.., undated)| undated),
+        })
+    };
     let timed = super::timed_paths(&map);
     let mut git = GitTimes::NotAsked;
     if !timed.is_empty() {
@@ -806,14 +872,8 @@ pub(crate) fn read_listing(
                 shallow: history.shallow,
             });
         for path in timed {
-            if let Some(file_ms) = modified_ms(&path) {
-                let (place, inside) = place(&places, &path);
-                let commit_ms = places
-                    .iter()
-                    .zip(&histories)
-                    .find(|(other, _)| other.prefix == place.prefix)
-                    .and_then(|(_, history)| history.as_ref()?.times.get(inside).copied());
-                context.changed.insert(path, Changed { file_ms, commit_ms });
+            if let Some(changed) = changed(&path) {
+                context.changed.insert(path, changed);
             }
         }
         super::assess(&mut map, &context);
@@ -834,7 +894,7 @@ pub(crate) fn read_listing(
                 ..Built::default()
             };
         }
-        let built_ms = modified_ms(&pdf);
+        let built = changed(&pdf);
         let log = pdf.strip_suffix(".pdf").map(|stem| format!("{stem}.log"));
         let pages = log
             .and_then(|log| bytes(&log, MAX_LOG_BYTES))
@@ -847,16 +907,31 @@ pub(crate) fn read_listing(
                 .filter(|file| file.exists)
                 .map(|file| &file.path),
         );
-        let newest = built_ms.and_then(|built| {
+        // Every build writes a PDF with new bytes, so for a PDF a source
+        // committed later is one it was not built from.
+        let dated = paths::extension(&pdf) == "pdf";
+        let newest = built.and_then(|built| {
             sources
-                .filter_map(|path| Some((modified_ms(path)?, path)))
-                .filter(|(changed, _)| *changed > built.saturating_add(SLACK_MS))
+                .filter_map(|path| {
+                    Some((
+                        fresh::compare(changed(path)?, built, &context.lineage),
+                        path,
+                    ))
+                })
+                .filter(|(found, _)| match found.order {
+                    fresh::Order::Behind => true,
+                    fresh::Order::Unknown => dated && found.cause_ms > found.result_ms,
+                    fresh::Order::Current => false,
+                })
+                .map(|(found, path)| (found.cause_ms, path))
                 .max()
         });
         Built {
             pdf,
             pages,
-            built_ms,
+            built_ms: built
+                .filter(|built| !built.undated)
+                .map(|built| built.content_ms()),
             behind: newest.map(|(_, path)| path.clone()),
             behind_ms: newest.map(|(changed, _)| changed),
             by: None,

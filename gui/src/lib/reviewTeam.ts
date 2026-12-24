@@ -1,5 +1,9 @@
 import type { Settings } from "./settingsTypes";
-import type { ReviewModelChoice, RunModelOverrides } from "./reviewModelTypes";
+import type {
+  ModelCatalog,
+  ReviewModelChoice,
+  RunModelOverrides,
+} from "./reviewModelTypes";
 import { settingsModels } from "./modelGrid";
 
 export function defaultReviewModel(settings: Settings): ReviewModelChoice {
@@ -48,6 +52,7 @@ export function withoutCombiningOverride(
 export function primaryReview(
   settings: Settings,
   value: RunModelOverrides | null,
+  catalogs?: Record<string, ModelCatalog>,
 ): RunModelOverrides {
   const review = defaultReviewModel(settings);
   return {
@@ -57,7 +62,7 @@ export function primaryReview(
     effort_overrides: {},
     clear_settings_exceptions: true,
     override_workflow_pins: true,
-    ...settingsModels(settings, review),
+    ...settingsModels(settings, review, catalogs),
     ...(value?.extraction_method
       ? { extraction_method: value.extraction_method }
       : {}),

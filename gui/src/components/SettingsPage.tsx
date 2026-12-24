@@ -584,7 +584,7 @@ export default function SettingsPage({
                       <SectionHeader title="Revision comparison" />
                       <Toggle
                         label="Compare with the previous report"
-                        description="When a previous report exists, list the concerns that were addressed, remain, or are new. This uses one extra model call."
+                        description="When this workflow has reviewed the document before, list the concerns that were addressed, remain, or are new. This uses one extra model call."
                         checked={settings.auto_revision_reconciliation}
                         onChange={(value) =>
                           setSettings({

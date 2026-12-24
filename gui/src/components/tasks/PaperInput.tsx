@@ -30,6 +30,8 @@ export default function PaperInput({
   const [attempt, setAttempt] = useState(0);
   const session = useRef(sessionId);
   session.current = sessionId;
+  const saved = useRef(onChange);
+  saved.current = onChange;
   useEffect(() => {
     setDirectory("");
     setListing(null);
@@ -45,10 +47,12 @@ export default function PaperInput({
       void taskClient
         .validateInputFile(sessionId, value)
         .then((next) => {
-          if (alive) {
-            setFile(next);
-            onValidChange(true);
-          }
+          if (!alive) return;
+          setFile(next);
+          onValidChange(true);
+          // Browse gives a full path. The automation keeps the one inside the
+          // folder, which also names the file in a review copy.
+          if (next.path !== value) saved.current(next.path);
         })
         .catch((e) => {
           if (alive) setError(String(e));
@@ -188,7 +192,6 @@ export default function PaperInput({
           <p className="task-muted">
             {displayPath(file.root)} · {file.path}
           </p>
-          <p>Revisions will be saved as Markdown.</p>
         </div>
       )}
       {value && !file && !error && <p role="status">Checking file…</p>}

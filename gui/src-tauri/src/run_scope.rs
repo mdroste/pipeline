@@ -47,6 +47,8 @@ pub struct RunScope {
     stage_calls: Mutex<Vec<crate::models::StepCallRecord>>,
     pub(crate) review_budget: Mutex<Option<Arc<Mutex<crate::pipeline::review_budget::State>>>>,
     log_sink: Mutex<Option<std::fs::File>>,
+    /// The saved run this scope writes, once its folder exists.
+    run_id: Mutex<Option<String>>,
     settings: Mutex<Option<(u64, Settings)>>,
     pub(crate) write_count: AtomicUsize,
     pub(crate) write_bytes: AtomicUsize,
@@ -226,6 +228,7 @@ impl RunScope {
             stage_calls: Mutex::new(Vec::new()),
             review_budget: Mutex::new(None),
             log_sink: Mutex::new(None),
+            run_id: Mutex::new(None),
             settings: Mutex::new(None),
             write_count: AtomicUsize::new(0),
             write_bytes: AtomicUsize::new(0),
@@ -239,6 +242,14 @@ impl RunScope {
 
     pub fn is_fallback(&self) -> bool {
         std::ptr::eq(self, Arc::as_ptr(&FALLBACK))
+    }
+
+    pub fn run_id(&self) -> Option<String> {
+        lock(&self.run_id).clone()
+    }
+
+    pub fn set_run_id(&self, run_id: Option<String>) {
+        *lock(&self.run_id) = run_id;
     }
 
     // --- Cancellation ---
@@ -430,10 +441,12 @@ impl RunScope {
     /// releases exactly this snapshot.
     pub fn freeze_settings(&self, settings: Settings) -> u64 {
         let token = SETTINGS_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let started = paddle::Clock::of(std::time::Instant::now(), self);
         *lock(&self.dispatch_budget) =
             crate::pipeline::executor::budget_dispatch::DispatchBudget::new(
                 crate::pipeline::executor::budget::RunBudget::from_settings(&settings),
                 token,
+                started,
             );
         *lock(&self.settings) = Some((token, settings));
         token

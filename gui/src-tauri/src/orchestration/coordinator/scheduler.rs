@@ -123,6 +123,19 @@ impl Coordinator {
     async fn tick_run(self: &Arc<Self>, id: &str) -> Result<()> {
         let id = id.to_string();
         let mut run = self.db(move |s| s.get(&id)).await?;
+        // Stopped here rather than at the check, once the assistant has worked.
+        // A conversation that can't be read is left for the step to report.
+        let session = run.scope.session_id.as_deref();
+        if run.progress.receipts.is_empty()
+            && adapters::check_misses_edits(&run.chain, session).await == Ok(true)
+        {
+            run.state = "attention".into();
+            run.due_at = None;
+            run.reason = Some(adapters::CHECK_MISSES_EDITS.into());
+            self.save(&mut run, "attention", adapters::CHECK_MISSES_EDITS)
+                .await?;
+            return Ok(());
+        }
         if run.schedule_id.is_some()
             && run.progress.occurrence_session.is_none()
             && run.scope.session_id.is_some()
@@ -145,6 +158,7 @@ impl Coordinator {
                     run.scope.runtime_root = Some(binding.runtime_root);
                     run.scope.harness_fingerprint = Some(binding.harness_fingerprint);
                     run.scope.connection_id = binding.connection_id;
+                    run.scope.reach = binding.reach;
                     // An older scheduler used this conditional's address. Preserve
                     // committed branch work, but retire a marker with no child work.
                     if !run
@@ -221,16 +235,28 @@ impl Coordinator {
         match outcome {
             Advance::Finished => {
                 run.state = "finished".into();
-                run.reason = Some(
-                    if run.progress.limit_reached {
-                        "Iteration limit reached; inspect remaining issues"
-                    } else {
-                        "All steps completed"
+                run.reason = Some(match run.progress.items_left_out {
+                    _ if run.progress.limit_reached => {
+                        "Iteration limit reached; inspect remaining issues".into()
                     }
-                    .into(),
-                );
+                    0 => "All steps completed".into(),
+                    1 => "All steps completed. 1 item over the limit was left out.".into(),
+                    left => {
+                        format!("All steps completed. {left} items over the limit were left out.")
+                    }
+                });
                 run.due_at = None;
                 self.save(&mut run, "finished", "Task finished").await?;
+                if let Some(session) = run.progress.occurrence_session.clone() {
+                    // A run that changed no file leaves no copy behind.
+                    let _ = crate::workbench::runtime::run_store(move |s| {
+                        crate::workbench::project::conversation_copy::give_back_unchanged(
+                            &s, &session,
+                        );
+                        Ok(())
+                    })
+                    .await;
+                }
             }
             Advance::Attention(message) => {
                 run.state = "attention".into();
@@ -342,14 +368,22 @@ impl Coordinator {
                         self.save(&mut run, "budget", &reason).await?;
                         break;
                     }
-                    if run.progress.actions >= run.chain.limits.max_actions
-                        || serde_json::to_vec(&run.progress).map_err(err)?.len() > 8 * 1024 * 1024
+                    let spent = if run.actions_spent() {
+                        Some(format!(
+                            "This automation reached its maximum of {} assistant steps. To allow as many again, open More recovery options and choose Review retry.",
+                            run.action_limit()
+                        ))
+                    } else if serde_json::to_vec(&run.progress).map_err(err)?.len()
+                        > 8 * 1024 * 1024
                     {
+                        Some("The saved results of this automation reached their 8 MB limit".into())
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = spent {
                         run.state = "attention".into();
-                        run.reason =
-                            Some("Task action or retained context budget reached (8 MiB)".into());
-                        self.save(&mut run, "budget", "Action budget reached")
-                            .await?;
+                        run.reason = Some(reason.clone());
+                        self.save(&mut run, "budget", &reason).await?;
                         break;
                     }
                     let operation = store::id();
@@ -411,7 +445,11 @@ impl Coordinator {
                         .filter_map(|r| r.wake_at)
                         .chain(queued_due)
                         .min();
-                    self.save(&mut run, "stepStarted", &label).await?;
+                    let event = match status {
+                        "input" => super::completion::INPUT_REQUESTED,
+                        _ => "stepStarted",
+                    };
+                    self.save(&mut run, event, &label).await?;
                     changed = false;
                     if run.state == "attention" {
                         break;
@@ -452,7 +490,14 @@ impl Coordinator {
                             let result = time_limited(timeout, receiver, worker).await;
                             // Reads the turn and the account, so it runs before
                             // the coordinator's gate is taken.
-                            let cause = retries::cause(&owned, &pending, &result).await;
+                            let cause = retries::cause(
+                                &coordinator.store,
+                                &owned,
+                                &pending,
+                                &operation,
+                                &result,
+                            )
+                            .await;
                             // Counted before the slot is released, so shutdown
                             // never sees neither while the outcome is unsaved.
                             let _publishing = super::Publishing::start();

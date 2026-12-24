@@ -3,27 +3,6 @@
 use crate::models::PipelineReport;
 use crate::pipeline::executor;
 
-/// A saved discovery snapshot describes the modules used for that plan.
-/// Replan when an installed catalog changes instead of carrying old discovery
-/// evidence into a run that will materialize new reviewer instructions.
-pub(super) fn registry_compatible(saved: &str, current: &str) -> Result<(), String> {
-    if !saved.is_empty() && !current.is_empty() && saved != current {
-        Err("The reviewer registry has changed since this plan was prepared.".into())
-    } else {
-        // Legacy runs may have no recorded catalog revision.
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn registry_changes_require_replanning_but_legacy_runs_remain_readable() {
-    assert!(registry_compatible("old", "new").is_err());
-    assert!(registry_compatible("same", "same").is_ok());
-    assert!(registry_compatible("", "new").is_ok());
-    assert!(registry_compatible("old", "").is_ok());
-}
-
 pub(in crate::commands) fn base_step_id(step_id: &str) -> String {
     step_id.split('/').next().unwrap_or(step_id).to_string()
 }
@@ -224,7 +203,7 @@ pub(in crate::commands) fn select_reusable_outputs(
     if !changed.is_empty() {
         let mut ids: Vec<_> = changed.iter().collect();
         ids.sort();
-        let _ = app.emit_event("pipeline:log", serde_json::json!({"line":format!("Re-run: inputs or execution instructions require recomputing {ids:?} and their dependents.")}));
+        crate::pipeline::logging::emit(app, format!("Re-run: inputs or execution instructions require recomputing {ids:?} and their dependents."));
     }
     let skipped = skipped_step_ids(&parent_report.step_outputs);
     // Missing retained producer trees cannot satisfy a downstream file selector.
@@ -255,21 +234,26 @@ pub(in crate::commands) fn select_reusable_outputs(
             execution_config,
             &incompatible,
         ));
-        app.emit_event("pipeline:log", serde_json::json!({
-            "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "Re-run: invalidating {} cached step artifact(s) that do not satisfy the current output contracts",
                 incompatible.len()
-            )
-        })).ok();
+            ),
+        );
     }
 
     // Preload the reused steps' outputs (keyed by base id).
     let mut preloaded = collect_preloaded_outputs(&parent_report.step_outputs, &rerun);
     let enabled: std::collections::HashSet<&str> = enabled_ids.iter().map(String::as_str).collect();
     preloaded.retain(|id, _| enabled.contains(id.as_str()));
-    app.emit_event("pipeline:log", serde_json::json!({
-        "line": format!("Re-run of {parent_run_id}: reusing {} step(s), re-running the rest", preloaded.len())
-    })).ok();
+    crate::pipeline::logging::emit(
+        app,
+        format!(
+            "Re-run of {parent_run_id}: reusing {} step(s), re-running the rest",
+            preloaded.len()
+        ),
+    );
 
     preloaded
 }

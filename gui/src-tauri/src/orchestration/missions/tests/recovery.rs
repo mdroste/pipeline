@@ -180,7 +180,7 @@ async fn a_changed_check_stops_retry_until_approved_and_then_runs_as_approved() 
 
     let refused = commands::retry(&c, &mut m).await.unwrap_err();
     assert!(refused.contains("Analysis"), "{refused}");
-    assert!(refused.contains("Results view"), "{refused}");
+    assert!(refused.contains("Project settings → Commands"), "{refused}");
     assert_eq!(m.active_child.as_ref(), Some(&child.id));
     assert_eq!(m.scope.checks[&id], pinned);
     assert_eq!(m.actions_reserved, 1);
@@ -385,7 +385,7 @@ async fn a_changed_check_stays_out_of_the_plan_and_is_announced_once_until_appro
     assert_eq!(owed[0].payload["id"], json!(m.id));
     let reason = owed[0].payload["reason"].as_str().unwrap();
     assert!(reason.contains("Analysis"), "{reason}");
-    assert!(reason.contains("Results view"), "{reason}");
+    assert!(reason.contains("Project settings → Commands"), "{reason}");
 
     // A choice the planner was told not to make stops before it costs an action.
     let mut selected = plan();
@@ -393,7 +393,7 @@ async fn a_changed_check_stays_out_of_the_plan_and_is_announced_once_until_appro
     selected.candidates[0].capability_id = Some(id.clone());
     let refused = apply_plan(&mut m, selected, "planner").unwrap_err();
     assert!(refused.contains("Analysis"), "{refused}");
-    assert!(refused.contains("Results view"), "{refused}");
+    assert!(refused.contains("Project settings → Commands"), "{refused}");
     assert!(m.rounds.is_empty());
 
     // Still unapproved at the next plan: still marked, and no second notice.
@@ -534,4 +534,190 @@ fn a_new_automation_watches_only_what_comes_after_it_in_its_own_project() {
     record(&ours);
     let (_, after) = workspace::changes(&w, &ours, &monitors, baseline).unwrap();
     assert_eq!(after.len(), 1);
+}
+
+#[tokio::test]
+async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner() {
+    use super::super::{hurry_child, pause_child};
+    use crate::orchestration::retries::{Cause, RETRYING};
+    let (_temp, s, mut m) = fixture();
+    let c = coordinator(s.clone());
+    let chain = child_chain(&m).unwrap();
+    let scope = m.planner_scope.clone();
+    let mut child = storage::admit(&s, &mut m, chain, scope).unwrap();
+    let address = child.chain.steps[0].id.clone();
+    let operation = store::id();
+    child.progress.receipts.insert(
+        address.clone(),
+        Receipt {
+            action_kind: Some(adapters::contract::Kind::Workspace),
+            sequence: 1,
+            address: address.clone(),
+            step_id: address.clone(),
+            label: "Plan".into(),
+            state: "running".into(),
+            operation: operation.clone(),
+            started_at: now(),
+            finished_at: None,
+            wake_at: None,
+            output: None,
+            error: None,
+            child: None,
+        },
+    );
+    child.state = "running".into();
+    s.save(&mut child, "stepStarted", "Plan").unwrap();
+    c.publish_completion(
+        &child.id,
+        &address,
+        &operation,
+        Err("The provider was too busy".into()),
+        Some(Cause::Unavailable),
+    )
+    .await;
+
+    let shown = storage::get(&s, &m.id).unwrap();
+    assert_eq!(shown.state, "running");
+    assert!(shown.reason.contains("Trying again"), "{}", shown.reason);
+    let at = shown.retry_at.unwrap();
+    assert!(at > now());
+    assert_eq!(s.automations("active", 0).unwrap()[0].state, "retrying");
+
+    // A paused owner's action stays put past the time it was to try again.
+    pause_child(&s, &child.id).unwrap();
+    let held = s.get(&child.id).unwrap();
+    assert_eq!((held.state.as_str(), held.due_at), ("paused", None));
+    assert!(!s.ready_ids(at + 60).unwrap().contains(&child.id));
+
+    let mut resumed = held;
+    resumed.state = "waiting".into();
+    resumed.due_at = Some(at);
+    s.save(&mut resumed, "resumed", "Resumed").unwrap();
+    assert_eq!(hurry_child(&s, &child.id).unwrap(), child.name);
+    let hurried = s.get(&child.id).unwrap();
+    assert!(hurried.due_at.unwrap() <= now());
+    let receipt = &hurried.progress.receipts[&address];
+    assert_eq!(receipt.state, RETRYING);
+    assert!(receipt.wake_at.unwrap() <= now());
+}
+
+#[tokio::test]
+async fn pausing_during_an_action_holds_its_next_attempt_until_resume() {
+    use crate::orchestration::retries::{Cause, RETRYING};
+    for busy in [false, true] {
+        let (_temp, s, mut m) = fixture();
+        let c = coordinator(s.clone());
+        let chain = child_chain(&m).unwrap();
+        let scope = m.planner_scope.clone();
+        let mut child = storage::admit(&s, &mut m, chain, scope).unwrap();
+        let address = child.chain.steps[0].id.clone();
+        let operation = store::id();
+        child.progress.receipts.insert(
+            address.clone(),
+            Receipt {
+                action_kind: Some(adapters::contract::Kind::Workspace),
+                sequence: 1,
+                address: address.clone(),
+                step_id: address.clone(),
+                label: "Plan".into(),
+                state: "running".into(),
+                operation: operation.clone(),
+                started_at: now(),
+                finished_at: None,
+                wake_at: None,
+                output: None,
+                error: None,
+                child: None,
+            },
+        );
+        child.state = "running".into();
+        s.save(&mut child, "stepStarted", "Plan").unwrap();
+
+        // Paused while the action is at work, which may finish but not start over.
+        let mut paused = storage::get(&s, &m.id).unwrap();
+        super::super::pause_child(&s, &child.id).unwrap();
+        paused.state = "paused".into();
+        storage::save(&s, &mut paused, "pause", "Paused").unwrap();
+        assert_eq!(s.get(&child.id).unwrap().state, "running");
+        let (error, cause) = if busy {
+            ("task_busy: The conversation is busy", None)
+        } else {
+            ("The provider was too busy", Some(Cause::Unavailable))
+        };
+        c.publish_completion(&child.id, &address, &operation, Err(error.into()), cause)
+            .await;
+
+        let held = s.get(&child.id).unwrap();
+        assert_eq!(held.state, "paused", "{busy}");
+        assert!(s.ready_ids(now() + 100_000).unwrap().is_empty());
+        let mut shown = storage::get(&s, &m.id).unwrap();
+        assert_eq!((shown.state.as_str(), shown.retry_at), ("paused", None));
+
+        commands::resume(&c, &mut shown).await.unwrap();
+        let resumed = s.get(&child.id).unwrap();
+        assert_eq!(resumed.state, "queued");
+        let waiting = resumed.progress.receipts.get(&address);
+        assert_eq!(
+            waiting.map(|r| r.state.as_str()),
+            (!busy).then_some(RETRYING)
+        );
+    }
+}
+
+#[test]
+fn maintenance_wakes_for_what_others_did_in_its_project() {
+    use super::super::take_project_event;
+    use crate::orchestration::triggers::{EventKind, ProjectNotice};
+    let (_temp, s, mut m) = fixture();
+    let wait = waiting_on(Disposition::WaitForChange, Vec::new());
+    // Any other investigation has nothing to wait for.
+    assert!(apply_plan(&mut m.clone(), wait.clone(), "planner").is_err());
+    // An action that has just ended, and then a plan to wait.
+    let child = completed(&s, &mut m, json!({"text":"{}"}));
+    m.active_child = None;
+    m.definition.mode = Mode::Maintenance;
+    apply_plan(&mut m, wait, "planner").unwrap();
+    storage::save(&s, &mut m, "plan", "Waiting").unwrap();
+    assert_eq!(s.watched_projects().unwrap(), ["project"]);
+
+    let build = |session: &str| ProjectNotice {
+        kind: EventKind::Build,
+        workspace_id: "project".into(),
+        summary: "The build “Paper” failed".into(),
+        paths: Vec::new(),
+        modified_ms: BTreeMap::new(),
+        scan_from_ms: None,
+        ids: Vec::new(),
+        succeeded: Some(false),
+        profile_id: None,
+        session_id: Some(session.into()),
+        at: now(),
+    };
+    assert!(take_project_event(&s, &build("investigator"))
+        .unwrap()
+        .is_empty());
+    // A file one of its own actions wrote, seen only once it waits.
+    let ended = child.updated_at as u64 * 1000 + 999;
+    let written = |at: u64| ProjectNotice {
+        kind: EventKind::Files,
+        paths: vec!["output/t1.tex".into()],
+        modified_ms: [("output/t1.tex".to_string(), at)].into(),
+        scan_from_ms: Some(ended),
+        session_id: None,
+        ..build("")
+    };
+    assert!(take_project_event(&s, &written(ended)).unwrap().is_empty());
+    assert_eq!(storage::get(&s, &m.id).unwrap().state, "waiting");
+
+    let woken = take_project_event(&s, &build("researcher")).unwrap();
+    assert_eq!(woken.len(), 1);
+    let woken = storage::get(&s, &m.id).unwrap();
+    assert_eq!(woken.state, "queued");
+    assert_eq!(woken.changes[0]["summary"], "The build “Paper” failed");
+    assert!(woken.due_at.unwrap() > now());
+
+    // Whatever else changes before its next plan joins it.
+    let later = take_project_event(&s, &written(ended + 5_000)).unwrap();
+    assert_eq!(later[0].changes[1]["summary"], "output/t1.tex changed");
+    assert_eq!(later[0].state, "queued");
 }

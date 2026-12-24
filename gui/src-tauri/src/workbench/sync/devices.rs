@@ -10,7 +10,7 @@
 use super::history::LAYOUT;
 use super::protocol::{identifier, MERGE_DEVICE};
 use super::transport::{read_bounded, replace, safe_directory};
-use super::{err, Config, WorkbenchResult};
+use super::{err, Config, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -167,6 +167,33 @@ pub fn report(
     safe_directory(&folder)?;
     replace(&path, &serde_json::to_vec(&report).map_err(err)?)?;
     save(connection, &report)
+}
+
+/// Takes a computer that no longer syncs off this one's list: its report, and
+/// the window layout it last sent. One that syncs again writes a new report,
+/// and is listed again. What it sent stays.
+pub fn forget(connection: &Connection, root: &Path, device: &str) -> WorkbenchResult<()> {
+    if !identifier(device) {
+        return Err(WorkbenchError::invalid("Choose a computer from the list."));
+    }
+    match std::fs::remove_file(root.join(FOLDER).join(format!("{device}.json"))) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(err(error)),
+        _ => {}
+    }
+    let layouts = connection
+        .prepare("SELECT id FROM sync_versions WHERE kind=?1 AND entity_id=?2")
+        .map_err(err)?
+        .query_map([LAYOUT, device], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    for id in layouts {
+        super::history::prune(connection, &id, false)?;
+    }
+    connection
+        .execute("DELETE FROM sync_devices WHERE device_id=?1", [device])
+        .map_err(err)?;
+    Ok(())
 }
 
 /// The other computers in this library, most recently synced first.

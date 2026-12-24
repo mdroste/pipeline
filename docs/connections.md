@@ -99,9 +99,11 @@ If Pipeline says it can't use your plan yet, plan use was left off when you
 signed in. Choose **Turn on plan use** to change that.
 
 The first time you start an automation, Pipeline asks whether automations may
-use your plan while you're away. If you choose **Not now**, automations that need
-ChatGPT stop and ask for your attention. To allow it later, open **More account
-actions** (**⋯**) and choose **Allow automations**.
+use your plan while you're away. It also asks after you sign in, or when you open
+**Schedules**, if a schedule already uses ChatGPT. If you choose **Not now**,
+automations that need ChatGPT stop and ask for your attention. To allow it later,
+open **More account actions** (**⋯**) and choose **Allow automations**. Signing
+out takes the permission back.
 
 Pipeline keeps its own ChatGPT sign-in. Signing in with `codex login` in a
 terminal doesn't connect Pipeline, so sign in inside Pipeline even if Codex
@@ -117,7 +119,9 @@ Open **More account actions** (**⋯**) on the same panel and choose **Use
 another account** or **Sign out**. Accounts you've used before are listed there
 too. The change applies to conversations and reviews together. Wait for running
 conversations and reviews to finish first, because Pipeline can't change the
-account while it's in use.
+account while it's in use. While a sign-in waits in your browser, reviews and
+automations wait too, and you can't send a message to ChatGPT. Finish the
+sign-in or choose **Cancel sign-in**.
 
 You can also disconnect Pipeline in ChatGPT under **Settings → Security and
 login → Sign in with ChatGPT**.
@@ -253,21 +257,35 @@ the project.
 
 The assistant checks that a file has not changed since it read it before
 saving an edit. Creating a file never replaces an existing one. Changes in
-the main project appear in **Assistant edits** and can be undone.
+the main project appear in **Assistant edits** and can be undone. With
+**Direct edits** and **Access** set to **Ask before changes**, each change waits
+until you [allow it](projects.md#choose-a-model).
 
 **Review copy** is the default for Edit conversations. Pipeline prepares the
-copy before your message starts and keeps it for subsequent messages in the
-same conversation. It collects changes when the assistant finishes or stops.
-Open [Assistant edits](analysis-and-writing.md#assistant-edits) to accept or discard
-them, including files created by commands. After you settle the copy, your next
-message prepares a fresh one from the project. Conversation history stays available.
+copy before your message starts and keeps it for later messages in the same
+conversation. Before each message, files you changed in your folder are updated
+in the copy too. If the assistant's edit changed the same file, the copy keeps
+the edit, and **Assistant edits** names the file. Pipeline collects changes when
+the assistant finishes or stops. Open
+[Assistant edits](analysis-and-writing.md#assistant-edits) to accept or discard
+them, including files created by commands. After you accept or discard them all,
+your next message prepares a new copy from the project. Conversation history
+stays available.
 
-Copies exclude Git metadata, build output, caches, and dependency folders.
-Each file must fit within 32 MB, and the copy within 256 MB and 5,000 files.
-If a project cannot be copied completely, select files in **Assistant edits**,
-exclude large data folders in **Project settings**, or choose **Direct edits**.
-Accept or discard an existing copy before switching to direct edits.
-Automations and conversations started from **Assistant edits** keep their chosen file scope.
+Copies leave out Git metadata, build output, caches, and dependency folders.
+They also leave out links, online-only files from Dropbox, iCloud, or OneDrive,
+files over 32 MB, and, when a project holds more than 256 MB, its largest files.
+The assistant is told which files it can't see, and **Working copy details** in
+**Assistant edits** lists them. A project with more than 5,000 files can't have a
+review copy: leave out folders the assistant doesn't need in **Project settings**,
+or choose **Direct edits**. Accept or discard waiting changes before switching to
+direct edits.
+
+An automation's assistant step uses a review copy too when its conversation is
+set to one. Each run of a schedule gets its own, so its edits wait for you. A
+check runs on your project folder and wouldn't see those edits, so one
+automation can't hold both an assistant step in a review copy and a check.
+A conversation started from **Assistant edits** keeps the files you chose.
 
 In a ChatGPT conversation, OpenAI searches the web, and each search counts
 toward your plan's limits. With an OpenAI API key, OpenAI also searches, and
@@ -360,9 +378,9 @@ data retention rules still apply.
 
 ## Use a local or custom server
 
-Pipeline can use models that already run on your computer, or any server that
-supports OpenAI-compatible chat completions. Both are on the **Local models** card
-in **Settings → Models**.
+Pipeline can use models you already have, download one from Hugging Face and run it
+itself, or connect to any server that supports OpenAI-compatible chat completions.
+All three are on the **Local models** card in **Settings → Models**.
 
 ### Models on this computer
 
@@ -376,8 +394,8 @@ an app that is running, with the app's name when there is more than one.
   Pipeline never opens one on its own, and opening it loads no model. On Linux,
   start Ollama yourself. If you have LM Studio's Bionic app instead, its models
   are listed under LM Studio, and the button opens Bionic.
-- **Hugging Face folder** lists GGUF models that other tools have downloaded.
-  Pipeline can't run these files by itself. Import one into LM Studio to use it.
+- **Hugging Face folder** lists GGUF models that other tools have downloaded. To use
+  one, set up Pipeline's own engine, described next, or import it into LM Studio.
 - **Context size** sets how much text the model reads at once. Without it, the app
   decides, and its own setting can be as low as 4,096 tokens, about seven pages. A
   larger size needs more memory, so go up one step at a time.
@@ -390,6 +408,59 @@ With a **Context size**, Pipeline asks LM Studio to load the model with that muc
 room. It unloads that model after ten unused minutes, when you quit, or before it
 loads another. It never unloads a model you loaded in LM Studio, and uses it with
 the size you gave it there.
+
+### Run a model in Pipeline
+
+On a Mac with Apple silicon and on Linux, Pipeline can run models without another
+app. On Windows and Intel Macs, use LM Studio or Ollama.
+
+1. Beside **Run models in Pipeline, without another app**, choose **Set up**. This
+   downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), the engine LM Studio
+   and Ollama also build on.
+2. The models you already have in LM Studio's folder and the Hugging Face folder
+   appear under **Pipeline**. Choose one, or choose **Get a model…**.
+
+**Get a model…** searches Hugging Face. You can also paste a model's link or its name,
+such as `Qwen/Qwen3-8B`. Well-known publishers come first. Copies that other people
+retrained or altered are left out unless you choose **Show all results**.
+
+A model comes in several versions. A smaller version needs less memory and is less
+accurate. Pipeline suggests one for your computer, and says which are too large for it
+or need other apps closed first. Some models ask you to accept terms on Hugging Face.
+Accept them there, then save a read token from your account under **Read token**.
+
+- Downloads run one at a time and go on where they stopped after a lost connection,
+  **Pause**, or a restart. Pipeline checks each finished file against the one Hugging
+  Face lists.
+- Files go in the folder that Hugging Face tools share, so other programs can use
+  them. **Remove…** deletes only what Pipeline downloaded.
+- **Check for updates** compares your downloads with Hugging Face. **Update** downloads
+  the newer files.
+- **Check this model** tries a model on what Pipeline needs: finding a fact in a long
+  text, using a tool, and answering in a set format. It takes a minute or so. It says
+  nothing about how good the model's judgment is.
+
+Without a **Context size**, Pipeline gives the model up to 32,768 tokens, about 55
+pages, and less when memory is short.
+
+### Protect your computer's memory
+
+A model that is too large can slow a computer until it stops responding. For models it
+runs itself, Pipeline measures what a model needs before loading it and compares that
+with the memory free at that moment. If there isn't room, the step stops and says how
+much is missing.
+
+While a model is loaded, Pipeline watches the memory and unloads the model if other
+apps need it. It keeps one model loaded at a time. It also unloads the model after ten
+unused minutes, before it reads a PDF with the **Full Parser**, and when you quit.
+**Unload** does it at once.
+
+If your computer restarts unexpectedly while a model is loaded, Pipeline won't load one
+again until you choose **Allow local models**. Choose a smaller model or **Context
+size** first.
+
+LM Studio and Ollama decide for themselves when to load a model, and Pipeline can't
+check the memory for them.
 
 ### How long a local review takes
 
@@ -455,10 +526,9 @@ API conversations use your assistant instructions and recent history. They can
 use enabled project, research, web search, and page-reading tools when the model
 supports function calling. Paper images require a model that accepts images.
 
-In a conversation with no project, OpenAI, Anthropic, and Gemini models can run
-commands in the conversation's [private working folder](projects.md#work-with-files-outside-a-project).
-**Local / custom** models get commands there once you choose **Allow edits** or
-enable a tool. Until then they can chat without function calling.
+In a conversation with no project, these models can run commands in the
+conversation's [private working folder](projects.md#work-with-files-outside-a-project).
+A local model that can't use tools can still chat.
 
 Commands are included with Pipeline and work offline. They run in Bash on macOS
 and Linux, and PowerShell on Windows. Pipeline restricts access to the selected
@@ -479,6 +549,19 @@ Direct connections outside those sites are blocked.
 With **Access mode → Allow edits** and **File changes → Review copy**, commands can change
 files in the automatically prepared copy. **Direct edits** uses Pipeline's
 file tools for changes to the main project and lets you undo those changes.
+
+Under **Ask before changes**, each command waits for you, and so does each change to
+your project's own files. **Always allow in this conversation** approves the same
+command for later.
+
+A long conversation can outgrow what the model reads at once. Pipeline then sends the
+newest messages whole and has the same model summarize the older ones. It copies the
+file names, links, and DOIs in them exactly. Your saved conversation doesn't change.
+
+Local models make more mistakes with tools. Pipeline corrects small slips in a call
+that only reads, such as a misspelled tool name. If a model makes the same call over
+and over with the same result, Pipeline turns its tools off and asks for its answer. A
+model that reads little at once is offered fewer tools and shorter instructions.
 
 Replies stream as they arrive; a custom server that returns a complete reply
 shows it when the call finishes. Available **Thinking** choices depend on the

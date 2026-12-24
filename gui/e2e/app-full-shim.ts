@@ -10,6 +10,7 @@ import { dropboxSyncFixture } from "./dropboxSyncFixture";
 import { projectFoldersFixture } from "./projectFoldersFixture";
 import { dashboardFixture } from "./dashboardFixture";
 import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
+import { localModelsFixture } from "./localModelsFixture";
 
 const now = "2026-09-29T17:20:00Z";
 const params = new URLSearchParams(window.location.search);
@@ -311,23 +312,6 @@ const modelCatalog = {
   roles: [],
 };
 
-// Ollama running, LM Studio closed, and a file only another tool has used.
-const localModel = (id: string, name: string, bytes: number, longest: number, tools = true, images = true) =>
-  ({ id, name, bytes, longest, tools, images, parameters: null, window: null, elsewhere: null });
-const localSources = [
-  { id: "ollama", name: "Ollama", state: "running", canStart: false, models: [
-    localModel("ollama::qwen3.6:latest", "qwen3.6:latest", 23938333577, 262144),
-    localModel("ollama::gemma:2b", "gemma:2b", 1678456656, 8192, false, false),
-    { ...localModel("ollama::qwen4:480b-cloud", "qwen4:480b-cloud", 0, 262144), elsewhere: "https://ollama.com:443" },
-  ] },
-  { id: "lmstudio", name: "LM Studio", state: "stopped", canStart: true, models: [
-    localModel("", "Muse-Glimmer-1.5-30B", 15686273760, 1048576),
-  ] },
-  { id: "huggingface", name: "Hugging Face folder", state: "folder", canStart: false, models: [
-    localModel("", "Qwen3-0.6B", 639446688, 40960, true, false),
-  ] },
-];
-
 // ?deps=attention shows a report with model and PDF blockers.
 const depsAttention = params.get("deps") === "attention";
 const depsReport = {
@@ -407,6 +391,7 @@ const commandData: Record<string, unknown> = {
   save_settings: true,
   check_for_update: { current: appVersion, latest: appVersion, update_available: false, release_url: "", release_name: "", published_at: null, download_url: null, can_install: false, checked_at: null },
   list_run_queue: { limit: 2, runs: [] },
+  list_left_reviews: [],
   update_status: () => updateStatus(),
   update_set_automatic: (args: { enabled: boolean }) => updateStatus(args.enabled),
   update_install_state: { phase: installPhase, version: updateInfo?.latest ?? null, downloaded: 21_000_000, total: 42_000_000, error: installPhase === "failed" ? "Could not download the update. Check your connection and try again." : null },
@@ -424,12 +409,7 @@ const commandData: Record<string, unknown> = {
   list_profiles: profiles,
   get_active_profile: "auto-paper-review",
   get_model_catalog: modelCatalog,
-  local_models_list: localSources,
-  local_models_start: () => {
-    localSources[1].state = "running";
-    localSources[1].canStart = false;
-    localSources[1].models[0].id = "lmstudio::meta/muse-glimmer-1.5";
-  },
+  ...localModelsFixture(params),
   get_model_roster: [],
   review_pdf_options: { method: "pdftotext" },
   list_runs: reviewRuns,
@@ -656,6 +636,7 @@ const commandData: Record<string, unknown> = {
   },
   task_events: [],
   get_storage_settings: {activeDirectory:"/sample"},
+  dashboard_library: "sample",
   dashboard_connections: [],
   pangram_account: { connected: false, credits: null },
   task_schedules: [],

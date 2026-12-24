@@ -159,3 +159,23 @@ it("previews a whole figure after a nested environment without treating graphics
   expect(index.warnings).toEqual([]);
   expect(referencePreview(index, figure.definitions[0])).toBe(text);
 });
+
+it("leaves out what \\iffalse hides, and keeps its \\else branch", async () => {
+  const text = String.raw`\iffalse \label{gone} \ifdraft a \else b \fi $a \iff b$ \else
+\label{kept} \fi
+\label[appendix]{app:kept} \ref{app:kept}`;
+  const index = await buildReferenceIndex(
+    "main.tex",
+    "main.tex",
+    project({ "main.tex": text }),
+  );
+  expect(
+    index.occurrences
+      .filter((entry) => entry.kind === "label")
+      .map((entry) => [entry.key, entry.line]),
+  ).toEqual([
+    ["kept", 2],
+    ["app:kept", 3],
+    ["app:kept", 3],
+  ]);
+});

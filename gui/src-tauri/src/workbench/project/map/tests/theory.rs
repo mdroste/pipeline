@@ -99,6 +99,81 @@ fn numbers_statements_from_the_last_latex_run() {
     assert_eq!(numbers, [None, Some("2"), Some("1")]);
 }
 
+const APPENDIX: &str = r"\documentclass{article}
+\usepackage{amsthm,thm-restate}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\begin{document}
+\section{Model}
+\begin{theorem}\label{thm:one} One. \end{theorem}
+\begin{theorem}\label{thm:two} Two. \end{theorem}
+\begin{restatable}[Crossing]{lemma}{single}\label{lem:single} Single crossing. \end{restatable}
+\begin{theorem}\label{thm:three} Three. \end{theorem}
+\begin{theorem}\label{thm:four} Four. \end{theorem}
+\appendix
+\section{Proofs}
+\subsection*{Proof of Theorem~\ref{thm:one}}
+\begin{proof} Trivial. \end{proof}
+\begin{proof}[Proof of Theorem 2] By Theorem~\ref{thm:one}. \end{proof}
+\subsection*{The lemma}
+\single*
+\begin{proof} Direct. \end{proof}
+\subsection{Proof of Theorem 4}
+\begin{proof} By Lemma~\ref{lem:single}. \end{proof}
+\subsection{Remaining steps}
+\begin{proof} Of nothing in particular. \end{proof}
+\end{document}
+";
+
+#[test]
+fn a_proof_in_the_appendix_goes_to_the_statement_its_heading_names() {
+    let proofs = |files: &[(&str, &str)]| -> Vec<(String, Option<usize>)> {
+        map_of(files)
+            .statements
+            .iter()
+            .map(|item| {
+                (
+                    item.label.clone().unwrap(),
+                    item.proof.as_ref().map(|proof| proof.line),
+                )
+            })
+            .collect()
+    };
+    let expected = |lines: [Option<usize>; 5]| -> Vec<(String, Option<usize>)> {
+        ["thm:one", "thm:two", "lem:single", "thm:three", "thm:four"]
+            .into_iter()
+            .map(str::to_owned)
+            .zip(lines)
+            .collect()
+    };
+    // A typed number means nothing without a LaTeX run, and no proof is
+    // given to a statement by guess.
+    assert_eq!(
+        proofs(&[("paper.tex", APPENDIX)]),
+        expected([Some(15), None, Some(19), None, None])
+    );
+    let aux = r"\newlabel{thm:one}{{1}{1}}
+\newlabel{thm:two}{{2}{1}}
+\newlabel{lem:single}{{3}{1}}
+\newlabel{thm:three}{{4}{1}}
+\newlabel{thm:four}{{5}{1}}
+";
+    let aux = aux
+        .replace("{{4}{1}}", "{{4*}{1}}")
+        .replace("{{5}{1}}", "{{4}{1}}");
+    assert_eq!(
+        proofs(&[("paper.tex", APPENDIX), ("paper.aux", &aux)]),
+        expected([Some(15), Some(16), Some(19), None, Some(21)])
+    );
+    let map = map_of(&[("paper.tex", APPENDIX), ("paper.aux", &aux)]);
+    let lemma = &map.statements[2];
+    assert_eq!(
+        (lemma.kind.as_str(), lemma.title.as_deref()),
+        ("Lemma", Some("Crossing"))
+    );
+    assert_eq!(map.statements[4].uses, std::slice::from_ref(&lemma.id));
+}
+
 #[test]
 fn lists_what_each_slide_deck_shows() {
     let paper = r"\documentclass{article}

@@ -144,7 +144,8 @@ fn ignored_paths_cannot_be_edited_or_captured_into_a_deletion() {
         None,
         "target/notes.md",
         &expected,
-        "edited"
+        "edited",
+        tasks::Author::Researcher,
     )
     .is_err());
     assert_eq!(

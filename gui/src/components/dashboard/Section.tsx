@@ -4,7 +4,7 @@
 import { open } from "@tauri-apps/plugin-shell";
 import EmptyState from "../../ui/EmptyState";
 import { notify } from "../DialogService";
-import { modules, limitOf, type Board, type Tile } from "./layout";
+import { isFiltered, modules, limitOf, type Board, type Tile } from "./layout";
 import type { Project } from "./data";
 import type { Planning } from "./plan";
 import type { Connections } from "./feeds";
@@ -60,12 +60,13 @@ export function scopeOf(item: Tile, board: Board, projects: Project[]) {
           : (scoped[0]?.name ?? "Unavailable project");
   return { ids, scoped, pinned };
 }
-const filtered = (item: Tile) =>
-  !!(item.runFilter || item.query || item.archived);
 /** The short label beside a section's name while arranging it. */
 export function sectionTag(item: Tile, env: SectionEnv) {
   const { pinned } = scopeOf(item, env.board, env.projects);
-  return [item.kind === "usage" ? "" : pinned, filtered(item) ? "Filtered" : ""]
+  return [
+    item.kind === "usage" ? "" : pinned,
+    isFiltered(item) ? "Filtered" : "",
+  ]
     .filter(Boolean)
     .join(" · ");
 }

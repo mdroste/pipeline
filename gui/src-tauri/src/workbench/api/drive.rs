@@ -14,6 +14,18 @@ const MODEL_TIMEOUT: &str = "The API turn timed out after 60 minutes of model ti
 const HOST_TIMEOUT: &str =
     "The API turn stopped after 4 hours in project tools and local jobs; it was not retried.";
 
+/// Model calls and tool calls one turn may make. Its model time, and an
+/// automation's allowance, end a runaway turn sooner. The last model call can't
+/// use tools, so a turn that reaches a limit still answers.
+pub(super) const MODEL_CALLS: usize = 100;
+pub(super) const TOOL_CALLS: usize = 400;
+/// Sent with the last model call, never shown or saved.
+const FINAL_ANSWER: &str = "This message has used all the steps it may take, so tools are now turned off. Do not call any more tools. Say what you did, what you found and what remains to be done, so the researcher can ask you to continue.";
+/// Sent instead when the same calls kept giving the same results.
+const CIRCLE_ANSWER: &str = "The same tool calls kept giving the same results, so tools are now turned off. Do not call any more tools. Answer from what you have, and say what you could not find out.";
+const TOOL_LIMIT: &str =
+    "This tool did not run: this message has used all the tool calls it may make.";
+
 pub(super) fn turn_clock() -> ModelClock {
     ModelClock::new(MODEL_TIME_LIMIT, HOST_TIME_LIMIT)
 }
@@ -50,15 +62,27 @@ pub(super) async fn run(
         let mut calls = 0;
         let mut seen = HashSet::new();
         let mut ceiling = 0;
-        for round in 0..32 {
-            add_waiting(connection.provider, &mut messages, turn.inbox.take());
+        for round in 0..MODEL_CALLS {
+            let waiting = turn.inbox.take();
+            if !waiting.is_empty() {
+                // Something new to go on.
+                stuck = false;
+                repeats = Repeats::default();
+            }
+            add_waiting(connection.provider, &mut messages, waiting);
+            let spent = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
+            let last = spent || stuck;
+            if last {
+                let note = if spent { FINAL_ANSWER } else { CIRCLE_ANSWER };
+                wire::append_note(connection.provider, &mut messages, note);
+            }
             let item_id = format!("{}-assistant-{round}", turn.id);
             let mut attempts = fit::ATTEMPTS;
             let response = loop {
                 wire::make_room(connection, instructions, &mut messages, specs);
                 let mut body = wire::body(connection, instructions, &messages, specs);
-                if stuck {
-                    wire::without_calls(connection.provider, &mut body);
+                if last {
+                    wire::turn_tools_off(connection.provider, &mut body);
                 }
                 let response = clock
                     .model(model_call(
@@ -108,20 +132,27 @@ pub(super) async fn run(
                 .await
                 .map_err(|e| e.message)?;
             if !reply.text.is_empty() {
-                turn.emit(app, turn.reply_event(round, &reply)).await?;
+                turn.emit(app, turn.reply_event(round, &reply, last))
+                    .await?;
             }
             turn.unsaved.saved(&item_id);
             if !has_tool_calls(&reply)? {
-                // A message sent meanwhile gets its answer in this turn too.
-                if turn.inbox.close_if_empty() {
+                // A message sent meanwhile gets its answer in this turn too,
+                // while the turn has steps left. After that it is part of the
+                // conversation that the next message carries.
+                if turn.inbox.close_if_empty() || spent {
                     return Ok(());
                 }
                 messages.extend(reply.history);
                 continue;
             }
-            calls += reply.calls.len();
-            if calls > 128 {
-                return Err("The conversation reached its tool-call limit".into());
+            if last {
+                turn.inbox.close();
+                return if reply.text.trim().is_empty() {
+                    Err("The model used all the steps one message may take and gave no answer. Send another message to continue.".into())
+                } else {
+                    Ok(())
+                };
             }
             messages.extend(reply.history);
             let mut results = Vec::new();
@@ -133,16 +164,15 @@ pub(super) async fn run(
                         "The model repeated a tool call identifier; it was not run again".into(),
                     );
                 }
+                calls += 1;
+                if calls > TOOL_CALLS {
+                    let refused = json!({"success":false,"contentItems":[{"type":"inputText","text":TOOL_LIMIT}]});
+                    results.push((call, refused));
+                    continue;
+                }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
                 let result = clock
-                    .host(execute(
-                        app,
-                        turn,
-                        connection,
-                        &id,
-                        call,
-                        if stuck { &[] } else { specs },
-                    ))
+                    .host(execute(app, turn, connection, &id, call, specs))
                     .await
                     .ok_or(HOST_TIMEOUT)??;
                 let result = scaled(result, connection);
@@ -157,7 +187,7 @@ pub(super) async fn run(
             }
             messages.extend(wire::tool_results(connection.provider, results));
         }
-        Err("The conversation reached its model-call limit".into())
+        unreachable!("the last model call ends the turn")
     };
     cancellable(work, cancel).await
 }
@@ -357,6 +387,11 @@ fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String>
                 .into(),
         ));
     };
+    if call.arguments.is_string() {
+        return Ok(Some(
+            "The tool arguments were not a complete JSON object, so nothing ran. Send the call again with valid JSON.".into(),
+        ));
+    }
     let validator = jsonschema::validator_for(&spec["inputSchema"])
         .map_err(|_| "Invalid conversation tool schema")?;
     Ok(validator.validate(&call.arguments).err().map(|error| {
@@ -401,8 +436,7 @@ async fn execute(
     } else if super::super::conversation_tools::owns(&call.name) {
         // Boxed because this future is too large for a thread's stack unoptimized.
         Box::pin(super::super::conversation_tools::handle_on(
-            params,
-            Some(connection),
+            params, connection, app,
         ))
         .await
     } else {
@@ -453,7 +487,7 @@ async fn execute(
 }
 
 pub(crate) async fn title(connection: &Connection, prompt: &str) -> Result<String, String> {
-    side_call(
+    quick_call(
         connection,
         "Return only a short, descriptive conversation title.",
         prompt,
@@ -475,22 +509,57 @@ async fn ready(connection: &Connection) -> Result<Connection, String> {
     Ok(connection)
 }
 
-/// One tool-free request outside any conversation, such as a title or a draft
-/// of the researcher's style notes. Returns the reply's text.
+/// One tool-free request outside any conversation, such as a draft of the
+/// researcher's style notes. Returns the reply's text.
 pub(crate) async fn side_call(
     connection: &Connection,
     instructions: &str,
     prompt: &str,
     limit: Duration,
 ) -> Result<String, String> {
+    single_call(connection, instructions, prompt, limit, false).await
+}
+
+/// What a quick request may write, thinking included.
+const QUICK_TOKENS: u32 = 3_000;
+
+/// A side call that needs a short answer and no thought, such as a title or a
+/// summary. A local model that thinks can spend everything it may write on
+/// that and never answer, so it is asked not to.
+pub(super) async fn quick_call(
+    connection: &Connection,
+    instructions: &str,
+    prompt: &str,
+    limit: Duration,
+) -> Result<String, String> {
+    single_call(connection, instructions, prompt, limit, true).await
+}
+
+async fn single_call(
+    connection: &Connection,
+    instructions: &str,
+    prompt: &str,
+    limit: Duration,
+    quick: bool,
+) -> Result<String, String> {
     let client = wire::client_for(connection)?;
     let connection = &ready(connection).await?;
     let messages = wire::initial(connection.provider, instructions, prompt);
     let mut body = wire::body(connection, instructions, &messages, &[]);
-    let response = tokio::time::timeout(
-        limit,
-        model_call(&client, connection, &mut body, &mut 0, None),
-    )
+    let response = tokio::time::timeout(limit, async {
+        if quick && connection.provider == Provider::Local {
+            let mut quiet = body.clone();
+            quiet["reasoning_effort"] = json!("none");
+            quiet["max_completion_tokens"] = json!(QUICK_TOKENS);
+            let reply = model_call(&client, connection, &mut quiet, &mut 0, None).await;
+            // Not every server knows these settings. One that refuses them has
+            // done no work.
+            if reply.is_ok() {
+                return reply;
+            }
+        }
+        model_call(&client, connection, &mut body, &mut 0, None).await
+    })
     .await
     .map_err(|_| "The model did not reply in time")??;
     let reply = wire::parse(connection.provider, response)?;

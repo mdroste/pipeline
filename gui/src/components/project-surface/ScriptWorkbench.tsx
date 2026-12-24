@@ -13,7 +13,7 @@ import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import TextField from "../../ui/TextField";
 import Tooltip from "../../ui/Tooltip";
-import { confirmDialog, notify } from "../DialogService";
+import { notify } from "../DialogService";
 import OverviewDialog from "./OverviewDialog";
 import Figures, { type Figure } from "./Figures";
 import { IssueLinks } from "./RunInspection";
@@ -64,6 +64,7 @@ export default function ScriptWorkbench({
   const [stopping, setStopping] = useState(false);
   const [python, setPython] = useState("");
   const [tools, setTools] = useState<string[]>([]);
+  const [automatic, setAutomatic] = useState<string | null>(null);
   const [history, setHistory] = useState<Entry[]>([]);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
@@ -109,6 +110,9 @@ export default function ScriptWorkbench({
     if (!pending || languageOf(pending.block.path) !== "python" || continuing)
       return;
     let mounted = true;
+    void scriptClient.automaticPython().then((path) => {
+      if (mounted) setAutomatic(path);
+    });
     void executionClient
       .detectToolchains(workspaceId)
       .then((report) => {
@@ -134,7 +138,8 @@ export default function ScriptWorkbench({
     try {
       const current = session ?? (await scriptClient.status(workspaceId));
       if (current) await scriptClient.stop(workspaceId, current.id);
-      setSession(null);
+      // Python keeps its session when only the command was stopped.
+      setSession(await scriptClient.status(workspaceId));
     } finally {
       setStopping(false);
     }
@@ -191,8 +196,7 @@ export default function ScriptWorkbench({
     }
   };
   // The results bar appears once a command has run here. A session left
-  // running from earlier shows nothing until then; Play and profiles still
-  // offer to end it.
+  // running from earlier shows nothing until then.
   const ran = live || history.length > 0 || Boolean(error);
   const stopSession = () =>
     void stop().catch((e) =>
@@ -218,25 +222,13 @@ export default function ScriptWorkbench({
         workspaceId,
         paths,
         busy: live || stopping,
-        beforeProfile: async () => {
-          if (!session) return true;
-          if (live || stopping) {
-            notify(
-              "Wait for the current command to finish or stop the session.",
-              "info",
-            );
-            return false;
-          }
-          const end = await confirmDialog(
-            "Running a saved profile ends the interactive session and discards its variables.",
-            {
-              title: "End the interactive session?",
-              confirmLabel: "End session and run",
-              destructive: true,
-            },
+        beforeProfile: () => {
+          if (!live && !stopping) return true;
+          notify(
+            "Wait for the current command to finish or stop it, then run the script again.",
+            "info",
           );
-          if (end) await stop();
-          return end;
+          return false;
         },
         request,
         issues,
@@ -292,9 +284,17 @@ export default function ScriptWorkbench({
               </Tooltip>
             )}
             {live ? (
-              <button disabled={stopping || !session} onClick={stopSession}>
-                Stop
-              </button>
+              <Tooltip
+                label={
+                  session?.language === "python"
+                    ? "Stop this command and keep the session’s variables. If Python doesn’t respond, the session ends."
+                    : "Stata can’t stop a command and keep its data. This ends the session and discards the data."
+                }
+              >
+                <button disabled={stopping || !session} onClick={stopSession}>
+                  {session?.language === "stata" ? "Stop session" : "Stop"}
+                </button>
+              </Tooltip>
             ) : (
               session && (
                 <Tooltip label="End the session and discard its variables. The next command starts a new session.">
@@ -422,7 +422,12 @@ export default function ScriptWorkbench({
                   value={tools.includes(python) ? python : ""}
                   onChange={setPython}
                   options={[
-                    { value: "", label: "Automatic Python 3" },
+                    {
+                      value: "",
+                      label: automatic
+                        ? `Automatic Python 3 (${automatic})`
+                        : "Automatic Python 3",
+                    },
                     ...tools.map((t) => ({ value: t, label: t })),
                   ]}
                 />

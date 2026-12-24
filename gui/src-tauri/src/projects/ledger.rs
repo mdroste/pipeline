@@ -24,8 +24,10 @@ mod absorb;
 mod limits;
 mod matching;
 mod report_cache;
+mod separate;
 
 pub(super) use absorb::absorb_ledgers;
+pub(super) use separate::before_split_path;
 
 const LEDGER_SCHEMA_VERSION: u32 = 2;
 const MAX_LEDGER_BYTES: u64 = 32 * 1024 * 1024;
@@ -43,6 +45,8 @@ const MAX_SOURCE_LINE: u32 = 10_000_000;
 const MAX_WARNING_BYTES: usize = 2_000;
 const MAX_WARNINGS: usize = 100;
 const MAX_REPORT_BYTES: u64 = 64 * 1024 * 1024;
+/// Precedes the other finding's note after two findings are combined by hand.
+const MERGED_NOTE: &str = "Merged note: ";
 
 fn default_schema_version() -> u32 {
     LEDGER_SCHEMA_VERSION
@@ -139,6 +143,10 @@ pub struct ProjectIssueLedger {
     pub issues: Vec<ProjectIssue>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Set once `separate` has split the findings that earlier releases joined
+    /// by number. Older releases ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub counters_separated: bool,
 }
 
 fn now() -> String {
@@ -152,6 +160,7 @@ fn empty_ledger(project_id: &str) -> ProjectIssueLedger {
         updated: now(),
         issues: Vec::new(),
         warnings: Vec::new(),
+        counters_separated: true,
     }
 }
 
@@ -178,21 +187,36 @@ pub(super) fn ledger_path(projects_dir: &Path, project_id: &str) -> Result<PathB
 }
 
 pub(super) fn delete_ledger_from(projects_dir: &Path, project_id: &str) -> Result<(), String> {
-    let path = ledger_path(projects_dir, project_id)?;
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(format!("Failed to delete project issue ledger: {error}")),
+    for path in [
+        ledger_path(projects_dir, project_id)?,
+        before_split_path(projects_dir, project_id)?,
+    ] {
+        match fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("Failed to delete project issue ledger: {error}"));
+            }
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 fn load_ledger_from(projects_dir: &Path, project_id: &str) -> Result<ProjectIssueLedger, String> {
+    let Some(bytes) = saved_ledger(projects_dir, project_id)? else {
+        return Ok(empty_ledger(project_id));
+    };
+    let ledger: ProjectIssueLedger = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Project issue ledger is invalid: {error}"))?;
+    validate_ledger(&ledger, project_id)?;
+    Ok(ledger)
+}
+
+/// The ledger's saved bytes, or `None` when it has not been saved yet.
+fn saved_ledger(projects_dir: &Path, project_id: &str) -> Result<Option<Vec<u8>>, String> {
     let path = ledger_path(projects_dir, project_id)?;
     match fs::symlink_metadata(&path) {
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(empty_ledger(project_id));
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("Failed to inspect project issue ledger: {error}")),
     }
     let file = crate::safety::open_regular_file(&path)
@@ -211,10 +235,7 @@ fn load_ledger_from(projects_dir: &Path, project_id: &str) -> Result<ProjectIssu
     if bytes.len() as u64 > MAX_LEDGER_BYTES {
         return Err("Project issue ledger exceeds the storage limit".to_string());
     }
-    let ledger: ProjectIssueLedger = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("Project issue ledger is invalid: {error}"))?;
-    validate_ledger(&ledger, project_id)?;
-    Ok(ledger)
+    Ok(Some(bytes))
 }
 
 fn write_ledger_to(projects_dir: &Path, ledger: &ProjectIssueLedger) -> Result<(), String> {
@@ -226,9 +247,13 @@ fn write_ledger_to(projects_dir: &Path, ledger: &ProjectIssueLedger) -> Result<(
     if bytes.len() as u64 > MAX_LEDGER_BYTES {
         return Err("Project issue ledger exceeds the storage limit".to_string());
     }
-    let mut temp = tempfile::NamedTempFile::new_in(&dir)
+    save_beside(&dir, &destination, &bytes)
+}
+
+fn save_beside(dir: &Path, destination: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut temp = tempfile::NamedTempFile::new_in(dir)
         .map_err(|error| format!("Failed to create project-ledger staging file: {error}"))?;
-    temp.write_all(&bytes)
+    temp.write_all(bytes)
         .map_err(|error| format!("Failed to stage project issue ledger: {error}"))?;
     crate::safety::sync_file(temp.as_file())
         .map_err(|error| format!("Failed to flush project issue ledger: {error}"))?;
@@ -389,7 +414,7 @@ fn scan_project(project: &super::Project) -> (Vec<ProjectIssueOccurrence>, Vec<S
             }
         }
     }
-    manifests.sort_by(|left, right| left.created.cmp(&right.created));
+    manifests.sort_by_cached_key(|manifest| crate::runs::creation_order(&manifest.created));
     if manifests.len() > MAX_SCANNED_RUNS {
         let skipped = manifests.len() - MAX_SCANNED_RUNS;
         unscanned
@@ -678,12 +703,18 @@ fn derived_status(occurrences: &[ProjectIssueOccurrence]) -> String {
     }
 }
 
+type SeenOrder = ((Option<chrono::DateTime<chrono::Utc>>, String), String);
+
+/// Oldest review first, by the instant it was made.
+fn seen_order(occurrence: &ProjectIssueOccurrence) -> SeenOrder {
+    (
+        crate::runs::creation_order(&occurrence.observed_at),
+        occurrence.key.clone(),
+    )
+}
+
 fn refresh_issue(issue: &mut ProjectIssue, changed: bool) {
-    issue.occurrences.sort_by(|left, right| {
-        left.observed_at
-            .cmp(&right.observed_at)
-            .then_with(|| left.key.cmp(&right.key))
-    });
+    issue.occurrences.sort_by_cached_key(seen_order);
     if let Some(latest) = issue.occurrences.last() {
         issue.title = latest.title.clone();
         issue.severity = latest.severity.clone();
@@ -745,11 +776,7 @@ fn sync_ledger(
     }
 
     let mut pending = available.into_values().collect::<Vec<_>>();
-    pending.sort_by(|left, right| {
-        left.observed_at
-            .cmp(&right.observed_at)
-            .then_with(|| left.key.cmp(&right.key))
-    });
+    pending.sort_by_cached_key(seen_order);
     let mut used = issues
         .iter()
         .map(|issue| issue.id.clone())
@@ -799,18 +826,16 @@ fn sync_ledger(
     }
     drop(matches);
     limits::fit_within_limits(&mut issues, &mut warnings);
-    issues.sort_by(|left, right| {
-        right
-            .occurrences
-            .last()
-            .map(|occurrence| &occurrence.observed_at)
-            .cmp(
-                &left
+    issues.sort_by_cached_key(|issue| {
+        (
+            std::cmp::Reverse(
+                issue
                     .occurrences
                     .last()
-                    .map(|occurrence| &occurrence.observed_at),
-            )
-            .then_with(|| left.title.cmp(&right.title))
+                    .map(|occurrence| crate::runs::creation_order(&occurrence.observed_at)),
+            ),
+            issue.title.clone(),
+        )
     });
     ledger.project_id = project_id.to_string();
     ledger.schema_version = LEDGER_SCHEMA_VERSION;
@@ -857,19 +882,15 @@ fn sync_project_issue_ledger_in(
         );
     }
     let current = load_ledger_from(projects_dir, project_id)?;
-    let ledger = sync_ledger(
-        current.clone(),
-        project_id,
-        occurrences,
-        warnings,
-        &unscanned,
-    );
+    let mut separated = current.clone();
+    let split = separate::separate_counted_findings(&mut separated, separate::finished_at);
+    let ledger = sync_ledger(separated, project_id, occurrences, warnings, &unscanned);
     // Opening project home refreshes every linked collection; only a real
     // change is worth a rewrite and fsync.
     if !ledger_changed(projects_dir, &current, &ledger) {
         return Ok(current);
     }
-    write_ledger_to(projects_dir, &ledger)?;
+    separate::save(projects_dir, &ledger, split)?;
     Ok(ledger)
 }
 
@@ -879,6 +900,7 @@ fn ledger_changed(
     next: &ProjectIssueLedger,
 ) -> bool {
     current.schema_version != next.schema_version
+        || current.counters_separated != next.counters_separated
         || current.issues != next.issues
         || current.warnings != next.warnings
         || !ledger_path(projects_dir, &next.project_id).is_ok_and(|path| path.exists())
@@ -1052,6 +1074,8 @@ fn merge_project_issues_in(
     let _lock = super::lock_projects(dir)?;
     let _ = super::load_project_from(dir, project_id)?;
     let mut ledger = load_ledger_from(dir, project_id)?;
+    // First, so the next refresh cannot take this merge for a mixed entry.
+    let split = separate::separate_counted_findings(&mut ledger, separate::finished_at);
     let source_index = ledger
         .issues
         .iter()
@@ -1079,7 +1103,7 @@ fn merge_project_issues_in(
     if target.note.is_empty() {
         target.note = source.note;
     } else if !source.note.is_empty() && target.note != source.note {
-        let combined = format!("{}\n\nMerged note: {}", target.note, source.note);
+        let combined = format!("{}\n\n{MERGED_NOTE}{}", target.note, source.note);
         if combined.len() > MAX_NOTE_BYTES {
             return Err(format!(
                 "The combined note exceeds {MAX_NOTE_BYTES} bytes. Shorten the notes before combining these findings."
@@ -1093,7 +1117,7 @@ fn merge_project_issues_in(
     }
     refresh_issue(target, true);
     ledger.updated = now();
-    write_ledger_to(dir, &ledger)?;
+    separate::save(dir, &ledger, split)?;
     Ok(ledger)
 }
 

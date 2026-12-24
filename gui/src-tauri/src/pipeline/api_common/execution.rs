@@ -22,7 +22,7 @@ type StagedPdfKey = (std::path::PathBuf, u64, Option<std::time::SystemTime>);
 struct StagedPdf {
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,
-    /// The copy's page count, read once with `pdfinfo` on the first page view.
+    /// The copy's page count, read once on the first page view.
     page_count: std::sync::OnceLock<u32>,
 }
 /// Distinct PDFs kept staged per invocation; others are copied per page.
@@ -846,8 +846,7 @@ pub(crate) async fn execute_native_tool(
 /// the size of a run's own page images, which costs a model about a third of the
 /// viewer's. Only a page with tiny print needs the large one.
 ///
-/// `count` is `None` without `pdfinfo`, which the installers don't bundle. Only
-/// the next page itself then shows that there is one.
+/// Without `count`, only the next page itself shows that there is one.
 fn render_page_view(
     pdf: &Path,
     out_dir: &Path,

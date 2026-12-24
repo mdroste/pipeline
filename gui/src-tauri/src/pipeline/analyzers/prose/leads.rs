@@ -1,11 +1,11 @@
 //! Leads: places an editor looks at first. Repeated text, sentences with two
 //! or more signs of model-written prose, and signs the document uses more than
 //! published papers do. Each is a mechanical match that an editor then judges.
-use super::repeats::{all, words};
+use super::repeats::{alike, all, words};
 use super::signs;
 use super::text::{Document, Sentence};
 use super::{Lead, Part, Place, PARTS};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// The most leads one editor has to answer, and how many can be repetition.
 const MAX_PER_PART: usize = 24;
@@ -106,50 +106,16 @@ impl Gather<'_> {
 /// Pairs of long sentences that share most of their three-word runs without
 /// being the same sentence.
 fn near_repeats<'a>(sentences: &[&'a Sentence]) -> Vec<(&'a Sentence, &'a Sentence)> {
-    const MIN_WORDS: usize = 12;
-    const SHARED: f64 = 0.6;
-    /// Three-word runs this common say nothing about a pair.
-    const COMMON: usize = 24;
-    let runs: Vec<HashSet<String>> = sentences
+    let texts: Vec<&str> = sentences
         .iter()
-        .map(|sentence| {
-            let words = words(&sentence.text);
-            if words.len() < MIN_WORDS {
-                return HashSet::new();
-            }
-            words.windows(3).map(|run| run.join(" ")).collect()
-        })
+        .map(|sentence| sentence.text.as_str())
         .collect();
-    let mut postings: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (index, set) in runs.iter().enumerate() {
-        for run in set {
-            postings.entry(run).or_default().push(index);
-        }
-    }
-    let mut shared: HashMap<(usize, usize), usize> = HashMap::new();
-    for at in postings.values().filter(|at| at.len() <= COMMON) {
-        for (position, first) in at.iter().enumerate() {
-            for second in &at[position + 1..] {
-                *shared.entry((*first, *second)).or_default() += 1;
-            }
-        }
-    }
-    let mut pairs: Vec<(usize, usize, f64)> = shared
+    let pairs = alike(&texts)
         .into_iter()
-        .filter_map(|((first, second), count)| {
-            let ratio = count as f64 / runs[first].len().min(runs[second].len()) as f64;
-            let same = words(&sentences[first].text) == words(&sentences[second].text);
-            (ratio >= SHARED && !same).then_some((first, second, ratio))
-        })
-        .collect();
-    pairs.sort_by(|a, b| {
-        b.2.total_cmp(&a.2)
-            .then_with(|| (a.0, a.1).cmp(&(b.0, b.1)))
-    });
+        .filter(|(first, second, _)| words(texts[*first]) != words(texts[*second]));
     // One pair for each sentence, so a family of variants is one lead or two.
     let mut used = HashSet::new();
     pairs
-        .into_iter()
         .filter(|(first, second, _)| used.insert(*first) && used.insert(*second))
         .map(|(first, second, _)| (sentences[first], sentences[second]))
         .collect()

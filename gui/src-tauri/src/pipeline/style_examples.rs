@@ -20,8 +20,9 @@ const MAX_BLOCK_BYTES: usize = 64 * 1024;
 
 /// Deslopify's steps that write or judge text in the author's voice. Their IDs
 /// are fixed, and copies of Deslopify keep them, while installed copies of its
-/// prompts predate this feature. The searches and the step that checks meaning
-/// judge the document as it is, so they get no examples.
+/// prompts predate this feature. The steps that read the document, all named
+/// `declaude_find…`, and the one that checks meaning judge it as it is, so they
+/// get no examples: knowing the author's writing would change a verdict.
 fn editorial(step: &crate::pipeline_config::StepConfig) -> bool {
     step.kind.is_model()
         && step.id.starts_with("declaude_")
@@ -41,7 +42,7 @@ pub fn accepts(config: &PipelineConfig) -> bool {
 /// or `None` when there is nothing to send.
 pub fn render(folder: &Path) -> Option<String> {
     let writing = researcher::writing(folder);
-    let passages = researcher::passages(folder, &writing.examples, "paper");
+    let passages = researcher::oldest_passages(folder, &writing.examples, "paper");
     if writing.style.is_none() && passages.is_empty() {
         return None;
     }

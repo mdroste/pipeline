@@ -5,6 +5,10 @@ window. It uses the same settings, connections, workflows, and run history.
 It can also [check a project folder](#check-a-project-folder) as the project
 **Overview** does.
 
+Only one of the app and the command can use your ChatGPT plan at a time. The app
+keeps it from the first time it uses ChatGPT until you quit, so quit the app
+before you run a review on ChatGPT from Terminal.
+
 ## Find or build the command
 
 Open **Settings → Advanced → Command-line tools** and choose **Install
@@ -173,8 +177,9 @@ run stops before extraction or any model call.
 
 ## Run a batch
 
-`batch` reads the PDF, TeX, and DOCX files directly inside one folder. It skips
-hidden files and subfolders, and runs the files one at a time:
+`batch` reads the PDF, TeX, DOCX, and PowerPoint (`.pptx`) files directly inside
+one folder. It skips hidden files and subfolders, lists the files it found, and
+runs them one at a time:
 
 ```bash
 pipeline-cli batch \
@@ -187,7 +192,8 @@ Each result is saved in your run history. `--out-dir` also writes a Markdown
 report for each file. Pipeline checks for clashing output names before it
 starts, and `--force` replaces existing files.
 
-A failed file doesn't stop the rest of the batch. The command exits with a
+A failed file doesn't stop the rest of the batch. If you start a review in the
+app meanwhile, the batch waits for it before its next file. The command exits with a
 failure status if any file fails. The batch keeps the workflow and settings it
 started with, even if you change them in the app.
 
@@ -393,9 +399,11 @@ and [Checks](projects.md#checks). Nothing is run, no model is called, and
 nothing is written to the folder or to Pipeline's data. The commands need no
 Pipeline data, so they work on a computer where the app has never run.
 
-Pipeline compares times, not contents. For a committed file it uses the time
-of its last commit. A shallow clone holds only its newest commit, so fetch the
-full history before you compare, as in the example below.
+Pipeline compares times, not contents. In a new clone, as on a CI runner, it
+compares each file's last commit. A table committed before the last change to
+its script is **Not compared**, not behind: it may have been made again with the
+same result, and Git keeps no record of that. A shallow clone holds only its newest commit,
+so fetch the full history before you compare, as in the example below.
 
 **Numbers in the text** compares each table with the earlier versions the app
 keeps for a project. When no project on this computer uses the folder, as on a
@@ -462,6 +470,29 @@ pipeline-cli engines uninstall paddle --yes
 
 This deletes the parser from `~/.pipeline/native/`. Your saved runs and any
 Python on your system stay as they are.
+
+## Manage local models
+
+These commands share their models with **Settings → Models → Local models**:
+
+```bash
+pipeline-cli models
+pipeline-cli models setup
+pipeline-cli models install Qwen/Qwen3-8B-GGUF
+pipeline-cli models check pipeline::Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+```
+
+`models` lists what is on this computer, with the name to give `--model-id`. Add
+`--json` for a script. `setup` downloads the engine that runs models without another
+app, on a Mac with Apple silicon or on Linux. `install` downloads the version Pipeline
+suggests for your computer, or the one you name after the model, such as `Q8_0`.
+`check` tries a model on finding a fact, using a tool, and keeping a format.
+
+To delete a model Pipeline downloaded, name the model and its version:
+
+```bash
+pipeline-cli models remove Qwen/Qwen3-8B-GGUF Q4_K_M --yes
+```
 
 ## Exit codes
 

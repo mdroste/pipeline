@@ -311,6 +311,8 @@ mod migrations;
 
 mod profiles;
 
+mod report_neutrality;
+
 mod schema_dialect;
 
 mod step_editing;

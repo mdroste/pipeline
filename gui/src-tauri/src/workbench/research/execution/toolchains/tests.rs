@@ -523,6 +523,25 @@ fn artifact_programs_prefer_the_newest_install() {
     assert_eq!(program_with(&windows, "julia"), None);
 }
 
+#[cfg(unix)]
+#[test]
+fn artifact_programs_use_the_python_on_the_path_before_a_newer_install() {
+    let temp = tempfile::tempdir().unwrap();
+    let installed = nested(
+        temp.path(),
+        &["Python.framework", "Versions", "3.13", "bin", "python3"],
+    );
+    file(&installed, "");
+    let mut mac = host(Platform::MacOs);
+    mac.frameworks = vec![temp.path().to_path_buf()];
+    assert_eq!(program_with(&mac, "python"), Some(installed));
+    let conda = temp.path().join("conda");
+    file(&conda.join("python3"), "");
+    file(&conda.join("python"), "");
+    mac.path = conda.clone().into_os_string();
+    assert_eq!(program_with(&mac, "python"), Some(conda.join("python3")));
+}
+
 #[cfg(windows)]
 #[test]
 fn artifact_programs_skip_the_store_placeholder_for_python() {

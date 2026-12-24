@@ -6,6 +6,8 @@
 //! document still builds and reads the same from wherever they are saved.
 use super::*;
 
+const MAX_READ_FILES: usize = 1_000;
+
 /// Each file's own path with the bytes read, the document included. Paths may
 /// lie beside the document's folder, such as `../tables/main.tex`; the caller
 /// decides which ones it may take.
@@ -35,6 +37,27 @@ pub(crate) fn latex_files(document: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, St
     }
     files.sort();
     Ok(files)
+}
+
+/// The files in the paper's own folder that `main` reads as text, itself first,
+/// in the order a reader meets them.
+pub(crate) fn latex_reading_order(main: &Path) -> Vec<PathBuf> {
+    let Ok(main) = main.canonicalize() else {
+        return Vec::new();
+    };
+    let folder = latex::parent_or_current_dir(&main).to_path_buf();
+    let mut order: Vec<PathBuf> = Vec::new();
+    let mut pending = vec![main];
+    while let Some(file) = pending.pop() {
+        if order.contains(&file) || order.len() >= MAX_READ_FILES {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&file) else { continue };
+        let includes = latex::resolved_source_includes(&String::from_utf8_lossy(&bytes), &folder);
+        pending.extend(includes.into_iter().rev());
+        order.push(file);
+    }
+    order
 }
 
 #[cfg(test)]

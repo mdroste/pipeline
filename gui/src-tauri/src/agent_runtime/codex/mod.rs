@@ -10,6 +10,7 @@ pub(crate) mod thread_events;
 pub(crate) mod transport;
 pub(crate) mod wire;
 pub use account::*;
+pub(crate) use transport::CHATGPT_UNREACHABLE;
 pub use transport::{
     AppServerClient, PlacedRequest, RequestError, ServerRequestSink, DEFAULT_REQUEST_TIMEOUT,
 };

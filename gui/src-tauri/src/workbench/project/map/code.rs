@@ -3,9 +3,10 @@
 use super::expr::{self, Layered, Scope, Vars, WILD};
 use super::paths;
 use super::tex::{clip, regex};
-use super::{Coverage, Folder, Marker, Skipped, MAX_CODE_FILES, MAX_SOURCE_BYTES};
+use super::{Coverage, Folder, Marker, Skipped, MAX_CODE_FILES, MAX_SKIPPED, MAX_SOURCE_BYTES};
 use crate::stata::{
-    estimate_export, stata_prefix, stata_statements, stata_without_comments, TOKEN,
+    estimate_export, stata_prefix, stata_statements, stata_without_comments, table_extension,
+    BEFORE_USING, TOKEN,
 };
 use regex::Regex;
 use std::collections::HashMap;
@@ -143,6 +144,8 @@ const WRITERS: &[&str] = &[
     "tiff",
     "svg",
     "cairo_pdf",
+    "CairoPDF",
+    "CairoPNG",
     "bmp",
     "write.csv",
     "write.csv2",
@@ -192,6 +195,12 @@ const WRITERS: &[&str] = &[
     "as_latex",
     "save_as_docx",
     "save_as_image",
+    "save_plot",
+    "agg_png",
+    "agg_tiff",
+    "agg_jpeg",
+    "write_file",
+    "export",
 ];
 /// Calls that write only when given a file by name, and print otherwise.
 const WRITERS_BY_NAME: &[&str] = &[
@@ -199,6 +208,7 @@ const WRITERS_BY_NAME: &[&str] = &[
     "modelsummary",
     "msummary",
     "etable",
+    "esttex",
     "texreg",
     "htmlreg",
     "cat",
@@ -260,6 +270,9 @@ const READERS: &[&str] = &[
     "read",
     "File",
 ];
+/// Methods of a path that write or read the file it names.
+const PATH_WRITERS: &[&str] = &["write_text", "write_bytes"];
+const PATH_READERS: &[&str] = &["read_text", "read_bytes"];
 const RUNNERS: &[&str] = &["source", "include", "run", "run_path", "sys.source"];
 
 fn call() -> &'static Regex {
@@ -329,22 +342,40 @@ fn scan_calls(text: &str, vars: &dyn Scope, scan: &mut ScriptScan) {
         let reader = called(name, READERS);
         let runner = called(name, RUNNERS);
         let opener = name == "open" || name.ends_with(".open");
-        if !(writer || reader || runner || opener) {
+        let path_writer = called(name, PATH_WRITERS);
+        let path_method = path_writer || called(name, PATH_READERS);
+        if !(writer || reader || runner || opener || path_method) {
             continue;
         }
         let Some((arguments, end)) = expr::arguments(text, open) else {
             continue;
         };
-        let Some(path) = expr::path_argument(&arguments, vars, by_name) else {
+        let given = if path_method {
+            None
+        } else {
+            expr::path_argument(&arguments, vars, by_name)
+        };
+        let mut start = found.get(0).expect("match").start();
+        // `(out / "t.tex").write_text(...)` and `path.open("w")` are called on
+        // the path itself.
+        let on_path = given.is_none() && (opener || path_method);
+        let path = if on_path {
+            expr::receiver(text, start, name).and_then(|(from, receiver)| {
+                start = from;
+                expr::template(receiver, vars).filter(|path| expr::names_a_file(path))
+            })
+        } else {
+            given
+        };
+        let Some(path) = path else {
             continue;
         };
-        let start = found.get(0).expect("match").start();
         let Some(target) = target(text, start, &text[start..end], &path) else {
             continue;
         };
         if opener {
             // `open(path, "w")`: the mode says which way the file goes.
-            let mode = arguments.get(1).map(|mode| {
+            let mode = arguments.get(usize::from(!on_path)).map(|mode| {
                 mode.trim()
                     .trim_start_matches("mode")
                     .trim_start_matches([' ', '='])
@@ -358,7 +389,7 @@ fn scan_calls(text: &str, vars: &dyn Scope, scan: &mut ScriptScan) {
             }
         } else if runner {
             scan.calls.push(target);
-        } else if writer {
+        } else if writer || path_writer {
             scan.writes.push(target);
         } else {
             scan.reads.push(target);
@@ -370,6 +401,7 @@ fn scan_calls(text: &str, vars: &dyn Scope, scan: &mut ScriptScan) {
 
 struct StataForms {
     write_using: Regex,
+    write_file: Regex,
     write_direct: Regex,
     write_option: Regex,
     read_direct: Regex,
@@ -384,19 +416,22 @@ fn stata_forms() -> &'static StataForms {
         let make = |pattern: String| Regex::new(&pattern).expect("map pattern");
         StataForms {
             write_using: make(format!(
-                r"^(?:outreg2?|texsave|tabout|outsheet|outfile|log|cmdlog|postfile|regsave|frmttable|listtex|dataout|xml_tab|outtable|texdoc\s+init|asdoc|putexcel\s+set|collect\s+export|etable)\b.*?\busing\s+{TOKEN}"
+                r"^(?:outreg2?|texsave|tabout|outsheet|outfile|log|cmdlog|postfile|regsave|frmttable|listtex|listtab|balancetable|dataout|xml_tab|outtable|texdoc\s+init|asdoc|putexcel\s+set|collect\s+export|etable|export\s+(?:delimited|excel|sasxport\w*))\b{BEFORE_USING}\busing\s+{TOKEN}"
+            )),
+            write_file: make(format!(
+                r"^file\s+open\s+\S+\s+using\s+{TOKEN}\s*,.*\b(?:write|append)\b"
             )),
             write_direct: make(format!(
                 r"^(?:save|saveold|sa|graph\s+export|gr\s+export|graph\s+save|gr\s+save|export\s+delimited|export\s+excel|export\s+sasxport\w*|estimates\s+save|est\s+save|collect\s+export|putexcel\s+set|putdocx\s+save|putpdf\s+save|texdoc\s+init|log\s+using|translate\s+\S+)\s+(?:using\s+)?{TOKEN}"
             )),
             write_option: make(format!(
-                r"\b(?:saving|savegraph|export|saveold|texfile|outfile)\(\s*{TOKEN}"
+                r"\b(?:saving|savegraph|savetex|savexlsx|savecsv|export|saveold|texfile|outfile)\(\s*{TOKEN}"
             )),
             read_direct: make(format!(
                 r"^(?:use|u|import\s+delimited|import\s+excel|import\s+sas\w*|import\s+spss|insheet|infile|infix|estimates\s+use|est\s+use|sysuse)\b(?:.*?\busing)?\s+{TOKEN}"
             )),
             read_using: make(format!(
-                r"^(?:merge|append|joinby|cross|fmerge|cfout|frlink)\b.*?\busing\s+{TOKEN}"
+                r"^(?:merge|append|joinby|cross|fmerge|cfout|frlink|file\s+open)\b.*?\busing\s+{TOKEN}"
             )),
             run: make(format!(r"^(?:do|run|include)\s+{TOKEN}")),
             macro_set: make(
@@ -512,11 +547,24 @@ fn stata_default(command: &str, template: String) -> String {
         return template;
     }
     let command = command.trim_start();
-    let extension = if command.starts_with("graph save") || command.starts_with("gr save") {
+    let starts = |names: &[&str]| {
+        let mut words = command.split_whitespace();
+        let two = [words.next(), words.next()].map(Option::unwrap_or_default);
+        names.contains(&two.join(" ").as_str())
+    };
+    let extension = if let Some(table) = table_extension(command) {
+        table
+    } else if starts(&["export delimited", "import delimited"]) {
+        "csv"
+    } else if starts(&["export excel"]) {
+        "xls"
+    } else if starts(&["putdocx save"]) {
+        "docx"
+    } else if starts(&["graph save", "gr save"]) {
         "gph"
     } else if command.starts_with("log") || command.starts_with("cmdlog") {
         "smcl"
-    } else if command.starts_with("est") {
+    } else if starts(&["estimates save", "est save", "estimates use", "est use"]) {
         "ster"
     } else if ["do", "run", "include"].iter().any(|run| {
         command
@@ -556,7 +604,12 @@ fn scan_stata(text: &str, statements: &[(usize, String)], vars: &dyn Scope, scan
             continue;
         }
         let mut wrote = false;
-        for form in [estimate_export(), &forms.write_direct, &forms.write_using] {
+        for form in [
+            estimate_export(),
+            &forms.write_using,
+            &forms.write_file,
+            &forms.write_direct,
+        ] {
             if let Some(found) = form.captures(command) {
                 scan.writes.extend(make(&found[1]));
                 wrote = true;
@@ -632,21 +685,28 @@ pub(super) fn scan(folder: &Folder<'_>, coverage: &mut Coverage) -> Scan {
         if vendored(&file.path) {
             continue;
         }
-        if file.size > MAX_SOURCE_BYTES {
-            if coverage.skipped.len() < 50 {
-                coverage.skipped.push(Skipped {
-                    path: file.path.clone(),
-                    reason: "Larger than 2 MB".into(),
-                });
-            }
-            continue;
-        }
         if chosen.len() >= MAX_CODE_FILES || bytes > 64 * 1024 * 1024 {
             coverage.complete = false;
+            coverage.code_unread = true;
             break;
         }
-        let Some(raw) = (folder.read)(&file.path) else {
-            continue;
+        let read = if file.size > MAX_SOURCE_BYTES {
+            Err("Larger than 2 MB")
+        } else {
+            (folder.read)(&file.path).ok_or("Could not be read as text")
+        };
+        let raw = match read {
+            Ok(raw) => raw,
+            Err(reason) => {
+                coverage.code_unread = true;
+                if coverage.skipped.len() < MAX_SKIPPED {
+                    coverage.skipped.push(Skipped {
+                        path: file.path.clone(),
+                        reason: reason.into(),
+                    });
+                }
+                continue;
+            }
         };
         bytes += raw.len() as u64;
         // A Quarto or R Markdown file is the script its chunks make up, in

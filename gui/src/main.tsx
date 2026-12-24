@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import DialogService from "./components/DialogService";
+import { installBrowserKeyFilter } from "./lib/browserKeys";
 import { installContextMenuFilter } from "./lib/nativeContextMenu";
 import { clearRouteFailure, markRouteFailed, router } from "./lib/router";
 import "./App.css";
@@ -12,6 +13,7 @@ async function renderApp() {
     await import("@wdio/tauri-plugin");
   }
   installContextMenuFilter();
+  installBrowserKeyFilter();
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

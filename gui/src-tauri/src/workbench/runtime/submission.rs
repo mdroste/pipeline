@@ -6,9 +6,10 @@ use super::{
     run_store, with_turn, Busy, RuntimeCommandError, SendTurnRequest, SendTurnResult,
     TurnAdmission, TurnOrigin,
 };
+use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
-use crate::workbench::store::{UpdateSessionRequest, WorkbenchError};
+use crate::workbench::store::{Store, UpdateSessionRequest, WorkbenchError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,25 +21,6 @@ const MAINTENANCE_WAIT: Duration = Duration::from_secs(10);
 /// conversation's turn counts.
 pub(crate) fn task_turn_available(session_id: &str) -> bool {
     conversation_available(session_id)
-}
-
-/// Readies a conversation for an automation that must change a file in its
-/// folder. It has to allow edits already. One that reviews them in a working
-/// copy gets its copy here, as its next message would give it.
-pub(crate) async fn prepare_edits(session_id: &str) -> Result<(), String> {
-    let _permit = admit_turn(session_id)
-        .map_err(|_| "This conversation is busy. Try again when it has finished.")?;
-    let session = session_id.to_owned();
-    run_store(move |store| {
-        if crate::workbench::research::resolve_harness(&store, &session)?.mode != "edit" {
-            return Err(WorkbenchError::invalid(
-                "This automation revises a file in the conversation's folder. Turn on Allow edits in that conversation, or choose another conversation.",
-            ));
-        }
-        crate::workbench::project::conversation_copy::prepare(&store, &session)
-    })
-    .await
-    .map_err(|error| error.message)
 }
 
 /// The refusal for a conversation that cannot take a turn right now.
@@ -117,6 +99,14 @@ async fn bind_project(
                 }
                 request.check_primary(&saved.overrides)?;
             }
+            if let Some(queued) = &request.queued {
+                if queued.workspace_id != saved.workspace_id {
+                    return Err(WorkbenchError::conflict(super::QUEUED_FOR_ANOTHER));
+                }
+            }
+            if let Some(folder) = &folder {
+                Store::require_folder_here(folder)?;
+            }
             Ok((saved, folder))
         })
         .map_err(|error| {
@@ -149,7 +139,10 @@ pub(crate) async fn submit_turn(
     if automated {
         request.second = None;
         request.expected_primary = None;
-    } else if app.is_some() && request.second.is_some() == request.expected_primary.is_some() {
+    } else if app.is_some()
+        && request.queued.is_none()
+        && request.second.is_some() == request.expected_primary.is_some()
+    {
         let mut error = RuntimeCommandError::from(WorkbenchError::invalid(
             "Choose a connection before sending this message.",
         ));
@@ -157,13 +150,9 @@ pub(crate) async fn submit_turn(
         return Err(error);
     }
     let keeps_draft = request.keeps_draft();
-    // Like a queued follow-up, such a turn has no draft of its own, so a page
-    // that reopens while it runs must not take the draft for its text.
-    let origin = if keeps_draft {
-        TurnOrigin::FollowUp
-    } else {
-        TurnOrigin::of(automated, control.0.is_some())
-    };
+    // Such a turn has no draft of its own, so a page that reopens while it runs
+    // must not take the draft for its text.
+    let origin = TurnOrigin::of(automated, keeps_draft);
     // Only an Automation's turn waits for a model-call slot, and it waits before
     // admission so its conversation stays free meanwhile. A message someone
     // sends, or queued to follow one, always goes out.
@@ -198,6 +187,9 @@ pub(crate) async fn submit_turn(
     begin_turn_setup(owner_session.clone(), origin, permit);
     with_turn(&owner_session, |state| {
         state.second = request.second.is_some();
+        state.ending.first_half = request
+            .client_submission_id
+            .starts_with(FIRST_HALF_SUBMISSION);
         state.model_call = model_call;
     });
     if let Some(app) = &announcer {
@@ -260,7 +252,8 @@ pub(crate) async fn submit_turn(
                 )?;
             }
             // The second model reads the folder the conversation already works
-            // in. It never prepares a working copy of its own.
+            // in. It never gets a review copy of its own. Every other turn may
+            // write, whoever sent it, so its copy is readied here.
             if let Some(turn) = second.as_mut() {
                 crate::workbench::second::prepare(
                     &store,
@@ -269,7 +262,9 @@ pub(crate) async fn submit_turn(
                     &second_text,
                     turn,
                 )?;
-            } else if !automated {
+                // One that can't be brought up to date can still be read.
+                let _ = crate::workbench::project::conversation_copy::refresh(&store, &session_id);
+            } else {
                 crate::workbench::project::conversation_copy::prepare(&store, &session_id)?;
             }
             let seen = second.as_ref().map(|turn| &turn.overrides);
@@ -294,7 +289,7 @@ pub(crate) async fn submit_turn(
         .await?;
         control.check()?;
         request.check_primary(&runtime)?;
-        if automated {
+        if automated || request.queued.is_some() {
             request.inherit_selection(&runtime);
         }
         if second.is_some() {
@@ -312,7 +307,7 @@ pub(crate) async fn submit_turn(
         let approval_mode = if locked {
             Some(Mode::Sandbox)
         } else {
-            (!automated).then_some(saved_mode).flatten()
+            kept_approval_mode(origin, saved_mode)
         };
         if let Some(provider) = crate::workbench::api::selected(&runtime)? {
             return crate::workbench::api::submit(
@@ -321,7 +316,8 @@ pub(crate) async fn submit_turn(
                 binding,
                 prepared,
                 automated,
-                approval_mode == Some(Mode::Ask),
+                !locked
+                    && kept_approval_mode(origin, Some(Mode::chosen(&runtime)?)) == Some(Mode::Ask),
                 provider,
                 control,
             )
@@ -351,7 +347,8 @@ pub(crate) async fn submit_turn(
         with_turn(&owner_session, |state| state.session_lease = Some(lease));
         let history_session = request.session_id.clone();
         let history_binding = binding.clone();
-        let approval_mode = codex_approval_mode(saved_mode, automated, locked);
+        let approval_mode =
+            codex_approval_mode(saved_mode, origin == TurnOrigin::Automation, locked);
         let fingerprint = approval_mode.codex_fingerprint(&prepared.effective.fingerprint);
         let history_fingerprint = fingerprint.clone();
         let history_second = request.second.clone();
@@ -377,10 +374,18 @@ pub(crate) async fn submit_turn(
             .into_owned();
         // Each conversation has its own App Server, so another conversation's
         // lost connection or restart cannot end this turn.
-        let supervisor = crate::workbench::codex::supervisor_manager()
-            .connect_for(&owner_session)
+        let manager = crate::workbench::codex::supervisor_manager();
+        let mut supervisor = manager.connect_for(&owner_session).await?;
+        // An automation waits here for a sign-in left open in the browser, and
+        // Stop still ends it. One that works closes this App Server; while the
+        // lease is held, the next stays open.
+        let mut account_lease = control
+            .preflight(async { supervisor.account_lease().await.map_err(Into::into) })
             .await?;
-        let account_lease = supervisor.account_lease().await?;
+        if !supervisor.status().connected {
+            supervisor = manager.connect_for(&owner_session).await?;
+            account_lease = supervisor.account_lease().await?;
+        }
         with_turn(&owner_session, |state| state.account_lease = account_lease);
         with_turn(&owner_session, |state| {
             state.epoch = Some(supervisor.status().epoch)
@@ -473,8 +478,10 @@ pub(crate) async fn submit_turn(
         })
     }
     .await;
+    let mut outage = false;
     if dispatched_supervisor.is_none() {
         if let Err(error) = &mut result {
+            outage = origin == TurnOrigin::Automation && error.code == CHATGPT_UNREACHABLE;
             error.code = TURN_NOT_SENT.into();
         }
     }
@@ -498,6 +505,11 @@ pub(crate) async fn submit_turn(
     if let Some(app) = &announcer {
         let failure = result.as_ref().err();
         announce_active_turn(app, failure.map(|error| (owner_session.as_str(), error)));
+    }
+    // An automation tries again after an outage, so its caller is told of one. To
+    // everyone else this is a message that was not sent.
+    if let (true, Err(error)) = (outage, &mut result) {
+        error.code = CHATGPT_UNREACHABLE.into();
     }
     result
 }
@@ -529,6 +541,16 @@ pub(crate) async fn dispatch_codex_turn(
             with_turn(session, |state| state.turn_id = Some(turn.to_owned()));
         })
         .await?)
+}
+
+/// The saved approval mode a Claude Code turn runs with. A queued message keeps
+/// it, because the researcher who queued it is there to answer. An automation
+/// has nobody to ask, so its commands stay in the sandbox.
+pub(super) fn kept_approval_mode(origin: TurnOrigin, saved: Option<Mode>) -> Option<Mode> {
+    match origin {
+        TurnOrigin::Composer | TurnOrigin::FollowUp => saved,
+        TurnOrigin::Automation => None,
+    }
 }
 
 /// The approval mode of a ChatGPT turn. A project with files locked for
@@ -607,10 +629,17 @@ pub(crate) async fn open_thread(
 pub(super) const TURN_NOT_SENT: &str = "turn_not_sent";
 
 /// Whether a refused submission certainly never reached a runtime: a
-/// pre-hand-off failure, or an automated send refused at admission.
+/// pre-hand-off failure, or a send refused at admission.
 pub(crate) fn definitely_not_sent(error: &RuntimeCommandError) -> bool {
-    matches!(error.code.as_str(), TURN_NOT_SENT | "task_busy")
+    matches!(
+        error.code.as_str(),
+        TURN_NOT_SENT | TURN_BUSY | CHATGPT_UNREACHABLE | "task_busy"
+    )
 }
+
+/// How the page names the first half of a message to both models, which the
+/// second model answers next.
+const FIRST_HALF_SUBMISSION: &str = "submission-both-";
 
 /// Code for a composer send refused because its conversation is busy. A send
 /// never waits: the turn ahead may be waiting on an approval.

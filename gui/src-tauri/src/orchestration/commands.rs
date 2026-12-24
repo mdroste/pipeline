@@ -19,9 +19,24 @@ pub struct PrepareTask {
 /// Draft inputs that belong to the schedule a draft becomes, not to its steps.
 const TRIGGER: &str = "__trigger";
 const AFTER_FAILURE: &str = "__afterFailure";
+/// Refuses steps that read a named input nobody gave a value. Such a run would
+/// stop at that step, and its inputs can't be changed afterwards.
+pub(super) fn check_inputs(chain: &Chain, trigger: &Trigger, inputs: &Value) -> Result<()> {
+    let given = matches!(trigger, Trigger::Event { .. }).then_some("event");
+    let missing = definition::required_inputs(chain)?
+        .into_iter()
+        .filter(|key| Some(key.as_str()) != given)
+        .find(|key| inputs.get(key).is_none_or(Value::is_null));
+    match missing.as_deref() {
+        Some("event") => Err("A step uses “event”, which only an automation that starts When something happens gets. Change that step or the timing.".into()),
+        Some(key) => Err(format!("A step uses the named input “{key}”, which has no value.")),
+        None => Ok(()),
+    }
+}
 #[tauri::command]
 pub async fn task_prepare(app: tauri::AppHandle, request: PrepareTask) -> Result<TaskRun> {
     request.trigger.validate()?;
+    check_inputs(&request.chain, &request.trigger, &request.inputs)?;
     let scope = adapters::prepare(&request.chain, request.session_id, &request.inputs).await?;
     if request.trigger.recurring() {
         adapters::refuse_repeated_edits(&request.chain, &scope).await?;
@@ -303,15 +318,16 @@ async fn control_request(
             run.scope.permission_profile = fresh.permission_profile;
             run.scope.preset_id = fresh.preset_id;
             run.scope.access = fresh.access;
+            run.scope.reach = fresh.reach;
             let refused = adapters::repin_checks(&mut run.scope).await?;
-            run.reason = Some(
-                if refused.is_empty() {
-                    "Context refreshed. Reconcile or explicitly retry an interrupted action."
-                } else {
-                    "Context refreshed. A check changed and still needs your approval in the project's Results view."
-                }
-                .into(),
-            );
+            run.reason = Some(if refused.is_empty() {
+                "Context refreshed. Reconcile or explicitly retry an interrupted action.".into()
+            } else {
+                format!(
+                    "Context refreshed. A check changed and still needs your approval. {}.",
+                    super::APPROVE_CHECK
+                )
+            });
         }
         "retry" if run.state == "attention" => {
             let needs_correction = !unchanged_replies(&run).is_empty();
@@ -473,6 +489,7 @@ pub async fn task_update_schedule(
 ) -> Result<Schedule> {
     let m = manager(app).await?;
     let refresh = refresh.unwrap_or(false);
+    let edited = trigger.is_some() || edit.as_ref().is_some_and(|edit| edit.chain.is_some());
     let ScheduleEdit {
         chain,
         after_failure,
@@ -515,6 +532,10 @@ pub async fn task_update_schedule(
             }
             if let Some(choice) = after_failure {
                 schedule.after_failure = choice;
+            }
+            // A schedule saved before this check can still be paused.
+            if edited {
+                check_inputs(&schedule.chain, &schedule.trigger, &schedule.inputs)?;
             }
             s.save_schedule(schedule, Some(revision))
         })
@@ -604,6 +625,7 @@ pub(super) fn update_schedule_timing(
         schedule.next_due_at = schedule.trigger.next(time - 1)?;
         // A waiting event belongs to the timing that took it.
         schedule.pending_event = None;
+        schedule.waiting_since = Some(time);
     }
     // A paused event schedule takes nothing, and lets go of what it held.
     if !enabled && matches!(schedule.trigger, Trigger::Event { .. }) {
@@ -640,7 +662,8 @@ pub(super) async fn refreshed_scope(schedule: &Schedule) -> Result<Scope> {
 /// chooses **Use current conversation settings**.
 pub(super) async fn edited_scope(schedule: &Schedule, chain: &Chain) -> Result<Scope> {
     let session = schedule.scope.session_id.clone();
-    let prepared = adapters::prepare(chain, session, &schedule.inputs).await?;
+    let prepared =
+        adapters::prepare_with(chain, session, &schedule.inputs, &schedule.scope).await?;
     adapters::refuse_repeated_edits(chain, &prepared).await?;
     Ok(keep_pins(&schedule.scope, prepared))
 }

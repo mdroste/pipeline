@@ -79,7 +79,7 @@ try {
   await click(first);
   await (await startingWith("Authorize and start")).waitForClickable({ timeout: 20000 });
   const command = await app.execute(() => document.querySelector('[role="dialog"] pre')?.textContent ?? "");
-  check("shows the exact command for approval", /pdflatex/.test(command) && /no-shell-escape/.test(command), command);
+  check("shows the exact command for approval", /pdflatex|latexmk/.test(command) && /shell-restricted/.test(command), command);
   await shot("approval");
   await (await startingWith("Authorize and start")).click();
 

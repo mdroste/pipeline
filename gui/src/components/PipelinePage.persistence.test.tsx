@@ -278,7 +278,7 @@ describe("PipelinePage persistence", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true, "deep-review");
     });
     expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
   });
@@ -352,7 +352,7 @@ describe("PipelinePage persistence", () => {
     notify.mockClear();
     await user.click(screen.getByRole("combobox", { name: "Choose a stage" }));
     await user.click(
-      screen.getByRole("option", { name: /Document bundle preparation/ }),
+      screen.getByRole("option", { name: /Prepare the document/ }),
     );
     await user.click(
       screen.getByRole("button", { name: "Insert generic survey" }),

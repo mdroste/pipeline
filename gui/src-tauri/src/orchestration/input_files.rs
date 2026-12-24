@@ -3,11 +3,16 @@ use crate::workbench::{project, runtime::run_store, tasks};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-async fn folder(session_id: String) -> Result<PathBuf, String> {
-    run_store(move |s| tasks::binding(&s, &session_id))
-        .await
-        .map(|binding| PathBuf::from(binding.runtime_root))
-        .map_err(|e| e.message)
+/// The project folder a conversation works in, and where it holds `path` now:
+/// its review copy while it has one.
+async fn folders(session_id: String, path: String) -> Result<(PathBuf, PathBuf), String> {
+    run_store(move |s| {
+        let home = project::conversation_copy::home_root(&s, &session_id)?;
+        let holding = project::conversation_copy::folder_of(&s, &session_id, &path)?;
+        Ok((home, holding))
+    })
+    .await
+    .map_err(|e| e.message)
 }
 
 #[tauri::command]
@@ -15,7 +20,7 @@ pub async fn task_input_files(
     session_id: String,
     directory: String,
 ) -> Result<project::FileListing, String> {
-    let root = folder(session_id).await?;
+    let (_, root) = folders(session_id, directory.clone()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         project::list_workspace_directory(
             &root,
@@ -88,10 +93,18 @@ pub async fn task_validate_input_file(
     session_id: String,
     path: String,
 ) -> Result<InputFile, String> {
-    let root = folder(session_id).await?;
-    tauri::async_runtime::spawn_blocking(move || validate(&root, &path))
-        .await
-        .map_err(|e| e.to_string())?
+    let (home, _) = folders(session_id.clone(), String::new()).await?;
+    let path = tasks::inside(&home, &path).unwrap_or(path);
+    let (_, root) = folders(session_id, path.clone()).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut file = validate(&root, &path)?;
+        file.root = crate::file_viewer::system_path(&home)
+            .to_string_lossy()
+            .into_owned();
+        Ok(file)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ import type {
   ConversationTurn,
   TranscriptItem,
 } from "./workbench/sessionTypes";
+import { shownMessages } from "./workspaceTranscript";
 import {
   conversationWarning,
   failureCause,
@@ -112,15 +113,30 @@ describe("turnFailures", () => {
     });
   });
 
-  it("leaves out a failure the transcript already shows", () => {
+  it("replaces the message a Claude Code or API turn saved its reason in", () => {
+    const reason = "Claude usage limit reached. Resets at 3 PM.";
+    const saved = {
+      ...item("error", `Claude could not complete this turn: ${reason}`),
+      providerItemId: "claude-turn-1-error",
+    };
+    const failed = turn({ error: reason });
+    const items = [item("question", "Question"), saved];
+    expect(turnFailures([failed], items).afterItem.get("question")).toEqual({
+      text: `The response failed: ${reason}`,
+      turnId: "turn",
+      cause: "usageLimit",
+    });
+    expect(shownMessages(items, [failed]).map((shown) => shown.id)).toEqual([
+      "question",
+    ]);
+    // Beyond the loaded turns there is no line to replace it.
+    expect(shownMessages(items, [])).toHaveLength(2);
+  });
+
+  it("leaves out a failure an ordinary answer already gives", () => {
     const failures = turnFailures(
       [turn({ error: "The server refused the request" })],
-      [
-        item(
-          "error",
-          "The API could not complete this turn: The server refused the request",
-        ),
-      ],
+      [item("answer", "The server refused the request")],
     );
     expect(failures.afterItem.size).toBe(0);
     expect(failures.atEnd).toBeNull();
@@ -142,8 +158,8 @@ describe("turnFailures", () => {
     expect(
       turnFailures(
         [
-          turn({ id: "new", error: "Newest" }),
           turn({ id: "old", error: "Older" }),
+          turn({ id: "new", error: "Newest" }),
         ],
         [],
       ).atEnd?.text,

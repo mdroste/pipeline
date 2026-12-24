@@ -404,6 +404,9 @@ pub enum QueueAction {
         model: Option<String>,
         effort: Option<String>,
         operation_id: String,
+        /// Send it by itself when the response running now completes.
+        #[serde(default)]
+        when_done: bool,
     },
     Control {
         id: String,
@@ -428,33 +431,6 @@ pub enum QueueAction {
         operation_id: String,
     },
 }
-/// Puts a message that certainly never left back in the queue and returns the
-/// refusal as the error. Any other failure is uncertain: its record is returned
-/// for the row, which is never sent again.
-async fn unsent(
-    session_id: &str,
-    id: &str,
-    error: host::RuntimeCommandError,
-) -> WorkbenchResult<Value> {
-    if host::definitely_not_sent(&error) {
-        let refusal = json!(error);
-        let (session, key) = (session_id.to_owned(), id.to_owned());
-        if host::run_store(move |s| followups::requeue_unsent(&s, &session, &key, &refusal)).await?
-        {
-            return Err(WorkbenchError {
-                code: error.code,
-                message: format!(
-                    "The follow-up was not sent and is back in the queue. {}",
-                    error.message.trim_start_matches("task_busy: ")
-                ),
-                retryable: true,
-                recovery: error.recovery,
-                transient: false,
-            });
-        }
-    }
-    Ok(json!({"error":error}))
-}
 #[tauri::command]
 pub async fn workbench_followups(
     app: tauri::AppHandle,
@@ -462,22 +438,10 @@ pub async fn workbench_followups(
     action: QueueAction,
 ) -> WorkbenchResult<Value> {
     if let QueueAction::Run { id, fingerprint } = action {
-        let session = session_id.clone();
-        let key = id.clone();
-        let (request, binding) =
-            host::run_store(move |s| followups::prepare_dispatch(&s, &session, &key, &fingerprint))
-                .await?;
-        let result = host::submit_turn(Some(app), request, Some(binding), Default::default()).await;
-        let transport = match result {
-            Ok(receipt) => json!({"accepted":receipt}),
-            // A message that never left goes back in the queue, and the
-            // researcher sees why instead of an uncertain-delivery row.
-            Err(error) => unsent(&session_id, &id, error).await?,
-        };
-        return host::run_store(move |s| {
-            followups::reconcile(&s, &session_id, &id, Some(transport))
-        })
-        .await;
+        host::queued::dispatch(Some(app), &session_id, &id, &fingerprint).await?;
+        // What a stopped response held follows the message chosen now.
+        host::queued::resume(&session_id);
+        return host::run_store(move |s| followups::list(&s, &session_id)).await;
     }
     if let QueueAction::Steer { id, fingerprint } = action {
         let (session, key) = (session_id.clone(), id.clone());
@@ -486,10 +450,11 @@ pub async fn workbench_followups(
                 .await?;
         return match host::steer_turn(&app, &session_id, &text, &message).await {
             Ok(turn) => {
+                host::queued::forget(&session_id, &id);
                 host::run_store(move |s| followups::finish_steer(&s, &session_id, &id, &turn)).await
             }
             Err(error) => {
-                let transport = unsent(&session_id, &id, error).await?;
+                let transport = host::queued::unsent(&session_id, &id, error).await?;
                 host::run_store(move |s| {
                     followups::reconcile(&s, &session_id, &id, Some(transport))
                 })
@@ -497,7 +462,42 @@ pub async fn workbench_followups(
             }
         };
     }
-    host::run_store(move |s| match action {
+    if let QueueAction::Enqueue {
+        text,
+        model,
+        effort,
+        operation_id,
+        when_done,
+    } = action
+    {
+        let (session, handle) = (session_id.clone(), app.clone());
+        let rows = host::run_store(move |s| {
+            let rows = followups::enqueue(&s, &session, &text, model, effort, &operation_id)?;
+            if !when_done {
+                return Ok(rows);
+            }
+            let id = followups::row_id(&session, &operation_id);
+            host::queued::send_when_done(Some(handle), &session, &id);
+            followups::list(&s, &session)
+        })
+        .await?;
+        // The response it waits for may have ended while it was saved.
+        host::queued::settle(&session_id);
+        if !when_done {
+            host::queued::announce(Some(&app), &session_id);
+        }
+        return Ok(rows);
+    }
+    let removed = match &action {
+        QueueAction::Control { id, control, .. } if control == "cancel" => Some(id.clone()),
+        _ => None,
+    };
+    let reading = matches!(
+        action,
+        QueueAction::List { .. } | QueueAction::ReviewContext { .. }
+    );
+    let session = session_id.clone();
+    let result = host::run_store(move |s| match action {
         QueueAction::List { history_offset } => {
             followups::list_history(&s, &session_id, history_offset)
         }
@@ -510,12 +510,6 @@ pub async fn workbench_followups(
             revision,
             fingerprint,
         } => followups::refresh_context(&s, &session_id, &id, revision, &fingerprint),
-        QueueAction::Enqueue {
-            text,
-            model,
-            effort,
-            operation_id,
-        } => followups::enqueue(&s, &session_id, &text, model, effort, &operation_id),
         QueueAction::Control {
             id,
             revision,
@@ -527,9 +521,19 @@ pub async fn workbench_followups(
             items,
             operation_id,
         } => followups::branch(&s, &session_id, &title, items, &operation_id),
-        QueueAction::Run { .. } | QueueAction::Steer { .. } => unreachable!(),
+        QueueAction::Run { .. } | QueueAction::Steer { .. } | QueueAction::Enqueue { .. } => {
+            unreachable!()
+        }
     })
-    .await
+    .await;
+    if result.is_ok() && !reading {
+        if let Some(id) = removed {
+            host::queued::forget(&session, &id);
+        }
+        // The message box and the Activity panel list the same queue.
+        host::queued::announce(Some(&app), &session);
+    }
+    result
 }
 /// What a researcher recognizes a saved record by, when its body says.
 fn record_label(kind: &str, body: &Value) -> Option<String> {
@@ -640,6 +644,13 @@ pub fn start(app: tauri::AppHandle) {
             Ok(())
         })
         .await;
+        // Edits an earlier version closed after some of their files were
+        // accepted. Idempotent: a reopened edit is no longer in that state.
+        if let Err(e) =
+            host::run_store(|s| crate::workbench::project::reopen_partly_accepted(&s)).await
+        {
+            eprintln!("Partly accepted edits could not be checked: {}", e.message);
+        }
         // Old journal rows keep a receipt rather than a whole edit's record.
         if let Err(e) = host::run_store(|s| crate::workbench::project::compact_operations(&s)).await
         {

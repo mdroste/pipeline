@@ -13,6 +13,7 @@ import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
 import type { PaperWithRevision } from "../lib/workbench/researchTypes";
 import type {
   PerformanceBudget,
+  ResearchArchiveReport,
   ReviewHandoff,
 } from "../lib/workbench/releaseTypes";
 
@@ -27,12 +28,31 @@ function operation(prefix: string) {
 
 /** Long enough to recognize the damage, short enough to fit in a dialog. */
 const LISTED_FILES = 12;
+const bullets = (names: string[]) =>
+  names.map((name) => `• ${name}`).join("\n");
 function fileList(names: string[]) {
-  const listed = names.slice(0, LISTED_FILES).map((name) => `• ${name}`);
-  if (names.length > LISTED_FILES) {
-    listed.push(`• and ${names.length - LISTED_FILES} more`);
-  }
-  return listed.join("\n");
+  return bullets(
+    names.length > LISTED_FILES
+      ? [
+          ...names.slice(0, LISTED_FILES),
+          `and ${names.length - LISTED_FILES} more`,
+        ]
+      : names,
+  );
+}
+
+/** Each reason something is not in the backup, with the names it covers. */
+function leftOutOf(report: ResearchArchiveReport) {
+  const missing = report.omittedFiles.length
+    ? [
+        `Left out because their files were missing:\n${fileList(report.omittedFiles)}`,
+      ]
+    : [];
+  // The export bounds these lists, and the dialog scrolls.
+  const others = report.leftOut.map(({ reason, items }) =>
+    items.length ? `${reason}\n${bullets(items)}` : reason,
+  );
+  return [...missing, ...others];
 }
 
 interface WorkspaceReleasePanelProps {
@@ -109,9 +129,11 @@ export default function WorkspaceReleasePanel({
       missing.map((file) => file.reference),
     );
     const summary = `Exported ${plural(report.workspaceCount, "project")}, ${plural(report.sessionCount, "conversation")}, and ${plural(report.blobCount, "file")}.`;
-    if (report.omittedFiles.length) {
+    // A success message closes by itself, which is no way to read a list.
+    const leftOut = leftOutOf(report);
+    if (leftOut.length) {
       await confirmDialog(
-        `${summary}\n\nLeft out because their files were missing:\n${fileList(report.omittedFiles)}\n\n${report.portabilityNote}`,
+        `${summary}\n\n${leftOut.join("\n\n")}\n\n${report.portabilityNote}`,
         {
           title: "Backup saved without some files",
           confirmLabel: "Close",
@@ -135,8 +157,9 @@ export default function WorkspaceReleasePanel({
           .map((root) => `• ${displayPath(root)}`)
           .join("\n")
       : "• None";
-    const leftOut = inspection.omittedFileCount
-      ? `This backup was made without ${plural(inspection.omittedFileCount, "file")} that had gone missing. The items that used them come back as unavailable.\n\n`
+    const count = inspection.omittedFileCount;
+    const leftOut = count
+      ? `This backup has no file for ${plural(count, "saved item")}, so ${count === 1 ? "it comes" : "they come"} back as unavailable.\n\n`
       : "";
     if (
       !(await confirmDialog(

@@ -34,7 +34,9 @@ let choices: Array<{ source: string; label: string; email: string }>;
 let seen: string[];
 let planOff: boolean;
 let signInAgain: boolean;
+let signInError: string | null;
 beforeEach(() => {
+  signInError = null;
   seen = ["welcome", "automations"];
   planOff = false;
   signInAgain = false;
@@ -54,6 +56,7 @@ beforeEach(() => {
         },
         seen,
         signInAgain,
+        signInError,
         epoch: 5,
         version: "0.153.4",
         loginInProgress: !!pending,
@@ -126,6 +129,13 @@ it("updates all account controls on the shared event and signs out globally", as
   fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   await screen.findByText("Not signed in to ChatGPT.");
   expect(mocked).toHaveBeenCalledWith("chatgpt_logout");
+});
+it("says why another sign-in failed while the account stays signed in", async () => {
+  signedIn = true;
+  signInError = "ChatGPT sign-in was cancelled in the browser.";
+  render(<ChatgptConnection />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(signInError);
+  expect(screen.getByText("Signed in")).toBeVisible();
 });
 it("offers saved accounts and another one from the menu", async () => {
   signedIn = true;
@@ -323,4 +333,31 @@ it("removes every account listener after a StrictMode mount", async () => {
   await act(async () => ready.forEach((resolve) => resolve()));
   view.unmount();
   for (const stop of stops) expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it("asks after a sign-in when a schedule already uses ChatGPT", async () => {
+  seen = ["welcome"];
+  signedIn = true;
+  const base = mocked.getMockImplementation()!;
+  let schedules = [{ enabled: false, scope: { connectionId: "codex" } }];
+  mocked.mockImplementation(async (command, args) =>
+    command === "task_schedules" ? schedules : base(command, args),
+  );
+  vi.mocked(confirmDialog).mockResolvedValue(true);
+  const view = render(<ChatgptConnection />);
+  await waitFor(() => expect(mocked).toHaveBeenCalledWith("task_schedules"));
+  expect(confirmDialog).not.toHaveBeenCalled();
+  view.unmount();
+
+  schedules = [
+    { enabled: true, scope: { connectionId: "claude" } },
+    { enabled: true, scope: { connectionId: "codex" } },
+  ];
+  render(<ChatgptConnection />);
+  await waitFor(() =>
+    expect(mocked).toHaveBeenCalledWith("chatgpt_note_seen", {
+      note: "automations",
+    }),
+  );
+  expect(confirmDialog).toHaveBeenCalledOnce();
 });

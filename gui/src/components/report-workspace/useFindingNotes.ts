@@ -21,22 +21,32 @@ export interface NotesError {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** `notes` with one entry replaced. An entry that says nothing goes, so a
+ *  report nobody decided anything on is not kept from automatic cleanup. */
+function withNote(
+  notes: Annotations,
+  id: string,
+  entry: Annotation,
+): Annotations {
+  const next = { ...notes, [id]: entry };
+  if (!Object.values(entry).some(Boolean)) delete next[id];
+  return next;
+}
+
 export default function useFindingNotes(runId: string | null) {
   const [annotations, setAnnotations] = useState<Annotations>({});
   const [loaded, setLoaded] = useState(!runId);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<NotesError | null>(null);
+  // The newest annotations, which can be ahead of the ones on screen: a report
+  // that is going away saves this, with what a field handed over last.
   const annotationsRef = useRef<Annotations>({});
   const baseRef = useRef<DecisionBase>({ text: "{}" });
   const loadedRunRef = useRef<string | null>(null);
   const dirtyRunRef = useRef<string | null>(null);
   const loadVersionRef = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    annotationsRef.current = annotations;
-  }, [annotations]);
 
   // Load saved notes for this run.
   useEffect(() => {
@@ -126,45 +136,49 @@ export default function useFindingNotes(runId: string | null) {
     };
   }, [annotations, runId, save]);
 
-  // Stable for the memoized rows: it reads only `runId`, refs and setters.
-  const setNote = useCallback(
-    (id: string, note: string) => {
+  // Stable for the memoized rows, as are the changes below: it reads only
+  // `runId`, refs and setters.
+  const change = useCallback(
+    (update: (prev: Annotations) => Annotations) => {
       if (runId && loadedRunRef.current !== runId) return;
       if (runId) dirtyRunRef.current = runId;
-      setAnnotations((prev) => ({
-        ...prev,
-        [id]: { ...prev[id], status: prev[id]?.status ?? "", note },
-      }));
+      annotationsRef.current = update(annotationsRef.current);
+      setAnnotations(annotationsRef.current);
     },
     [runId],
+  );
+
+  const setNote = useCallback(
+    (id: string, note: string) =>
+      change((prev) =>
+        withNote(prev, id, {
+          ...prev[id],
+          status: prev[id]?.status ?? "",
+          note,
+        }),
+      ),
+    [change],
   );
 
   /** Record decisions on several findings or edits as one change. */
   const setVerdicts = useCallback(
-    (verdicts: ReadonlyMap<string, Verdict>) => {
-      if (runId && loadedRunRef.current !== runId) return;
-      if (runId) dirtyRunRef.current = runId;
-      setAnnotations((prev) => {
-        const next = { ...prev };
+    (verdicts: ReadonlyMap<string, Verdict>) =>
+      change((prev) => {
+        let next = prev;
         for (const [id, status] of verdicts)
-          next[id] = { status, note: prev[id]?.note ?? "" };
+          next = withNote(next, id, { status, note: prev[id]?.note ?? "" });
         return next;
-      });
-    },
-    [runId],
+      }),
+    [change],
   );
 
   /** Record what the author put in one edit's place. */
   const setChoice = useCallback(
-    (id: string, choice: Omit<Annotation, "note">) => {
-      if (runId && loadedRunRef.current !== runId) return;
-      if (runId) dirtyRunRef.current = runId;
-      setAnnotations((prev) => ({
-        ...prev,
-        [id]: { ...choice, note: prev[id]?.note ?? "" },
-      }));
-    },
-    [runId],
+    (id: string, choice: Omit<Annotation, "note">) =>
+      change((prev) =>
+        withNote(prev, id, { ...choice, note: prev[id]?.note ?? "" }),
+      ),
+    [change],
   );
 
   const retry = () => {

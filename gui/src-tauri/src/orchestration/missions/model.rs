@@ -20,7 +20,7 @@ pub struct Definition {
     pub method_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
     Theory,
@@ -96,6 +96,9 @@ pub struct Mission {
     pub methods: Vec<Method>,
     pub selected_methods: Vec<Method>,
     pub active_child: Option<String>,
+    /// When the current action tries again, while it waits to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<i64>,
     pub child_ids: Vec<String>,
     pub stop_outcome: Option<String>,
     pub phase: Phase,

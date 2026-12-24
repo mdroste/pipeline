@@ -171,6 +171,7 @@ pub async fn call_llm(
                 .await??,
             )
         };
+        let fitted;
         let mut effective_overrides = overrides.clone();
         effective_overrides.claude_auth = if settings.claude_access_mode == "code_api" {
             crate::agent_runtime::claude::AuthMode::Api
@@ -181,14 +182,9 @@ pub async fn call_llm(
             effective_overrides.model = resolution.command_model.as_deref();
             effective_overrides.model_resolved = true;
             if let Some(effort) = effective_overrides.effort {
-                if !resolution.supported_efforts.is_empty()
-                    && !resolution
-                        .supported_efforts
-                        .iter()
-                        .any(|item| item == effort)
-                {
-                    effective_overrides.effort = None;
-                }
+                fitted =
+                    crate::pipeline::call::thinking_for(app, label, resolution, effort.to_string());
+                effective_overrides.effort = Some(fitted.as_str());
             }
         }
         let connection = crate::connections::ConnectionId::for_review(provider, &settings)?;
