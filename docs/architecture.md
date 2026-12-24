@@ -948,12 +948,15 @@ checks. Shared web transport tests run with
 | `claude_subscription_handshake_probe` | Claude Code sign-in |
 | `claude_subscription_model_probe` | Claude Code sign-in; uses quota |
 | `claude_review_read_confinement_probe` | Claude Code installed; no sign-in or network. Run after changing Review Claude Code permissions |
-| `live_studio_build_and_synctex` | TeX |
 | `live_oldstata_and_cooperative_cancellation` | The `oldstata` wrapper |
 | `qualified_scientific_figures_and_tex_table` | TeX, `PIPELINE_PROGRAM_PYTHON`, `PIPELINE_PROGRAM_QA_DIR` |
 
-Other opt-in tests need Git, Python, or network access. Search for
-`#[ignore =` to find them. Each reason names what the test needs.
+Search for `#[ignore` to find the others. Most give a reason that names what
+they need.
+
+GitHub's **Weekly tests** workflow runs the ones that need only the internet,
+Python, Git, or TeX, on a Mac. You can also start it by hand. Add a new opt-in
+test to it if the test needs no secret, account, model, or license.
 
 **Codex schemas.** To review a new Codex release, generate its schemas and
 compare them with the pinned bundles:

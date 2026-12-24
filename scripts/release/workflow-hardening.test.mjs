@@ -124,6 +124,34 @@ test("every push, pull request, and release tests all systems", () => {
   assert.equal(evaluate(concurrency["cancel-in-progress"], { github: { ref_type: "tag" } }), false);
 });
 
+test("weekly tests are opt-in tests that need no secret, account, or model", () => {
+  const contents = readText(".github", "workflows", "weekly-tests.yml");
+  const { on, permissions, jobs } = yaml.load(contents);
+  assert.deepEqual(Object.keys(on), ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(permissions, { contents: "read" });
+  assert.doesNotMatch(contents, /secrets\.|github\.token|save-if: true/);
+
+  const crate = path.join(ROOT, "gui", "src-tauri", "src");
+  const reasons = new Map();
+  for (const file of fs.readdirSync(crate, { recursive: true }).filter((name) => name.endsWith(".rs"))) {
+    const source = fs.readFileSync(path.join(crate, file), "utf8");
+    for (const [, reason, name] of source.matchAll(/#\[ignore(?: = "([^"]*)")?\](?:\s*#\[[^\n]*\])*\s*(?:async )?fn (\w+)/g)) {
+      assert.ok(!reasons.has(name), `two opt-in tests are named ${name}`);
+      reasons.set(name, reason ?? "");
+    }
+  }
+  const commands = Object.values(jobs).flatMap((job) => job.steps)
+    .map((step) => step.run ?? "").filter((run) => run.includes("-- --ignored"));
+  const names = commands.flatMap((run) => run.split("-- --ignored")[1].trim().split(/\s+/));
+  assert.ok(names.length > 10);
+  for (const name of names) {
+    assert.ok(reasons.has(name), `${name} is not an opt-in test`);
+    // A test without a reason, such as one that loads a model, does not say what it needs.
+    assert.match(reasons.get(name), /\w/, `${name} gives no reason`);
+    assert.doesNotMatch(reasons.get(name), /quota|subscription|API_KEY|sign-in|signed|stata|claude|codex|model server/i, name);
+  }
+});
+
 test("native tests start the app compiled with them", () => {
   const { steps } = yaml.load(readText(".github", "workflows", "build.yml")).jobs.rust;
   const at = (name) => {
