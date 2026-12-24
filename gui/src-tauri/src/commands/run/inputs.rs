@@ -19,7 +19,7 @@ pub(super) async fn capture_named_inputs(
     provided_inputs: &std::collections::HashMap<String, String>,
     folder_files: usize,
     run_input_dir: &tempfile::TempDir,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    writer: &mut crate::runs::RunWriter,
 ) -> Result<NamedInputs, String> {
     // Extra named inputs: extract each declared slot's file through the
     // same cascade, write the text to a temp file, and expose its path to
@@ -54,9 +54,7 @@ pub(super) async fn capture_named_inputs(
             }
         };
         extra_sources.insert(slot.key.clone(), path.to_string());
-        run_writer
-            .as_mut()
-            .ok_or_else(|| "Durable run workspace disappeared before named inputs".to_string())?
+        writer
             .record_extra_input_source(&slot.key, path)
             .map_err(|error| format!("Could not record named input '{}': {error}", slot.key))?;
         let private = run_input_dir
@@ -78,11 +76,7 @@ pub(super) async fn capture_named_inputs(
             .ok_or("Named input has no captured source")?
             .to_string_lossy()
             .into_owned();
-        crate::commands::reuse_artifacts::retain_named_source(
-            &slot.key,
-            &captured,
-            run_writer.as_mut().ok_or("Missing durable run workspace")?,
-        )?;
+        crate::commands::reuse_artifacts::retain_named_source(&slot.key, &captured, writer)?;
         runtime_extra_sources.insert(slot.key.clone(), captured_path.clone());
         let ex = match slot.mode.as_str() {
             "folder" => extract::ingest_folder_async(&captured_path).await?,
@@ -97,9 +91,6 @@ pub(super) async fn capture_named_inputs(
         for note in &ex.quality_notes {
             crate::pipeline::logging::emit(app, format!("WARNING: {label}: {note}"));
         }
-        let writer = run_writer
-            .as_mut()
-            .ok_or_else(|| "Durable run workspace disappeared before named inputs".to_string())?;
         writer
             .add_text(&rel_path, label, "context", &ex.text)
             .map_err(|error| format!("Could not save named input '{}': {error}", slot.key))?;

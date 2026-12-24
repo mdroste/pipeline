@@ -14,13 +14,13 @@ pub(super) struct PersistedDocument {
 /// Build and persist the document bundle on a blocking worker. Copying media,
 /// scanning page images, hashing and writing a bundle of a few megabytes would
 /// otherwise hold a runtime worker shared with streaming and commands. The
-/// writer goes with the work and comes back; without one there is no bundle.
+/// writer goes with the work and comes back.
 pub(super) async fn build_and_persist_document_bundle(
     app: &crate::emit::EventBus,
     extraction: std::sync::Arc<ExtractionResult>,
     captured_document_path: std::path::PathBuf,
-    run_writer: &mut Option<RunWriter>,
-) -> Result<PersistedDocument, String> {
+    writer: RunWriter,
+) -> (RunWriter, Result<PersistedDocument, String>) {
     let app = app.clone();
     let work = move |w: &mut RunWriter| {
         let bundle = build_document_bundle(&app, &extraction, &captured_document_path, w);
@@ -31,15 +31,10 @@ pub(super) async fn build_and_persist_document_bundle(
             markdown,
         })
     };
-    match super::visuals::with_writer_blocking(run_writer, work).await {
-        None => Ok(PersistedDocument {
-            bundle: None,
-            json: None,
-            markdown: None,
-        }),
-        Some(Ok(persisted)) => persisted,
-        Some(Err(error)) => Err(format!("Document bundling failed: {error}")),
-    }
+    let (writer, persisted) = super::visuals::with_writer_blocking(writer, work).await;
+    let persisted =
+        persisted.unwrap_or_else(|error| Err(format!("Document bundling failed: {error}")));
+    (writer, persisted)
 }
 
 fn build_document_bundle(
@@ -139,7 +134,7 @@ mod tests {
     #[tokio::test]
     async fn the_bundle_is_built_off_the_runtime_and_both_copies_match() {
         let temp = tempfile::tempdir().unwrap();
-        let mut run_writer = Some(RunWriter::create_in(temp.path(), "bundle").unwrap());
+        let writer = RunWriter::create_in(temp.path(), "bundle").unwrap();
         let extraction = std::sync::Arc::new(ExtractionResult {
             text: "<!-- PAGE 1 -->\n# Introduction\n\nText\n\nFigure 1: Impulse response"
                 .to_string(),
@@ -149,15 +144,14 @@ mod tests {
             quality_notes: Vec::new(),
         });
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-        let persisted = build_and_persist_document_bundle(
+        let (writer, persisted) = build_and_persist_document_bundle(
             &app,
-            extraction.clone(),
+            extraction,
             temp.path().join("paper.pdf"),
-            &mut run_writer,
+            writer,
         )
-        .await
-        .unwrap();
-        let writer = run_writer.as_ref().expect("the writer is returned");
+        .await;
+        let persisted = persisted.unwrap();
         let bundle = persisted.bundle.expect("a bundle");
         let json = persisted.json.expect("validated context");
         assert_eq!(json, bundle.to_json_pretty().unwrap());
@@ -170,13 +164,5 @@ mod tests {
             std::fs::read_to_string(writer.dir().join("context/blocks.jsonl")).unwrap(),
             bundle.to_jsonl().unwrap()
         );
-
-        // Without a writer there is nothing to build into.
-        let mut none = None;
-        let persisted =
-            build_and_persist_document_bundle(&app, extraction, temp.path().join("x"), &mut none)
-                .await
-                .unwrap();
-        assert!(persisted.bundle.is_none() && persisted.json.is_none());
     }
 }

@@ -56,7 +56,7 @@ pub(super) fn create_run_workspace(
     paper_hash: &str,
     pending_meta: crate::runs::RunFinishMeta,
     preprocessing_log: Option<&std::path::Path>,
-) -> Result<(Option<crate::runs::RunWriter>, Option<String>), String> {
+) -> Result<(crate::runs::RunWriter, String), String> {
     let mut writer = crate::runs::RunWriter::create_unique(paper_hash)
         .map_err(|error| format!("Could not create the durable run workspace: {error}"))?;
     writer
@@ -87,12 +87,10 @@ pub(super) fn create_run_workspace(
     let dir = writer.dir().join("artifacts");
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("Could not create the durable artifact directory: {error}"))?;
-    let artifact_dir = Some(
-        crate::pipeline::claude::normalize_cli_root(&dir.to_string_lossy())
-            .unwrap_or_else(|| dir.to_string_lossy().replace('\\', "/")),
-    );
+    let artifact_dir = crate::pipeline::claude::normalize_cli_root(&dir.to_string_lossy())
+        .unwrap_or_else(|| dir.to_string_lossy().replace('\\', "/"));
     crate::pipeline::api_common::reset_write_budget();
-    Ok((Some(writer), artifact_dir))
+    Ok((writer, artifact_dir))
 }
 
 /// Run one review. When it stops without a report, close the record of its

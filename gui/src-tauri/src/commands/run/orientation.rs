@@ -45,7 +45,7 @@ pub(super) async fn prepare_orientation(
     bundle: Option<&crate::document_bundle::DocumentBundle>,
     scoped_source_read_root: &Option<String>,
     run_input_dir: &tempfile::TempDir,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    writer: &mut crate::runs::RunWriter,
     author_note: Option<&str>,
     supporting_inputs: &[orient::SupportingInput],
 ) -> Result<OrientedDocument, String> {
@@ -74,15 +74,12 @@ pub(super) async fn prepare_orientation(
         survey_schema.as_ref(),
         supporting_inputs,
     )? {
-        run_writer
-            .as_mut()
-            .ok_or("Durable run workspace disappeared during document preparation")?
-            .add_text(
-                orient::PREPARATION_PATH,
-                "Document preparation",
-                "context",
-                &preparation,
-            )?;
+        writer.add_text(
+            orient::PREPARATION_PATH,
+            "Document preparation",
+            "context",
+            &preparation,
+        )?;
     }
     let prepared = orient::build_paper_orientation(
         app,
@@ -92,7 +89,7 @@ pub(super) async fn prepare_orientation(
         survey_schema.as_ref(),
         scoped_source_read_root.as_deref(),
         author_note,
-        run_writer.as_ref().map(|writer| writer.dir()),
+        Some(writer.dir()),
         supporting_inputs,
     )
     .await?;
@@ -103,11 +100,7 @@ pub(super) async fn prepare_orientation(
     if is_cancelled() {
         return Err("Pipeline cancelled".into());
     }
-    prepared.persist(
-        run_writer
-            .as_mut()
-            .ok_or("Durable run workspace disappeared during review planning")?,
-    )?;
+    prepared.persist(writer)?;
     let orientation = prepared.orientation;
 
     let orientation_json = serde_json::to_string(&orientation)
@@ -119,9 +112,7 @@ pub(super) async fn prepare_orientation(
         &orientation_json,
         "orientation",
     )?;
-    run_writer
-        .as_mut()
-        .ok_or_else(|| "Durable run workspace disappeared before orientation".to_string())?
+    writer
         .add_text(
             "context/orientation.json",
             "Document overview",
@@ -132,9 +123,7 @@ pub(super) async fn prepare_orientation(
     let orientation_sampling = orient::orientation_sample(&extraction.text);
     let sampling_json = serde_json::to_string_pretty(&orientation_sampling)
         .map_err(|error| format!("Could not serialize orientation coverage: {error}"))?;
-    run_writer
-        .as_mut()
-        .ok_or_else(|| "Durable run workspace disappeared before orientation".to_string())?
+    writer
         .add_text(
             orient::ORIENTATION_SAMPLING_PATH,
             "Document reading coverage",

@@ -31,7 +31,7 @@ fn a_partial_plan_keeps_required_and_optional_captures_for_the_next_attempt() {
         .unwrap();
     assert_eq!(parent.extra_inputs.len(), 2);
     let input_dir = tempfile::tempdir().unwrap();
-    let mut child = Some(crate::runs::RunWriter::create_in(root.path(), "child").unwrap());
+    let mut child = crate::runs::RunWriter::create_in(root.path(), "child").unwrap();
     config.extraction.extra_inputs.reverse();
     let restored = restore_named_inputs(&dir, &parent, &config, &input_dir, &mut child).unwrap();
     for (index, (key, text)) in [("code", "Script B"), ("appendix", "Appendix A")]
@@ -44,11 +44,7 @@ fn a_partial_plan_keeps_required_and_optional_captures_for_the_next_attempt() {
             std::fs::read_to_string(&restored.resolved_inputs[key]).unwrap(),
             text
         );
-        let copy = child
-            .as_ref()
-            .unwrap()
-            .dir()
-            .join(&restored.persisted_inputs[key]);
+        let copy = child.dir().join(&restored.persisted_inputs[key]);
         assert_eq!(std::fs::read_to_string(copy).unwrap(), text);
     }
 }
@@ -84,7 +80,8 @@ fn missing_captured_named_input_preserves_required_and_optional_admission() {
         required: true,
         ..Default::default()
     }];
-    let mut writer = None;
+    let store = tempfile::tempdir().unwrap();
+    let mut writer = crate::runs::RunWriter::create_in(store.path(), "child").unwrap();
     let result = restore_named_inputs(directory.path(), &parent, &config, &directory, &mut writer);
     match result {
         Err(error) => assert_eq!(
@@ -100,6 +97,6 @@ fn missing_captured_named_input_preserves_required_and_optional_admission() {
     assert!(restored.resolved_inputs.is_empty());
     assert!(restored.persisted_inputs.is_empty());
     assert!(restored.extra_tmps.is_empty());
-    assert!(writer.is_none());
+    assert!(writer.artifacts().is_empty());
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
 }

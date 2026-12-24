@@ -369,7 +369,7 @@ async fn rerun_review(
         .as_deref()
         .and_then(|path| crate::pipeline::claude::normalize_cli_root(&path.to_string_lossy()));
 
-    let (mut run_writer, artifact_write_dir) = create_run_workspace(
+    let (mut writer, artifact_write_dir) = create_run_workspace(
         app,
         &parent_report.paper_hash,
         crate::runs::RunFinishMeta {
@@ -390,24 +390,22 @@ async fn rerun_review(
         },
         None,
     )?;
-    if let Some(writer) = run_writer.as_mut() {
-        crate::pipeline::author_note::save(writer, author_note.as_deref())?;
-        crate::pipeline::style_examples::save(writer, style_examples.as_deref())?;
-        super::reuse_artifacts::retain_source(&scoped_source, writer)?;
+    crate::pipeline::author_note::save(&mut writer, author_note.as_deref())?;
+    crate::pipeline::style_examples::save(&mut writer, style_examples.as_deref())?;
+    super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
+    writer
+        .add_text(
+            workflow::WORKFLOW_SNAPSHOT_PATH,
+            "Workflow snapshot",
+            "context",
+            &workflow_json,
+        )
+        .map_err(|error| format!("Could not save the workflow snapshot: {error}"))?;
+    save_agent_overrides(&mut writer, agent_overrides.as_ref())?;
+    for (key, path) in &extra_input_sources {
         writer
-            .add_text(
-                workflow::WORKFLOW_SNAPSHOT_PATH,
-                "Workflow snapshot",
-                "context",
-                &workflow_json,
-            )
-            .map_err(|error| format!("Could not save the workflow snapshot: {error}"))?;
-        save_agent_overrides(writer, agent_overrides.as_ref())?;
-        for (key, path) in &extra_input_sources {
-            writer
-                .record_extra_input_source(key, path)
-                .map_err(|error| format!("Could not record named input '{key}': {error}"))?;
-        }
+            .record_extra_input_source(key, path)
+            .map_err(|error| format!("Could not record named input '{key}': {error}"))?;
     }
     let resumed_extraction = crate::models::ExtractionResult {
         text: document_text.clone(),
@@ -423,23 +421,14 @@ async fn rerun_review(
         persisted_inputs,
         extra_tmps,
         planning_inputs,
-    } = inputs::restore_named_inputs(
-        &parent_dir,
-        &parent,
-        &config,
-        &run_input_dir,
-        &mut run_writer,
-    )?;
+    } = inputs::restore_named_inputs(&parent_dir, &parent, &config, &run_input_dir, &mut writer)?;
 
-    let writer = run_writer
-        .as_mut()
-        .ok_or("Missing durable re-run workspace")?;
     let orientation_bundle = document::restore_base_document(
         &parent_dir,
         &parent,
         &resumed_extraction,
         &scoped_source,
-        writer,
+        &mut writer,
     )?;
     // Regenerate may run an edited workflow, so a cached orientation is
     // reusable only when it still satisfies that workflow's schema and semantic
@@ -545,7 +534,7 @@ async fn rerun_review(
                 );
                 return super::run::preparation::finish(
                     app,
-                    run_writer,
+                    writer,
                     &config,
                     &extraction,
                     &settings,
@@ -562,8 +551,8 @@ async fn rerun_review(
             orientation_label,
             planning_start.elapsed(),
         );
-        prepared.persist_preparation(writer)?;
-        prepared.persist(writer)?;
+        prepared.persist_preparation(&mut writer)?;
+        prepared.persist(&mut writer)?;
         orientation_value = prepared.orientation;
         if is_cancelled() {
             return Err("Pipeline cancelled".into());
@@ -637,7 +626,7 @@ async fn rerun_review(
         &orientation_value,
         &orientation_sampling,
         orientation_bundle,
-        writer,
+        &mut writer,
     )?;
 
     document::require_visual_input(&execution_config, report_bundle.as_ref())?;
@@ -721,7 +710,7 @@ async fn rerun_review(
         Default::default()
     };
     contract.save(
-        writer,
+        &mut writer,
         preloaded
             .keys()
             .map(|id| (id.clone(), parent_run_id.to_owned())),
@@ -741,7 +730,7 @@ async fn rerun_review(
             extra_inputs: &resolved_inputs,
             extra_input_sources: &runtime_extra_sources,
             preloaded: &preloaded,
-            write_dir: artifact_write_dir.as_deref(),
+            write_dir: Some(&artifact_write_dir),
             settings: &settings,
             author_note: author_note.as_deref(),
             sources: crate::pipeline::executor::ExecutionSources {
@@ -763,7 +752,7 @@ async fn rerun_review(
 
     let mut report = super::run::report::assemble_report(
         app,
-        &mut run_writer,
+        &mut writer,
         &execution_config,
         result,
         &resumed_extraction,
@@ -781,7 +770,7 @@ async fn rerun_review(
 
     complete_run(
         app,
-        run_writer,
+        writer,
         &report,
         &markdown,
         &document_text,

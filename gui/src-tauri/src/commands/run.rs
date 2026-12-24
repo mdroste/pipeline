@@ -280,7 +280,7 @@ async fn run_new_review(
     // Close/flush the preprocessing sink before copying it into the newly
     // addressable run directory.
     crate::pipeline::logging::set_log_sink(None);
-    let (mut run_writer, artifact_write_dir) = create_run_workspace(
+    let (mut writer, artifact_write_dir) = create_run_workspace(
         app,
         &extraction.paper_hash,
         crate::runs::RunFinishMeta {
@@ -300,49 +300,49 @@ async fn run_new_review(
         },
         preprocessing_log.as_deref(),
     )?;
-    if let Some(w) = run_writer.as_mut() {
-        if let Some(rendered) = &slide_render {
-            visuals::retain_slide_render(w, rendered)?;
-        }
-        crate::pipeline::author_note::save(w, author_note.as_deref())?;
-        crate::pipeline::style_examples::save(w, style_examples.as_deref())?;
-        w.add_text(
+    if let Some(rendered) = &slide_render {
+        visuals::retain_slide_render(&mut writer, rendered)?;
+    }
+    crate::pipeline::author_note::save(&mut writer, author_note.as_deref())?;
+    crate::pipeline::style_examples::save(&mut writer, style_examples.as_deref())?;
+    writer
+        .add_text(
             "context/workflow.json",
             "Workflow snapshot",
             "context",
             &workflow_json,
         )
         .map_err(|error| format!("Could not save the workflow snapshot: {error}"))?;
-        super::rerun::save_agent_overrides(w, agent_overrides.as_ref())?;
-        w.add_text(
+    super::rerun::save_agent_overrides(&mut writer, agent_overrides.as_ref())?;
+    writer
+        .add_text(
             crate::runs::DOCUMENT_TEXT_PATH,
             "Readable document",
             "document",
             &extraction.text,
         )
         .map_err(|error| format!("Could not save the extracted document: {error}"))?;
-        if extraction.method == "paddleocr-vl-full" {
-            match crate::pipeline::extract::read_paddle_structure_json_for_method(
-                &extraction.paper_hash,
-                &extraction.method,
-            ) {
-                Ok(Some(structure)) => {
-                    if let Err(e) = w.add_text(
-                        "context/paddle_structure.json",
-                        "PaddleOCR-VL full-parser structure",
-                        "context",
-                        &structure,
-                    ) {
-                        crate::pipeline::logging::emit(app, format!("WARNING: {e}"));
-                    }
+    if extraction.method == "paddleocr-vl-full" {
+        match crate::pipeline::extract::read_paddle_structure_json_for_method(
+            &extraction.paper_hash,
+            &extraction.method,
+        ) {
+            Ok(Some(structure)) => {
+                if let Err(e) = writer.add_text(
+                    "context/paddle_structure.json",
+                    "PaddleOCR-VL full-parser structure",
+                    "context",
+                    &structure,
+                ) {
+                    crate::pipeline::logging::emit(app, format!("WARNING: {e}"));
                 }
-                Ok(None) => {}
-                Err(e) => {
-                    crate::pipeline::logging::emit(
-                        app,
-                        format!("WARNING: could not retain PaddleOCR-VL structure: {e}"),
-                    );
-                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                crate::pipeline::logging::emit(
+                    app,
+                    format!("WARNING: could not retain PaddleOCR-VL structure: {e}"),
+                );
             }
         }
     }
@@ -365,7 +365,7 @@ async fn run_new_review(
     if let Some(error) = preparation_stop {
         return preparation::finish(
             app,
-            run_writer,
+            writer,
             &config,
             &extraction,
             &settings,
@@ -376,12 +376,12 @@ async fn run_new_review(
         );
     }
 
-    visuals::collect_visual_artifacts(
+    let writer = visuals::collect_visual_artifacts(
         app,
         input_mode,
         captured_visual_pdf,
         &mut extraction,
-        &mut run_writer,
+        writer,
     )
     .await;
 
@@ -391,11 +391,11 @@ async fn run_new_review(
 
     // The blocking worker shares the extraction and hands it back when done.
     let shared_extraction = std::sync::Arc::new(extraction);
-    let persisted = document::build_and_persist_document_bundle(
+    let (mut writer, persisted) = document::build_and_persist_document_bundle(
         app,
         shared_extraction.clone(),
         captured_document_path,
-        &mut run_writer,
+        writer,
     )
     .await;
     extraction = std::sync::Arc::try_unwrap(shared_extraction)
@@ -406,9 +406,7 @@ async fn run_new_review(
         markdown: bundle_markdown,
     } = persisted?;
 
-    if let Some(writer) = run_writer.as_mut() {
-        super::reuse_artifacts::retain_source(&scoped_source, writer)?;
-    }
+    super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
     let scoped_source_path = scoped_source
         .source_path
         .as_deref()
@@ -431,7 +429,7 @@ async fn run_new_review(
         &provided_inputs,
         folder_files,
         &run_input_dir,
-        &mut run_writer,
+        &mut writer,
     )
     .await
     {
@@ -446,7 +444,7 @@ async fn run_new_review(
             );
             return preparation::finish(
                 app,
-                run_writer,
+                writer,
                 &config,
                 &extraction,
                 &settings,
@@ -458,10 +456,8 @@ async fn run_new_review(
         }
         Err(error) => return Err(error),
     };
-    let source_record = super::rerun::files::read_run_file_in(
-        run_writer.as_ref().ok_or("Missing Review workspace")?.dir(),
-        "context/source-snapshot.json",
-    )?;
+    let source_record =
+        super::rerun::files::read_run_file_in(writer.dir(), "context/source-snapshot.json")?;
     let recipe = super::run_contract::OrientationRecipe::new(
         &config,
         &settings,
@@ -489,7 +485,7 @@ async fn run_new_review(
         document_bundle.as_ref(),
         &scoped_source_read_root,
         &run_input_dir,
-        &mut run_writer,
+        &mut writer,
         author_note.as_deref(),
         &planning_inputs,
     )
@@ -505,7 +501,7 @@ async fn run_new_review(
             );
             return preparation::finish(
                 app,
-                run_writer,
+                writer,
                 &config,
                 &extraction,
                 &settings,
@@ -570,7 +566,6 @@ async fn run_new_review(
         return Err("Pipeline cancelled".into());
     }
 
-    let writer = run_writer.as_mut().ok_or("Missing Review workspace")?;
     let mut contract = super::run_contract::ExecutionContract::build(
         &execution_config,
         &settings,
@@ -582,7 +577,7 @@ async fn run_new_review(
         &persisted_inputs,
         writer.artifacts(),
     )?;
-    contract.save(writer, std::iter::empty())?;
+    contract.save(&mut writer, std::iter::empty())?;
     let result = executor::budget::counted_from(
         budget_start,
         executor::execute_steps(crate::pipeline::executor::ExecutionRequest {
@@ -592,7 +587,7 @@ async fn run_new_review(
             extra_inputs: &resolved_inputs,
             extra_input_sources: &runtime_extra_sources,
             preloaded: &std::collections::HashMap::new(),
-            write_dir: artifact_write_dir.as_deref(),
+            write_dir: Some(&artifact_write_dir),
             settings: &settings,
             author_note: author_note.as_deref(),
             sources: crate::pipeline::executor::ExecutionSources {
@@ -617,7 +612,7 @@ async fn run_new_review(
 
     let mut report = report::assemble_report(
         app,
-        &mut run_writer,
+        &mut writer,
         &execution_config,
         result,
         &extraction,
@@ -657,7 +652,7 @@ async fn run_new_review(
     completion.extra_input_sources = extra_sources;
     complete_run(
         app,
-        run_writer,
+        writer,
         &report,
         &markdown,
         &extraction.text,
