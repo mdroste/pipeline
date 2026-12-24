@@ -15,10 +15,11 @@ mod schema_contract;
 mod schemas;
 mod selection;
 
+#[cfg(test)]
+pub use catalog::RESEARCH_ARTICLE_GENRE;
 pub use catalog::{
-    catalog, catalog_revision, label_for, specialist_count, AutoReviewCatalog, CatalogGroup,
-    CatalogRole, GenreSpec, MethodLevel, MethodSpec, SubjectLevel, SubjectSpec, GENRES, METHODS,
-    RESEARCH_ARTICLE_GENRE, SLIDE_DECK_GENRE, SUBJECTS,
+    catalog, catalog_revision, label_for, AutoReviewCatalog, MethodLevel, SubjectLevel, GENRES,
+    METHODS, SLIDE_DECK_GENRE, SUBJECTS,
 };
 pub(crate) use materialize::{
     apply_specialist_models, specialist_donor, specialist_policy, uses_auto_review_contract,
@@ -28,7 +29,9 @@ pub use materialize::{
     validate_auto_review_preflight,
 };
 pub(crate) use materialize::{grouped_paper_steps, legacy_paper_steps};
-pub use presentation::{specialist_context_text, specialist_report_markdown};
+pub use presentation::specialist_context_text;
+#[cfg(test)]
+pub use presentation::specialist_report_markdown;
 pub use prompts::{
     apply_agent_count_instruction, expand_orientation_prompt, orientation_prompt,
     slide_orientation_prompt,
@@ -38,10 +41,11 @@ pub use schemas::{
     slide_orientation_schema, specialist_schema,
 };
 pub(crate) use selection::adaptive_agent_count_range;
+#[cfg(test)]
+pub use selection::AdaptiveAgentBounds;
 pub use selection::{
-    adaptive_agent_bounds, configured_agent_count, validate_contract_for_schema,
-    validate_profile_contract_identity, validate_review_plan, validate_review_plan_object,
-    validate_schema_settings, AdaptiveAgentBounds,
+    adaptive_agent_bounds, validate_contract_for_schema, validate_profile_contract_identity,
+    validate_schema_settings,
 };
 
 /// v2: specialist and core reviewer steps return the structured specialist

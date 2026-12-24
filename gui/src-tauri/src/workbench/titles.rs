@@ -256,9 +256,9 @@ fn truncate_chars(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::codex::ReasoningEffortOption;
     use super::super::store::{TranscriptItem, WorkbenchSession};
     use super::*;
+    use crate::connections::models::ReasoningEffortOption;
     use serde_json::json;
 
     fn model(id: &str, is_default: bool, efforts: &[&str]) -> WorkspaceModel {

@@ -24,7 +24,9 @@ use tokio::sync::Semaphore;
 pub struct ExecutionResult {
     pub outputs: Vec<StepOutput>,
     pub failed_steps: Vec<StepFailure>,
-    /// The Review limit that stopped scheduling, when one did.
+    /// The Review limit that stopped scheduling, when one did. The report reads
+    /// it from the steps; only tests look here.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub budget_stop: Option<String>,
 }
 

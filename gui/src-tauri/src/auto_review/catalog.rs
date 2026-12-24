@@ -208,10 +208,6 @@ pub fn catalog() -> AutoReviewCatalog {
     }
 }
 
-pub fn specialist_count() -> usize {
-    SUBJECTS.len() + METHODS.len()
-}
-
 pub fn label_for(id: &str) -> Option<&'static str> {
     SUBJECTS
         .iter()

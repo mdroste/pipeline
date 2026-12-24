@@ -898,7 +898,6 @@ it("opens the prepared research scope from the shared chooser before starting", 
         canHostCompute: true,
         checks: [],
         experiments: [],
-        monitors: [],
       });
     if (command === "mission_prepare" || command === "mission_get")
       return Promise.resolve(mission);

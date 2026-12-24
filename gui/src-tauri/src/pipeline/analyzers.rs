@@ -26,8 +26,6 @@ pub const REPORT_MARKDOWN_KEY: &str = "report_markdown";
 /// The report of a step this analyzer step selects, read as JSON.
 #[derive(Debug, Clone, Default)]
 pub struct UpstreamReport {
-    /// The step that wrote it.
-    pub step: String,
     /// For a step that runs once per item, the item this report is for.
     pub item: Option<String>,
     pub value: Value,

@@ -1,5 +1,4 @@
-//! Only real support counts as support: checks speak for what they compared,
-//! and a rendered page's receipt keeps a locator instead of the image.
+//! Only real support counts as support, and a rendered page's receipt keeps a locator instead of the image.
 
 use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
@@ -44,44 +43,6 @@ fn fixture() -> Fixture {
     }
 }
 
-fn execution(f: &Fixture, id: &str, artifact: &str, validation: &str) {
-    f.store.connection().unwrap().execute("INSERT INTO research_executions (id, workspace_id, adapter, command_json, cwd, input_manifest_json, dependency_hash, outcome, output_manifest_json, validation_json, snapshot_consistency, created_at) VALUES (?1, ?2, 'command', '[]', ?3, '{}', ?1, 'completed', ?4, ?5, 'complete', 't')", params![id, f.workspace_id, f.root.to_string_lossy(), json!({"artifacts":[{"path":"result.json","artifactId":artifact}]}).to_string(), validation]).unwrap();
-}
-
-fn result(f: &Fixture, id: &str, run: &str, estimate: f64) {
-    record_structured_result(
-        &f.store,
-        RecordStructuredResultRequest {
-            workspace_id: f.workspace_id.clone(),
-            result: ResearchResultV1 {
-                result_id: id.into(),
-                estimand: "ATE".into(),
-                specification_id: "spec".into(),
-                sample_id: "sample".into(),
-                estimate,
-                standard_error: Some(0.1),
-                confidence_interval: None,
-                n: Some(100),
-                units: "points".into(),
-                transformation: None,
-                uncertainty_method: None,
-                source_execution_id: run.into(),
-                artifact_locator: "result.json#results/0".into(),
-            },
-            operation_id: format!("record-{id}"),
-        },
-    )
-    .unwrap();
-}
-
-/// Two local runs that agree, with results named `left` and `right`.
-fn compared_runs(f: &Fixture) {
-    execution(f, "run-left", "artifact-left", "{}");
-    execution(f, "run-right", "artifact-right", "{}");
-    result(f, "left", "run-left", 1.0);
-    result(f, "right", "run-right", 1.01);
-}
-
 fn claim(f: &Fixture, operation: &str) -> ClaimRecord {
     propose_claim(
         &f.store,
@@ -123,25 +84,6 @@ fn evidence_on(
     .unwrap()
 }
 
-fn verify(f: &Fixture, evidence: &str, tolerance: f64, operation: &str) -> WorkbenchResult<bool> {
-    verify_evidence_results(
-        &f.store,
-        VerifyEvidenceResultsRequest {
-            evidence_id: evidence.into(),
-            left_result_id: "left".into(),
-            right_result_id: "right".into(),
-            absolute_tolerance: tolerance,
-            rationale: None,
-            operation_id: operation.into(),
-        },
-    )
-    .map(|record| record.passed)
-}
-
-fn evidence(f: &Fixture, id: &str) -> EvidenceRecord {
-    get_evidence(&f.store, &f.workspace_id, id).unwrap()
-}
-
 fn paper(f: &Fixture, text: &str, paper_id: Option<String>, operation: &str) -> PaperWithRevision {
     let path = f.root.join("paper.md");
     fs::write(&path, text).unwrap();
@@ -158,149 +100,6 @@ fn paper(f: &Fixture, text: &str, paper_id: Option<String>, operation: &str) -> 
         },
     )
     .unwrap()
-}
-
-#[test]
-fn comparing_unrelated_results_cannot_refresh_stale_evidence() {
-    let f = fixture();
-    compared_runs(&f);
-    let first = paper(&f, "First version.\n", None, "paper-one");
-    let revision = first.revision.as_ref().unwrap().id.clone();
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "paper_revision",
-        &revision,
-        "link",
-        false,
-    );
-    paper(
-        &f,
-        "Second version.\n",
-        Some(first.paper.id.clone()),
-        "paper-two",
-    );
-    let stale = evidence(&f, &link.id);
-    assert_eq!(stale.freshness, "stale");
-
-    assert!(verify(&f, &link.id, 0.05, "check").is_err());
-
-    let after = evidence(&f, &link.id);
-    assert_eq!(after.freshness, "stale");
-    assert_eq!(after.stale_reason, stale.stale_reason);
-    assert_eq!(after.assessment, "not_checked");
-    let records: i64 = f
-        .store
-        .connection()
-        .unwrap()
-        .query_row("SELECT COUNT(*) FROM verification_records", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(records, 0);
-}
-
-#[test]
-fn a_check_of_its_own_target_records_the_outcome_and_never_changes_freshness() {
-    let f = fixture();
-    compared_runs(&f);
-    let claim = claim(&f, "claim");
-    let on_run = evidence_on(&f, &claim, "execution", "run-right", "on-run", false);
-    let on_output = evidence_on(&f, &claim, "derivation", "derived", "on-derivation", false);
-    f.store
-        .connection()
-        .unwrap()
-        .execute(
-            "UPDATE evidence_links SET freshness='stale', stale_reason='Changed' WHERE id=?1",
-            [&on_run.id],
-        )
-        .unwrap();
-
-    assert!(verify(&f, &on_run.id, 0.05, "check").unwrap());
-    let checked = evidence(&f, &on_run.id);
-    assert_eq!(checked.assessment, "check_passed");
-    assert_eq!(checked.freshness, "stale");
-    assert_eq!(checked.stale_reason.as_deref(), Some("Changed"));
-    assert!(verify(&f, &on_output.id, 0.05, "derivation-check").is_err());
-}
-
-#[test]
-fn a_check_can_target_an_output_of_a_compared_run() {
-    let f = fixture();
-    compared_runs(&f);
-    f.store.connection().unwrap().execute("INSERT INTO artifacts (id, workspace_id, content_hash, media_kind, size_bytes, origin, storage_reference, created_at) VALUES ('artifact-left', ?1, 'hash', 'json', 1, 'execution_output', '/nowhere', 't'), ('other', ?1, 'other-hash', 'json', 1, 'execution_output', '/nowhere', 't')", [&f.workspace_id]).unwrap();
-    let claim = claim(&f, "claim");
-    let output = evidence_on(&f, &claim, "artifact", "artifact-left", "output", false);
-    let other = evidence_on(&f, &claim, "artifact", "other", "other", false);
-    assert!(verify(&f, &output.id, 0.05, "check").unwrap());
-    assert!(verify(&f, &other.id, 0.05, "check-other").is_err());
-}
-
-#[test]
-fn a_passing_check_keeps_a_confirmation_and_a_failing_one_shows_up() {
-    let f = fixture();
-    compared_runs(&f);
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "execution",
-        "run-right",
-        "link",
-        false,
-    );
-    confirm_evidence(
-        &f.store,
-        ConfirmEvidenceRequest {
-            evidence_id: link.id.clone(),
-            operation_id: "confirm".into(),
-        },
-    )
-    .unwrap();
-    assert!(verify(&f, &link.id, 0.05, "passing").unwrap());
-    let kept = evidence(&f, &link.id);
-    assert_eq!(
-        (kept.assessment.as_str(), kept.assessor.as_str()),
-        ("human_confirmed", "user")
-    );
-    assert!(!verify(&f, &link.id, 0.0, "failing").unwrap());
-    assert_eq!(evidence(&f, &link.id).assessment, "check_failed");
-}
-
-#[test]
-fn imported_results_cannot_check_each_other() {
-    let f = fixture();
-    let stamp = json!({"importedFrom":"sender"}).to_string();
-    execution(&f, "run-left", "artifact-left", &stamp);
-    execution(&f, "run-right", "artifact-right", &stamp);
-    execution(&f, "run-local", "artifact-local", "{}");
-    result(&f, "left", "run-left", 1.0);
-    result(&f, "right", "run-right", 1.01);
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "execution",
-        "run-right",
-        "link",
-        false,
-    );
-    assert!(verify(&f, &link.id, 0.05, "both-imported").is_err());
-    assert_eq!(evidence(&f, &link.id).assessment, "not_checked");
-    // A rerun on this computer is a real check of the sender's number.
-    result(&f, "local", "run-local", 1.0);
-    let replicated = verify_evidence_results(
-        &f.store,
-        VerifyEvidenceResultsRequest {
-            evidence_id: link.id.clone(),
-            left_result_id: "local".into(),
-            right_result_id: "right".into(),
-            absolute_tolerance: 0.05,
-            rationale: None,
-            operation_id: "replicated".into(),
-        },
-    )
-    .unwrap();
-    assert!(replicated.passed);
-    assert_eq!(evidence(&f, &link.id).assessment, "check_passed");
 }
 
 #[test]
@@ -510,86 +309,6 @@ fn replaying_a_page_whose_image_is_gone_says_so() {
     let replay = handle_dynamic_tool_call(&f.store, &call).unwrap();
     assert!(replay.to_string().contains("no longer stored"));
     assert!(replay["contentItems"][1].get("imageUrl").is_none());
-}
-
-#[test]
-fn a_run_cannot_check_evidence_against_itself() {
-    let f = fixture();
-    compared_runs(&f);
-    result(&f, "right-again", "run-right", 1.01);
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "execution",
-        "run-right",
-        "link",
-        false,
-    );
-    for (left, operation) in [("right", "same-result"), ("right-again", "same-run")] {
-        let error = verify_evidence_results(
-            &f.store,
-            VerifyEvidenceResultsRequest {
-                evidence_id: link.id.clone(),
-                left_result_id: left.into(),
-                right_result_id: "right".into(),
-                absolute_tolerance: 0.05,
-                rationale: None,
-                operation_id: operation.into(),
-            },
-        )
-        .unwrap_err();
-        assert!(error.message.contains("same run"), "{error:?}");
-    }
-    assert_eq!(evidence(&f, &link.id).assessment, "not_checked");
-}
-
-#[test]
-fn a_passing_check_gives_back_a_confirmation_a_failing_one_displaced() {
-    let f = fixture();
-    compared_runs(&f);
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "execution",
-        "run-right",
-        "link",
-        false,
-    );
-    confirm_evidence(
-        &f.store,
-        ConfirmEvidenceRequest {
-            evidence_id: link.id.clone(),
-            operation_id: "confirm".into(),
-        },
-    )
-    .unwrap();
-    assert!(!verify(&f, &link.id, 0.0, "failing").unwrap());
-    assert!(!verify(&f, &link.id, 0.0, "failing-again").unwrap());
-    let failed = evidence(&f, &link.id);
-    assert_eq!(failed.assessment, "check_failed");
-    assert!(verify(&f, &link.id, 0.05, "passing").unwrap());
-    let restored = evidence(&f, &link.id);
-    assert_eq!(
-        (restored.assessment.as_str(), restored.assessor.as_str()),
-        ("human_confirmed", "user")
-    );
-}
-
-#[test]
-fn a_passing_check_after_a_failure_confirms_nothing_on_its_own() {
-    let f = fixture();
-    compared_runs(&f);
-    let link = evidence_on(
-        &f,
-        &claim(&f, "claim"),
-        "execution",
-        "run-right",
-        "link",
-        false,
-    );
-    assert!(!verify(&f, &link.id, 0.0, "failing").unwrap());
-    assert!(verify(&f, &link.id, 0.05, "passing").unwrap());
-    assert_eq!(evidence(&f, &link.id).assessment, "check_passed");
 }
 
 #[test]

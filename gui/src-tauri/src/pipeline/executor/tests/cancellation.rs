@@ -230,7 +230,7 @@ async fn cancelling_one_pass_leaves_the_rest_of_the_wave_running() {
     let stop = async {
         until_called(&calls, 2).await;
         // What the progress view's stop control sends for one running pass.
-        crate::commands::cancel_pass("one".into(), Some(run.scope().key().to_string()))
+        crate::cancellation::cancel_pass("one".into(), Some(run.scope().key().to_string()))
             .await
             .unwrap();
         // The cancelled pass must not retry; its neighbor keeps waiting.

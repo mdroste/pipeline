@@ -24,13 +24,6 @@ pub struct PrepareReviewHandoffRequest {
     pub operation_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LinkReviewHandoffRequest {
-    pub handoff_id: String,
-    pub external_reference: String,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewHandoff {
@@ -230,36 +223,6 @@ pub fn prepare_review_handoff(
         return Err(error);
     }
     connection.query_row("SELECT version,id,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,metadata_json,input_interpretation,external_reference,created_at,linked_at FROM review_handoffs WHERE id=?1", [id], handoff_from_row).map_err(|error| WorkbenchError::storage("Failed to read Review handoff", error))
-}
-
-pub fn link_review_handoff(
-    store: &Store,
-    request: LinkReviewHandoffRequest,
-) -> WorkbenchResult<ReviewHandoff> {
-    if request.external_reference.trim().is_empty() || request.external_reference.len() > 2048 {
-        return Err(WorkbenchError::invalid(
-            "External Review reference must contain 1 to 2048 bytes",
-        ));
-    }
-    let connection = store.connection()?;
-    let current: Option<String> = connection
-        .query_row(
-            "SELECT external_reference FROM review_handoffs WHERE id=?1",
-            [&request.handoff_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| WorkbenchError::storage("Failed to inspect handoff link", error))?
-        .flatten();
-    if let Some(current) = current {
-        if current != request.external_reference {
-            return Err(WorkbenchError::invalid(
-                "Handoff is already linked to a different external reference",
-            ));
-        }
-    }
-    connection.execute("UPDATE review_handoffs SET external_reference=COALESCE(external_reference,?2), linked_at=COALESCE(linked_at,?3) WHERE id=?1", params![request.handoff_id,request.external_reference,now()]).map_err(|error| WorkbenchError::storage("Failed to link Review handoff", error))?;
-    connection.query_row("SELECT version,id,workspace_id,session_id,paper_id,revision_id,content_hash,media_kind,staged_path,metadata_json,input_interpretation,external_reference,created_at,linked_at FROM review_handoffs WHERE id=?1", [&request.handoff_id], handoff_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read linked handoff", error))?.ok_or_else(|| WorkbenchError::invalid("Review handoff was not found"))
 }
 
 fn folder_interpretation(path: &Path) -> &'static str {

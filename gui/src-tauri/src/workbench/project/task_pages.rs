@@ -16,21 +16,14 @@ pub struct TaskPage {
     pub next_cursor: Option<TaskCursor>,
 }
 
-pub fn task_page(
+#[cfg(test)]
+fn task_page(
     store: &Store,
     workspace: &str,
     before: Option<&TaskCursor>,
-) -> WorkbenchResult<TaskPage> {
-    page(store, workspace, before, false)
-}
-pub(super) fn page(
-    store: &Store,
-    workspace: &str,
-    before: Option<&TaskCursor>,
-    open_only: bool,
 ) -> WorkbenchResult<TaskPage> {
     scope(store, workspace)?;
-    page_on(&store.connection()?, workspace, before, open_only)
+    page_on(&store.connection()?, workspace, before, false)
 }
 
 pub(super) fn page_on(

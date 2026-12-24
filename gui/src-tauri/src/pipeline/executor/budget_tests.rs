@@ -258,7 +258,6 @@ fn orientation_spend_is_priced_only_for_direct_api_orientation() {
 fn priced(provider: &str, _selection: Option<&ModelSelection>) -> ProviderPricing {
     ProviderPricing {
         provider: provider.into(),
-        model: "model".into(),
         api: provider != "codex",
         price: (provider == "claude").then_some((3.0, 15.0)),
         cached_input_price: (provider == "claude").then_some(0.3),

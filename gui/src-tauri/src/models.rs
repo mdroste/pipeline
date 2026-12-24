@@ -18,15 +18,20 @@ pub use findings::{
     Finding, FindingEvidence, FindingSet, NamedRunProduct, PaperReviewIndex, PaperTopic,
     ReviewerComment, RunProducts, ValidationDisposition,
 };
-pub use orientation::{
-    paper_view, survey_hint, ExtractionQualityNote, FormalResult, NotationEntry, OrientationMap,
-    PaperMetadata, PaperType, ReviewPlan, ReviewSelectionNote, SectionEntry, TableFigure,
-};
+#[cfg(test)]
+pub use orientation::PaperMetadata;
+#[cfg(test)]
+pub use orientation::PaperType;
+pub use orientation::{paper_view, survey_hint, OrientationMap, ReviewPlan};
 pub use pangram::{
     PangramLabel, PangramParagraph, PangramPiece, PangramPlacement, PangramReport, PangramSection,
     PangramSegment,
 };
-pub use report::{EditorSynthesis, PipelineReport, RefereeReport, ReportQuality, StepFailure};
+#[cfg(test)]
+pub use report::EditorSynthesis;
+#[cfg(test)]
+pub use report::RefereeReport;
+pub use report::{PipelineReport, ReportQuality, StepFailure};
 
 #[cfg(test)]
 mod tests;

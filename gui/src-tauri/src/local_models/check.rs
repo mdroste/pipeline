@@ -7,7 +7,7 @@
 //! good its judgment is.
 
 use crate::agent_runtime::api::wire;
-use crate::connections::{local_apps, ApiConnection, ApiProvider};
+use crate::connections::{ApiConnection, ApiProvider};
 use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -161,19 +161,6 @@ async fn keeps_format(connection: &ApiConnection) -> Result<bool, String> {
     )
 }
 
-/// Whether a model is known to have trouble opening files.
-pub fn struggles_with_tools(settings: &Settings, model: &str) -> bool {
-    let model = if model.is_empty() {
-        settings.local_model.trim()
-    } else {
-        model
-    };
-    let all = results();
-    let name = local_apps::split(model).1;
-    let result = all.get(model).or_else(|| all.get(name));
-    result.is_some_and(|checked| !checked.uses_tools)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,9 +210,7 @@ mod tests {
             good.finds && good.uses_tools && good.keeps_format,
             "{good:?}"
         );
-        assert!(!struggles_with_tools(&Settings::default(), "m"));
         let poor = checked(false).await;
         assert!(!poor.finds && !poor.uses_tools && !poor.keeps_format);
-        assert!(struggles_with_tools(&Settings::default(), "m"));
     }
 }

@@ -1,54 +1,66 @@
 #![recursion_limit = "256"]
 
-pub mod agent_runtime;
+mod agent_runtime;
 mod app_close;
 mod app_menu;
-pub mod auto_review;
-pub mod cli;
-pub mod cli_tools;
-pub mod commands;
-pub mod connections;
+mod auto_review;
+mod cli;
+mod cli_tools;
+mod commands;
+mod connections;
 mod dashboard;
-pub mod deps;
+mod deps;
 mod disk_space;
-pub mod document_bundle;
-pub mod emit;
-pub mod engines;
-pub mod env;
-pub mod file_stream;
-pub mod file_viewer;
-pub mod findings;
+mod document_bundle;
+mod emit;
+mod engines;
+mod env;
+mod file_stream;
+mod file_viewer;
+mod findings;
 mod http_client;
-pub mod local_models;
+mod local_models;
 mod main_window;
 mod model_calls;
-pub mod model_catalog;
-pub mod models;
-pub mod orchestration;
-pub mod orientation_contract;
-pub mod output;
+mod model_catalog;
+mod models;
+mod orchestration;
+mod orientation_contract;
+mod output;
 mod pangram;
-pub mod pipeline;
-pub mod pipeline_config;
-pub mod process;
-pub mod projects;
-pub mod prompts;
+mod pipeline;
+mod pipeline_config;
+mod process;
+mod projects;
+mod prompts;
 mod public_web;
 mod regex_cache;
-pub mod researcher;
-pub mod run_scope;
-pub mod runs;
-pub mod safety;
+mod researcher;
+mod run_scope;
+mod runs;
+mod safety;
 mod scholarly;
-pub mod settings;
+mod settings;
 mod single_instance;
 mod stata;
-pub mod storage;
+mod storage;
 #[cfg(test)]
 mod test_home;
-pub mod updates;
+mod updates;
 mod usage_allowance;
-pub mod workbench;
+mod workbench;
+// All that the app, the command line and the checks in examples/ and tests/ use.
+// Everything else stays private, so the compiler reports what nothing uses.
+pub use cli::run as run_cli;
+pub use cli_tools::run_headless_if_requested;
+pub use commands::run_pdf_helper_if_requested;
+pub use pipeline::codex_server::probe::run as run_review_probe;
+pub use workbench::codex::run_qualification_probe as run_workspace_probe;
+#[doc(hidden)]
+pub mod schema_checks {
+    pub use crate::findings::{output_schema, parse_value, validate_v2_semantics};
+}
+
 use tauri::Manager;
 
 /// Signal to a packaging smoke test that the native window loaded the
@@ -167,7 +179,7 @@ pub fn run() {
             std::thread::spawn(|| {
                 let _ = env::full_path();
             });
-            workbench::programs::commands::start(app.handle().clone());
+            workbench::startup::start();
             updates::start(app.handle().clone());
             Ok(())
         })
@@ -176,9 +188,8 @@ pub fn run() {
             app_close::acknowledge_quit_request,
             app_close::app_close_hides,
             app_close::complete_app_close,
-            workbench::programs::commands::workbench_program,
-            workbench::programs::commands::workbench_research_activity,
-            workbench::programs::commands::workbench_followups,
+            workbench::commands::activity::workbench_research_activity,
+            workbench::commands::followups::workbench_followups,
             orchestration::commands::task_prepare,
             orchestration::missions::commands::mission_prepare,
             orchestration::missions::commands::mission_choices,
@@ -274,9 +285,6 @@ pub fn run() {
             commands::artifacts::purge_runs,
             commands::artifacts::save_text_file,
             // Batch queue
-            commands::batch::start_batch,
-            commands::batch::get_batch_status,
-            commands::batch::cancel_batch,
             commands::batch::list_input_files,
             // Resume / partial re-run
             commands::rerun::rerun_requirements,
@@ -311,7 +319,6 @@ pub fn run() {
             // dedicated bounded blocking pool rather than Tauri's async runtime.
             workbench::commands::workbench_create_workspace,
             workbench::commands::workbench_register_workspace_root,
-            workbench::commands::workbench_clear_workspace_root,
             workbench::commands::workbench_get_workspace,
             workbench::commands::workbench_project_folders,
             workbench::commands::workbench_add_project_folder,
@@ -352,19 +359,16 @@ pub fn run() {
             workbench::commands::workbench_update_preset,
             workbench::commands::workbench_create_note,
             workbench::commands::workbench_update_note,
-            workbench::commands::workbench_list_notes,
             workbench::commands::workbench_import_paper,
             workbench::commands::workbench_list_structured_results,
             workbench::commands::workbench_list_papers,
             workbench::commands::workbench_update_document,
             workbench::commands::workbench_document_versions,
             workbench::commands::workbench_project_home,
-            workbench::commands::workbench_set_overview_layout,
             workbench::commands::workbench_agent_locks,
             workbench::commands::workbench_set_agent_lock,
             workbench::commands::workbench_output_index,
             workbench::commands::workbench_add_discovered_output,
-            workbench::commands::workbench_chat_brief,
             workbench::commands::workbench_project_tasks,
             workbench::commands::workbench_project_index,
             workbench::commands::workbench_repository_status,
@@ -447,7 +451,6 @@ pub fn run() {
             workbench::commands::workbench_anchor_mapping,
             workbench::commands::workbench_snapshot_preview,
             workbench::commands::workbench_task_session,
-            workbench::commands::workbench_paper_read,
             workbench::commands::workbench_paper_search,
             workbench::commands::workbench_save_execution_profile,
             workbench::commands::workbench_delete_execution_profile,
@@ -478,13 +481,9 @@ pub fn run() {
             workbench::commands::workbench_complete_recipe,
             workbench::commands::workbench_list_recipe_runs,
             workbench::commands::workbench_performance_budgets,
-            workbench::commands::workbench_record_performance,
-            workbench::commands::workbench_record_research_evaluation,
-            workbench::commands::workbench_list_research_evaluations,
             workbench::commands::workbench_project_review_links,
             workbench::commands::workbench_review_project,
             workbench::commands::workbench_prepare_review_handoff,
-            workbench::commands::workbench_link_review_handoff,
             workbench::commands::workbench_missing_backup_files,
             workbench::commands::workbench_export_research_archive,
             workbench::commands::workbench_inspect_research_archive,
@@ -509,7 +508,6 @@ pub fn run() {
             workbench::commands::workbench_draft_workflow,
             workbench::commands::workbench_import_research_archive,
             workbench::commands::workbench_export_conversation,
-            workbench::commands::workbench_reconcile_workspace_roots,
             workbench::commands::workbench_codex_connect,
             workbench::commands::workbench_codex_account_state,
             workbench::commands::workbench_codex_login_start,
@@ -518,7 +516,6 @@ pub fn run() {
             workbench::commands::workbench_codex_model_catalog,
             workbench::claude::transport::workbench_claude_model_catalog,
             workbench::api::config::workbench_api_model_catalog,
-            workbench::commands::workbench_codex_validate_model_selection,
             workbench::claude::usage::workbench_claude_rate_limits,
             workbench::shell::workbench_shell_status,
             workbench::commands::workbench_codex_send_turn,
@@ -743,5 +740,5 @@ mod smoke_tests {
     }
 }
 
-pub mod cancellation;
-pub mod process_tree;
+mod cancellation;
+mod process_tree;

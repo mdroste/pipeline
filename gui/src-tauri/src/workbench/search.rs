@@ -350,12 +350,6 @@ fn index_source(
     Ok(more.then_some(start + text.len()))
 }
 
-/// Each call advances at most twelve sources / 256 KiB per source. Mutations
-/// invalidate the generation atomically; mixed-generation results are never shown.
-pub fn advance(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
-    index(store, ws, None)
-}
-
 /// Advance until the index is complete or `budget` has passed. Any message or
 /// record resets a project's index, so one batch per search would rarely get
 /// past the first sources.
@@ -598,6 +592,11 @@ pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
         index: state,
         version: 1,
     })
+}
+/// One visit: at most twelve sources, 256 KiB of each.
+#[cfg(test)]
+pub fn advance(store: &Store, ws: &str) -> WorkbenchResult<IndexStatus> {
+    index(store, ws, None)
 }
 #[cfg(test)]
 mod tests;

@@ -4,6 +4,8 @@ use super::{open_connection, validate_id};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::OptionalExtension as _;
 use serde_json::Value;
+#[cfg(all(test, unix))]
+pub use types::PlannedInput;
 
 mod adapters;
 pub(crate) mod artifact;
@@ -27,11 +29,13 @@ pub use authorization::{
     authorize_host_execution, authorize_planned_execution, preview_host_execution,
     preview_planned_execution,
 };
-pub(super) use file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
+pub(super) use file_identity::hash_regular_file;
+#[cfg(all(test, unix))]
+pub(super) use file_identity::SNAPSHOT_BUDGET;
 pub(super) use launch::launch_manifest;
 #[cfg(test)]
 pub(crate) use lifecycle::prepare_execution;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub use lifecycle::run_execution;
 pub use lifecycle::{cancel_execution, cancel_executions_for_provider_turn};
 pub(crate) use lifecycle::{
@@ -48,22 +52,14 @@ pub(super) use profiles::safe_relative_path;
 pub use profiles::{delete_execution_profile, list_execution_profiles, save_execution_profile};
 pub(crate) use profiles::{get_execution_profile, tested_command, NOT_APPROVED};
 pub use recent::{recent_executions, RecentExecution};
-pub(crate) use results::validate_result;
-pub use results::{
-    compare_results, list_structured_results, record_structured_result, verify_evidence_results,
-};
+pub use results::list_structured_results;
 pub(crate) use toolchains::tex_program;
-pub use toolchains::{
-    automatic_python, detect_toolchains, DetectedToolchain, EnvironmentFile, ProjectEnvironment,
-    PythonEnvironment, ToolchainReport,
-};
+pub use toolchains::{automatic_python, detect_toolchains, ToolchainReport};
 pub(crate) use types::ExecutionOutput;
 pub use types::{
-    AuthorizePlannedExecutionRequest, CancelExecutionRequest, CompareResultsRequest,
-    DeleteExecutionProfileRequest, ExecutionProfile, HostExecutionPreview, PlannedInput,
-    RecordStructuredResultRequest, ResearchExecution, ResearchResultV1, ResultComparison,
-    RunExecutionRequest, SaveExecutionProfileRequest, VerificationRecord,
-    VerifyEvidenceResultsRequest,
+    AuthorizePlannedExecutionRequest, CancelExecutionRequest, DeleteExecutionProfileRequest,
+    ExecutionProfile, HostExecutionPreview, ResearchExecution, ResearchResultV1,
+    RunExecutionRequest, SaveExecutionProfileRequest,
 };
 
 #[cfg(test)]

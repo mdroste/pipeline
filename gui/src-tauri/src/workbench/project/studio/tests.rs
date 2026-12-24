@@ -9,9 +9,6 @@ mod no_hard_links;
 mod reports_and_citations;
 mod scoped_ids;
 mod text_imports;
-mod theory;
-#[cfg(unix)]
-mod value_macros;
 mod zotero_import;
 #[cfg(unix)]
 static JOB_TEST_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -64,6 +61,11 @@ fn act(f: &Fixture, action: StudioAction) -> Value {
     )
     .unwrap()
 }
+fn open_tasks(f: &Fixture) -> Vec<ProjectRecord> {
+    search_task_page(&f.store, &f.ws, None, "", "open")
+        .unwrap()
+        .records
+}
 fn paper(f: &Fixture, name: &str, text: &str) -> research::PaperWithRevision {
     fs::write(f.root.join(name), text).unwrap();
     research::import_paper(
@@ -110,11 +112,7 @@ fn profile(
     p
 }
 #[cfg(unix)]
-fn exported_result(
-    f: &Fixture,
-    estimate: f64,
-    units: &str,
-) -> (research::ResearchExecution, ResultRef) {
+fn exported_result(f: &Fixture, estimate: f64, units: &str) -> research::ResearchExecution {
     let payload = json!({"schema":"research-results-v1","results":[{"resultId":"coefficient","estimand":"slope","specificationId":"main","sampleId":"sample","estimate":estimate,"standardError":0.1,"confidenceInterval":[estimate-0.2,estimate+0.2],"n":100,"units":units,"transformation":null,"uncertaintyMethod":"OLS","sourceExecutionId":"forged-host-execution","artifactLocator":"forged.json"}]});
     fs::write(f.root.join("input.json"), payload.to_string()).unwrap();
     let p = profile(
@@ -135,15 +133,7 @@ fn exported_result(
     )
     .unwrap();
     assert_eq!(e.outcome, "completed");
-    let artifact = e.output_manifest["artifacts"][0]["artifactId"]
-        .as_str()
-        .unwrap();
-    import_results(&f.store, &f.ws, &e.id, artifact).unwrap();
-    let r = ResultRef {
-        execution_id: e.id.clone(),
-        result_id: "coefficient".into(),
-    };
-    (e, r)
+    e
 }
 #[cfg(unix)]
 #[test]
@@ -182,10 +172,7 @@ fn editor_saves_are_conflict_aware_reversible_and_task_scoped() {
     );
     let app = saved["application"]["id"].as_str().unwrap();
     // A plain save leaves neither an open task nor a copy directory behind.
-    assert!(task_pages::page(&f.store, &f.ws, None, true)
-        .unwrap()
-        .records
-        .is_empty());
+    assert!(open_tasks(&f).is_empty());
     let copies = fs::read_dir(f.store.root_path().join("project-copies").join(&f.ws))
         .map(|entries| {
             entries
@@ -329,215 +316,6 @@ fn added_analysis_statements_are_flagged_and_tex_export_escapes_source() {
     assert!(letter["text"].as_str().unwrap().contains("10\\% \\& x\\_y"));
 }
 #[cfg(unix)]
-#[test]
-fn adopted_export_overrides_provenance_and_comparison_requires_real_conversion() {
-    let f = fixture();
-    let (e, left) = exported_result(&f, 2., "percent");
-    let r = result(&f.store, &f.ws, &left).unwrap();
-    assert_eq!(r.source_execution_id, e.id);
-    assert_eq!(r.artifact_locator, "results.json#results/0");
-    let artifact = e.output_manifest["artifacts"][0]["artifactId"]
-        .as_str()
-        .unwrap();
-    import_results(&f.store, &f.ws, &e.id, artifact).unwrap();
-    assert_eq!(
-        research::list_structured_results(&f.store, &f.ws)
-            .unwrap()
-            .len(),
-        1
-    );
-    let (_, right) = exported_result(&f, 0.03, "fraction");
-    let compare = |conversion| CompareExperimentRequest {
-        workspace_id: f.ws.clone(),
-        left: left.clone(),
-        right: right.clone(),
-        rationale: "Same quantity".into(),
-        conversion,
-        relative_meaningful: true,
-    };
-    assert_eq!(
-        compare_experiment(&f.store, compare(None)).unwrap()["comparable"],
-        false
-    );
-    let compared = compare_experiment(
-        &f.store,
-        compare(Some(UnitConversion {
-            from_units: "fraction".into(),
-            to_units: "percent".into(),
-            factor: 100.,
-            offset: 0.,
-            rationale: "Fraction to percentage points".into(),
-        })),
-    )
-    .unwrap();
-    assert_eq!(compared["signedChange"], 1.);
-    assert_eq!(compared["relativeChange"], 0.5);
-    assert_eq!(
-        execution(&f.store, &f.ws, &e.id).unwrap().outcome,
-        "completed"
-    );
-}
-#[cfg(unix)]
-#[test]
-fn numeric_bindings_check_rounding_sign_units_and_only_their_dependencies() {
-    let f = fixture();
-    let (e, r) = exported_result(&f, 0.126, "log points");
-    let p = paper(&f, "main.tex", "The effect is 0.13 log points.");
-    let revision = p.revision.unwrap();
-    let selection = DocumentSelection {
-        revision_id: revision.id.clone(),
-        revision_hash: revision.content_hash,
-        start: Some(0),
-        end: Some(30),
-        page: None,
-        region: None,
-        quote: "The effect is 0.13 log points.".into(),
-    };
-    let mut selection = selection;
-    selection.end = Some(selection.quote.len());
-    let a = documents::annotate(&f.store, &f.ws, selection, "Headline".into()).unwrap();
-    let b = NumericBinding {
-        result: r,
-        anchor_id: a.id,
-        role: "prose".into(),
-        component: "estimate".into(),
-        printed: "0.13".into(),
-        precision: 2,
-        reported_units: "log points".into(),
-        origin: "manual".into(),
-        confirmed: true,
-        imported_from: None,
-        imported_status: None,
-    };
-    let saved = bind_number(&f.store, &f.ws, None, 0, b.clone()).unwrap();
-    assert_eq!(
-        binding_coverage(&f.store, &f.ws).unwrap()[0]["numericPassed"],
-        true
-    );
-    fs::write(f.root.join("unrelated.txt"), "unrelated edit").unwrap();
-    assert_eq!(
-        binding_coverage(&f.store, &f.ws).unwrap()[0]["state"],
-        "current"
-    );
-    fs::write(f.root.join("input.json"), "changed input").unwrap();
-    let c = binding_coverage(&f.store, &f.ws).unwrap();
-    assert_eq!(c[0]["state"], "stale");
-    assert_eq!(c[0]["dependency"]["changedInputs"][0], "input.json");
-    assert_eq!(c[0]["result"]["sourceExecutionId"], e.id);
-    let mut b = b;
-    b.reported_units = "percent".into();
-    bind_number(&f.store, &f.ws, Some(&saved.id), saved.revision, b).unwrap();
-    assert!(binding_coverage(&f.store, &f.ws).unwrap()[0]["reasons"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r.as_str().unwrap().contains("units")));
-}
-#[test]
-fn macro_names_cannot_inject_tex_and_irf_axes_are_explicit() {
-    let valid = ImpulseResponse {
-        result_id: "irf".into(),
-        variable: "output".into(),
-        units: "percent".into(),
-        shock_normalization: "one percentage point policy shock".into(),
-        horizon_unit: "quarters".into(),
-        horizons: vec![0., 1., 2.],
-        values: vec![Some(0.), None, Some(0.1)],
-        specification_id: "main".into(),
-        sample_id: "calibration".into(),
-    };
-    assert!(validate_series(&valid).is_ok());
-    let mut bad = valid.clone();
-    bad.horizons = vec![0., 2., 1.];
-    assert!(validate_series(&bad).is_err());
-    bad = valid;
-    bad.values[0] = Some(f64::NAN);
-    assert!(validate_series(&bad).is_err());
-}
-#[test]
-fn bibliography_reimport_keeps_keys_versions_and_project_notes() {
-    let f = fixture();
-    let p=paper(&f,"refs.bib","@article{key,title={Working paper},custom={unknown}}\n@article{key,title={Published version}}");
-    let revision = p.revision.unwrap().id;
-    let entries = parse_bibtex(&exact_text(&f.store, &f.ws, &revision).unwrap()).unwrap();
-    let selected = entries.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
-    import_bibliography(&f.store, &f.ws, &revision, &selected).unwrap();
-    let before = records(&f.store, &f.ws, "bibliography").unwrap();
-    assert_eq!(before.len(), 2);
-    let note = LiteratureNote {
-        question: "Mechanism".into(),
-        statement: "This source may be related".into(),
-        citation_key: "key".into(),
-        source_version_id: Some(
-            before[0].body["source"]["versionId"]
-                .as_str()
-                .unwrap()
-                .into(),
-        ),
-        start: None,
-        end: None,
-        quote: "".into(),
-        identity_checked: true,
-        support: "unsupported".into(),
-        method: "manual".into(),
-        related_version_ids: vec![],
-    };
-    save_literature(&f.store, &f.ws, None, 0, note.clone()).unwrap();
-    let mut unsupported = note;
-    unsupported.support = "supports".into();
-    assert!(save_literature(&f.store, &f.ws, None, 0, unsupported).is_err());
-    import_bibliography(&f.store, &f.ws, &revision, &selected).unwrap();
-    assert_eq!(records(&f.store, &f.ws, "bibliography").unwrap().len(), 2);
-    assert_eq!(records(&f.store, &f.ws, "literature").unwrap().len(), 1);
-    assert_eq!(research::list_sources(&f.store, &f.ws).unwrap().len(), 2);
-}
-#[test]
-fn source_support_keeps_abstract_access_and_exact_passage() {
-    let f = fixture();
-    fs::write(
-        f.root.join("abstract.txt"),
-        "We study a different mechanism.",
-    )
-    .unwrap();
-    let s = research::import_source(
-        &f.store,
-        research::ImportSourceRequest {
-            workspace_id: f.ws.clone(),
-            title: "Paper".into(),
-            citation_key: Some("key".into()),
-            identifiers: json!({}),
-            version_label: Some("abstract".into()),
-            path: Some(f.root.join("abstract.txt").to_string_lossy().into_owned()),
-            locator: None,
-            access_state: "abstract".into(),
-            acquired_via: "local_file".into(),
-            operation_id: id("source").unwrap(),
-        },
-    )
-    .unwrap()
-    .source;
-    let n = LiteratureNote {
-        question: "Mechanism".into(),
-        statement: "Source does not support our claimed mechanism".into(),
-        citation_key: "key".into(),
-        source_version_id: Some(s.version_id),
-        start: Some(0),
-        end: Some(31),
-        quote: "We study a different mechanism.".into(),
-        identity_checked: true,
-        support: "contradicts".into(),
-        method: "manual".into(),
-        related_version_ids: vec![],
-    };
-    let mut n = n;
-    n.end = Some(n.quote.len());
-    let saved = save_literature(&f.store, &f.ws, None, 0, n.clone()).unwrap();
-    assert_eq!(saved.body["checklist"]["access"], "abstract");
-    assert_eq!(saved.body["checklist"]["passageRelevance"], "contradicts");
-    n.quote = "A fabricated quote".into();
-    assert!(save_literature(&f.store, &f.ws, None, 0, n).is_err());
-}
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn durable_job_does_not_hold_database_workers_and_cancels_descendants() {
     let _gate = JOB_TEST_GATE.lock().await;
@@ -611,7 +389,7 @@ async fn durable_job_does_not_hold_database_workers_and_cancels_descendants() {
 #[test]
 fn abandoned_job_retains_unknown_outcome_and_finalization_is_recoverable() {
     let f = fixture();
-    let (e, _) = exported_result(&f, 1., "units");
+    let e = exported_result(&f, 1., "units");
     f.store.connection().unwrap().execute("INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at,finalization_json) VALUES(?1,'operation','hash','detached','previous-instance','now',?2)",params![e.id,json!({"outcome":e.outcome,"endedAt":e.ended_at,"exitStatus":e.exit_status,"stdout":e.stdout,"stderr":e.stderr,"outputs":e.output_manifest,"validation":e.validation}).to_string()]).unwrap();
     f.store
         .connection()
@@ -792,89 +570,6 @@ fn live_studio_build_and_synctex() {
     fs::write(
         path.join("latex-synctex.json"),
         serde_json::to_vec_pretty(&json!({"execution":e,"receipt":receipt,"sync":map})).unwrap(),
-    )
-    .unwrap();
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-#[ignore = "Runs the checked-in Python and oldstata exporters through authorized host profiles"]
-fn live_studio_result_exporters() {
-    let mut receipts = Vec::new();
-    for (filename, adapter, argv, outputs) in [
-        (
-            "export_results.py",
-            "command",
-            vec!["python3", "export_results.py"],
-            vec!["results.json"],
-        ),
-        (
-            "export_results.do",
-            "stata",
-            vec!["/bin/zsh", "-lic", "oldstata -q -b do export_results.do"],
-            vec!["results.json", "export_results.log"],
-        ),
-    ] {
-        let f = fixture();
-        fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("tests/fixtures/research-studio")
-                .join(filename),
-            f.root.join(filename),
-        )
-        .unwrap();
-        let p = research::save_execution_profile(
-            &f.store,
-            research::SaveExecutionProfileRequest {
-                profile_id: None,
-                workspace_id: f.ws.clone(),
-                name: filename.into(),
-                adapter: adapter.into(),
-                argv: argv.into_iter().map(String::from).collect(),
-                cwd: f.root.to_string_lossy().into_owned(),
-                environment: json!({}),
-                inputs: vec![filename.into()],
-                outputs: outputs.into_iter().map(String::from).collect(),
-                timeout_seconds: 60,
-                expected_revision: None,
-                operation_id: id("profile").unwrap(),
-            },
-        )
-        .unwrap();
-        let preview = research::preview_host_execution(&f.store, &p.id).unwrap();
-        research::authorize_host_execution(&f.store, &p.id, &preview.fingerprint).unwrap();
-        let e = research::run_execution(
-            &f.store,
-            research::RunExecutionRequest {
-                plan_id: None,
-                profile_id: p.id,
-                session_id: None,
-                test_only: true,
-                operation_id: id("export").unwrap(),
-            },
-        )
-        .unwrap();
-        assert_eq!(e.outcome, "completed", "{e:?}");
-        let artifact = e.output_manifest["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["path"] == "results.json")
-            .unwrap()["artifactId"]
-            .as_str()
-            .unwrap();
-        let imported = import_results(&f.store, &f.ws, &e.id, artifact).unwrap();
-        let results = research::list_structured_results(&f.store, &f.ws).unwrap();
-        assert_eq!(results.len(), 1);
-        assert_eq!(results[0].source_execution_id, e.id);
-        assert!(results[0].standard_error.is_some_and(|se| se > 0.));
-        receipts.push(json!({"exporter":filename,"execution":e,"import":imported}));
-    }
-    let path = Path::new("/private/tmp/pipeline-pi04-09-qualification");
-    fs::create_dir_all(path).unwrap();
-    fs::write(
-        path.join("result-exporters.json"),
-        serde_json::to_vec_pretty(&receipts).unwrap(),
     )
     .unwrap();
 }

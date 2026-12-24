@@ -59,10 +59,12 @@ impl std::fmt::Debug for PreparedContext {
 }
 
 impl PreparedContext {
+    #[cfg(test)]
     pub fn new(paper_text: &str, orientation: &serde_json::Value) -> Result<Self, String> {
         Self::with_author_note(paper_text, orientation, None)
     }
 
+    #[cfg(test)]
     pub fn with_author_note(
         paper_text: &str,
         orientation: &serde_json::Value,

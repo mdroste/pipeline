@@ -59,7 +59,6 @@ pub fn definition(d: &Definition) -> Result<()> {
     for list in [
         &d.policy.check_profile_ids,
         &d.policy.experiment_ids,
-        &d.policy.monitor_ids,
         &d.method_ids,
     ] {
         strings(list, 32, 200)?;

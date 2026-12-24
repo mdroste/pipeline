@@ -611,8 +611,6 @@ mod tests {
             "commands/export/formats.rs",
             "workbench/research/papers.rs",
             "orchestration/durable.rs",
-            "workbench/programs/delivery.rs",
-            "workbench/programs/capsule.rs",
             "workbench/release/exchange/export.rs",
             "workbench/shell.rs",
             "workbench/release/archive/export.rs",

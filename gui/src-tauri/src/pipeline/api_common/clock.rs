@@ -26,6 +26,7 @@ impl StepClock {
         }
     }
 
+    #[cfg(test)]
     pub fn starting_now(timeout_secs: u64) -> Self {
         Self::new(Instant::now(), timeout_secs)
     }

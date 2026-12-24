@@ -53,9 +53,8 @@ fn found(paragraph: usize, quote: &str, words: &str, strength: &str) -> Value {
         "says": "Attendance has several causes."})
 }
 
-fn upstream(step: &str, item: Option<&str>, value: Value) -> UpstreamReport {
+fn upstream(item: Option<&str>, value: Value) -> UpstreamReport {
     UpstreamReport {
-        step: step.into(),
         item: item.map(str::to_string),
         value,
     }
@@ -84,8 +83,8 @@ fn marks(marks: Vec<Value>) -> Value {
         &paper(),
         None,
         &[
-            upstream("parts", None, parts),
-            upstream("find", Some(&name), json!({"marks": marks})),
+            upstream(None, parts),
+            upstream(Some(&name), json!({"marks": marks})),
         ],
         Some(20),
     )
@@ -224,8 +223,8 @@ fn a_cut_is_not_added_for_a_sentence_with_a_note_after_it() {
             &source,
             None,
             &[
-                upstream("parts", None, parts),
-                upstream("find", Some(&name), json!({"marks": [mark]})),
+                upstream(None, parts),
+                upstream(Some(&name), json!({"marks": [mark]})),
             ],
             None,
         )
@@ -237,10 +236,7 @@ fn a_cut_is_not_added_for_a_sentence_with_a_note_after_it() {
             &Value::Null,
             &source,
             None,
-            &[
-                upstream("marks", None, list),
-                upstream("rewrite", Some("Sentence 1"), own),
-            ],
+            &[upstream(None, list), upstream(Some("Sentence 1"), own)],
             None,
         )
         .unwrap();
@@ -430,8 +426,8 @@ fn a_part_nobody_read_is_named() {
         &paper(),
         None,
         &[
-            upstream("parts", None, two),
-            upstream("find", name.as_str(), json!({"marks": []})),
+            upstream(None, two),
+            upstream(name.as_str(), json!({"marks": []})),
         ],
         None,
     )
@@ -444,7 +440,7 @@ fn a_part_nobody_read_is_named() {
         &Value::Null,
         &paper(),
         None,
-        &[upstream("parts", None, parts)],
+        &[upstream(None, parts)],
         None
     )
     .is_err());
@@ -618,8 +614,8 @@ fn finished(decisions: Value) -> StepOutput {
         &Value::Null,
         &paper(), None,
         &[
-            upstream("marks", None, list),
-            upstream("rewrite", Some("Sentences 1–2"), json!({"marks": [
+            upstream(None, list),
+            upstream(Some("Sentences 1–2"), json!({"marks": [
                 {"id": "M1", "question": "Should readers discount the result?", "versions": [
                     written("cut", ""), written("say it", "Illness and weather also keep children home."),
                     written("say it", "Illness and weather also keep children home.")]},
@@ -641,12 +637,8 @@ fn finished(decisions: Value) -> StepOutput {
         &paper(),
         None,
         &[
-            upstream("versions", None, versions),
-            upstream(
-                "meaning",
-                Some("Sentences 1–2"),
-                json!({"decisions": decisions}),
-            ),
+            upstream(None, versions),
+            upstream(Some("Sentences 1–2"), json!({"decisions": decisions})),
         ],
         None,
     )
@@ -767,10 +759,8 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
         &Value::Null,
         &source, None,
         &[
-            upstream("parts", None, parts),
-            upstream(
-                "find",
-                Some(&name),
+            upstream(None, parts),
+            upstream(Some(&name),
                 json!({"marks": [
                     found(1, "We link attendance records to class rosters.", "We link", "likely"),
                     found(1, "The enrollment margin governs the response", "margin governs", "strong"),
@@ -785,10 +775,8 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
         &Value::Null,
         &source, None,
         &[
-            upstream("marks", None, list),
-            upstream(
-                "rewrite",
-                Some("Sentences 1–2"),
+            upstream(None, list),
+            upstream(Some("Sentences 1–2"),
                 json!({"marks": [
                     {"id": "M1", "question": "", "versions": [written("say it", "Class rosters give us attendance.")]},
                     // The first of these would lose the footnote.
@@ -810,7 +798,7 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
         &Value::Null,
         &source,
         None,
-        &[upstream("versions", None, versions)],
+        &[upstream(None, versions)],
         None,
     )
     .unwrap();

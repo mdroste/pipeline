@@ -37,7 +37,6 @@ beforeEach(() => {
     turns: [],
     jobs: [],
     pendingRequests: [],
-    researchAttention: 0,
   });
 });
 afterEach(() => {

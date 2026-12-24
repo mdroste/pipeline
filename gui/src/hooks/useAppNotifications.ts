@@ -1,7 +1,7 @@
 import { listenConversationEvents } from "../lib/workbench/events";
 import { useEffect, useRef } from "react";
-import { emit, listen } from "@tauri-apps/api/event";
-import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
+import { listen } from "@tauri-apps/api/event";
+import type { QueuedRun } from "../lib/reviewTypes";
 import type { DepsReport } from "../lib/settingsTypes";
 import { claudeSignInEnding, claudeSignInNotice } from "../lib/claudeSignIn";
 import { readAppPreferences } from "../lib/appPreferences";
@@ -14,9 +14,6 @@ import {
   type AutomationNoticePayload,
 } from "../lib/appNotifications";
 import { taskClient } from "../lib/taskClient";
-
-// Research-check notices raised as the app started wait for this signal.
-const researchNoticesReady = async () => emit("workbench-research-listening");
 
 const SIGN_IN_NOTICE_KEY = "pipeline-claude-sign-in-notice";
 /** Pipeline can stay open for days after its last connection check. */
@@ -99,7 +96,6 @@ export function useAppNotifications(
   }, [dependencies]);
   useEffect(() => {
     let live = true;
-    let jobs: BatchJob[] = [];
     const handle = (notice: AppNotice | null) => {
       if (live) deliver(notice);
     };
@@ -112,58 +108,12 @@ export function useAppNotifications(
           handle(automationNotice(source, payload)),
         ),
       ),
-      listen<{ workspaceId: string; checkId: string }>(
-        "workbench-research-attention",
-        ({ payload }) =>
-          handle({
-            id: `research:${payload.workspaceId}:${payload.checkId}`,
-            kind: "attention",
-            title: "Research check needs attention",
-            action: {
-              label: "Open project",
-              route: {
-                page: "workspace",
-                projectId: payload.workspaceId,
-                surface: "project",
-                destination: "overview",
-              },
-            },
-            body: "Open the project’s checks to inspect the change.",
-            // The app shows its own notice, which names the project.
-            toast: false,
-          }),
-      ),
-      listen<BatchJob[]>("batch:progress", ({ payload }) => {
-        jobs = payload;
-      }),
-      listen("batch:done", () => {
-        if (
-          jobs.length &&
-          jobs.every(
-            (job) => job.status === "cancelled" || job.status === "pending",
-          )
-        )
-          return;
-        const failed = jobs.some((job) =>
-          ["partial", "failed", "interrupted"].includes(job.status),
-        );
-        const runIds = jobs.flatMap((job) => (job.run_id ? [job.run_id] : []));
-        handle({
-          id: `batch:${runIds.join(",")}`,
-          uniqueEvent: !!runIds.length,
-          action: { label: "Open batch", route: { page: "batch" } },
-          kind: failed ? "failure" : "completion",
-          title: failed ? "Batch finished with errors" : "Batch finished",
-          body: "Open Reviews to inspect completed reports and any failures.",
-        });
-      }),
     ].map((registration) => registration.catch(() => () => {}));
     // Notices raised before this window could hear them wait for this call. The
     // sidebar mark's listeners register first, in useAppAttention.
     void Promise.all(pending).then(() => {
       if (!live) return;
       void taskClient.noticesReady().catch(() => {});
-      void researchNoticesReady().catch(() => {});
     });
     return () => {
       live = false;

@@ -255,6 +255,7 @@ pub fn validate_headless_input(options: &HeadlessRunOptions) -> Result<(), Strin
 /// Check the exact dependency set for one prospective headless run without
 /// starting extraction or contacting a model. The CLI `check` command and the
 /// execution path both call this preparation routine.
+#[cfg(test)]
 pub async fn check_headless_dependencies(
     options: &HeadlessRunOptions,
 ) -> Result<crate::deps::DepsReport, String> {
@@ -337,6 +338,7 @@ pub async fn check_headless_plan(
 /// Headless entry point for the CLI. It performs the same concrete input,
 /// named-input, run-budget, and provider dependency preflight as the GUI, then
 /// runs one immutable settings/profile snapshot without a Tauri `AppHandle`.
+#[cfg(test)]
 pub async fn run_headless_with_options(
     bus: crate::emit::EventBus,
     options: HeadlessRunOptions,
@@ -401,6 +403,7 @@ pub async fn run_headless_batch_item(
 /// Compatibility wrapper for existing crate callers. New headless clients
 /// should use `run_headless_with_options` so they can select a profile and an
 /// explicit input interpretation.
+#[cfg(test)]
 pub async fn run_headless(
     bus: crate::emit::EventBus,
     paper_path: &str,

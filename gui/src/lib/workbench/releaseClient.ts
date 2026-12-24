@@ -18,7 +18,6 @@ import type {
   PrunePlan,
   TrashEntry,
   DraftWorkflow,
-  ResearchEvaluation,
 } from "./releaseTypes";
 
 export async function listProjectReviewLinks(workspaceId: string) {
@@ -45,35 +44,6 @@ export const releaseClient = {
   performanceBudgets() {
     return invoke<PerformanceBudget[]>("workbench_performance_budgets");
   },
-  recordPerformance(
-    metric: string,
-    observedValue: number,
-    details: Record<string, unknown>,
-  ) {
-    return invoke<Record<string, unknown>>("workbench_record_performance", {
-      request: { metric, observedValue, details },
-    });
-  },
-  recordResearchEvaluation(request: {
-    fixtureId: string;
-    fixtureVersion: number;
-    variant: ResearchEvaluation["variant"];
-    model: string | null;
-    settings: Record<string, unknown>;
-    outcome: Record<string, unknown>;
-    latencyMs: number | null;
-    inputTokens: number | null;
-    outputTokens: number | null;
-  }) {
-    return invoke<ResearchEvaluation>("workbench_record_research_evaluation", {
-      request,
-    });
-  },
-  listResearchEvaluations(fixtureId: string | null = null) {
-    return invoke<ResearchEvaluation[]>("workbench_list_research_evaluations", {
-      fixtureId,
-    });
-  },
   prepareReviewHandoff(request: {
     workspaceId: string;
     sessionId: string | null;
@@ -83,11 +53,6 @@ export const releaseClient = {
   }) {
     return invoke<ReviewHandoff>("workbench_prepare_review_handoff", {
       request,
-    });
-  },
-  linkReviewHandoff(handoffId: string, externalReference: string) {
-    return invoke<ReviewHandoff>("workbench_link_review_handoff", {
-      request: { handoffId, externalReference },
     });
   },
   missingBackupFiles() {

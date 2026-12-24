@@ -2,6 +2,8 @@
 
 use super::now;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
+#[cfg(test)]
+pub use export::export_archive;
 use sha2::{Digest as _, Sha256};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -19,7 +21,7 @@ mod restore;
 mod saved_files;
 mod transcripts;
 
-pub use export::{export_archive, export_archive_without};
+pub use export::export_archive_without;
 pub use format::{ArchiveInspection, ArchiveReport, ExportArchiveRequest, ImportArchiveRequest};
 pub use inspection::inspect_archive;
 pub use omissions::{missing_backup_files, MissingBackupFile};

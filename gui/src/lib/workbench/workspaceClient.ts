@@ -1,10 +1,8 @@
 import { allProjectPages } from "../projectPages";
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  ClearWorkspaceRootRequest,
   CreateWorkspaceRequest,
   Mutation,
-  ReconcileResult,
   RegisterWorkspaceRootRequest,
   UpdateWorkspaceRequest,
   Workspace,
@@ -19,11 +17,6 @@ export const workspaceClient = {
   },
   registerWorkspaceRoot(request: RegisterWorkspaceRootRequest) {
     return invoke<Mutation<Workspace>>("workbench_register_workspace_root", {
-      request,
-    });
-  },
-  clearWorkspaceRoot(request: ClearWorkspaceRootRequest) {
-    return invoke<Mutation<Workspace>>("workbench_clear_workspace_root", {
       request,
     });
   },
@@ -50,11 +43,6 @@ export const workspaceClient = {
   updateWorkspace(request: UpdateWorkspaceRequest) {
     return invoke<Mutation<Workspace>>("workbench_update_workspace", {
       request,
-    });
-  },
-  reconcileWorkspaceRoots(operationId: string) {
-    return invoke<ReconcileResult>("workbench_reconcile_workspace_roots", {
-      operationId,
     });
   },
 };

@@ -21,6 +21,7 @@ pub struct IndexCursor {
 impl Store {
     /// Global summary page. Preserve the former stable per-project ordering
     /// for simultaneous updates and omit draft and runtime configuration data.
+    #[cfg(test)]
     pub fn conversation_index(
         &self,
         archived: bool,
@@ -287,6 +288,7 @@ impl Store {
     }
 
     /// Lists the most recently updated conversations, newest first.
+    #[cfg(test)]
     pub fn list_sessions(
         &self,
         workspace_id: Option<&str>,
@@ -299,6 +301,7 @@ impl Store {
     /// flooded by recurring automations still opens quickly. `cursor` continues
     /// from an earlier page's `next_cursor`, which is set while older
     /// conversations remain.
+    #[cfg(test)]
     pub fn list_sessions_page(
         &self,
         workspace_id: Option<&str>,

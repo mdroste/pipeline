@@ -3,6 +3,12 @@
 use super::research;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use base64::Engine as _;
+#[cfg(test)]
+pub use home::home;
+#[cfg(test)]
+pub use home::selected_manuscript;
+#[cfg(test)]
+pub use index::project_index;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,7 +33,6 @@ mod home;
 mod inventory;
 pub mod map;
 mod operations;
-pub mod overview;
 pub(crate) use operations::compact as compact_operations;
 mod records;
 pub mod submissions;
@@ -35,10 +40,7 @@ pub mod submissions;
 use blobs::{blob, blob_on, blob_read};
 pub(super) use home::home_record;
 use home::save_home;
-pub use home::{
-    chat_brief, excluded_notes, home, project_context, selected_manuscript, ProjectHome,
-    ProjectHomeSettings,
-};
+pub use home::{excluded_notes, project_context, ProjectHome, ProjectHomeSettings};
 pub(crate) use home::{prepare_home, project_context_on, selected_revision_on};
 pub(crate) use inventory::InventoryScan;
 // Only the Unix-only tests still scan with the time limit directly.
@@ -73,16 +75,15 @@ mod file_workspace;
 mod files;
 mod index;
 pub mod output_discovery;
-pub use index::{project_index, project_index_page, ProjectIndexItem};
-pub mod relations;
+pub use index::{project_index_page, ProjectIndexItem};
 pub mod repository;
 pub mod review_edits;
 pub mod version_control;
 pub use conversation_links::{conversation_file_locations, stat_conversation_files};
 pub use file_browser::{
     external_target, list_conversation_directory, list_workspace_directory, reveal_target,
-    scoped_folder, search_folder, stat_workspace_files, ConversationFileListing, FileListEntry,
-    FileListRequest, FileListing, FileStamp, FileStatRequest,
+    scoped_folder, search_folder, stat_workspace_files, ConversationFileListing, FileListRequest,
+    FileListing, FileStamp, FileStatRequest,
 };
 pub use file_formats::{
     docx_text, file_dictionary, file_table, tiff_preview, DocumentText, FileTableRequest,
@@ -90,7 +91,7 @@ pub use file_formats::{
 };
 pub(crate) use file_open::WorkspaceOpen;
 pub use file_open::{open_workspace_file, preview_conversation_file};
-pub use file_search::{search_files, FileSearchMatch, FileSearchRequest, FileSearchResult};
+pub use file_search::{search_files, FileSearchRequest, FileSearchResult};
 pub(crate) use file_workspace::{conversation_file_bytes, linked_file_bytes};
 pub use file_workspace::{
     read_conversation_file, read_workspace_file, snapshot_conversation_file, FilePreview,
@@ -100,8 +101,10 @@ mod studio;
 mod task_pages;
 mod tasks;
 pub use documents::*;
+#[cfg(test)]
+pub(crate) use records::put_older_record;
 pub use studio::*;
-pub use task_pages::{search_task_page, task_page, TaskCursor, TaskPage};
+pub use task_pages::{search_task_page, TaskCursor, TaskPage};
 pub use tasks::*;
 #[cfg(test)]
 mod acceptance_tests;
@@ -474,88 +477,4 @@ pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<Fil
     FileLock::try_new(file).ok_or_else(|| {
         WorkbenchError::conflict("Another Pipeline window is running a job in this project")
     })
-}
-
-/// App-owned generated inputs live under the validated project root. This creates
-/// inert files only; profiles and acceptance retain their existing authorization.
-pub(crate) fn program_directory(
-    store: &Store,
-    ws: &str,
-    identity: &str,
-) -> WorkbenchResult<PathBuf> {
-    let _guard = lock_waiting(store, ws)?;
-    if identity.len() != 64 || !identity.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(WorkbenchError::invalid(
-            "Invalid generated directory identity",
-        ));
-    }
-    let mut path = root(store, ws)?;
-    version_control::exclude_scratch(&path);
-    for part in [GENERATED, "generated", identity] {
-        path.push(part);
-        if path.exists() {
-            if fs::symlink_metadata(&path)
-                .map_err(err)?
-                .file_type()
-                .is_symlink()
-                || !path.is_dir()
-            {
-                return Err(WorkbenchError::invalid(
-                    "Generated directory is not a private regular directory",
-                ));
-            }
-        } else {
-            fs::create_dir(&path).map_err(err)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(err)?;
-            }
-        }
-    }
-    Ok(path)
-}
-
-/// Read a confined accepted file for an explicit local change check. No content
-/// enters chat. The path comes from a saved record, which may predate the reserved
-/// generated folder.
-pub(crate) fn program_file_hash(
-    store: &Store,
-    ws: &str,
-    path: &str,
-) -> WorkbenchResult<Option<String>> {
-    files::recorded(path)?;
-    let source = files::SafeRoot::for_records(&root(store, ws)?)?;
-    source
-        .optional_read(path)
-        .map(|bytes| bytes.as_deref().map(hash))
-}
-
-/// Install generated inert input without following symlinks or replacing changed material.
-pub(crate) fn write_program_input(
-    directory: &Path,
-    path: &str,
-    bytes: &[u8],
-) -> WorkbenchResult<()> {
-    write_program_input_with_mode(directory, path, bytes, false)
-}
-
-pub(crate) fn write_program_input_with_mode(
-    directory: &Path,
-    path: &str,
-    bytes: &[u8],
-    executable: bool,
-) -> WorkbenchResult<()> {
-    let root = files::SafeRoot::open(directory)?;
-    if let Some(old) = root.optional_read(path)? {
-        if old == bytes {
-            return Ok(());
-        }
-        return Err(WorkbenchError::conflict(
-            "Generated input changed; prepare a new operation",
-        ));
-    }
-    let claim = id("input")?;
-    root.replace(path, None, false, Some(bytes), executable, &claim)?;
-    root.clear_claim(path, &claim)
 }

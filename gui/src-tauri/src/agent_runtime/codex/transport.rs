@@ -346,6 +346,7 @@ impl AppServerClient {
         self.shared.closed.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
     pub async fn initialize(&self) -> Result<InitializeResult, RequestError> {
         self.initialize_as("pipeline_workbench", "Pipeline Workbench", &[])
             .await
@@ -522,6 +523,7 @@ impl AppServerClient {
         .map_err(|_| RequestError::transport("Timed out closing App Server stdin", true))?
     }
 
+    #[cfg(test)]
     pub async fn wait_closed(&self) -> RequestError {
         if let Some(error) = self.shared.closed_error() {
             return error;

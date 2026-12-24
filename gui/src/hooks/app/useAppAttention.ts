@@ -40,20 +40,6 @@ export function useAppAttention(page: AppPage) {
   const [waiting, setWaiting] = useState<ReadonlyMap<string, string | null>>(
     new Map(),
   );
-  const [researchNotice, setResearchNotice] = useState<{
-    workspaceId: string;
-    checkId: string;
-  } | null>(null);
-  useEffect(() => {
-    const off = listen<{ workspaceId: string; checkId: string }>(
-      "workbench-research-attention",
-      ({ payload }) => setResearchNotice(payload),
-    );
-    return () => {
-      void off.then((f) => f());
-    };
-  }, []);
-
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -114,6 +100,5 @@ export function useAppAttention(page: AppPage) {
       [...waiting.values()].find(Boolean) ??
       activeTurns?.[0]?.sessionId ??
       null,
-    researchNotice,
   };
 }

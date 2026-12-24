@@ -200,6 +200,7 @@ impl AppServerSupervisor {
         self.native.client.connection_request_sink()
     }
 
+    #[cfg(test)]
     pub async fn account_state(&self, refresh_token: bool) -> Result<AccountState, RequestError> {
         if let Some(account) = &self.account {
             return account
@@ -435,6 +436,7 @@ impl AppServerSupervisor {
         Ok(())
     }
 
+    #[cfg(test)]
     pub async fn start_turn(&self, request: StartTurnRequest) -> Result<String, RequestError> {
         self.validate_turn(&request).await?;
         self.dispatch_turn(request, |_| {}).await

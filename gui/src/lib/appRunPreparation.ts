@@ -6,7 +6,6 @@ import type {
   PrimaryInputSelection,
   VarSpec,
 } from "./workflowTypes";
-import type { BatchJob } from "./reviewTypes";
 import type { ExecutionPlanStage } from "./pipelineHelpers";
 import type { UsageEstimate } from "./usageEstimate";
 import type { HostCheck } from "./analyzers";
@@ -170,10 +169,4 @@ export function plannedInterpretation(
     return selection.interpretation;
   }
   return selection.selectionKind === "folder" ? "source_tree" : "document";
-}
-
-export function hasActiveBatch(jobs: BatchJob[]): boolean {
-  return jobs.some(
-    (job) => job.status === "pending" || job.status === "running",
-  );
 }

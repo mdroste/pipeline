@@ -378,7 +378,7 @@ pub(crate) fn sample() -> Vec<u8> {
     survey(118, false).modern()
 }
 pub(super) fn scan(bytes: &[u8], start: Option<usize>) -> WorkbenchResult<dta::Scan> {
-    dta::scan(bytes, bytes.len() as u64, start)
+    dta::scan_contents(bytes, bytes.len() as u64, start)
 }
 pub(super) fn column<'a>(p: &'a profile::Profile, name: &str) -> &'a VariableDefinition {
     p.columns.iter().find(|c| c.name == name).unwrap()
@@ -394,7 +394,6 @@ pub(super) fn codes(c: &VariableDefinition) -> Vec<(&str, usize)> {
 fn stata_118_reads_labels_formats_and_distinct_missing_codes() {
     let bytes = survey(118, false).modern();
     let s = scan(&bytes, Some(0)).unwrap();
-    assert_eq!(s.hash, crate::workbench::desk::hash(&bytes));
     let p = &s.profile;
     assert_eq!(p.rows, 4);
     let f = p.source_format.as_ref().unwrap();
@@ -579,7 +578,7 @@ fn malformed_truncated_and_unsupported_stata_files_are_refused() {
     for cut in (0..bytes.len()).step_by(37).chain([bytes.len() - 1]) {
         assert!(scan(&bytes[..cut], None).is_err(), "truncated at {cut}");
         // A length that promises more bytes than exist is also refused.
-        assert!(dta::scan(&bytes[..cut], bytes.len() as u64, None).is_err());
+        assert!(dta::scan_contents(&bytes[..cut], bytes.len() as u64, None).is_err());
     }
     let mut trailing = bytes.clone();
     trailing.push(0);

@@ -45,7 +45,6 @@ fn selected_reports(step: &StepConfig, prior: &[StepOutput]) -> Vec<UpstreamRepo
                 return None;
             }
             Some(UpstreamReport {
-                step: producer.to_string(),
                 item: output.fan_out_item.clone(),
                 value: serde_json::from_str(output.raw_text.trim()).ok()?,
             })

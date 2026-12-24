@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ResearchNote,
   PaperWithRevision,
-  PaperReadResult,
   DocumentVersion,
   PaperSearchHit,
 } from "./researchTypes";
@@ -29,12 +28,6 @@ export const researchClient = {
     operationId: string;
   }) {
     return invoke<ResearchNote>("workbench_update_note", { request });
-  },
-  listNotes(workspaceId: string, includeRejected = false) {
-    return invoke<ResearchNote[]>("workbench_list_notes", {
-      workspaceId,
-      includeRejected,
-    });
   },
   importPaper(
     request: {
@@ -76,14 +69,6 @@ export const researchClient = {
     return invoke<PaperWithRevision[]>("workbench_list_papers", {
       workspaceId,
     });
-  },
-  paperRead(request: {
-    workspaceId: string;
-    revisionId: string;
-    start?: number;
-    length?: number;
-  }) {
-    return invoke<PaperReadResult>("workbench_paper_read", { request });
   },
   paperSearch(
     workspaceId: string,

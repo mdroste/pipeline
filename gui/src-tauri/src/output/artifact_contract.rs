@@ -60,6 +60,7 @@ impl ReportValidationError {
         }
     }
 
+    #[cfg(test)]
     pub fn kind(&self) -> ReportRejectionKind {
         self.kind
     }

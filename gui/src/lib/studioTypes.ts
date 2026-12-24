@@ -377,64 +377,6 @@ export type StudioAction =
       id: string;
       expectedRevision: number;
       response: ResponseDecision;
-    }
-  | {
-      action: "saveExperiment";
-      id: string | null;
-      expectedRevision: number;
-      experiment: Experiment;
-    }
-  | {
-      action: "saveSpecification";
-      id: string | null;
-      expectedRevision: number;
-      specification: Specification;
-    }
-  | { action: "importResults"; executionId: string; artifactId: string }
-  | {
-      action: "bindNumber";
-      id: string | null;
-      expectedRevision: number;
-      binding: NumericBinding;
-    }
-  | {
-      action: "generateValues";
-      checkpointId: string;
-      path: string;
-      values: { name: string; result: ResultRef; precision: number }[];
-    }
-  | { action: "importBibliography"; revisionId: string; selected: string[] }
-  | {
-      action: "saveLiterature";
-      id: string | null;
-      expectedRevision: number;
-      note: LiteratureNote;
-    }
-  | {
-      action: "saveTheory";
-      id: string | null;
-      expectedRevision: number;
-      note: TheoryNote;
-    }
-  | {
-      action: "saveCheck";
-      id: string | null;
-      expectedRevision: number;
-      check: TheoryCheck;
-    }
-  | {
-      action: "saveDirection";
-      id: string | null;
-      expectedRevision: number;
-      direction: ResearchDirection;
-    }
-  | { action: "convertDirection"; id: string; expectedRevision: number }
-  | {
-      action: "promoteTheory";
-      checkpointId: string;
-      path: string;
-      theoryId: string;
-      afterLine: number | null;
     };
 
 export interface CheckPolicy {

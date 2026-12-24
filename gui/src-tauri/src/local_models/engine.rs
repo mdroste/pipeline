@@ -15,7 +15,9 @@ pub mod install;
 mod measure;
 mod record;
 
-use super::memory::{self, Memory, Verdict, Watch};
+#[cfg(test)]
+use super::memory::Memory;
+use super::memory::{self, Verdict, Watch};
 use super::store::{self, Stored};
 use std::collections::VecDeque;
 use std::process::{Child, Command, Stdio};
@@ -397,12 +399,7 @@ pub fn window(model: &str, chosen: Option<u64>) -> Option<u64> {
     }
 }
 
-pub use record::{allow_again, interrupted, Interrupted};
-
-/// What the memory looks like to the engine, for the model list.
-pub fn room() -> Memory {
-    memory::now()
-}
+pub use record::{allow_again, interrupted};
 
 /// Whether a model would fit now, by its size alone. The engine measures it
 /// properly before loading.

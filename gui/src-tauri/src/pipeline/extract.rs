@@ -2,6 +2,8 @@
 
 use crate::env;
 use crate::models::ExtractionResult;
+#[cfg(test)]
+pub use folder::ingest_folder;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -39,7 +41,7 @@ use structured::*;
 pub use core::MAX_RENDERED_PDF_PAGES;
 pub(crate) use core::{compute_hash, ScopedSourceContext};
 pub use dispatch::extract;
-pub use folder::{effective_input_mode, ingest_folder, ingest_folder_async, ingest_none};
+pub use folder::{effective_input_mode, ingest_folder_async, ingest_none};
 #[cfg(test)]
 pub(crate) use folder_snapshot::FolderOmissions;
 pub(crate) use folder_snapshot::{
@@ -56,7 +58,7 @@ pub(crate) use main_tex::{find_main_tex, select_main_tex, MainTexSearch};
 pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
 pub use rendering::{
     pdf_page_count, render_pdf_page_span, render_pdf_pages, render_retained_pdf_page,
-    render_retained_pdf_pages, PreviewSpan, RenderedPdfPagePreview, RenderedPdfPages,
+    render_retained_pdf_pages, PreviewSpan,
 };
 pub(crate) use rendering::{render_pdf_region, render_pdf_regions};
 pub(crate) use source_size::source_text_bytes;

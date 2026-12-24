@@ -273,9 +273,6 @@ export function createProjectTutorialEnvironment(
     folderClient: { list: async () => [] },
     projectClient: {
       home: async () => sample.home,
-      setOverviewLayout: async (_workspaceId, layout) => {
-        sample.home.overviewLayout = layout;
-      },
       mutate,
       taskPage: async (_workspaceId, _cursor, query = "", status = "all") => ({
         records: sample.home.tasks.filter(

@@ -214,50 +214,8 @@ async fn advance(coordinator: &Arc<Coordinator>, m: &mut Mission) -> Result<()> 
     if m.terminal() || m.state == "paused" {
         return Ok(());
     }
-    if !m.definition.policy.monitor_ids.is_empty() {
-        let ws = m.workspace_id.clone();
-        let monitors = m.definition.policy.monitor_ids.clone();
-        let cursor = m.watch_cursor;
-        let (cursor, mut changes, snapshots) = run_store(move |s| {
-            let (cursor, changes) = workspace::changes(&s, &ws, &monitors, cursor)?;
-            Ok((
-                cursor,
-                changes,
-                workspace::watch_snapshots(&s, &ws, &monitors)?,
-            ))
-        })
-        .await
-        .map_err(|e| e.message)?;
-        workspace::append_snapshot_changes(&m.watch_snapshots, &snapshots, &mut changes);
-        if cursor != m.watch_cursor || snapshots != m.watch_snapshots {
-            m.watch_cursor = cursor;
-            m.watch_snapshots = snapshots;
-            if !changes.is_empty() {
-                m.watch_epoch = m.watch_epoch.saturating_add(1);
-            }
-            if !changes.is_empty() {
-                m.changes.extend(changes);
-                let extra = m.changes.len().saturating_sub(changes::KEPT);
-                m.changes.drain(..extra);
-                if m.state == "waiting"
-                    && m.rounds
-                        .last()
-                        .is_some_and(|r| r.plan.disposition == Disposition::WaitForChange)
-                {
-                    m.state = "queued".into();
-                    m.phase = Phase::Plan;
-                    m.reason = "A tracked project state changed; reassessing the agenda".into();
-                }
-            }
-            save(coordinator, m, "projectChange").await?;
-        }
-    }
     if m.state == "waiting" {
-        m.due_at = if m.definition.policy.monitor_ids.is_empty() {
-            None
-        } else {
-            Some(now() + 60)
-        };
+        m.due_at = None;
         return touch(coordinator, m).await;
     }
     if m.state != "queued" {

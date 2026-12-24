@@ -16,7 +16,7 @@ use index::ManuscriptIndex;
 pub(crate) use index::{
     FOLLOW_UP_BYTES, PATH as ORIENTATION_INDEX_PATH, PROMPT_BYTES as INDEX_PROMPT_BYTES,
 };
-pub use sampling::{orientation_sample, OrientationSample, OrientationSampleRange};
+pub use sampling::{orientation_sample, OrientationSample};
 pub(crate) use sampling::{
     INDEXED_ORIENTATION_NOTICE, ORIENTATION_EXCERPTS_NOTICE, ORIENTATION_SAMPLING_PATH,
 };
@@ -120,6 +120,7 @@ pub fn resolve_survey_schema(
 /// alias `{paper_text}`) is substituted with the (possibly truncated) extracted
 /// input text. Pass `None` to use the default template loaded from
 /// prompts/orientation.md (or the user override at ~/.pipeline/prompts/orientation.md).
+#[cfg(test)]
 pub async fn build_orientation_map(
     app: &crate::emit::EventBus,
     extraction: &ExtractionResult,

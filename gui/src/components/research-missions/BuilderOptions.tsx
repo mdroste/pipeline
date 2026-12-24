@@ -273,26 +273,6 @@ export function ToolFields({
                 ))}
               </details>
             )}
-            {!!choices.monitors.length && (
-              <details className="task-disclosure">
-                <summary>
-                  Wake on changes from these monitors{" "}
-                  <span>{d.policy.monitorIds.length} selected</span>
-                </summary>
-                {choices.monitors.map((c) => (
-                  <Checkbox
-                    key={c.id}
-                    checked={d.policy.monitorIds.includes(c.id)}
-                    onChange={() =>
-                      policy({
-                        monitorIds: toggle(d.policy.monitorIds, c.id),
-                      })
-                    }
-                    label={<>{c.title}</>}
-                  />
-                ))}
-              </details>
-            )}
           </>
         ) : (
           <p className="task-muted">

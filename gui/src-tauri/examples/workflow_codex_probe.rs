@@ -7,7 +7,7 @@ fn main() {
         .enable_all()
         .build()
         .expect("probe runtime");
-    match runtime.block_on(pipeline_gui_lib::pipeline::codex_server::probe::run()) {
+    match runtime.block_on(pipeline_gui_lib::run_review_probe()) {
         Ok(report) => println!(
             "{}",
             serde_json::to_string_pretty(&report).expect("probe JSON")

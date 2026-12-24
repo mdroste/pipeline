@@ -341,7 +341,6 @@ export default function ResearchActivity({
   ];
   const ready = !loading && !reviewsLoading;
   const requests = activity?.pendingRequests.length ?? 0;
-  const researchAttention = activity?.researchAttention ?? 0;
   const failures = [error, reviewError].filter(Boolean);
   return (
     <aside aria-label="Activity" className="ui-page ui-page--index">
@@ -382,34 +381,13 @@ export default function ResearchActivity({
           {actionError}
         </Notice>
       )}
-      {(requests > 0 || researchAttention > 0) && (
-        <Notice
-          tone="warning"
-          className="mb-4"
-          action={
-            researchAttention > 0 && (
-              <Button
-                size="sm"
-                onClick={() => void router.navigate({ page: "tasks" })}
-              >
-                Open Automations
-              </Button>
-            )
-          }
-        >
-          {requests > 0 && (
-            <p>
-              {requests} conversation{" "}
-              {requests === 1 ? "request is" : "requests are"} waiting for your
-              answer.
-            </p>
-          )}
-          {researchAttention > 0 && (
-            <p>
-              {researchAttention} research{" "}
-              {researchAttention === 1 ? "item needs" : "items need"} attention.
-            </p>
-          )}
+      {requests > 0 && (
+        <Notice tone="warning" className="mb-4">
+          <p>
+            {requests} conversation{" "}
+            {requests === 1 ? "request is" : "requests are"} waiting for your
+            answer.
+          </p>
         </Notice>
       )}
       {groups.map((group) => {

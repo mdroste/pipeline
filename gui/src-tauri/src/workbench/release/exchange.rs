@@ -18,6 +18,8 @@ use sha2::{Digest as _, Sha256};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+pub use types::BlobArtifact;
 
 mod authority;
 mod conflicts;
@@ -36,10 +38,8 @@ pub use import_apply::import_reviewed;
 pub use import_plan::preview_import;
 pub use package::inspect_exchange;
 pub use types::{
-    BlobArtifact, BlobEntry, ExchangeConflict, ExchangeInspection, ExchangeManifest,
-    ExchangePreview, ExchangeReport, ExchangeSelection, ExchangeTarget, ExportExchangeRequest,
-    ExternalReference, ImportExchangeRequest, ImportPreview, ImportReport, ObjectDecision,
-    ObjectEntry, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, RECORD_KINDS,
+    ExchangeConflict, ExchangeInspection, ExchangePreview, ExchangeReport, ExchangeSelection,
+    ExchangeTarget, ExportExchangeRequest, ImportExchangeRequest, ImportPreview, ImportReport,
 };
 
 fn err(e: impl std::fmt::Display) -> WorkbenchError {

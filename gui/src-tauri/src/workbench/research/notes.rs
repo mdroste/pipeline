@@ -139,29 +139,6 @@ pub(crate) fn note(
         .map_err(|error| WorkbenchError::storage("Failed to read research note", error))
 }
 
-pub fn list_notes(
-    store: &Store,
-    workspace_id: &str,
-    include_rejected: bool,
-) -> WorkbenchResult<Vec<ResearchNote>> {
-    list_notes_with_selection(store, workspace_id, include_rejected, &[])
-}
-
-pub(crate) fn list_notes_with_selection(
-    store: &Store,
-    workspace_id: &str,
-    include_rejected: bool,
-    selected: &[String],
-) -> WorkbenchResult<Vec<ResearchNote>> {
-    validate_id("workspace id", workspace_id)?;
-    list_notes_with_selection_on(
-        &*open_connection(store)?,
-        workspace_id,
-        include_rejected,
-        selected,
-    )
-}
-
 pub(crate) fn list_notes_with_selection_on(
     connection: &Connection,
     workspace_id: &str,

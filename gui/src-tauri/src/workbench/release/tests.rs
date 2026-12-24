@@ -247,49 +247,6 @@ fn selected_recipe_enters_the_immutable_effective_harness() {
 }
 
 #[test]
-fn performance_samples_use_recorded_budgets() {
-    let (_temp, store, _, _) = store();
-    let value = record_performance(
-        &store,
-        RecordPerformanceRequest {
-            metric: "warm_conversation_open".into(),
-            observed_value: 251.0,
-            details: json!({}),
-        },
-    )
-    .unwrap();
-    assert_eq!(value["passed"], false);
-}
-
-#[test]
-fn evaluation_records_keep_comparable_variant_and_usage_fields() {
-    let (_temp, store, _, _) = store();
-    let recorded = record_evaluation(
-        &store,
-        RecordEvaluationRequest {
-            fixture_id: "sample_unit_mismatch".into(),
-            fixture_version: 1,
-            variant: "plain_workspace".into(),
-            model: Some("qualified-model".into()),
-            settings: json!({"effort":"high"}),
-            outcome: json!({"correctness":2,"traceability":1}),
-            latency_ms: Some(1200),
-            input_tokens: Some(100),
-            output_tokens: Some(50),
-        },
-    )
-    .unwrap();
-    assert_eq!(recorded.variant, "plain_workspace");
-    assert_eq!(recorded.output_tokens, Some(50));
-    assert_eq!(
-        list_evaluations(&store, Some("sample_unit_mismatch"))
-            .unwrap()
-            .len(),
-        1
-    );
-}
-
-#[test]
 fn review_handoff_stages_one_immutable_revision_idempotently() {
     let (_temp, store, workspace, session) = store();
     let input_dir = tempfile::tempdir().unwrap();

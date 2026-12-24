@@ -1,21 +1,20 @@
 //! Typed, optional manuscript, review, result and source work surfaces.
 use super::*;
+#[cfg(test)]
+pub use build_messages::parse_diagnostics;
 mod build_messages;
 mod context;
 mod literature;
 mod manuscript;
-mod results;
 mod review;
 mod synctex_paths;
 mod tex_inputs;
 pub(crate) use tex_inputs::refresh_manuscript_inputs;
 mod theory;
 mod zotero_import;
-pub use build_messages::*;
 pub use context::*;
 pub use literature::*;
 pub use manuscript::*;
-pub use results::*;
 pub use review::*;
 pub use theory::*;
 pub use zotero_import::*;
@@ -118,64 +117,6 @@ pub enum StudioAction {
         expected_revision: i64,
         response: ResponseDecision,
     },
-    SaveExperiment {
-        id: Option<String>,
-        expected_revision: i64,
-        experiment: Experiment,
-    },
-    SaveSpecification {
-        id: Option<String>,
-        expected_revision: i64,
-        specification: Specification,
-    },
-    ImportResults {
-        execution_id: String,
-        artifact_id: String,
-    },
-    BindNumber {
-        id: Option<String>,
-        expected_revision: i64,
-        binding: NumericBinding,
-    },
-    GenerateValues {
-        checkpoint_id: String,
-        path: String,
-        values: Vec<ValueMacro>,
-    },
-    ImportBibliography {
-        revision_id: String,
-        selected: Vec<String>,
-    },
-    SaveLiterature {
-        id: Option<String>,
-        expected_revision: i64,
-        note: LiteratureNote,
-    },
-    SaveTheory {
-        id: Option<String>,
-        expected_revision: i64,
-        note: TheoryNote,
-    },
-    SaveCheck {
-        id: Option<String>,
-        expected_revision: i64,
-        check: TheoryCheck,
-    },
-    SaveDirection {
-        id: Option<String>,
-        expected_revision: i64,
-        direction: ResearchDirection,
-    },
-    ConvertDirection {
-        id: String,
-        expected_revision: i64,
-    },
-    PromoteTheory {
-        checkpoint_id: String,
-        path: String,
-        theory_id: String,
-        after_line: Option<usize>,
-    },
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,12 +159,6 @@ pub(super) fn studio_mutate_as(
     | StudioAction::SaveText {
         checkpoint_id: Some(cp),
         ..
-    }
-    | StudioAction::GenerateValues {
-        checkpoint_id: cp, ..
-    }
-    | StudioAction::PromoteTheory {
-        checkpoint_id: cp, ..
     } = &request.action
     {
         tasks::recover_saves(store, ws, cp)?;
@@ -330,113 +265,6 @@ pub(super) fn studio_mutate_as(
             response,
         } => serde_json::to_value(save_response(store, ws, &id, expected_revision, response)?)
             .map_err(err)?,
-        StudioAction::SaveExperiment {
-            id,
-            expected_revision,
-            experiment,
-        } => serde_json::to_value(save_experiment(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            experiment,
-        )?)
-        .map_err(err)?,
-        StudioAction::SaveSpecification {
-            id,
-            expected_revision,
-            specification,
-        } => serde_json::to_value(save_specification(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            specification,
-        )?)
-        .map_err(err)?,
-        StudioAction::ImportResults {
-            execution_id,
-            artifact_id,
-        } => import_results(store, ws, &execution_id, &artifact_id)?,
-        StudioAction::BindNumber {
-            id,
-            expected_revision,
-            binding,
-        } => serde_json::to_value(bind_number(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            binding,
-        )?)
-        .map_err(err)?,
-        StudioAction::GenerateValues {
-            checkpoint_id,
-            path,
-            values,
-        } => generate_values(store, ws, &checkpoint_id, &path, values)?,
-        StudioAction::ImportBibliography {
-            revision_id,
-            selected,
-        } => import_bibliography(store, ws, &revision_id, &selected)?,
-        StudioAction::SaveLiterature {
-            id,
-            expected_revision,
-            note,
-        } => serde_json::to_value(save_literature(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            note,
-        )?)
-        .map_err(err)?,
-        StudioAction::SaveTheory {
-            id,
-            expected_revision,
-            note,
-        } => serde_json::to_value(save_theory(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            note,
-        )?)
-        .map_err(err)?,
-        StudioAction::SaveCheck {
-            id,
-            expected_revision,
-            check,
-        } => serde_json::to_value(save_check(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            check,
-        )?)
-        .map_err(err)?,
-        StudioAction::SaveDirection {
-            id,
-            expected_revision,
-            direction,
-        } => serde_json::to_value(save_direction(
-            store,
-            ws,
-            id.as_deref(),
-            expected_revision,
-            direction,
-        )?)
-        .map_err(err)?,
-        StudioAction::ConvertDirection {
-            id,
-            expected_revision,
-        } => convert_direction(store, ws, &id, expected_revision)?,
-        StudioAction::PromoteTheory {
-            checkpoint_id,
-            path,
-            theory_id,
-            after_line,
-        } => promote_theory(store, ws, &checkpoint_id, &path, &theory_id, after_line)?,
     };
     receipt.complete(store, &value)?;
     Ok(value)
@@ -622,82 +450,4 @@ fn exact_text(store: &Store, ws: &str, revision: &str) -> WorkbenchResult<String
         ));
     }
     Ok(text)
-}
-
-pub fn stage_publication(
-    store: &Store,
-    ws: &str,
-    checkpoint: &str,
-    path: &str,
-    expected: Option<&str>,
-    bytes: &[u8],
-) -> WorkbenchResult<Value> {
-    stage_publication_files(
-        store,
-        ws,
-        checkpoint,
-        vec![(path.into(), expected.map(str::to_owned), bytes.to_vec())],
-    )
-}
-pub fn stage_publication_files(
-    store: &Store,
-    ws: &str,
-    checkpoint: &str,
-    files_to_write: Vec<(String, Option<String>, Vec<u8>)>,
-) -> WorkbenchResult<Value> {
-    scope(store, ws)?;
-    let _guard = lock_waiting(store, ws)?;
-    if files_to_write.len() > 100
-        || files_to_write.iter().map(|f| f.2.len()).sum::<usize>() > 64 * 1024 * 1024
-    {
-        return Err(WorkbenchError::invalid(
-            "Staged publication exceeds its file or byte limit",
-        ));
-    }
-    let task_root = session_task_root(store, ws, checkpoint)?;
-    // Capture below refuses a copy with a job in it, so refuse before writing.
-    research::jobs::ensure_copy_free(ws, &task_root)?;
-    tasks::recover_saves(store, ws, checkpoint)?;
-    let root = files::SafeRoot::open(&task_root)?;
-    for (path, expected, bytes) in &files_to_write {
-        files::relative(path)?;
-        if bytes.len() > 8 * 1024 * 1024 {
-            return Err(WorkbenchError::invalid(
-                "Publication artifact exceeds 8 MiB",
-            ));
-        }
-        let current = root.optional_read(path)?;
-        if current.as_deref() != Some(bytes.as_slice()) && current.as_deref().map(hash) != *expected
-        {
-            return Err(WorkbenchError::conflict(format!(
-                "Destination {path} changed; refresh the task copy before staging"
-            )));
-        }
-        if root.marked_as_program(path)? {
-            return Err(WorkbenchError::invalid(
-                "Publication files cannot overwrite an executable file",
-            ));
-        }
-    }
-    let mut staged = Vec::new();
-    for (path, expected, bytes) in files_to_write {
-        if root.optional_read(&path)?.as_deref() != Some(bytes.as_slice()) {
-            // Not a program by the check above, though a volume with invented
-            // permissions shows the bit on every file, which the file keeps.
-            tasks::save_to_copy(
-                store,
-                ws,
-                checkpoint,
-                &root,
-                &path,
-                expected.as_deref(),
-                &bytes,
-            )?;
-        }
-        staged.push(json!({"path":path,"hash":hash(&bytes)}));
-    }
-    let checkpoint = tasks::capture_changes(store, ws, checkpoint)?;
-    Ok(
-        json!({"checkpointId":checkpoint.id,"checkpointRevision":checkpoint.revision,"files":staged,"accepted":false,"checksValid":false}),
-    )
 }

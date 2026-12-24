@@ -33,6 +33,7 @@ impl RunBudget {
         }
     }
 
+    #[cfg(test)]
     pub fn is_unlimited(&self) -> bool {
         self.max_cost_usd.is_none() && self.max_calls.is_none() && self.max_minutes.is_none()
     }

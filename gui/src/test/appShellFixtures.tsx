@@ -122,7 +122,6 @@ export function createAppTestFixture(
       if (command === "set_app_close_guard" || command === "complete_app_close")
         return Promise.resolve();
       if (command === "mark_smoke_ready") return Promise.resolve(true);
-      if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "list_left_reviews") return Promise.resolve([]);
       if (command === "acknowledge_quit_request") return Promise.resolve();
       if (command === "get_pipeline_config")
@@ -148,7 +147,6 @@ export function createAppTestFixture(
           ],
         });
       }
-      if (command === "start_batch") return Promise.resolve();
       return Promise.reject(new Error(`unexpected command: ${command}`));
     });
   };

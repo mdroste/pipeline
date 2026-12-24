@@ -4,7 +4,6 @@ import type {
   ClaudeRateLimit,
   WorkbenchCodexStatus,
   WorkspaceAccountState,
-  WorkspaceModel,
   WorkspaceModelCatalog,
   LoginStart,
   ResolveServerRequest,
@@ -65,12 +64,6 @@ export const runtimeClient = {
       "workbench_claude_model_catalog",
       runtime ? { runtime } : undefined,
     );
-  },
-  validateModelSelection(model: string, effort: string | null) {
-    return invoke<WorkspaceModel>("workbench_codex_validate_model_selection", {
-      model,
-      effort,
-    });
   },
   claudeRateLimits() {
     return invoke<ClaudeRateLimit | null>("workbench_claude_rate_limits");

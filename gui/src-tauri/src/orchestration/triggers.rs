@@ -2,9 +2,11 @@ use chrono::{Datelike, Duration, LocalResult, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 mod events;
+#[cfg(test)]
+pub use events::Outcome;
 pub use events::{
-    EventKind, EventMatch, Outcome, PendingEvent, ProjectNotice, DEFAULT_SETTLE_SECONDS,
-    MAX_SETTLE_SECONDS, MIN_SETTLE_SECONDS,
+    EventKind, EventMatch, PendingEvent, ProjectNotice, DEFAULT_SETTLE_SECONDS, MAX_SETTLE_SECONDS,
+    MIN_SETTLE_SECONDS,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

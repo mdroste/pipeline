@@ -12,6 +12,6 @@ fn main() {
         if pipeline_gui_lib::print_chatgpt_token_if_requested() {
             return;
         }
-        pipeline_gui_lib::cli::run(std::env::args().skip(1).collect());
+        pipeline_gui_lib::run_cli(std::env::args().skip(1).collect());
     }
 }

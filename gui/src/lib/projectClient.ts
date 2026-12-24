@@ -8,7 +8,6 @@ import type {
   ProjectCapabilities,
   SnapshotPreview,
   ProjectHome,
-  OverviewLayout,
   ProjectAction,
   ProjectRecord,
   DocumentView,
@@ -71,12 +70,8 @@ export const projectClient = {
       workspaceId,
       path,
     }),
-  chatBrief: (workspaceId: string) =>
-    invoke<string | null>("workbench_chat_brief", { workspaceId }),
   home: (workspaceId: string) =>
     invoke<ProjectHome>("workbench_project_home", { workspaceId }),
-  setOverviewLayout: (workspaceId: string, layout: OverviewLayout) =>
-    invoke<void>("workbench_set_overview_layout", { workspaceId, layout }),
   mutate: async <T = unknown>(
     workspaceId: string,
     action: ProjectAction,

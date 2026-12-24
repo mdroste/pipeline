@@ -110,12 +110,8 @@ fn fixture() -> Fixture {
     }
 }
 
-fn report(step: &str, value: Value) -> UpstreamReport {
-    UpstreamReport {
-        step: step.to_owned(),
-        item: None,
-        value,
-    }
+fn report(value: Value) -> UpstreamReport {
+    UpstreamReport { item: None, value }
 }
 
 fn item<'a>(map: &'a Value, id: &str) -> &'a Value {
@@ -287,7 +283,7 @@ fn the_check_keeps_its_links_and_labels_the_models() {
     let plan = run_plan(
         &fixture.paper,
         Some(&fixture.code),
-        &[report("map", map), report("orient", links)],
+        &[report(map), report(links)],
         Some(2),
     )
     .unwrap();
@@ -349,13 +345,12 @@ fn the_report_leads_with_coverage_and_quotes_both_sides() {
     let plan = run_plan(
         &fixture.paper,
         Some(&fixture.code),
-        &[report("map", map), report("orient", links)],
+        &[report(map), report(links)],
         Some(2),
     )
     .unwrap();
     // The model echoed another id; the item the unit ran for decides.
     let comparison = UpstreamReport {
-        step: "compare".into(),
         item: Some("table-1".into()),
         value: json!({
             "item_id": "Table 1",
@@ -364,16 +359,13 @@ fn the_report_leads_with_coverage_and_quotes_both_sides() {
             "findings": [finding("Standard errors and clustering", 3)],
         }),
     };
-    let checked = report(
-        "check",
-        json!({
-            "schema_version": 2,
-            "findings": [finding("Standard errors and clustering", 3)],
-            "validation_dispositions": [{"finding_id": "clustering-differs", "disposition": "retained", "reason": "Both quotes hold."}],
-        }),
-    );
-    let combined = report("combine", json!({"schema_version": 2, "findings": []}));
-    let out = run_report(&[report("plan", plan), comparison, combined, checked]).unwrap();
+    let checked = report(json!({
+        "schema_version": 2,
+        "findings": [finding("Standard errors and clustering", 3)],
+        "validation_dispositions": [{"finding_id": "clustering-differs", "disposition": "retained", "reason": "Both quotes hold."}],
+    }));
+    let combined = report(json!({"schema_version": 2, "findings": []}));
+    let out = run_report(&[report(plan), comparison, combined, checked]).unwrap();
     assert_eq!(out["analyzer"], REPORT);
     assert_eq!(out["findings"], 1);
     let markdown = out[crate::pipeline::analyzers::REPORT_MARKDOWN_KEY]
@@ -438,18 +430,12 @@ fn nothing_tied_without_a_readable_paper_and_the_model_links_are_marked() {
 
     // Without the model's links there is nothing to compare, and the
     // report says so.
-    let alone = run_plan(
-        &pdf,
-        Some(package.path()),
-        &[report("map", map.clone())],
-        None,
-    )
-    .unwrap();
+    let alone = run_plan(&pdf, Some(package.path()), &[report(map.clone())], None).unwrap();
     assert_eq!(alone["items"], json!([]));
     assert!(alone["notes"]
         .to_string()
         .contains("only Pipeline's own links"));
-    let empty = run_report(&[report("plan", alone)]).unwrap();
+    let empty = run_report(&[report(alone)]).unwrap();
     let text = empty[crate::pipeline::analyzers::REPORT_MARKDOWN_KEY]
         .as_str()
         .unwrap();
@@ -467,12 +453,12 @@ fn nothing_tied_without_a_readable_paper_and_the_model_links_are_marked() {
     let plan = run_plan(
         &pdf,
         Some(package.path()),
-        &[report("map", map), report("orient", links)],
+        &[report(map), report(links)],
         None,
     )
     .unwrap();
     assert_eq!(plan["items"].as_array().unwrap().len(), 1);
-    let out = run_report(&[report("plan", plan)]).unwrap();
+    let out = run_report(&[report(plan)]).unwrap();
     let text = out[crate::pipeline::analyzers::REPORT_MARKDOWN_KEY]
         .as_str()
         .unwrap();

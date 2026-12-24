@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { notify } from "../components/DialogService";
 import { NAV_RAIL_WIDTH } from "../components/NavRail";
 import { appClient } from "../lib/appClient";
 import { latestBatch } from "../lib/reviewBatch";
@@ -18,7 +17,6 @@ import {
 } from "./app/useAppNavigation";
 import { useNativeCloseProtection } from "./app/useNativeCloseProtection";
 import { useAppTheme } from "./app/useAppTheme";
-import { useBatchActivity } from "./app/useBatchActivity";
 import {
   useReviewSetup,
   useReviewSetupLifecycle,
@@ -77,17 +75,15 @@ export function useAppController() {
     });
   }, []);
 
-  const legacyBatchActive = useBatchActivity();
   // A batch from New review is a set of queued reviews; Reviews lists Batch
   // reviews while any of them is still in the activity list.
   const batchActive = useMemo(() => {
-    if (legacyBatchActive) return true;
     const batch = latestBatch();
     return (
       batch !== null &&
       runQueue.runs.some((run) => batch.keys.includes(run.key))
     );
-  }, [legacyBatchActive, runQueue.runs]);
+  }, [runQueue.runs]);
   const theme = useAppTheme();
   useAppRouteCommits(
     navigation,
@@ -101,7 +97,7 @@ export function useAppController() {
   const runningReviews = activeRuns.filter(
     (run) => run.status === "running",
   ).length;
-  const isRunning = activeRuns.length > 0 || legacyBatchActive;
+  const isRunning = activeRuns.length > 0;
   const hasCurrentRun = selectedRunKey !== null;
   const reviewLaunch = useReviewLaunch(
     setup,
@@ -112,7 +108,7 @@ export function useAppController() {
   const currentWork = () => ({
     unsavedChanges: Object.values(navigation.unsavedRef.current).some(Boolean),
     reviewDraft: reviewLaunch.hasUnstartedReview(),
-    reviews: runningReviews > 0 || legacyBatchActive,
+    reviews: runningReviews > 0,
     waitingReviews: activeRuns.length - runningReviews,
     conversations: attention.workspaceActive,
   });
@@ -122,31 +118,6 @@ export function useAppController() {
     navigation.setWorkflowDirty(false);
     setup.setConfigVersion((version) => version + 1);
   };
-
-  useEffect(() => {
-    const notice = attention.researchNotice;
-    if (!notice) return;
-    const announce = (project: string) =>
-      notify(`Something you’re tracking in ${project} has changed.`, "info", {
-        label: "View changes",
-        run: () =>
-          void router.navigate({
-            page: "workspace",
-            projectId: notice.workspaceId,
-            surface: "project",
-            // Scheduled checks have no view of their own any more.
-            destination: "overview",
-          }),
-      });
-    void import("../lib/workbench/workspaceClient")
-      .then(({ workspaceClient }) =>
-        workspaceClient.getWorkspace(notice.workspaceId),
-      )
-      .then(
-        (workspace) => announce(workspace.name),
-        () => announce("one of your projects"),
-      );
-  }, [attention.researchNotice]);
 
   const openActivityReview = async (id: string) => {
     const queued = runQueue.runs.find(

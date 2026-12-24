@@ -370,10 +370,6 @@ fn an_earlier_edit_in_the_generated_folder_can_be_accepted_and_undone() {
     let applied = accept_all(&f, &c);
     assert_eq!(generated_text(&f), "print('after')\n");
 
-    assert!(program_file_hash(&f.store, &f.ws, GENERATED_FILE)
-        .unwrap()
-        .is_some());
-
     tasks::undo(&f.store, &f.ws, &applied.id).unwrap();
     assert_eq!(generated_text(&f), "print('before')\n");
     assert_eq!(fs::read_to_string(f.root.join("a.md")).unwrap(), "before");

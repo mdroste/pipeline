@@ -5,6 +5,8 @@
 //! Recipe definitions, runs, evaluations, and handoffs have separate owners below.
 
 use super::store::{WorkbenchError, WorkbenchResult};
+#[cfg(test)]
+pub use archive::export_archive;
 use rusqlite::types::Type;
 use serde::de::DeserializeOwned;
 
@@ -48,10 +50,7 @@ mod recipe_runs;
 mod recipes;
 mod review_handoff;
 
-pub use evaluations::{
-    list_evaluations, performance_budgets, record_evaluation, record_performance, EvaluationRecord,
-    PerformanceBudget, RecordEvaluationRequest, RecordPerformanceRequest,
-};
+pub use evaluations::{performance_budgets, PerformanceBudget};
 use recipe_runs::recipe_run_from_row;
 pub use recipe_runs::{
     check_recipe_inputs, complete_recipe, list_recipe_runs, start_recipe, CompleteRecipeRequest,
@@ -62,11 +61,11 @@ pub use recipes::{
     clone_recipe, list_recipes, update_recipe, CloneRecipeRequest, ResearchRecipe,
     UpdateRecipeRequest,
 };
-pub use review_handoff::{
-    link_review_handoff, prepare_review_handoff, project_review_links, review_project,
-    LinkReviewHandoffRequest, PrepareReviewHandoffRequest, ProjectReviewLink, ReviewHandoff,
-};
 pub(crate) use review_handoff::{paper_handoffs, validate_handoff_inputs};
+pub use review_handoff::{
+    prepare_review_handoff, project_review_links, review_project, PrepareReviewHandoffRequest,
+    ProjectReviewLink, ReviewHandoff,
+};
 
 mod archive;
 mod exchange;
@@ -75,7 +74,7 @@ mod workflow_draft;
 pub(crate) use archive::transcript_role;
 pub(in crate::workbench) use archive::FoldedPaths;
 pub use archive::{
-    export_archive, export_archive_without, import_archive, inspect_archive, missing_backup_files,
+    export_archive_without, import_archive, inspect_archive, missing_backup_files,
     refresh_retained_blobs, ArchiveInspection, ArchiveReport, ExportArchiveRequest,
     ImportArchiveRequest, MissingBackupFile,
 };

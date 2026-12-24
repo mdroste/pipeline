@@ -81,16 +81,6 @@ pub async fn mission_prepare(app: tauri::AppHandle, request: Prepare) -> Result<
     if let (Some(id), Some(pin)) = (&request.definition.policy.review_profile_id, pin) {
         scope.profiles.insert(id.clone(), pin);
     }
-    let workspace_id = ws.clone();
-    let watch_cursor = run_store(move |s| workspace::watch_baseline(&s, &workspace_id))
-        .await
-        .map_err(|e| e.message)?;
-    let workspace_id = ws.clone();
-    let monitors = request.definition.policy.monitor_ids.clone();
-    let watch_snapshots =
-        run_store(move |s| workspace::watch_snapshots(&s, &workspace_id, &monitors))
-            .await
-            .map_err(|e| e.message)?;
     let time = now();
     let mut mission = Mission {
         id: store::id(),
@@ -125,8 +115,6 @@ pub async fn mission_prepare(app: tauri::AppHandle, request: Prepare) -> Result<
         updated_at: time,
         deadline_at: None,
         due_at: None,
-        watch_cursor,
-        watch_snapshots,
         watch_epoch: 0,
         changes: Vec::new(),
         brief: String::new(),
@@ -305,7 +293,7 @@ pub(super) async fn resume(coordinator: &Coordinator, m: &mut Mission) -> Result
     } else if let Some(wait) = planning::open_wait(m) {
         m.state = "waiting".into();
         m.reason = wait.into();
-        m.due_at = planning::wait_due(m);
+        m.due_at = None;
     } else {
         m.state = "queued".into();
     }

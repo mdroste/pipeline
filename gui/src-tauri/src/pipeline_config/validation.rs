@@ -13,6 +13,6 @@ pub use graph::validate_dependencies;
 pub(super) use profile::validate_profile_data;
 pub(crate) use profile::validate_runtime_config;
 pub(super) use steps::validate_profile_steps;
-pub use steps::{
-    validate_enabled_sequential_step, validate_unique_step_ids, validate_workflow_semantics,
-};
+#[cfg(test)]
+pub(super) use steps::validate_workflow_semantics;
+pub use steps::{validate_enabled_sequential_step, validate_unique_step_ids};

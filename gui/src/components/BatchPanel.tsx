@@ -2,18 +2,13 @@
  * The Batch page: progress and results of a batch, one row per document.
  * Batches start only from New review, where several documents become as many
  * queued reviews; this page groups the latest of them (lib/reviewBatch).
- * A batch started by an earlier version of the app runs as one backend batch
- * and reports through batch:progress; while one exists it is shown instead.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { useCallback, useMemo, useState } from "react";
 import { appClient } from "../lib/appClient";
-import { collectBatchListeners } from "../lib/batchListeners";
 import { latestBatch } from "../lib/reviewBatch";
 import { relativeTime } from "../lib/time";
-import { workflowProfileClient } from "../lib/workflowProfileClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
+import type { QueuedRun } from "../lib/reviewTypes";
 import { confirmDialog, notify } from "./DialogService";
 import ReportIssueLink from "./ReportIssueLink";
 import PageHeader from "../ui/PageHeader";
@@ -67,65 +62,8 @@ export default function BatchPanel({
   onOpenQueuedRun,
   onNewReview,
 }: Props) {
-  // A batch from an earlier version of the app, run by the backend itself.
-  const [jobs, setJobs] = useState<BatchJob[]>([]);
-  const [designNames, setDesignNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    let unlisteners: Array<() => void> = [];
-    Promise.allSettled([
-      listen<BatchJob[]>("batch:progress", (event) => {
-        if (live) setJobs(event.payload);
-      }),
-      listen("batch:done", () =>
-        appClient
-          .batchStatus()
-          .then((next) => {
-            if (live) setJobs(next);
-          })
-          .catch(() => {}),
-      ),
-    ])
-      .then((registrations) => {
-        const registered = collectBatchListeners(registrations, live);
-        if (!registered) return;
-        unlisteners = registered;
-        // Read status only after every listener is active, so a batch that
-        // starts in between is never missed.
-        return appClient.batchStatus().then((next) => {
-          if (live) setJobs(next);
-        });
-      })
-      .catch((caught) => {
-        if (live)
-          setError(`Couldn't load the batch. ${workbenchErrorMessage(caught)}`);
-      });
-    return () => {
-      live = false;
-      unlisteners.forEach((unlisten) => unlisten());
-    };
-  }, []);
-
-  const hasJobs = jobs.length > 0;
-  useEffect(() => {
-    if (!hasJobs) return;
-    let live = true;
-    void workflowProfileClient
-      .profiles()
-      .then((profiles) => {
-        if (live)
-          setDesignNames(
-            Object.fromEntries(profiles.map((p) => [p.id, p.name])),
-          );
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [hasJobs]);
 
   const batch = useMemo(() => latestBatch(), [runs]);
   const queued = useMemo(
@@ -138,37 +76,22 @@ export default function BatchPanel({
         : [],
     [batch, runs],
   );
-  const legacyActive = jobs.some(
-    (job) => job.status === "pending" || job.status === "running",
-  );
-  const showLegacy = legacyActive || (queued.length === 0 && jobs.length > 0);
-
-  const rows: BatchRow[] = showLegacy
-    ? jobs.map((job, index) => ({
-        id: `${index}:${job.path}`,
-        name: job.name || fileName(job.path),
-        path: job.path,
-        state: job.status === "pending" ? "queued" : job.status,
-        durationSecs: job.duration_secs,
-        error: job.error,
-        open: job.run_id ? () => onOpenRun(job.run_id!) : null,
-      }))
-    : queued.map((run) => ({
-        id: run.key,
-        name: fileName(run.inputPath) || run.label,
-        path: run.inputPath,
-        state: run.status === "done" && run.partial ? "partial" : run.status,
-        durationSecs:
-          run.startedAt && run.finishedAt
-            ? (run.finishedAt - run.startedAt) / 1000
-            : 0,
-        error: run.status === "failed" ? run.error : null,
-        open: onOpenQueuedRun
-          ? () => onOpenQueuedRun(run.key)
-          : run.runId
-            ? () => onOpenRun(run.runId!)
-            : null,
-      }));
+  const rows: BatchRow[] = queued.map((run) => ({
+    id: run.key,
+    name: fileName(run.inputPath) || run.label,
+    path: run.inputPath,
+    state: run.status === "done" && run.partial ? "partial" : run.status,
+    durationSecs:
+      run.startedAt && run.finishedAt
+        ? (run.finishedAt - run.startedAt) / 1000
+        : 0,
+    error: run.status === "failed" ? run.error : null,
+    open: onOpenQueuedRun
+      ? () => onOpenQueuedRun(run.key)
+      : run.runId
+        ? () => onOpenRun(run.runId!)
+        : null,
+  }));
 
   const count = (...states: string[]) =>
     rows.filter((row) => states.includes(row.state)).length;
@@ -178,15 +101,9 @@ export default function BatchPanel({
   const interrupted = count("interrupted");
   const partial = count("partial");
   const running = rows.some((row) => ACTIVE.has(row.state));
-  const legacyDesign = jobs.find((job) => job.profile_id)?.profile_id;
-  const designName = showLegacy
-    ? legacyDesign
-      ? (designNames[legacyDesign] ?? "Saved workflow")
-      : null
-    : (queued[0]?.profileName ?? null);
   const description = [
-    designName,
-    !showLegacy && batch ? `started ${relativeTime(batch.startedAt)}` : null,
+    queued[0]?.profileName,
+    batch && `started ${relativeTime(batch.startedAt)}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -216,19 +133,17 @@ export default function BatchPanel({
     setError(null);
     setStopping(true);
     try {
-      if (showLegacy) await appClient.cancelBatch();
-      else
-        await Promise.all(
-          queued
-            .filter((run) => ACTIVE.has(run.status))
-            .map((run) => appClient.cancelRun(run.key)),
-        );
+      await Promise.all(
+        queued
+          .filter((run) => ACTIVE.has(run.status))
+          .map((run) => appClient.cancelRun(run.key)),
+      );
     } catch (caught) {
       setError(`Couldn't stop the batch. ${workbenchErrorMessage(caught)}`);
     } finally {
       setStopping(false);
     }
-  }, [queued, showLegacy]);
+  }, [queued]);
 
   return (
     <div className="ui-page ui-page--index batch-page">

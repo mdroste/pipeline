@@ -673,7 +673,7 @@ fn in_flight_future_is_interrupted_by_pass_cancellation() {
         .unwrap()
         .block_on(async {
             let key = "api-common-cancellation-test";
-            crate::commands::cancel_pass(key.to_string(), None)
+            crate::cancellation::cancel_pass(key.to_string(), None)
                 .await
                 .unwrap();
             let result = tokio::time::timeout(

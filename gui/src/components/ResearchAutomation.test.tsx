@@ -99,7 +99,6 @@ beforeEach(() => {
           experiments: [
             { id: "grid", title: "Elasticity grid", kind: "experiment_plan" },
           ],
-          monitors: [{ id: "monitor", title: "Accepted data" }],
         };
       case "mission_prepare":
       case "mission_get":
@@ -345,7 +344,7 @@ it("shows which check is waiting for approval until the automation ends", async 
   );
   expect(screen.queryByText(/Waiting for your approval/)).toBeNull();
 });
-it("passes selected computations and monitors as bounded explicit policy", async () => {
+it("passes selected computations as bounded explicit policy", async () => {
   render(
     <MissionBuilder
       initialSessionId="source"
@@ -363,8 +362,6 @@ it("passes selected computations and monitors as bounded explicit policy", async
   fireEvent.click(screen.getByLabelText("Baseline check"));
   fireEvent.click(screen.getByText("Captured plans and experiment grids"));
   fireEvent.click(screen.getByLabelText(/Elasticity grid/));
-  fireEvent.click(screen.getByText("Wake on changes from these monitors"));
-  fireEvent.click(screen.getByLabelText("Accepted data"));
   fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith(
@@ -375,7 +372,6 @@ it("passes selected computations and monitors as bounded explicit policy", async
             policy: expect.objectContaining({
               checkProfileIds: ["check"],
               experimentIds: ["grid"],
-              monitorIds: ["monitor"],
               allowEdits: false,
             }),
           }),
@@ -895,7 +891,7 @@ it("moves between investigation views with the keyboard and names each panel", a
   expect(screen.getByRole("tab", { name: "Brief" })).toHaveFocus();
 });
 
-it("names no monitors or plans where the project has none", async () => {
+it("names no plans where the project has none", async () => {
   const base = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation(async (name: string) =>
     name === "mission_choices"
@@ -907,7 +903,6 @@ it("names no monitors or plans where the project has none", async () => {
           canHostCompute: true,
           checks: [],
           experiments: [],
-          monitors: [],
         }
       : base(name),
   );
@@ -929,7 +924,7 @@ it("names no monitors or plans where the project has none", async () => {
       "Add and authorize commands in Project settings → Commands.",
     ),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/monitors|Captured plans|Analyze/)).toBeNull();
+  expect(screen.queryByText(/Captured plans|Analyze/)).toBeNull();
 });
 
 it("says when an investigation tries again, and can try now", async () => {

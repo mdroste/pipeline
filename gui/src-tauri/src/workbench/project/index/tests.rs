@@ -223,10 +223,6 @@ fn settings_accept_an_older_accepted_note_after_500_newer_ones() {
     };
     super::super::save_home(&s, &ws, 0, settings.clone()).unwrap();
     assert_eq!(
-        super::super::chat_brief(&s, &ws).unwrap().as_deref(),
-        Some("Selected note")
-    );
-    assert_eq!(
         research::list_executions_with_baseline(&s, &ws, Some("run0")).unwrap()[0].id,
         "run0"
     );

@@ -13,7 +13,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    match runtime.block_on(pipeline_gui_lib::workbench::codex::run_qualification_probe()) {
+    match runtime.block_on(pipeline_gui_lib::run_workspace_probe()) {
         Ok(report) => match serde_json::to_string_pretty(&report) {
             Ok(json) => println!("{json}"),
             Err(error) => {

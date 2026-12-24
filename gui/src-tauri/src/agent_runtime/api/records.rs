@@ -249,7 +249,6 @@ pub struct GoogleCandidate {
 #[derive(Debug, Deserialize)]
 pub struct GoogleError {
     pub message: String,
-    pub code: Option<u32>,
 }
 
 /// Extract text from an Anthropic response's content blocks.

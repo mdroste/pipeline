@@ -170,15 +170,6 @@ impl Store {
         })
     }
 
-    pub fn clear_workspace_root(
-        &self,
-        _request: ClearWorkspaceRootRequest,
-    ) -> WorkbenchResult<Mutation<Workspace>> {
-        Err(WorkbenchError::invalid(
-            "Projects require a folder. Choose another folder to change its location.",
-        ))
-    }
-
     pub fn workspace(&self, workspace_id: &str) -> WorkbenchResult<Workspace> {
         validate_id("workspace id", workspace_id)?;
         Self::workspace_on(&*self.pooled_connection()?, workspace_id)

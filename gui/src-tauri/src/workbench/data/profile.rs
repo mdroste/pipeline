@@ -9,7 +9,9 @@ pub(super) const PREVIEW_CELL_BYTES: usize = 500;
 /// Variables catalogued per dataset (the CSV limit applies to every format).
 pub(super) const MAX_COLUMNS: usize = 2000;
 
-/// Exhaustive dictionary facts produced by one pass of a format reader.
+/// What one pass of a format reader found. The app shows the rows and the sheet;
+/// the reader tests check the rest.
+#[allow(dead_code)]
 #[derive(Debug, Default)]
 pub(crate) struct Profile {
     pub rows: usize,
@@ -98,33 +100,4 @@ impl ColumnStats {
             _ => "text",
         }
     }
-}
-
-/// Refuse dictionaries that cannot be stored, after trimming value labels.
-/// Desk records hold at most 256 KiB of JSON.
-pub(super) fn fit_dictionary(
-    version: &mut super::DatasetVersion,
-) -> crate::workbench::store::WorkbenchResult<()> {
-    const BUDGET: usize = 240 * 1024;
-    let size = |v: &super::DatasetVersion| serde_json::to_string(v).map_or(usize::MAX, |s| s.len());
-    if size(version) <= BUDGET {
-        return Ok(());
-    }
-    for set in &mut version.value_labels {
-        set.omitted += set.labels.len();
-        set.labels.clear();
-    }
-    if !version.value_labels.is_empty() {
-        version.limitations.push(
-            "Value-label entries were omitted to keep this dictionary within Pipeline's record limit; set names remain attached to their variables."
-                .into(),
-        );
-    }
-    if size(version) <= BUDGET {
-        return Ok(());
-    }
-    Err(crate::workbench::store::WorkbenchError::invalid(format!(
-        "The dictionary for {} variables exceeds Pipeline's 256 KiB dataset record limit. Save a subset of variables, or import an exporter dictionary.",
-        version.columns.len()
-    )))
 }

@@ -33,9 +33,7 @@ afterEach(() => {
 it("titles the Activity destination with the standard page header", async () => {
   mocks.list.mockResolvedValue([]);
   mocks.invoke.mockImplementation(async (command) =>
-    command === "list_runs"
-      ? []
-      : { turns: [], jobs: [], pendingRequests: [], researchAttention: 0 },
+    command === "list_runs" ? [] : { turns: [], jobs: [], pendingRequests: [] },
   );
   render(
     <ResearchActivity
@@ -73,7 +71,6 @@ it("keeps other runtime owners visible when one adapter fails and targets exact 
           ],
           jobs: [],
           pendingRequests: [],
-          researchAttention: 0,
         },
   );
   mocks.stop.mockResolvedValue(undefined);
@@ -115,7 +112,7 @@ it("keeps initial loading distinct from empty and separates paused, running and 
       ? []
       : command === "workbench_list_workspaces"
         ? { workspaces: [] }
-        : { turns: [], jobs: [], pendingRequests: [], researchAttention: 0 },
+        : { turns: [], jobs: [], pendingRequests: [] },
   );
   render(
     <ResearchActivity
@@ -168,7 +165,7 @@ it("offers retry without treating a failed source as empty", async () => {
       ? []
       : command === "workbench_list_workspaces"
         ? { workspaces: [] }
-        : { turns: [], jobs: [], pendingRequests: [], researchAttention: 0 },
+        : { turns: [], jobs: [], pendingRequests: [] },
   );
   render(
     <ResearchActivity
@@ -206,7 +203,7 @@ it("asks about an unknown job outcome by name and lets the researcher dismiss it
       jobs = [];
       return {};
     }
-    return { turns: [], jobs, pendingRequests: [], researchAttention: 0 };
+    return { turns: [], jobs, pendingRequests: [] };
   });
   render(
     <ResearchActivity
@@ -270,7 +267,6 @@ it("shows what a pending approval asks in words, never as raw data", async () =>
                 },
               },
             ],
-            researchAttention: 0,
           },
   );
   render(
@@ -330,7 +326,7 @@ it("lists investigations and discoveries as rows and opens each where it lives",
       ? []
       : command === "workbench_list_workspaces"
         ? { workspaces: [] }
-        : { turns: [], jobs: [], pendingRequests: [], researchAttention: 2 },
+        : { turns: [], jobs: [], pendingRequests: [] },
   );
   const onTasks = vi.fn();
   render(
@@ -361,9 +357,4 @@ it("lists investigations and discoveries as rows and opens each where it lives",
   });
   fireEvent.click(screen.getByRole("button", { name: "Open Weekly review" }));
   expect(onTasks).toHaveBeenCalledWith("task-1");
-
-  // The research attention count leads somewhere.
-  expect(screen.getByText("2 research items need attention.")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Open Automations" }));
-  expect(navigate).toHaveBeenCalledWith({ page: "tasks" });
 });

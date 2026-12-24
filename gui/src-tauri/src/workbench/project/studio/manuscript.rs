@@ -122,16 +122,6 @@ pub(super) fn save_text(
         json!({"saved":true,"hash":hash(content.as_bytes()),"checkpointId":cp,"application":application,"checksValid":false}),
     )
 }
-pub(super) fn stage_text(
-    store: &Store,
-    ws: &str,
-    cp: &str,
-    path: &str,
-    expected: Option<&str>,
-    content: &str,
-) -> WorkbenchResult<()> {
-    tasks::stage_file(store, ws, cp, path, expected, content.as_bytes())
-}
 /// The program for the selected TeX engine: the researcher's choice, or the
 /// installed one.
 fn tex_program(config: &BuildConfig) -> WorkbenchResult<Option<PathBuf>> {

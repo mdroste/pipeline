@@ -1,5 +1,7 @@
 //! Permissions for new conversations created from selected research context.
+use super::super::test_fixture::fixture;
 use super::*;
+use crate::workbench::{followups, research};
 
 #[test]
 fn selected_context_branches_override_project_edit_authority() {

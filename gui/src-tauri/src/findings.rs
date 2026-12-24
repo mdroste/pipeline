@@ -17,9 +17,9 @@ pub use render::render_markdown;
 pub(crate) use render::{display_order, grouped_by_category, printed_labels, severity_rank};
 pub(crate) use schema::strip_blank_evidence_strings;
 pub use schema::{
-    evidence_schema, legacy_evidence_schema, legacy_output_schema, output_schema,
-    output_schema_for_taxonomy, validate_v2_semantics, validation_output_schema_for_taxonomy,
-    CATEGORIES, FINDING_SCHEMA_VERSION,
+    evidence_schema, legacy_output_schema, output_schema, output_schema_for_taxonomy,
+    validate_v2_semantics, validation_output_schema_for_taxonomy, CATEGORIES,
+    FINDING_SCHEMA_VERSION,
 };
 
 const MAX_FINDINGS: usize = 1_000;

@@ -20,9 +20,6 @@ pub struct RenderedPdfPagePreview {
     pub has_next: bool,
     pub next_name: Option<String>,
     pub next_has_next: bool,
-    /// The document's page count from `pdfinfo`, when it could be read.
-    /// Callers that page through the same file can pass it back.
-    pub page_count: Option<u32>,
 }
 
 /// Which pages a preview renders. Page counts come from `pdfinfo`, so neither
@@ -118,7 +115,6 @@ pub(super) fn render_span_with_count(
         has_next,
         next_name,
         next_has_next,
-        page_count,
     })
 }
 

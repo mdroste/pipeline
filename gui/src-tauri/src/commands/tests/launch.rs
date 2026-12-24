@@ -295,55 +295,6 @@ fn model_readable_temp_files_exclude_span_markup() {
 }
 
 #[test]
-fn batch_helpers_update_and_cancel_jobs() {
-    {
-        let mut jobs = BATCH.lock().unwrap();
-        *jobs = vec![
-            BatchJob {
-                path: "a".into(),
-                name: "a".into(),
-                status: "done".into(),
-                run_id: None,
-                error: None,
-                duration_secs: 0,
-                profile_id: String::new(),
-                profile_snapshot_id: String::new(),
-            },
-            BatchJob {
-                path: "b".into(),
-                name: "b".into(),
-                status: "running".into(),
-                run_id: None,
-                error: None,
-                duration_secs: 0,
-                profile_id: String::new(),
-                profile_snapshot_id: String::new(),
-            },
-            BatchJob {
-                path: "c".into(),
-                name: "c".into(),
-                status: "pending".into(),
-                run_id: None,
-                error: None,
-                duration_secs: 0,
-                profile_id: String::new(),
-                profile_snapshot_id: String::new(),
-            },
-        ];
-    }
-    set_job(1, |j| {
-        j.status = "done".into();
-        j.run_id = Some("r1".into());
-    });
-    mark_remaining_cancelled(1);
-    let jobs = BATCH.lock().unwrap();
-    assert_eq!(jobs[0].status, "done"); // untouched
-    assert_eq!(jobs[1].status, "done"); // set_job ran before cancel; already terminal
-    assert_eq!(jobs[1].run_id.as_deref(), Some("r1"));
-    assert_eq!(jobs[2].status, "cancelled"); // pending → cancelled
-}
-
-#[test]
 fn engine_installer_children_are_not_in_the_run_scoped_kill_list() {
     // A managed-engine install runs outside any pipeline run: ending or
     // cancelling a run (`kill_all_children`) must not see the installer's

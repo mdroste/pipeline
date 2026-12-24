@@ -3,9 +3,17 @@
 //! Active profile tracked via settings.active_profile.
 
 use crate::prompts;
+#[cfg(test)]
+pub use inputs::NamedProductSpec;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+pub use step::DependencyPolicy;
+#[cfg(test)]
+pub use storage::sanitize_step_id;
+#[cfg(test)]
+use validation::validate_workflow_semantics;
 
 pub const MAX_PROFILE_STEPS: usize = 100;
 pub const MAX_STEP_PROMPT_BYTES: usize = 1024 * 1024;
@@ -37,36 +45,29 @@ mod storage;
 mod validation;
 mod workflow;
 
-pub use builtins::{
-    adaptive_orientation_defaults, default_parallel_template, generic_parallel_template,
-};
-pub use inputs::{
-    ExtractionConfig, InputSlot, NamedProductSpec, OutputConfig, VarSpec, VarValidation,
-};
+pub use builtins::{adaptive_orientation_defaults, default_parallel_template};
+pub use inputs::{ExtractionConfig, InputSlot, OutputConfig, VarSpec};
 pub use profile::{
     ContextCacheConfig, ExportEnvelope, MergeConfig, PipelineConfig, ProfileData, ProfileExport,
     ProfileSummary, CURRENT_SCHEMA_VERSION,
 };
 pub use step::{
-    apply_agent_defaults, AnalyzerSpec, ArtifactSelector, DependencyPolicy, ForEach,
-    ForEachArtifact, NamedInputArtifactPart, Phase, PrimaryArtifactPart, RunCondition,
-    StepArtifactPart, StepConfig, StepContext, StepKind,
+    apply_agent_defaults, AnalyzerSpec, ArtifactSelector, ForEach, ForEachArtifact,
+    NamedInputArtifactPart, Phase, PrimaryArtifactPart, RunCondition, StepArtifactPart, StepConfig,
+    StepContext, StepKind,
 };
 
 pub(crate) use persistence::load_profile;
-pub use persistence::{
-    load, load_required_profile_for, load_required_workflow_for, profile_config, save_profile,
-};
+pub use persistence::{load, load_required_workflow_for, profile_config};
 pub use profiles::{
     create_profile, delete_profile, duplicate_profile, export_bundle, export_profile_data,
     get_active_profile_id, import_bundle, import_envelope, import_profile_data,
-    install_workflow_document, list_profiles, rename_profile, save, save_for, switch_profile,
+    install_workflow_document, list_profiles, rename_profile, save_for, switch_profile,
 };
-pub use storage::{sanitize_step_id, slugify};
+pub use storage::slugify;
 pub(crate) use validation::{resolve_dependencies, validate_runtime_config};
 pub use validation::{
     validate_dependencies, validate_enabled_sequential_step, validate_unique_step_ids,
-    validate_workflow_semantics,
 };
 pub(crate) use workflow::parse_saved_workflow_document;
 pub use workflow::{

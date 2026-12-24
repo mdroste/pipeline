@@ -29,14 +29,6 @@ pub struct ToolCallCounts {
 }
 
 impl ToolCallCounts {
-    pub const ZERO: Self = Self {
-        text_file: 0,
-        image: 0,
-        web: 0,
-        shell_or_other: 0,
-        unknown: 0,
-    };
-
     pub fn add_kind(&mut self, kind: ToolCallKind, count: u64) {
         let target = match kind {
             ToolCallKind::TextFile => &mut self.text_file,

@@ -16,7 +16,6 @@ use serde::Serialize;
 #[derive(Debug, Clone)]
 pub struct ProviderPricing {
     pub provider: String,
-    pub model: String,
     pub api: bool,
     /// Input and output US dollars per million tokens.
     pub price: Option<(f64, f64)>,
@@ -163,7 +162,6 @@ fn provider_pricing(provider: &str, settings: &Settings, model: String) -> Provi
     ProviderPricing {
         local,
         provider: provider.into(),
-        model,
         api: connection.is_some_and(ConnectionId::is_api_billed),
         price,
         cached_input_price,

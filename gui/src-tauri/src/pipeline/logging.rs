@@ -62,11 +62,6 @@ pub struct CallUsage {
 }
 
 impl CallUsage {
-    pub fn add(&mut self, input: u64, output: u64) {
-        self.input_tokens += input;
-        self.output_tokens += output;
-    }
-
     pub fn add_usage(&mut self, other: CallUsage) {
         self.peak_input_tokens = self.peak_input_tokens.max(other.peak_input_tokens);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
@@ -116,11 +111,6 @@ pub fn current_pass() -> Option<String> {
 }
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
-
-/// Reset the run-wide token total. Call once at the start of a run.
-pub fn reset_run_usage() {
-    crate::run_scope::current().reset_usage();
-}
 
 /// The run-wide token total accumulated since the last `reset_run_usage`.
 /// Every `emit_usage` call adds to it, so the manifest records the whole run's

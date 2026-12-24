@@ -1,12 +1,15 @@
 //! All activity lists unfinished local jobs by name, and a researcher can
 //! dismiss an unknown outcome so it stops asking for attention.
 use super::*;
+use crate::workbench::research;
+use crate::workbench::test_fixture::{fixture, profile, Fixture};
+use rusqlite::params;
 
 fn insert(f: &Fixture, id: &str, profile: Option<&str>, outcome: &str, validation: &str) {
     f.store.connection().unwrap().execute("INSERT INTO research_executions(id,workspace_id,profile_id,adapter,command_json,cwd,input_manifest_json,dependency_hash,outcome,output_manifest_json,validation_json,snapshot_consistency,created_at) VALUES(?1,?2,?3,'command','[\"/usr/local/bin/stata-mp\",\"-b\",\"do\",\"clean.do\",\"extra\"]',?4,'{}','fixture',?5,'{}',?6,'uncertain',?1)",params![id,f.ws,profile,f.root.to_string_lossy(),outcome,validation]).unwrap();
 }
 fn listed(f: &Fixture) -> Vec<Value> {
-    commands::activity_jobs(&f.store.connection().unwrap()).unwrap()
+    activity_jobs(&f.store.connection().unwrap()).unwrap()
 }
 
 #[test]

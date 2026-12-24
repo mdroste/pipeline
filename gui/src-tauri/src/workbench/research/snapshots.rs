@@ -6,7 +6,8 @@ use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::json;
 
-pub fn prepare_turn(store: &Store, session_id: &str) -> WorkbenchResult<PreparedHarness> {
+#[cfg(test)]
+pub(crate) fn prepare_turn(store: &Store, session_id: &str) -> WorkbenchResult<PreparedHarness> {
     prepare_turn_as(store, session_id, None)
 }
 

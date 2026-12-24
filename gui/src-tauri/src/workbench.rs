@@ -39,6 +39,9 @@ pub mod desk;
 pub mod digest;
 pub mod search;
 
-pub mod programs;
+pub(crate) mod followups;
+pub(crate) mod startup;
 
 pub(crate) mod runtime;
+#[cfg(test)]
+mod test_fixture;

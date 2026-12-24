@@ -367,6 +367,7 @@ impl DocumentBundle {
     /// node bodies in every reviewer's tool loop only inflates context. Keep
     /// semantic content (equations, results, captions, tables, figures) while
     /// omitting duplicate page/paragraph/footer nodes entirely.
+    #[cfg(test)]
     pub fn to_model_index_pretty(&self) -> Result<String, String> {
         Ok(self.to_model_index_files()?.remove(0).1)
     }
@@ -517,6 +518,7 @@ impl DocumentBundle {
         output
     }
 
+    #[cfg(test)]
     pub fn to_markdown(&self) -> String {
         let mut output = self.markdown_preamble();
         output.push_str(
@@ -561,6 +563,7 @@ impl DocumentBundle {
         counts
     }
 
+    #[cfg(test)]
     pub fn asset_map(&self) -> HashMap<&str, &DocumentAsset> {
         self.assets
             .iter()

@@ -95,10 +95,10 @@ fn read(source: &str, answers: Vec<Value>, test: Option<Value>) -> Verdicts {
     let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(parts["parts"][1]["id"], TEST);
     let mut reports = vec![
-        upstream("parts", None, parts),
-        upstream("read", Some(&name), json!({ "paragraphs": answers })),
+        upstream(None, parts),
+        upstream(Some(&name), json!({ "paragraphs": answers })),
     ];
-    reports.extend(test.map(|test| upstream("read", Some(TEST), test)));
+    reports.extend(test.map(|test| upstream(Some(TEST), test)));
     serde_json::from_value(run(VERDICTS, &Value::Null, source, None, &reports, Some(20)).unwrap())
         .unwrap()
 }
@@ -127,10 +127,9 @@ fn habit(paragraph: usize, sentence: usize, habit: &str, words: &str) -> Value {
 }
 
 fn marked_from(verdicts: &Verdicts, sentences: Vec<Value>) -> Marked {
-    let mut reports = vec![upstream("verdicts", None, to_value(verdicts).unwrap())];
+    let mut reports = vec![upstream(None, to_value(verdicts).unwrap())];
     if let Some(batch) = verdicts.batches.first() {
         reports.push(upstream(
-            "habits",
             batch["id"].as_str(),
             json!({ "sentences": sentences }),
         ));
@@ -169,17 +168,14 @@ fn a_verdict_lands_on_its_paragraph_across_parts() {
     let parts = run(FIND, &options, &source, None, &[], Some(8)).unwrap();
     let found: Parts = serde_json::from_value(parts.clone()).unwrap();
     assert!(found.ranges.len() > 1 && found.parts.len() == found.ranges.len() + 1);
-    let mut reports = vec![
-        upstream("parts", None, parts),
-        upstream("read", Some(TEST), tested(0, 0)),
-    ];
+    let mut reports = vec![upstream(None, parts), upstream(Some(TEST), tested(0, 0))];
     // The last part's reader never answers.
     let (missing, answered) = found.ranges.split_last().unwrap();
     for (name, start, end) in answered {
         let rows: Vec<_> = (*start..*end)
             .map(|index| row(index + 1, if index % 7 == 0 { 90.0 } else { 4.0 }))
             .collect();
-        reports.push(upstream("read", Some(name), json!({ "paragraphs": rows })));
+        reports.push(upstream(Some(name), json!({ "paragraphs": rows })));
     }
     let product = run(VERDICTS, &Value::Null, &source, None, &reports, Some(20)).unwrap();
     let verdicts: Verdicts = serde_json::from_value(product).unwrap();
@@ -380,13 +376,9 @@ fn report(verdicts: &Verdicts, marked: Marked, decisions: Vec<Value>) -> (EditSe
         &paper(),
         None,
         &[
-            upstream("verdicts", None, to_value(verdicts).unwrap()),
-            upstream("versions", None, to_value(&marked).unwrap()),
-            upstream(
-                "meaning",
-                Some("Sentence 1"),
-                json!({ "decisions": decisions }),
-            ),
+            upstream(None, to_value(verdicts).unwrap()),
+            upstream(None, to_value(&marked).unwrap()),
+            upstream(Some("Sentence 1"), json!({ "decisions": decisions })),
         ],
         None,
     )
@@ -415,8 +407,8 @@ fn a_cut_comes_first_unless_a_fact_goes_with_it_and_a_surer_version_is_left_out(
             &Value::Null,
             &paper(), None,
             &[
-                upstream("marks", None, to_value(&marked).unwrap()),
-                upstream("rewrite", Some("Sentences 1–2"), json!({"marks": [
+                upstream(None, to_value(&marked).unwrap()),
+                upstream(Some("Sentences 1–2"), json!({"marks": [
                     {"id": "M1", "question": "", "versions": [
                         written("say it", "Families move, and some pupils repeat a grade."),
                         written("say it", "Enrollment always changes when families move.")]},
@@ -602,10 +594,8 @@ fn two_joins_never_take_in_the_same_sentence() {
         &paper(),
         None,
         &[
-            upstream("marks", None, to_value(&marked).unwrap()),
-            upstream(
-                "rewrite",
-                marked.batches[0]["id"].as_str(),
+            upstream(None, to_value(&marked).unwrap()),
+            upstream(marked.batches[0]["id"].as_str(),
                 json!({"marks": [
                     {"id": "M1", "question": "", "versions": [
                         join("We ask the teachers, link the records of each school to its rosters, and keep every school that reports both.")]},
@@ -756,9 +746,9 @@ fn an_earlier_draft_says_what_stood_there_and_what_was_written_over() {
         let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
         let rows: Vec<_> = flagged.iter().map(|at| row(*at, 90.0)).collect();
         let reports = [
-            upstream("parts", None, parts),
-            upstream("read", Some(&name), json!({ "paragraphs": rows })),
-            upstream("read", Some(TEST), tested(0, 0)),
+            upstream(None, parts),
+            upstream(Some(&name), json!({ "paragraphs": rows })),
+            upstream(Some(TEST), tested(0, 0)),
         ];
         let product = run(
             VERDICTS,

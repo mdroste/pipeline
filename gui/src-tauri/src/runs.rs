@@ -62,9 +62,9 @@ pub use artifacts::{
     read_page_artifact, read_pdf_artifact_bytes, read_pdf_artifact_page, read_pdf_artifact_raw,
     stored_artifact_path,
 };
-pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
+pub use compaction::enable_background_compaction;
 pub use exhibits::{list_exhibits, read_page_region, PageRegionImage, RunExhibit};
-pub use history::{created_before, list_runs, load_latest_report_for_input, update_run_meta};
+pub use history::{created_before, list_runs, update_run_meta};
 pub(crate) use history::{creation_order, load_prior_report, PriorReport, WorkflowIdentity};
 pub use identity::{
     input_identity, new_run_id, open_run_lock, run_lock_path, runs_dir, validate_run_id,

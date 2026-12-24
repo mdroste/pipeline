@@ -6,8 +6,21 @@
 //! A queued message is a typed message that waited. It goes to the project and
 //! connection it was written for, whatever else changed meanwhile. The context
 //! saved with it is only what Review current context compares.
-use super::*;
-use crate::workbench::{research, runtime as host, tasks};
+use super::{
+    desk::{self, check_text as bounded, err},
+    research, runtime as host,
+    store::{Store, WorkbenchError, WorkbenchResult},
+    tasks,
+};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+#[cfg(test)]
+mod branch_tests;
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Request {
@@ -565,10 +578,10 @@ pub fn branch(
         if i.object.kind == "message" {
             return Err(WorkbenchError::invalid("Context branches use selected research objects; they do not copy conversation history"));
         }
-        exact(store, &ws, &i.object)?;
+        super::search::read_object(store, &ws, &i.object, 1)?;
     }
     let created = store.create_session_with_overrides(
-        super::super::store::CreateSessionRequest {
+        super::store::CreateSessionRequest {
             workspace_id: Some(ws),
             title: format!("Context branch: {title}"),
             operation_id: operation.into(),

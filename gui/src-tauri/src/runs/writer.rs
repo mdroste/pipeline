@@ -46,6 +46,7 @@ impl RunWriter {
         Ok(())
     }
 
+    #[cfg(all(test, unix))]
     pub fn create(run_id: &str) -> Result<Self, String> {
         Self::create_in(&runs_dir()?, run_id)
     }
@@ -62,6 +63,7 @@ impl RunWriter {
         Err("Could not allocate a unique run id".to_string())
     }
 
+    #[cfg(test)]
     pub(crate) fn create_in(base: &Path, run_id: &str) -> Result<Self, String> {
         Self::create_new(base, run_id)?
             .ok_or_else(|| format!("Failed to create run dir: run {run_id} already exists"))
@@ -177,6 +179,7 @@ impl RunWriter {
     /// run. The finding keeps its human-facing source path and gains an
     /// `artifact_path` that the evidence viewer can open later, even if the
     /// selected source tree subsequently moves or changes.
+    #[cfg(test)]
     pub fn capture_source_evidence(
         &mut self,
         products: &mut RunProducts,
@@ -187,6 +190,7 @@ impl RunWriter {
 
     /// As `capture_source_evidence`, resolving each cited path against the
     /// unique source root that holds it.
+    #[cfg(test)]
     pub fn capture_source_evidence_in(
         &mut self,
         products: &mut RunProducts,

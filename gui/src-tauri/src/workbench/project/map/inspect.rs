@@ -1011,6 +1011,7 @@ pub fn earlier_tables(store: &Store, workspace_id: &str, path: &str) -> Vec<Grid
 
 /// Read the project's map as its folder is now, in one step with the store
 /// held. The command takes the three steps apart.
+#[cfg(test)]
 pub fn inspect(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectMapView> {
     let found = prepare(store, workspace_id)?.read_map(Instant::now())?;
     let view = found.remember(store);
@@ -1053,6 +1054,7 @@ pub struct ProjectChecksView {
 
 /// The map's checks and the replication package's, in one step with the store
 /// held. Nothing is run.
+#[cfg(test)]
 pub fn inspect_checks(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectChecksView> {
     let found = prepare(store, workspace_id)?.read_checks(Instant::now())?;
     Ok(found.remember(store))

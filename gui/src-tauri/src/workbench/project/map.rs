@@ -11,6 +11,8 @@
 //! chooses which.
 //! Each reader fills the same `Document`, so what follows never asks which.
 
+#[cfg(test)]
+pub use inspect::{inspect, inspect_checks};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -47,14 +49,11 @@ mod yaml;
 mod tests;
 
 pub use inspect::{
-    dismiss, earlier_tables, inspect, inspect_checks, prepare, Built, Found, Prepared,
-    ProjectChecksView, ProjectMapView,
+    dismiss, earlier_tables, prepare, Built, Prepared, ProjectChecksView, ProjectMapView,
 };
 pub(crate) use inspect::{read_listing, GitTimes, Inputs};
 pub use tables::Grid;
-pub use writing::{
-    record_words, writing_progress, WritingProgress, MAX_PROJECTS as MAX_WRITING_PROJECTS,
-};
+pub use writing::{record_words, writing_progress, WritingProgress};
 
 /// One file of the project, as listed. Nothing is read to make this.
 #[derive(Debug, Clone)]
@@ -541,6 +540,7 @@ pub(crate) const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
 /// Read the map without a byte reader, so a Word paper is not read. The
 /// second value holds the grid of every table that was parsed, by path, so
 /// the caller can keep it for the next reading.
+#[cfg(test)]
 pub fn read(folder: &Folder<'_>, context: &Context) -> (ProjectMap, HashMap<String, Grid>) {
     read_with_bytes(folder, None, context)
 }

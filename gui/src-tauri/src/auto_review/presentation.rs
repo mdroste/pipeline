@@ -56,6 +56,7 @@ fn evidence_citation(evidence: &serde_json::Value) -> Option<String> {
 /// Deterministic readable rendering of a specialist findings artifact — the
 /// exact referee-report format the earlier Markdown prompts specified. Returns
 /// None when the value is not specialist-shaped.
+#[cfg(test)]
 pub fn specialist_report_markdown(value: &serde_json::Value) -> Option<String> {
     let mut report = render_comments(value, None)?;
     let sources = value["sources"]

@@ -1,15 +1,8 @@
 mod account;
 pub(crate) mod requests;
 pub use account::*;
-pub use requests::*;
 // Tauri wrappers; runtime services own mutable turn state.
 use super::*;
-#[tauri::command]
-pub async fn workbench_reconcile_workspace_roots(
-    operation_id: String,
-) -> WorkbenchResult<ReconcileResult> {
-    crate::workbench::runtime::codex::reconcile_workspace_roots(operation_id).await
-}
 
 #[tauri::command]
 pub async fn workbench_codex_send_turn(

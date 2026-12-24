@@ -236,6 +236,7 @@ impl RunScope {
         }
     }
 
+    #[cfg(test)]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -256,10 +257,6 @@ impl RunScope {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
-    }
-
-    pub fn epoch(&self) -> u64 {
-        self.epoch.load(Ordering::Acquire)
     }
 
     pub fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
@@ -332,6 +329,7 @@ impl RunScope {
         }
     }
 
+    #[cfg(any(test, windows))]
     pub fn has_child(&self, pid: u32) -> bool {
         lock(&self.children)
             .iter()
