@@ -2,8 +2,8 @@
 
 Pipeline is released under the [MIT License](LICENSE). Its installers also
 contain Rust and JavaScript libraries, the Poppler PDF tools, and passages from
-research papers, which keep their own licenses as described below. The optional
-Windows graphics card download contains llama.cpp.
+research papers, which keep their own licenses as described below. Two optional
+downloads contain llama.cpp.
 
 Every installer includes this notice, Pipeline's MIT license,
 `THIRD_PARTY_LIBRARIES.txt`, and the Poppler license text that came with that
@@ -45,6 +45,15 @@ license text is included in the downloaded runtime's `runtime/licenses` director
 The archive also contains
 Microsoft's `libomp140.x86_64.dll`, distributed under its Visual Studio
 redistribution terms.
+
+## Optional llama.cpp for local models
+
+**Set up** under **Settings → Models → Local models** downloads llama.cpp's own
+release for macOS or Linux to run models inside Pipeline. The desktop installer
+doesn't include it. The download is pinned by version and SHA-256, and Pipeline
+doesn't change it. llama.cpp is licensed under the MIT license, whose text is in the
+downloaded folder. Models you download from Hugging Face keep their publishers'
+licenses, which the search shows.
 
 ## Rust and JavaScript libraries
 

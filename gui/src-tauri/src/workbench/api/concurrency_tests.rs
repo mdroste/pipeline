@@ -17,6 +17,10 @@ fn two_conversations_run_api_turns_at_once_and_each_stops_alone() {
             owner: super::tests::turn(thread),
         });
     }
+    // A message joins the turn it names, and is refused by one that has ended.
+    let added = add_message("api-thread-first", "api-turn-first", "And Table 3").unwrap();
+    assert_eq!(added.owner.inbox.take(), ["And Table 3"]);
+    assert!(add_message("api-thread-first", "api-turn-second", "Too late").is_err());
     // A turn is stopped by its own thread and turn, never another's.
     assert!(interrupt("api-thread-first", "api-turn-second").is_err());
     interrupt("api-thread-first", "api-turn-first").unwrap();

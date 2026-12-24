@@ -528,7 +528,8 @@ supports function calling. Paper images require a model that accepts images.
 
 In a conversation with no project, these models can run commands in the
 conversation's [private working folder](projects.md#work-with-files-outside-a-project).
-A local model that can't use tools can still chat.
+A local model gets commands there if its server says it can use tools, and can chat
+either way.
 
 Commands are included with Pipeline and work offline. They run in Bash on macOS
 and Linux, and PowerShell on Windows. Pipeline restricts access to the selected

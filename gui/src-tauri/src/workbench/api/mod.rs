@@ -332,7 +332,10 @@ pub(crate) async fn submit(
         if status == "completed" && !automated {
             super::runtime::spawn_title_generation(
                 app,
-                super::runtime::TitleRuntime::Api { epoch, connection },
+                super::runtime::TitleRuntime::Api {
+                    epoch,
+                    connection: Box::new(connection),
+                },
                 thread,
                 id,
             );
@@ -357,28 +360,37 @@ pub(crate) async fn submit(
     })
 }
 
-/// Adds a message to a running reply. The model reads it before its next
-/// request.
-pub(crate) async fn add_message(
-    app: &tauri::AppHandle,
-    thread: &str,
-    turn: &str,
-    text: &str,
-) -> Result<(), RuntimeCommandError> {
+/// A message a running reply has taken in, still to be saved.
+pub(crate) struct Added {
+    owner: Turn,
+    text: String,
+}
+
+impl Added {
+    /// A failure here is not a refusal: the model reads the message anyway.
+    pub(crate) async fn record(self, app: &impl TurnEvents) -> Result<(), String> {
+        let suffix = format!("added-{}", identity().map_err(|e| e.message)?);
+        self.owner
+            .item(app, &suffix, "userMessage", &self.text)
+            .await
+    }
+}
+
+/// Adds a message to a running reply, or says why it can't take one. The model
+/// reads it before its next request.
+pub(crate) fn add_message(thread: &str, turn: &str, text: &str) -> Result<Added, String> {
     let owner = running()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .find(|one| one.thread == thread && one.turn == turn)
         .map(|one| one.owner.clone())
-        .ok_or_else(|| error("The response has already finished."))?;
-    owner.inbox.add(text).map_err(error)?;
-    let suffix = format!("added-{}", identity()?);
-    // Taken in already, so a failure to save it is uncertain and not resent.
-    owner
-        .item(app, &suffix, "userMessage", text)
-        .await
-        .map_err(|message| WorkbenchError::worker(message, false).into())
+        .ok_or("The response has already finished.")?;
+    owner.inbox.add(text)?;
+    Ok(Added {
+        owner,
+        text: text.to_owned(),
+    })
 }
 
 pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {

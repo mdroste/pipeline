@@ -53,15 +53,11 @@ pub(crate) async fn steer_turn(
 ) -> Result<String, RuntimeCommandError> {
     let (thread, turn) = target(session_id)?;
     if thread.starts_with("api-") {
-        crate::workbench::api::add_message(app, &thread, &turn, text)
+        let added = crate::workbench::api::add_message(&thread, &turn, text).map_err(not_sent)?;
+        added
+            .record(app)
             .await
-            .map_err(|error| {
-                if error.retryable {
-                    error
-                } else {
-                    not_sent(error.message)
-                }
-            })?;
+            .map_err(|message| WorkbenchError::worker(message, false))?;
         return Ok(turn);
     }
     if thread.starts_with("claude-") {

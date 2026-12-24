@@ -33,9 +33,11 @@ pub(crate) async fn request_session_title(
     let runtime = if let Some(provider) = api::selected(&overrides)? {
         TitleRuntime::Api {
             epoch: api::next_epoch(),
-            connection: api::config::load(provider, overrides["model"].as_str(), None)
-                .await
-                .map_err(api::error)?,
+            connection: Box::new(
+                api::config::load(provider, overrides["model"].as_str(), None)
+                    .await
+                    .map_err(api::error)?,
+            ),
         }
     } else if claude::selected(&overrides)? {
         TitleRuntime::Claude {
@@ -73,7 +75,7 @@ pub(crate) enum TitleRuntime {
     },
     Api {
         epoch: u64,
-        connection: api::Connection,
+        connection: Box<api::Connection>,
     },
 }
 

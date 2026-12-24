@@ -276,9 +276,8 @@ mod tests {
         let mut turn = now(line("fair", 1, "many"));
         let few = later(line("fair", 1, "few"));
         let many: Vec<_> = (0..20).map(|_| later(line("fair", 1, "many"))).collect();
-        let mut served = 1;
         let mut few = few;
-        for next in many {
+        for (served, next) in (1..).zip(many) {
             drop(turn);
             if let Ok(turn) = few.try_recv() {
                 assert_eq!(served, IN_A_ROW);
@@ -286,7 +285,6 @@ mod tests {
                 return;
             }
             turn = next.await.unwrap();
-            served += 1;
         }
         panic!("the other kind never got a turn");
     }

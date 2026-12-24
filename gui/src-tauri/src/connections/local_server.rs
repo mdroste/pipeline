@@ -31,7 +31,8 @@ pub struct LocalServer {
     pub requested_window: Option<u64>,
     /// Whether the model can think. Ollama refuses the setting on one that can't.
     pub thinks: Option<bool>,
-    /// Whether the model can use tools, where the server says.
+    /// Whether the model can use tools. No only where the server would refuse
+    /// them, as Ollama does; the others make do for a model not trained to.
     pub tools: Option<bool>,
     /// A model LM Studio should load with a chosen window before the first
     /// request. `None` for every other server.
@@ -67,8 +68,13 @@ impl LocalServer {
     pub async fn inspect(settings: &Settings, model: &str) -> Self {
         let chosen = Some(u64::from(settings.local_context_tokens)).filter(|tokens| *tokens > 0);
         if settings.local_base_url == engine::ADDRESS {
+            let stored = crate::local_models::store::listed().await;
+            let stored = stored.into_iter().find(|one| one.id == model);
             return Self {
                 window: engine::window(model, chosen),
+                tools: stored
+                    .and_then(|one| one.facts.tools)
+                    .filter(|tools| *tools),
                 engine: Some(engine::Wanted {
                     model: model.to_owned(),
                     window: chosen,
@@ -124,7 +130,8 @@ impl LocalServer {
             .or_else(|| {
                 let template = &props.as_ref()?["chat_template_caps"];
                 template["supports_tools"].as_bool()
-            });
+            })
+            .filter(|tools| *tools);
         let window = listed_window(&listed.unwrap_or_default(), model)
             .or_else(|| {
                 props?["default_generation_settings"]["n_ctx"]

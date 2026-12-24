@@ -73,11 +73,17 @@ const FIRST: [&str; 9] = [
     "workbench_recall_read",
 ];
 
-/// The tools a model is shown. One that can't use any gets none. For a small
+/// The tools a model is shown. One that can't use any gets none. A plain chat
+/// has only commands to offer, and a server that doesn't say whether its model
+/// uses tools may refuse a request that lists any, so that chat stays without.
+/// For a small
 /// window descriptions are cut to their first sentence, and if that isn't
 /// enough the least used tools are left out.
 pub(super) fn tools(connection: &ApiConnection, all: &[Value]) -> Vec<Value> {
-    if connection.local.tools == Some(false) {
+    let local = connection.provider == ApiProvider::Local;
+    let plain = all.iter().all(|tool| tool["name"] == "shell");
+    if local && (connection.local.tools == Some(false) || plain && connection.local.tools.is_none())
+    {
         return Vec::new();
     }
     let Some(window) = small(connection) else {
@@ -160,6 +166,12 @@ mod tests {
         let mut cannot = connection(131_072);
         cannot.local.tools = Some(false);
         assert!(tools(&cannot, &all).is_empty());
+        // A plain chat offers commands only to a model known to use tools.
+        let plain = [tool("shell")];
+        let mut known = connection(131_072);
+        assert!(tools(&known, &plain).is_empty());
+        known.local.tools = Some(true);
+        assert_eq!(tools(&known, &plain).len(), 1);
     }
 
     #[test]

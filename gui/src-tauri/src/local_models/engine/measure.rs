@@ -30,8 +30,9 @@ pub async fn needed(
     let changed = std::fs::metadata(&model.file).and_then(|about| about.modified());
     let changed = changed.map_err(|_| "This model’s file can’t be read. Choose another model.")?;
     let name = (model.file.clone(), changed, window);
-    static KNOWN: LazyLock<Mutex<HashMap<(std::path::PathBuf, std::time::SystemTime, u64), u64>>> =
-        LazyLock::new(Default::default);
+    /// A file, when it last changed, and a window.
+    type Measured = (std::path::PathBuf, std::time::SystemTime, u64);
+    static KNOWN: LazyLock<Mutex<HashMap<Measured, u64>>> = LazyLock::new(Default::default);
     let known = |name: &_| {
         let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
         known.get(name).copied()
