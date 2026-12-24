@@ -6,7 +6,7 @@ import type {
   PdfArtifactPage,
   PdfArtifactPagePreview,
 } from "../../lib/artifactTypes";
-import { formatBytes } from "./format";
+import { formatBytes } from "../../lib/format";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";

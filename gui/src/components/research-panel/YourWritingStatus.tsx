@@ -7,6 +7,7 @@ import {
 import { router } from "../../lib/router";
 import { IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
+import { plural } from "../../lib/format";
 
 const OWN_WRITING = "own_writing";
 /** Remembered per device once the researcher hides the suggestion. */
@@ -18,10 +19,6 @@ function dismissed(): boolean {
   } catch {
     return false;
   }
-}
-
-function plural(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 /** What a profile with Your writing receives from About you, in a few words,

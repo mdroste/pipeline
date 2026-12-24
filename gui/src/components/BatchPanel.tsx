@@ -23,6 +23,7 @@ import EmptyState from "../ui/EmptyState";
 import WorkStatus from "../ui/WorkStatus";
 import "../ui/page.css";
 import "./BatchPanel.css";
+import { formatDuration } from "../lib/format";
 
 interface Props {
   onClose?: () => void;
@@ -45,14 +46,6 @@ interface BatchRow {
   durationSecs: number;
   error: string | null;
   open: (() => void) | null;
-}
-
-function fmtDuration(secs: number): string {
-  if (secs <= 0) return "";
-  const rounded = Math.round(secs);
-  const m = Math.floor(rounded / 60);
-  const s = rounded % 60;
-  return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
 function fileName(path: string): string {
@@ -280,7 +273,7 @@ export default function BatchPanel({
                 </span>
                 <WorkStatus state={row.state} />
                 <span className="text-ui-meta tabular-nums text-ink-muted">
-                  {fmtDuration(row.durationSecs)}
+                  {row.durationSecs > 0 && formatDuration(row.durationSecs)}
                 </span>
                 <span className="batch-row-action">
                   {row.open && (

@@ -106,7 +106,7 @@ describe("BatchPanel", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent("a.pdf");
     expect(rows[0]).toHaveTextContent("Finished");
-    expect(rows[0]).toHaveTextContent("2m 0s");
+    expect(rows[0]).toHaveTextContent("2m");
     expect(rows[1]).toHaveTextContent("Failed");
     expect(rows[2]).toHaveTextContent("Running");
     expect(screen.queryByText(/done|pending|snapshot/)).toBeNull();

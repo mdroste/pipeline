@@ -144,7 +144,7 @@ describe("HistoryPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Review history" }),
     ).toBeVisible();
-    expect(await screen.findByText("1 review · 2.0 MB on disk")).toBeVisible();
+    expect(await screen.findByText("1 review · 2 MB on disk")).toBeVisible();
     expect(screen.getByRole("button", { name: "New review" })).toHaveClass(
       "ui-button--primary",
     );

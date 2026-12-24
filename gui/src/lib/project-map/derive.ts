@@ -8,6 +8,7 @@ import type {
   MatchLevel,
   ProjectMap,
 } from "./types";
+import { formatBytes, plural } from "../format";
 
 export type MapTone = "ok" | "attention" | "idle" | "error";
 
@@ -147,9 +148,6 @@ export function mapCounts(map: ProjectMap): MapCounts {
     markers: map.markers.filter((marker) => paperFiles.has(marker.path)).length,
   };
 }
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
 /** `2 hours ago`, `yesterday`, then a date. */
 export function ago(ms: number, now: number): string {
@@ -550,18 +548,6 @@ export function behindPrompt(map: ProjectMap): string {
     return `- ${exhibitName(exhibit)} (${exhibitFile(exhibit)?.path ?? exhibit.path})${producer ? `, written by ${producer.script}:${producer.line}` : ""}${exhibit.state.because ? `; ${exhibit.state.because} changed after it was written` : ""}`;
   });
   return `These tables and figures are older than the code or data behind them:\n${lines.join("\n")}\n\nWork out which scripts need to run again and in what order, and tell me before running anything.`;
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
 const LANGUAGE: Record<string, [string, string]> = {

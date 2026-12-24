@@ -7,6 +7,7 @@ import type { QueuedRun } from "./reviewTypes";
 import { reviewStepLabel } from "./autoReview";
 import { STAGE_LABELS, stageLabel } from "./stageLabels";
 import { workStatus } from "./workStatus";
+import { formatClock } from "./format";
 
 /** The one name for a review whose PDF parsing the researcher paused. */
 export const PARSING_PAUSED_LABEL = "Parsing paused";
@@ -71,17 +72,6 @@ export function reviewRunState(
   }
 }
 
-/** "4:07" or "1:02:09". */
-export function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
-    : `${minutes}:${seconds}`;
-}
-
 /** "just now", "5m ago", "3h ago", "2d ago". */
 export function formatAgo(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60000);
@@ -109,7 +99,7 @@ export function runStatusLine(
     case "running":
       // Only PaddleOCR reading a PDF pauses, so the stage is always reading.
       if (run.paddlePaused) return `${label} · ${STAGE_LABELS.extracting}`;
-      return `${stageWord(run.stage, run)} · ${formatElapsed(now - (run.startedAt ?? now))}`;
+      return `${stageWord(run.stage, run)} · ${formatClock((now - (run.startedAt ?? now)) / 1000)}`;
     case "queued": {
       if (run.waiting) return `${label} · waiting for other work`;
       const position = queuePosition(runs, run.key) ?? 1;

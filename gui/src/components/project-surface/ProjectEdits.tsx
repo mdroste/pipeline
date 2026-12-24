@@ -38,6 +38,7 @@ import {
   muted,
   type SurfaceApi,
 } from "./shared";
+import { formatBytes } from "../../lib/format";
 
 /** What happened to each file of an acceptance, in plain words. */
 const FILE_STATES: Record<string, string> = {
@@ -434,7 +435,7 @@ function StartEdit({ api }: { api: SurfaceApi }) {
                     )
                   }
                 />
-                <span className={muted}>{Math.ceil(f.size / 1024)} KiB</span>
+                <span className={muted}>{formatBytes(f.size)}</span>
                 <Button
                   size="sm"
                   variant="link"

@@ -13,7 +13,7 @@ import CompactMarkdown from "../report-viewer/CompactMarkdown";
 import type { QuoteRequest } from "../report-viewer/quoteHighlight";
 import ReportViewer from "../ReportViewer";
 import { CodeView } from "./ArtifactPreviews";
-import { formatBytes } from "./format";
+import { formatBytes } from "../../lib/format";
 import { reviewerVersions, type Reviewer } from "./sources";
 
 const FIELDS = [

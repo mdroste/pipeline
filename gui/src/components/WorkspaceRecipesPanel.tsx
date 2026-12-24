@@ -23,6 +23,7 @@ import Select from "../ui/Select";
 import { conversationProvider } from "../lib/workspaceProviders";
 import { assistantLabel } from "../lib/secondModel";
 import { accessLabel } from "./workspace/conversationAccess";
+import { plural } from "../lib/format";
 
 function operation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -119,9 +120,6 @@ interface WorkspaceRecipesPanelProps {
   onSnapshot: (snapshot: SessionSnapshot) => void;
   onError: (message: string) => void;
 }
-
-const countLabel = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : `${one}s`}`;
 
 export default function WorkspaceRecipesPanel({
   snapshot,
@@ -482,8 +480,8 @@ export default function WorkspaceRecipesPanel({
                 </span>
               </div>
               <p className="mt-1 text-ui-meta text-ink-muted">
-                {countLabel(run.artifacts.length, "output")} ·{" "}
-                {countLabel(run.checks.length, "check")} recorded ·{" "}
+                {plural(run.artifacts.length, "output")} ·{" "}
+                {plural(run.checks.length, "check")} recorded ·{" "}
                 {run.unresolvedIssues.length} unresolved ·{" "}
                 {run.missingEvidence.length} missing evidence
               </p>

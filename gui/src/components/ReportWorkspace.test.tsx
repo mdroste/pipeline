@@ -216,7 +216,7 @@ describe("ReportWorkspace", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Details" }));
-    expect(screen.getAllByText("2m 0s")[0]).toBeVisible();
+    expect(screen.getAllByText("2m")[0]).toBeVisible();
     expect(screen.queryByText("1m 60s")).not.toBeInTheDocument();
   });
 

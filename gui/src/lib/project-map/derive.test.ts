@@ -284,7 +284,7 @@ it("describes the folder's layout in rows", () => {
   ]);
   expect(rows[2].where).toBe("code/ · starts at 00_master.do");
   expect(rows[2].detail).toBe("6 Stata do-files and 1 R script");
-  expect(rows[4].detail).toBe("1.9 GB in 6 files");
+  expect(rows[4].detail).toBe("2 GB in 6 files");
   expect(folderRows({ ...map, paper: null })[0].id).toBe("slides");
 });
 

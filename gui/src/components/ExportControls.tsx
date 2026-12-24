@@ -38,6 +38,7 @@ import {
   readNotes,
 } from "./report-workspace/findingNotes";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import { formatBytes } from "../lib/format";
 
 interface Props {
   runId?: string | null;
@@ -89,13 +90,6 @@ const packageName = (mode: ExportMode) =>
     : `${mode[0].toUpperCase()}${mode.slice(1)} package`;
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
-  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
-  if (bytes >= 1_000) return `${(bytes / 1_000).toFixed(1)} KB`;
-  return `${bytes} bytes`;
-}
 
 function ExportGroup({
   title,

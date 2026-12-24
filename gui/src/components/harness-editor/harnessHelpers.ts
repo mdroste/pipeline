@@ -11,6 +11,7 @@ import type {
   InstructionSection,
   ModuleAvailability,
 } from "../../lib/workbench/harnessTypes";
+import { plural } from "../../lib/format";
 
 /** What a profile's switches choose. Saved profiles and automations still list
  *  inspector modules, which opened views Pipeline no longer has. */
@@ -170,10 +171,6 @@ export function toggleModule(
       : [...selected, id],
     catalog,
   );
-}
-
-function plural(count: number, singular: string, pluralForm = `${singular}s`) {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
 function joinList(parts: string[]) {

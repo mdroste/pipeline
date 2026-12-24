@@ -23,7 +23,7 @@ it("zooms from fit and reports when an image cannot be decoded", () => {
   Object.defineProperty(image, "naturalWidth", { value: 800 });
   Object.defineProperty(image, "naturalHeight", { value: 600 });
   fireEvent.load(image);
-  expect(screen.getByText(/800 × 600 · 2\.0 KB/)).toBeVisible();
+  expect(screen.getByText(/800 × 600 · 2 KB/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Actual size" }));
   expect(image).toHaveStyle({ width: "800px" });
   fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));

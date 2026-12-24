@@ -72,12 +72,6 @@ export function usageDescription(usage: TokenTotals): string {
     .join(" ");
 }
 
-export function fmtDuration(secs: number): string {
-  if (secs >= 3600 && secs % 3600 === 0) return `${secs / 3600} h`;
-  if (secs >= 60 && secs % 60 === 0) return `${secs / 60} min`;
-  return `${fmtCount(secs)} s`;
-}
-
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

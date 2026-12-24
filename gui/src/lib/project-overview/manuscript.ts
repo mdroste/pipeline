@@ -5,10 +5,11 @@ import type { PaperWithRevision } from "../workbench/researchTypes";
 import type { ProjectHome, ProjectRecord } from "../projectClient";
 import type { ProjectIssue } from "../reviewCollectionTypes";
 import type { Workspace } from "../workbench/sessionTypes";
-import { block, clip, overviewDay, plural, time } from "./presentation";
+import { block, clip, overviewDay, time } from "./presentation";
 import { runFinished, runStatusLabel } from "../reportPresentation";
 import { severityRank } from "../issues";
 import { oncePerFinding, preferredFinding } from "./revisions";
+import { plural } from "../format";
 
 /** The paper the project treats as the draft, and whether the researcher chose it. */
 export function currentManuscript(data: ProjectHome): {

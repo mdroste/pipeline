@@ -23,6 +23,7 @@ import type {
   ExchangeTarget,
   RecipeRun,
 } from "../lib/workbench/releaseTypes";
+import { formatBytes } from "../lib/format";
 
 const RECORD_KINDS: Array<[string, string]> = [
   ["task", "Tasks"],
@@ -69,8 +70,6 @@ const DEFAULT_KINDS = [
   "literature",
   "bibliography",
 ];
-const mib = (bytes: number) =>
-  `${(bytes / 1048576).toFixed(bytes < 1048576 ? 2 : 1)} MiB`;
 
 interface Props {
   showStorage?: boolean;
@@ -295,7 +294,7 @@ export default function WorkspaceExchangePanel({
                   selection,
                 );
                 setNotice(
-                  `Exported ${report.objectCount} records and ${report.blobCount} files (${mib(report.bytes)}) to ${displayPath(report.path)}.`,
+                  `Exported ${report.objectCount} records and ${report.blobCount} files (${formatBytes(report.bytes)}) to ${displayPath(report.path)}.`,
                 );
               })
             }
@@ -307,7 +306,7 @@ export default function WorkspaceExchangePanel({
           <div className="mt-2 rounded border p-2 text-xs">
             <p>
               {preview.objects.length} records including linked material ·{" "}
-              {preview.blobCount} files, {mib(preview.blobBytes)}
+              {preview.blobCount} files, {formatBytes(preview.blobBytes)}
             </p>
             <ul className="mt-1 list-inside list-disc text-ink-muted">
               {kindCounts(
@@ -374,7 +373,8 @@ export default function WorkspaceExchangePanel({
               {exportedAt(inspection.createdAt)}
               {inspection.ownExport ? " from this computer" : ""} ·{" "}
               {kindCounts(inspection.counts).join(", ")} ·{" "}
-              {inspection.blobCount} stored file(s), {mib(inspection.blobBytes)}
+              {inspection.blobCount} stored file(s),{" "}
+              {formatBytes(inspection.blobBytes)}
             </p>
             {inspection.workspaceRoot && (
               <p className="text-ink-muted">

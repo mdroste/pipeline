@@ -437,7 +437,7 @@ describe("Console", () => {
     expect(details).toHaveTextContent("Modelclaude-sonnet-4-6 · Balanced");
     expect(details).toHaveTextContent("Efforthigh");
     expect(details).toHaveTextContent("ToolsRead");
-    expect(details).toHaveTextContent("Limits10 min · 32k output");
+    expect(details).toHaveTextContent("Limits10m · 32k output");
     expect(details).toHaveTextContent("ContextPDF · Read-only");
     expect(
       screen.queryByText("Transcribe the attached paper."),

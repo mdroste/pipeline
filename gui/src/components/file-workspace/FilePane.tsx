@@ -12,7 +12,6 @@ import {
   availableModes,
   defaultMode,
   fileKind,
-  formatFileSize,
   modeLabel,
   type FileMode,
 } from "../../lib/fileKinds";
@@ -47,6 +46,7 @@ import HtmlViewer from "./viewers/HtmlViewer";
 import "./viewers/viewers.css";
 import ReportIssueLink from "../ReportIssueLink";
 import { ArtifactRunOutput, useArtifactRun } from "./ArtifactRunOutput";
+import { formatBytes } from "../../lib/format";
 
 const PdfReader = lazy(() => import("./PdfReader"));
 const ImageViewer = lazy(() => import("./viewers/ImageViewer"));
@@ -291,7 +291,7 @@ export default function FilePane({
       <EmptyState
         icon={<Icon name="file" className="h-8 w-8" />}
         title={notice.title}
-        description={`${notice.type} file · ${formatFileSize(file.bytes)}`}
+        description={`${notice.type} file · ${formatBytes(file.bytes)}`}
         action={
           (adapter.external || adapter.reveal) && (
             <span className="flex gap-1">
@@ -582,8 +582,8 @@ export default function FilePane({
       </PaneToolbar>
       {file.truncated && (
         <p role="status" className="file-status">
-          Showing the first {formatFileSize(shownBytes)} of{" "}
-          {formatFileSize(file.bytes)}. Editing is disabled.
+          Showing the first {formatBytes(shownBytes)} of{" "}
+          {formatBytes(file.bytes)}. Editing is disabled.
           {canLoadMore && (
             <Button
               size="sm"

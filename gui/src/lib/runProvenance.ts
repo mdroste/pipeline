@@ -12,6 +12,7 @@ import type {
   StepCallRecord,
   StepOutput,
 } from "./reviewTypes";
+import { formatDuration } from "./format";
 
 export interface UsageTotals {
   input_tokens: number;
@@ -473,12 +474,11 @@ export function namedModelSummary(provenance: RunProvenance): {
   return { models: named.join(", "), usesProviderDefault: true };
 }
 
+/** How long a run took, or a dash when it didn't record that. */
 export function formatRunDuration(seconds?: number | null): string {
-  if (!seconds || seconds <= 0 || !Number.isFinite(seconds)) return "—";
-  const roundedSeconds = Math.round(seconds);
-  const minutes = Math.floor(roundedSeconds / 60);
-  const remainder = roundedSeconds % 60;
-  return minutes ? `${minutes}m ${remainder}s` : `${remainder}s`;
+  return seconds && seconds > 0 && Number.isFinite(seconds)
+    ? formatDuration(seconds)
+    : "—";
 }
 
 export function formatRunDate(value?: string | null): string {

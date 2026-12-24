@@ -16,11 +16,9 @@ import type {
   ResearchArchiveReport,
   ReviewHandoff,
 } from "../lib/workbench/releaseTypes";
+import { plural } from "../lib/format";
 
 const ExchangePanel = lazy(() => import("./WorkspaceExchangePanel"));
-
-const plural = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function operation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;

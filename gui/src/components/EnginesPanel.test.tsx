@@ -372,7 +372,7 @@ describe("EnginesPanel", () => {
 
     expect(
       screen.getByText(
-        "Connection interrupted. Reconnecting and continuing from 1.25 GB.",
+        "Connection interrupted. Reconnecting and continuing from 1.3 GB.",
       ),
     ).toBeVisible();
   });

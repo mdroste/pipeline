@@ -1,6 +1,7 @@
 import type { OverviewBlock, OverviewRow, ProjectSignals } from "./types";
-import { block, clip, overviewDay, plural, time } from "./presentation";
+import { block, clip, overviewDay, time } from "./presentation";
 import { remoteLabel } from "../repositoryClient";
+import { plural } from "../format";
 
 /** A remote that has not been checked for this long is reported as unchecked. */
 export const REMOTE_STALE_MS = 24 * 60 * 60_000;

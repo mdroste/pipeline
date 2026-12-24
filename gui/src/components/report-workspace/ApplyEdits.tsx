@@ -24,9 +24,7 @@ import LatexPaperFields, {
   latexProjects,
   type ReportOrigin,
 } from "./LatexPaperFields";
-
-const counted = (count: number, one: string) =>
-  `${count} ${one}${count === 1 ? "" : "s"}`;
+import { plural } from "../../lib/format";
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
@@ -181,7 +179,7 @@ function ApplyDialog({
     try {
       const editId = await stageOutputEdits(
         project,
-        `${counted(placed, "change")} from the Deslopify review of ${fileName(inputPath)}`,
+        `${plural(placed, "change")} from the Deslopify review of ${fileName(inputPath)}`,
         plan.files.map(({ path, content, hash }) => ({
           source: { path, hash, content: "", checkpointId: null },
           content,
@@ -230,9 +228,7 @@ function ApplyDialog({
             aria-busy={busy}
             onClick={() => void propose()}
           >
-            {placed
-              ? `Propose ${counted(placed, "change")}`
-              : "Propose changes"}
+            {placed ? `Propose ${plural(placed, "change")}` : "Propose changes"}
           </Button>
         </>
       }
@@ -267,11 +263,11 @@ function ApplyDialog({
           {plan?.root && (
             <p role="status">
               {placed
-                ? `${counted(placed, "change")} in ${counted(plan.files.length, "file")}. Your files change only when you accept them in the project.`
+                ? `${plural(placed, "change")} in ${plural(plan.files.length, "file")}. Your files change only when you accept them in the project.`
                 : !plan.done
                   ? "None of the accepted edits could be found in this paper."
                   : left.length
-                    ? `This paper already has ${counted(plan.done, "change")}.`
+                    ? `This paper already has ${plural(plan.done, "change")}.`
                     : "This paper already has all the edits you accepted."}
             </p>
           )}
