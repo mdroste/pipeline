@@ -129,6 +129,10 @@ don't hold each other up, and it finishes much sooner.
 On Windows, set `PIPELINE_LINK_TEST_MANIFEST=1` before either command so the
 library test program can start.
 
+GitHub runs the **Tests** workflow on Linux, macOS, and Windows for every pull
+request and every push to `development` or `main`. To repeat one system, start
+**Tests** by hand on your branch and choose it.
+
 `npm run check:source-size` fails when a large source file grows. Split the
 file, or reduce it, rather than refreshing the baseline in
 `scripts/source-size-baseline.json` to hide the growth. It also fails when a

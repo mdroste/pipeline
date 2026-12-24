@@ -104,6 +104,35 @@ test("automatic CI gates production builds and all native targets", () => {
     assert.ok(contents.includes(required), required);
 });
 
+test("every push, pull request, and release tests all systems", () => {
+  const { on, concurrency, jobs } = yaml.load(readText(".github", "workflows", "build.yml"));
+  assert.deepEqual(on.push, { branches: ["main", "development"] });
+  assert.equal(on.pull_request, null);
+  // Release's own `platform` choice must never reach these checks.
+  assert.equal(on.workflow_call, null);
+  assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["system"]);
+  assert.ok(!("system" in yaml.load(readText(".github", "workflows", "release.yml")).on.workflow_dispatch.inputs));
+  const { system } = on.workflow_dispatch.inputs;
+  assert.equal(system.default, "all");
+
+  const evaluate = (expression, scope) =>
+    runInNewContext(expression.trim().slice(3, -2), { fromJSON: JSON.parse, ...scope });
+  const everything = ["ubuntu-22.04", "macos-15", "windows-2022"];
+  const expected = { all: everything, macos: ["macos-15"], windows: ["windows-2022"], linux: ["ubuntu-22.04"] };
+  assert.deepEqual(system.options, Object.keys(expected));
+  for (const [choice, systems] of [[undefined, everything], ...Object.entries(expected)]) {
+    const scope = { inputs: { system: choice } };
+    assert.deepEqual([...evaluate(jobs.rust.strategy.matrix.os, scope)], systems, choice);
+    assert.equal(evaluate(jobs.checks.if, scope), systems.includes("ubuntu-22.04"), choice);
+  }
+  assert.ok(!("if" in jobs.rust));
+
+  // A newer run replaces an older one of the same branch, but not a release's.
+  assert.match(concurrency.group, /github\.workflow.*github\.ref.*inputs\.system \|\| 'all'/);
+  assert.equal(evaluate(concurrency["cancel-in-progress"], { github: { ref_type: "branch" } }), true);
+  assert.equal(evaluate(concurrency["cancel-in-progress"], { github: { ref_type: "tag" } }), false);
+});
+
 test("native tests start the app compiled with them", () => {
   const { steps } = yaml.load(readText(".github", "workflows", "build.yml")).jobs.rust;
   const at = (name) => {
