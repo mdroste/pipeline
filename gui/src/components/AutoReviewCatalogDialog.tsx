@@ -153,13 +153,13 @@ export default function AutoReviewCatalogDialog({
       .filter((group) => group.roles.length > 0);
   const matchingDisciplines = useMemo(
     () => (catalog && normalizedQuery ? filterGroups(catalog.disciplines) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [catalog, normalizedQuery],
   );
   const matchingFamilies = useMemo(
     () =>
       catalog && normalizedQuery ? filterGroups(catalog.methodFamilies) : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [catalog, normalizedQuery],
   );
 

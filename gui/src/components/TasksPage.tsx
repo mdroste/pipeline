@@ -294,7 +294,7 @@ export default function TasksPage({
       if (version === refreshVersion.current && !changingTab) setLoading(false);
     }
     // showView only sets state, and `view` is what it compares against.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [view, offset, queried, queriedFiltered]);
   useEffect(() => {
     refreshVersion.current++;
@@ -313,7 +313,7 @@ export default function TasksPage({
     void refresh();
     // Only new entry identities replace local selection; a later refresh
     // identity refreshes through the effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [
     entryRequest,
     initialTaskId,

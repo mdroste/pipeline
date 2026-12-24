@@ -8,7 +8,6 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 export function exportFileName(title: string, fallback: string): string {
   const base = title
     .replace(/\s+/g, " ")
-    // eslint-disable-next-line no-control-regex
     .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-")
     .slice(0, 120)
     .replace(/^[\s.-]+|[\s.]+$/g, "");

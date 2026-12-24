@@ -95,7 +95,6 @@ export default function useQueuedMessages({
   // screen, and again when the host sends or holds one.
   useEffect(() => {
     if (sessionId && enabled) void read(sessionId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read uses refs
   }, [sessionId, enabled, options?.revision]);
   const run = async <T>(action: (session: string) => Promise<T>) => {
     const session = scope.current;

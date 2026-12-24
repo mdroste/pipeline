@@ -242,13 +242,13 @@ export function createAppComponentMocks({
       ),
     },
     ProjectsPage: {
-      default: ({
+      default: function ProjectsPage({
         onSaveHandlerChange,
         onDirtyChange,
       }: {
         onSaveHandlerChange: (save: (() => Promise<boolean>) | null) => void;
         onDirtyChange: (dirty: boolean) => void;
-      }) => {
+      }) {
         useEffect(() => {
           onSaveHandlerChange(saveCollection);
           return () => {

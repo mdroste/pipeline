@@ -143,7 +143,7 @@ export default function HistoryPage({
     setOpenSourceSelection(initialSourceSelection ?? null);
     // initialSourceSelection has its own effect below; a navigation only
     // resets it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRunId, revision]);
   useEffect(() => {
     setOpenSourceSelection(initialSourceSelection ?? null);

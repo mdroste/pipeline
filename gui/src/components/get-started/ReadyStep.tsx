@@ -94,7 +94,7 @@ export default function ReadyStep({
   // Look once when the step first opens; Check again repeats it.
   useEffect(() => {
     if (!report && !detecting && !error) status.detectTools();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const connections = connectionRows({

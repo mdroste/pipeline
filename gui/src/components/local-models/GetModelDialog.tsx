@@ -95,7 +95,6 @@ export default function GetModelDialog({
       latest.current += 1;
     };
     // The first list needs no words; later ones follow a submit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const submit = () => {

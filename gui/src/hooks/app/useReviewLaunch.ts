@@ -163,7 +163,7 @@ export function useReviewLaunch(
     setEstimate(null);
     setPrepared((current) => (details.open ? current : null));
     // Only a reload clears; opening details must not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [runProfile]);
   // Separate from the setup error: a refused launch leaves the workflow
   // usable, so it neither blocks Start review nor discards entered values.

@@ -74,7 +74,7 @@ export default function ReviewPdfOptions({
       active = false;
     };
     // `base` is captured through `baseKey`; picking a PDF method doesn't refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [baseKey, path, refreshKey, attempt, environment]);
   const defaultMethod = options?.method;
   const choose = (method: string) => {

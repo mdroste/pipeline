@@ -181,7 +181,7 @@ export default function SchemaEditorPanel({
     setError(null);
     clearDerivedSchemas();
     onDraftValidityChange(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, configuredSchema]);
 
   // The current draft as a valid parsed schema, for the structure and example
