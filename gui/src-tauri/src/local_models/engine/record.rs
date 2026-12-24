@@ -135,7 +135,8 @@ fn computer_started() -> Option<u64> {
     None
 }
 
-#[cfg(test)]
+// Pipeline runs models itself only on these systems.
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::super::tests::Bench;
     use super::*;
