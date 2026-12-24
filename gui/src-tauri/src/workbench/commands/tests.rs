@@ -271,7 +271,8 @@ async fn cancelled_store_wait_keeps_gate_until_worker_finishes() {
     assert!(DATABASE_GATE.try_write().is_err());
     release_tx.send(()).unwrap();
     finished_rx.await.unwrap();
-    let _gate = tokio::time::timeout(std::time::Duration::from_secs(2), DATABASE_GATE.write())
+    // Other tests share the gate, so this one waits for theirs too.
+    let _gate = tokio::time::timeout(std::time::Duration::from_secs(60), DATABASE_GATE.write())
         .await
         .unwrap();
 }
