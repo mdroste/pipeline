@@ -1,7 +1,8 @@
 //! Default Workflow Codex subscription runtime. No Workspace state is used here.
 //!
-//! The App Server process starts lazily and lives as long as the app, not one run,
-//! so sign-in, model discovery and calls never compete for one credential home.
+//! The App Server process starts lazily and serves every run, so calls never
+//! compete for one credential home. It stops after five minutes without use and
+//! the next call starts it again.
 //! Each call submits exactly one turn on a thread of its own, unless it corrects
 //! a rejected answer: then it continues the finished thread that wrote the answer
 //! (`attempt.rs`). Reviewers who start from the same material fork the thread that
