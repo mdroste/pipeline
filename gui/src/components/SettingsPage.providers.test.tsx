@@ -395,7 +395,7 @@ describe("SettingsPage providers", () => {
       ).getByRole("button", { name: "Models" }),
     );
     // The setup steps are in view, not behind an info button.
-    expect(screen.getByText("ollama pull llama3.3")).toBeVisible();
+    expect(screen.getByText("ollama pull")).toBeVisible();
     await user.click(await screen.findByRole("link", { name: "Ollama" }));
 
     expect(

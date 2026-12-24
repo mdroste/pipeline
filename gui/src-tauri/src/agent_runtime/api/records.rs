@@ -88,7 +88,7 @@ pub struct OpenAIRequest {
     pub response_format: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OpenAIMessage {
     pub role: String,
     /// A plain string for normal messages, or an array of content parts
@@ -99,12 +99,21 @@ pub struct OpenAIMessage {
     pub tool_calls: Option<Vec<OpenAIToolCall>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// The model's thinking, under the name its server gave it. Some models
+    /// need it back with their tool results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<serde_json::Value>,
 }
 
+/// A server can leave out a call's ID and type, and can send its arguments as
+/// JSON instead of as text holding JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenAIToolCall {
+    #[serde(default = "new_call_id", deserialize_with = "call_id")]
     pub id: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default = "function_type")]
     pub call_type: String,
     pub function: OpenAIFunctionCall,
 }
@@ -112,7 +121,41 @@ pub struct OpenAIToolCall {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenAIFunctionCall {
     pub name: String,
+    #[serde(default, deserialize_with = "arguments_text")]
     pub arguments: String,
+}
+
+fn function_type() -> String {
+    "function".into()
+}
+
+/// An ID for a call that came without one. A tool result has to name its call,
+/// and no two calls of a turn may share a name.
+pub(crate) fn new_call_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("pipeline-call-{next}")
+}
+
+fn call_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let id = Option::<String>::deserialize(deserializer)?;
+    Ok(id.filter(|id| !id.is_empty()).unwrap_or_else(new_call_id))
+}
+
+fn arguments_text<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(arguments_as_text(&serde_json::Value::deserialize(
+        deserializer,
+    )?))
+}
+
+/// A call's arguments as the text the format calls for.
+pub(crate) fn arguments_as_text(arguments: &serde_json::Value) -> String {
+    match arguments {
+        serde_json::Value::Null => "{}".into(),
+        serde_json::Value::String(text) if text.trim().is_empty() => "{}".into(),
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 #[derive(Debug, Deserialize)]

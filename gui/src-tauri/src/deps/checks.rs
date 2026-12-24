@@ -785,7 +785,7 @@ fn check_all_for(
                 "OpenAI-compatible server responding at the configured URL.".into()
             } else {
                 "No server at the configured URL. Install Ollama (ollama.com), run it, \
-                 and pull a model (e.g. `ollama pull llama3.3`), or point Settings → Models \
+                 and download a model with `ollama pull`, or point Settings → Models \
                  at another OpenAI-compatible server."
                     .into()
             },

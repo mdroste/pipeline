@@ -36,6 +36,7 @@ fn build_messages(
             content: Some(serde_json::Value::String(sys.to_string())),
             tool_calls: None,
             tool_call_id: None,
+            ..Default::default()
         });
     }
     let user_content = match shared_context {
@@ -50,6 +51,7 @@ fn build_messages(
         content: Some(user_content),
         tool_calls: None,
         tool_call_id: None,
+        ..Default::default()
     });
     Ok(messages)
 }
@@ -58,7 +60,7 @@ fn build_messages(
 /// vLLM) configured via `settings.local_base_url` / `local_model`.
 ///
 /// Sends the selected thinking level and uses host tools to read documents.
-/// Explicit tool rejection follows the local compatibility policy in the loop.
+/// A server that refuses them stops a step that needs its documents.
 #[allow(clippy::too_many_arguments)]
 pub async fn call_local_api(
     app: &crate::emit::EventBus,
@@ -87,11 +89,7 @@ pub async fn call_local_api(
         .trim()
         .to_string();
     if model.is_empty() {
-        return Err(
-            "Local provider: no model configured. Set one in Settings → Models \
-             (e.g. `ollama pull llama3.3`, then enter \"llama3.3\")."
-                .into(),
-        );
+        return Err("Local provider: no model configured. Choose one in Settings → Models.".into());
     }
     if overrides.pdf_attachment.is_some() {
         return Err(
@@ -121,12 +119,16 @@ pub async fn call_local_api(
         response_format: response_format(overrides.output_schema)?,
     };
 
+    let server =
+        crate::connections::local_server::LocalServer::inspect(settings, &request.model).await;
     let (text, usage) = openai_tool_loop(
         app,
         client,
         base_url,
+        &server,
         ApiProvider::Local.key(settings)?,
         request,
+        overrides.output_schema,
         StepClock::new(start, timeout_secs),
         label,
         &access,

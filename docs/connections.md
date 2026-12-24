@@ -361,17 +361,38 @@ data retention rules still apply.
 ## Use a local or custom server
 
 Connect a server that supports OpenAI-compatible chat completions, such as
-Ollama, LM Studio, llama.cpp, or vLLM. On the **OpenAI-compatible** card:
+Ollama, LM Studio, llama.cpp, or vLLM. On the **Local server** card:
 
 1. Enter the **Server URL**, such as `http://localhost:11434/v1` for Ollama.
 2. Add a key under **Local API key** if the server needs one.
 3. Choose a **Model** from the list the server reports.
+4. For Ollama, choose a **Context size** if your documents are long. It sets how
+   much text the model reads at once. Ollama's own setting can be as low as 4,096
+   tokens, about seven pages. A larger size needs more memory, so go up one step
+   at a time.
 
 A saved key belongs to its server. Changing the **Server URL** removes the key,
 so Pipeline asks first, and you can then add a key for the new server.
 
 For a conversation, choose **Local / custom** in the model picker. Choose a
-listed model or enter its name under **Model ID**.
+listed model or enter its name under **Model ID**. A name such as `qwen3.6` finds
+the model Ollama lists as `qwen3.6:latest`.
+
+Point to a model in the list to see what the server says about it: whether it uses
+tools and reads images, how much it reads at once, and its size. **Thinking**
+offers the levels the server lists. Ollama can also list models that run on
+someone else's servers. Their description says that your text leaves this computer.
+
+Reviews need a model that can use tools, because most steps open the document
+themselves. If the server refuses, the step stops and says so rather than
+answering without the document. If a model could have opened its document and
+didn't, the report is marked **Completed with limitations** and names the step.
+
+A review step also stops when its text is longer than the model can read at
+once. A conversation leaves out older tool results and messages instead, and
+keeps your question and instructions whole. Other servers have a context size of
+their own to raise. If a server reads clearly less than Pipeline sent, Pipeline
+doesn't use its answer.
 
 Calls go to the address you enter. They stay on your computer only if that
 address is on your computer. Use HTTP for a server on this computer and HTTPS

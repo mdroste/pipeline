@@ -107,6 +107,8 @@ export interface Settings {
   google_api_key: string;
   /** Base URL of a local OpenAI-compatible server (Ollama default). */
   local_base_url: string;
+  /** Tokens a local model reads at once. 0 leaves the server's own setting. */
+  local_context_tokens?: number;
   /** Model name on the local server; required for the local provider. */
   local_model: string;
   /** Optional bearer token for the local server. */

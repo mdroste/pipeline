@@ -10,6 +10,26 @@ public release was not tracked as a stable release series.
   unreadable character. On a Mac or Linux, an installed parser keeps working until
   you choose **Update** in **Settings → Reviews → PDF extraction**. The update is
   about 20 MB and keeps your model files.
+- Fix reviews on a local or custom server that could finish without opening your
+  document. Current versions of llama.cpp refused a setting Pipeline sent, and
+  Pipeline then took away the model's access to files and carried on. The model
+  could make up its answer, and the report was still marked complete. Steps now
+  keep that access, and stop with a reason if the server refuses it.
+- Stop Ollama from silently dropping the start of a long document. A review could
+  be written from its last pages, or from none of it. Reviews now stop and give
+  both lengths, and conversations leave out their oldest parts instead. Choose how
+  much Ollama reads at once with **Context size** in **Settings → Models**.
+- See what a local model can do before you choose it. The model lists say whether it
+  uses tools and reads images, how large it is, and whether Ollama would send your
+  text to another computer.
+- Choose a thinking level for Gemini and local models in **New review** and in
+  **Review models**. Changing the model no longer drops the level.
+- Say in the report when a local model never opened the document it was given.
+- Find a local model by its name without `:latest`, and work with servers that
+  leave out parts of a tool call.
+
+## 1.8.4 — 2026-12-22
+
 - Show what the assistant may really do under the message box. New conversations
   could say **Work freely** or **Ask before changes** while the assistant could
   only read, until you opened **Access**.

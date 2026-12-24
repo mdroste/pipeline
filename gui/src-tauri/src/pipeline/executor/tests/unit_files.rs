@@ -34,6 +34,14 @@ fn provider_writing_files(unit_root: &str, turns: Vec<(&'static str, &'static st
                     length = value.trim().parse().unwrap_or(0);
                 }
             }
+            if length == 0 {
+                // A question about the server, not a model call.
+                let _ = write!(
+                    reader.into_inner(),
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
             let mut body = vec![0; length];
             let _ = reader.read_exact(&mut body);
             if let Some(turn) = turns.next() {

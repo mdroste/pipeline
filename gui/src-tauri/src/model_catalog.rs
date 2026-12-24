@@ -686,6 +686,7 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
                     }
                 }
             }
+            crate::connections::local_models::describe(settings, &mut catalog.models).await;
         }
         _ => return Err(format!("Unknown model provider: {provider}")),
     }

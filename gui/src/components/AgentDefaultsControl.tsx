@@ -16,6 +16,7 @@ import {
   providerTransport,
   type Provider,
 } from "../lib/providers";
+import { fallbackLevels } from "../lib/reviewThinking";
 
 interface Props {
   agents: string[];
@@ -198,17 +199,11 @@ export default function AgentDefaultsControl({
             selection?.mode === "role"
               ? catalog?.roles.find((role) => role.id === selection.role)
               : undefined;
-          const efforts =
-            provider === "claude"
-              ? effortOptions(catalog, selection, [
-                  "low",
-                  "medium",
-                  "high",
-                  "max",
-                ])
-              : provider === "codex"
-                ? effortOptions(catalog, selection, ["low", "medium", "high"])
-                : [];
+          const efforts = effortOptions(
+            catalog,
+            selection,
+            fallbackLevels(provider),
+          );
           return (
             <div
               key={provider}

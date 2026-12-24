@@ -7,7 +7,8 @@ use crate::settings::Settings;
 use serde_json::{Map, Value};
 
 /// Settings a restore leaves alone: API keys never leave a computer, and an
-/// access mode or Codex backend depends on the sign-ins and tools found here.
+/// access mode or Codex backend depends on the sign-ins and tools found here,
+/// and a local model's context size on this computer's memory.
 pub(super) const DEVICE_SETTINGS: &[&str] = &[
     "anthropic_api_key",
     "openai_api_key",
@@ -18,6 +19,7 @@ pub(super) const DEVICE_SETTINGS: &[&str] = &[
     "antigravity_access_mode",
     "codex_backend",
     "codex_backend_preference_version",
+    "local_context_tokens",
 ];
 
 /// Settings left out of a saved file while empty. A backup that records

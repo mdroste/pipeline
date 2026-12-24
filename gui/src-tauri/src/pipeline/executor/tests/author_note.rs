@@ -9,7 +9,6 @@ fn provider() -> (String, Arc<Mutex<Vec<String>>>) {
     let prompts = Arc::new(Mutex::new(Vec::new()));
     let recorded = prompts.clone();
     std::thread::spawn(move || {
-        let mut rejected_core = false;
         for stream in listener.incoming() {
             let Ok(stream) = stream else { break };
             let mut reader = std::io::BufReader::new(stream);
@@ -38,8 +37,9 @@ fn provider() -> (String, Arc<Mutex<Vec<String>>>) {
                         Value::Array(parts) => parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("\n"),
                         _ => panic!("unexpected user content"),
                     }).collect::<Vec<_>>().join("\n");
-                let reject = prompt.contains("Core task") && !rejected_core;
-                rejected_core |= reject;
+                // Wrong until the step itself is retried, so the request for
+                // the same answer in its format fails too.
+                let reject = prompt.contains("Core task") && !prompt.contains("RETRY NOTICE");
                 recorded.lock().unwrap().push(prompt);
                 json!({"choices": [{"message": {"role": "assistant", "content": if reject { "invalid artifact" } else { r#"{"content":"A completed review."}"# }}, "finish_reason":"stop"}]})
             }.to_string();

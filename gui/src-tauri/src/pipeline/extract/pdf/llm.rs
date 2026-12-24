@@ -647,7 +647,7 @@ mod tests {
                         serde_json::json!({"data":[{"id":"fixture"}]})
                     } else {
                         count.fetch_add(1, Ordering::SeqCst);
-                        let content = serde_json::json!({"text":"## Page 1\nFirst page.\n## Page 2\nSecond page.\n## Page 3\nThird page."}).to_string();
+                        let content = serde_json::json!({"content":"## Page 1\nFirst page.\n## Page 2\nSecond page.\n## Page 3\nThird page."}).to_string();
                         serde_json::json!({"model":"fixture", "choices":[{"message":{"role":"assistant","content":content},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20}})
                     }.to_string();
                     reader.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).as_bytes()).await.unwrap();

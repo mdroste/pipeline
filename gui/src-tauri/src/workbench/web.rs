@@ -102,6 +102,7 @@ mod tests {
             model: "gpt-6.2-sol".into(),
             effort: None,
             thinking: None,
+            local: Default::default(),
         }
     }
 

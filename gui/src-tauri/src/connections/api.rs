@@ -43,6 +43,8 @@ pub struct ApiConnection {
     pub model: String,
     pub effort: Option<String>,
     pub thinking: Option<Value>,
+    /// What answers at a local or custom address. Empty for other providers.
+    pub local: super::local_server::LocalServer,
 }
 
 impl ApiConnection {
@@ -113,7 +115,14 @@ impl ApiConnection {
                 }
             }
         }
-        let endpoint = provider.endpoint(settings, &model)?;
+        let mut endpoint = provider.endpoint(settings, &model)?;
+        let mut local = super::local_server::LocalServer::default();
+        if provider == ApiProvider::Local {
+            local = super::local_server::LocalServer::inspect(settings, &model).await;
+            if local.ollama {
+                endpoint = local.chat_url(&settings.local_base_url);
+            }
+        }
         Ok(Self {
             provider,
             endpoint,
@@ -121,6 +130,7 @@ impl ApiConnection {
             model,
             effort,
             thinking,
+            local,
         })
     }
 }

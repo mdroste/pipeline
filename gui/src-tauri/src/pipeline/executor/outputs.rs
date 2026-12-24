@@ -4,6 +4,19 @@ use crate::models::StepOutput;
 use crate::pipeline::provenance::{call_record, fallback_record};
 use crate::pipeline_config::StepConfig;
 
+/// A local model can answer about documents it was only told where to find.
+/// The report says so, because nothing else in it would.
+pub(super) fn note_unopened_documents(output: &mut StepOutput, given_paths_only: bool) {
+    let used = &output.tool_calls;
+    let opened = used.text_file + used.image + used.shell_or_other + used.unknown > 0;
+    if given_paths_only && output.provider == "local" && !opened && output.coverage_note.is_none() {
+        output.coverage_note = Some(format!(
+            "{} never opened the documents it was given. Check what it says against them.",
+            output.step_label
+        ));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn step_output(
     step_key: &str,
@@ -251,4 +264,36 @@ pub(super) fn effective_output_schema(
                 .map_err(|error| format!("Step '{}' output schema is invalid: {error}", step.id))
         })
         .transpose()
+}
+
+#[cfg(test)]
+mod unopened_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_local_step_that_opened_nothing_is_noted() {
+        let output = |provider: &str, reads: u64| {
+            let mut output = StepOutput {
+                step_label: "Consistency check".into(),
+                provider: provider.into(),
+                ..Default::default()
+            };
+            output.tool_calls.text_file = reads;
+            output
+        };
+        for (provider, reads, given, noted) in [
+            ("local", 0, true, true),
+            ("local", 1, true, false),
+            ("local", 0, false, false),
+            ("claude", 0, true, false),
+        ] {
+            let mut output = output(provider, reads);
+            note_unopened_documents(&mut output, given);
+            assert_eq!(output.coverage_note.is_some(), noted, "{provider} {reads}");
+        }
+        let mut output = output("local", 0);
+        output.coverage_note = Some("4 of 9 files".into());
+        note_unopened_documents(&mut output, true);
+        assert_eq!(output.coverage_note.as_deref(), Some("4 of 9 files"));
+    }
 }

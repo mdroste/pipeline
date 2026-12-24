@@ -43,7 +43,7 @@ pub(in crate::pipeline) async fn server_with_barrier(
                 assert!(bytes.len() < 2 * 1024 * 1024);
                 let text = String::from_utf8_lossy(&bytes);
                 if let Some((headers, body)) = text.split_once("\r\n\r\n") {
-                    if headers.starts_with("GET /v1/models ") {
+                    if headers.starts_with("GET ") {
                         discovery = true;
                         break;
                     }
@@ -221,6 +221,7 @@ async fn ask(
             content: Some(json!("Review and cite sources")),
             tool_calls: None,
             tool_call_id: None,
+            ..Default::default()
         }],
         tools,
         reasoning_effort: None,
@@ -231,8 +232,10 @@ async fn ask(
         app,
         &LOCAL_HTTP_CLIENT,
         url,
+        &Default::default(),
         "",
         request,
+        None,
         clock,
         "web fixture",
         &access,
@@ -526,11 +529,12 @@ async fn a_used_up_tool_call_budget_answers_the_turn_and_asks_for_a_final_answer
                 )
             })
             .collect();
-        let (url, task) = server(vec![
-            (200, calling(provider, &calls)),
-            (200, answer(provider)),
-        ])
-        .await;
+        let mut last = answer(provider);
+        if provider == ApiProvider::Local {
+            // It read every refused call's result.
+            last["usage"]["prompt_tokens"] = json!(9_000);
+        }
+        let (url, task) = server(vec![(200, calling(provider, &calls)), (200, last)]).await;
         let (text, usage) = run(&url, provider, web::tools(provider)).await.unwrap();
         assert!(text.starts_with("Answer"), "{text}");
         assert_eq!(usage.tool_calls.web, 0, "no call of the refused turn ran");

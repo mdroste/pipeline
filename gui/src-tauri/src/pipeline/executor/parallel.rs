@@ -267,6 +267,7 @@ pub(super) async fn run_parallel_wave(
             }
             let _ = app.emit_event("pipeline:pass", waiting);
 
+            let item_is_inline = unit.inline_item.is_some();
             let inputs = inputs.clone();
             let step_config = step_config.clone();
             let task = crate::run_scope::spawn_in(&mut tasks, async move {
@@ -363,6 +364,10 @@ pub(super) async fn run_parallel_wave(
                         "status": "running"
                     }),
                 );
+                let given_paths_only = !item_is_inline
+                    && editorial_inputs.is_none()
+                    && shared_context.is_none()
+                    && tools.iter().any(|tool| tool == "Read");
                 let provider = agent_name.clone();
                 let resolution = crate::cancellation::await_or_cancel(
                     crate::model_catalog::resolve(&provider, &settings, model_selection.as_ref()),
@@ -414,6 +419,7 @@ pub(super) async fn run_parallel_wave(
                             &effort_override,
                             output_schema.is_some(),
                         );
+                        super::outputs::note_unopened_documents(&mut output, given_paths_only);
                         output.merge_group = merge_group;
                         output.fan_out_item = fan_out_item;
                         if let Err(error) = output_budget.reserve(&output) {

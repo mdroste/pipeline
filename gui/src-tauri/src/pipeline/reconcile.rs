@@ -224,7 +224,6 @@ mod tests {
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                requests.fetch_add(1, Ordering::SeqCst);
                 let mut reader = std::io::BufReader::new(stream);
                 let mut content_length = 0usize;
                 let mut line = String::new();
@@ -233,6 +232,10 @@ mod tests {
                         content_length = value.trim().parse().unwrap_or(0);
                     }
                     line.clear();
+                }
+                // Questions about the server have no body and call no model.
+                if content_length > 0 {
+                    requests.fetch_add(1, Ordering::SeqCst);
                 }
                 let mut request = vec![0u8; content_length];
                 let _ = reader.read_exact(&mut request);

@@ -350,6 +350,12 @@ pub struct Settings {
     #[serde(default = "default_local_base_url")]
     pub local_base_url: String,
 
+    /// Tokens a local model reads at once. Ollama is asked for this window. For
+    /// other servers it is the limit when they report none. 0 leaves the
+    /// server's own setting.
+    #[serde(default)]
+    pub local_context_tokens: u32,
+
     /// Model name on the local server (e.g. "llama3.3", "qwen2.5:14b").
     /// Required for the local provider — there is no meaningful default.
     #[serde(default)]
@@ -556,6 +562,7 @@ impl Default for Settings {
             openai_api_key: String::new(),
             google_api_key: String::new(),
             local_base_url: default_local_base_url(),
+            local_context_tokens: 0,
             local_model: String::new(),
             local_api_key: String::new(),
         }

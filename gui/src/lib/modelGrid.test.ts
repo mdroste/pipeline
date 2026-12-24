@@ -21,7 +21,7 @@ import type {
   RosterEntry,
   RunModelOverrides,
 } from "./reviewModelTypes";
-import { fitThinking } from "./reviewThinking";
+import { fitThinking, thinkingLevels } from "./reviewThinking";
 import type { Settings } from "./settingsTypes";
 import type { PipelineConfig, StepConfig } from "./workflowTypes";
 
@@ -330,6 +330,19 @@ describe("fitThinking", () => {
     expect(
       fitThinking(model("antigravity", "g", "high"), null, undefined),
     ).toEqual(model("antigravity", "g"));
+  });
+
+  it.each([
+    ["antigravity", ["low", "medium", "high"]],
+    ["local", ["none", "low", "medium", "high"]],
+  ])("offers the levels a %s model lists", (provider, supported_efforts) => {
+    const listed = { models: [{ id: "g", supported_efforts }], roles: [] };
+    expect(thinkingLevels({ provider, model: "g" }, listed as never)).toEqual(
+      supported_efforts,
+    );
+    expect(
+      fitThinking(model(provider, "g", "high"), null, listed as never).effort,
+    ).toBe("high");
   });
 
   it("sets a level when the review model's would otherwise carry over", () => {

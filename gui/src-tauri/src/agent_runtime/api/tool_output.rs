@@ -118,6 +118,7 @@ pub(crate) fn append_openai_tool_result(
         content: Some(serde_json::Value::String(tool_text)),
         tool_calls: None,
         tool_call_id: Some(tool_call_id.to_string()),
+        ..Default::default()
     });
     pending_images.extend(images);
 }
@@ -144,6 +145,7 @@ pub(crate) fn append_openai_image_message(
         content: Some(serde_json::Value::Array(parts)),
         tool_calls: None,
         tool_call_id: None,
+        ..Default::default()
     });
 }
 

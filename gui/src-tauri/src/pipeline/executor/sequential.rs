@@ -528,6 +528,9 @@ async fn run_sequential_call(
             prior_outputs: std::mem::take(&mut artifacts.prior_outputs),
             view_dir: artifacts._view.path().to_path_buf(),
         });
+    let given_paths_only = editorial_inputs.is_none()
+        && shared_context.is_none()
+        && tools.iter().any(|tool| tool == "Read");
     let call = execute_metered_step_call(StepCallRequest {
         editorial_inputs,
         author_note,
@@ -581,7 +584,7 @@ async fn run_sequential_call(
         .map_err(|error| SequentialFailure { error, calls })
     })?;
 
-    Ok(step_output(
+    let mut output = step_output(
         &step.id,
         &step.label,
         "sequential",
@@ -591,7 +594,9 @@ async fn run_sequential_call(
         &resolution,
         &effort,
         step.output_schema.is_some(),
-    ))
+    );
+    super::outputs::note_unopened_documents(&mut output, given_paths_only);
+    Ok(output)
 }
 
 /// Owned inputs for resolving and staging a sequential step's selected

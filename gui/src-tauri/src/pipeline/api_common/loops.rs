@@ -3,11 +3,13 @@
 use super::finalize::{
     anthropic_append_final_note, anthropic_final_body, google_finalize, kept_calling_tools,
     log_finalizing, must_finalize, openai_append_final_note, openai_final_body, reserve_turn,
-    MAX_PAUSE_CONTINUATIONS, TOOL_BUDGET_EXHAUSTED,
+    HeldFormat, MAX_PAUSE_CONTINUATIONS, TOOL_BUDGET_EXHAUSTED,
 };
+use super::retry::{context_overflow, refused_evidence};
 use super::*;
+use crate::agent_runtime::api::{authorize, context_budget, ollama};
+use crate::connections::{local_server::LocalServer, ApiProvider};
 use crate::pipeline::provider_error::{API_CAPABILITY_MARKER, API_REFUSAL_MARKER};
-use crate::{agent_runtime::api::authorize, connections::ApiProvider};
 
 // Every exit (including a later HTTP/tool failure or cancellation) accounts for
 // the responses already received. Successful callers use the returned totals
@@ -393,16 +395,20 @@ pub(super) async fn run_function(
 /// Only local and custom servers use it; OpenAI has `responses_tool_loop`.
 /// `base_url` is the API root without the `/chat/completions` suffix
 /// (e.g. "http://localhost:11434/v1").
-/// A 400 response to a request that declared tools retries once without tools
-/// unless web search was requested. Search must never be silently disabled by
-/// that fallback.
+/// The required format is sent only once tools are off; see `HeldFormat`.
+/// `schema` is the step's own schema, which decides whether an answer already
+/// has that format. A server that refuses tools stops a step that must open
+/// files or search; see `refused_evidence`. `server` is what answers at
+/// `base_url`: Ollama is asked in its own format, which never cuts a prompt.
 #[allow(clippy::too_many_arguments)]
 pub async fn openai_tool_loop(
     app: &crate::emit::EventBus,
     client: &reqwest::Client,
     base_url: &str,
+    server: &LocalServer,
     api_key: &str,
     mut request: OpenAIRequest,
+    schema: Option<&serde_json::Value>,
     clock: StepClock,
     label: &str,
     access: &ToolAccess,
@@ -415,8 +421,8 @@ pub async fn openai_tool_loop(
     let mut tool_budget = ToolBudget::for_access(access);
     let mut web_budget = web::Budget::default();
     let provider = super::retry::provider_label(identity);
-    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-    let mut tools_retry_used = false;
+    let url = server.chat_url(base_url);
+    let mut held = HeldFormat::hold(&mut request, schema);
     let mut effort_retry_used = false;
     // Compatibility retries are one-shot each and don't count as tool rounds.
     let mut requests_sent = 0usize;
@@ -437,11 +443,20 @@ pub async fn openai_tool_loop(
         }
         let request_timeout = clock.remaining();
 
-        let mut req = client.post(&url).timeout(request_timeout);
-        req = if finalizing {
-            req.json(&openai_final_body(&request)?)
+        let chat = if finalizing {
+            openai_final_body(&request)?
         } else {
-            req.json(&request)
+            serde_json::to_value(&request)
+                .map_err(|error| format!("Failed to encode the request: {error}"))?
+        };
+        if let Some(overflow) = context_budget::surely_too_long(&chat["messages"], server.window) {
+            return Err(format!("{API_CAPABILITY_MARKER} {overflow}"));
+        }
+        let mut req = client.post(&url).timeout(request_timeout);
+        req = if server.ollama {
+            req.json(&ollama::request(&chat, server, false))
+        } else {
+            req.json(&chat)
         };
         req = authorize(identity, req, api_key);
         let pass_key = crate::pipeline::logging::current_pass();
@@ -469,13 +484,25 @@ pub async fn openai_tool_loop(
         let status = resp.status();
         if !status.is_success() {
             receipt.settle(&request.model, 0, 0, 0, 0);
-            let bytes =
+            let mut bytes =
                 response_bytes_limited(resp, MAX_API_ERROR_BYTES, pass_key.as_deref()).await?;
+            if server.ollama {
+                bytes = ollama::error(&bytes);
+            }
             let body = String::from_utf8_lossy(&bytes);
+            if let Some(overflow) = context_budget::Overflow::from_refusal(&body) {
+                return Err(format!("{API_CAPABILITY_MARKER} {overflow}"));
+            }
             if !effort_retry_used
                 && status.as_u16() == 400
                 && request.reasoning_effort.is_some()
-                && (body.contains("reasoning_effort") || body.contains("Unsupported parameter"))
+                && [
+                    "reasoning_effort",
+                    "Unsupported parameter",
+                    "does not support thinking",
+                ]
+                .iter()
+                .any(|words| body.contains(words))
             {
                 log(
                     app,
@@ -487,24 +514,37 @@ pub async fn openai_tool_loop(
                 effort_retry_used = true;
                 continue;
             }
-            if !tools_retry_used && status.as_u16() == 400 && !request.tools.is_empty() {
-                if web::declared(&request.tools, "WebSearch") {
-                    return Err(format!("{provider} rejected a request with Web search enabled. Choose a tool-capable model or turn off Web search for this step. {}", format_api_error(provider, status.as_u16(), &body)));
+            if status.as_u16() == 400 && !request.tools.is_empty() {
+                // The final request can't call tools, so it can do without them.
+                let stop = if finalizing {
+                    context_overflow(&body)
+                        .then(|| format_api_error(provider, status.as_u16(), &body))
+                } else {
+                    refused_evidence(&request.tools, provider, status.as_u16(), &body)
+                };
+                if let Some(error) = stop {
+                    return Err(error);
                 }
-                log(app, format!(
-                    "{label}: {provider} rejected the request with tools declared — retrying without tools. \
-                     The model won't be able to read files; consider a tool-capable model."
-                ));
+                log(
+                    app,
+                    format!("{label}: {provider} rejected the request with tools declared — retrying without tools"),
+                );
                 request.tools = Vec::new();
-                tools_retry_used = true;
+                held.restore(&mut request);
                 continue;
             }
             return Err(format_api_error(provider, status.as_u16(), &body));
         }
 
-        let bytes =
+        let mut bytes =
             response_bytes_limited(resp, MAX_API_RESPONSE_BYTES, pass_key.as_deref()).await?;
-        let body: OpenAIResponse = serde_json::from_slice(&bytes)
+        if server.ollama {
+            bytes = ollama::reply(&bytes)?.to_string().into_bytes();
+        }
+        let reply: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Failed to parse {provider} response: {e}"))?;
+        let dropped = context_budget::dropped_text(&chat["messages"], &reply["usage"]);
+        let body: OpenAIResponse = serde_json::from_value(reply)
             .map_err(|e| format!("Failed to parse {provider} response: {e}"))?;
 
         if let Some((u, inp, out)) = body
@@ -532,6 +572,9 @@ pub async fn openai_tool_loop(
             );
         } else {
             usage.requests = usage.requests.saturating_add(1);
+        }
+        if let Some(error) = dropped {
+            return Err(format!("{API_CAPABILITY_MARKER} {error}"));
         }
 
         let choice = body
@@ -604,6 +647,7 @@ pub async fn openai_tool_loop(
                 tool_rounds += 1;
                 if must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
                     finalizing = true;
+                    held.restore(&mut request);
                     openai_append_final_note(&mut request.messages);
                     log_finalizing(app, label);
                 }
@@ -618,6 +662,15 @@ pub async fn openai_tool_loop(
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
+        if !held.accepts(&text) {
+            finalizing = true;
+            log(
+                app,
+                format!("{label}: asking for the answer in its required format"),
+            );
+            held.ask_again(&mut request, text);
+            continue;
+        }
         return Ok((text, usage.usage.clone()));
     }
 }

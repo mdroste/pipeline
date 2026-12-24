@@ -489,3 +489,32 @@ async fn a_reply_that_trickles_in_cannot_outlast_the_discovery_limit() {
     assert_eq!(outcome.unwrap_err(), "Model discovery timed out.");
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+/// `ollama pull qwen3.6` installs what Ollama then lists as `qwen3.6:latest`.
+#[tokio::test]
+async fn a_local_model_is_found_without_its_latest_tag() {
+    let (url, _) = crate::connections::local_server::tests::serve(|path, _| match path {
+        "/v1/models" => (
+            200,
+            "application/json",
+            r#"{"data":[{"id":"qwen3.6:latest"},{"id":"gemma:2b"}]}"#.into(),
+        ),
+        _ => (404, "text/plain", String::new()),
+    });
+    let settings = Settings {
+        local_base_url: url,
+        ..Settings::default()
+    };
+    let pinned = |model: &str| ModelSelection::Pinned {
+        model: model.into(),
+    };
+    let found = resolve("local", &settings, Some(&pinned("qwen3.6")))
+        .await
+        .unwrap();
+    assert_eq!(found.command_model.as_deref(), Some("qwen3.6:latest"));
+    // Only a missing tag is filled in, never another model.
+    let missing = resolve("local", &settings, Some(&pinned("gemma")))
+        .await
+        .unwrap_err();
+    assert!(missing.contains("not available"), "{missing}");
+}

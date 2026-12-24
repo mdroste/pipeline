@@ -125,6 +125,10 @@ fn context_window_overflows_are_named_and_not_retried() {
             "Google",
             r#"{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}"#,
         ),
+        (
+            "Local server",
+            r#"{"error":{"code":400,"message":"request (34352 tokens) exceeds the available context size (32768 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":34352,"n_ctx":32768}}"#,
+        ),
     ] {
         let error = format_api_error(provider, 400, body);
         assert!(error.contains("context window"), "{error}");
@@ -268,6 +272,7 @@ fn tool_history_and_json_measurement_are_bounded() {
             content: Some(serde_json::json!("ok")),
             tool_calls: None,
             tool_call_id: Some("call".to_string()),
+            ..Default::default()
         })
         .collect::<Vec<_>>();
     assert!(validate_tool_history(&messages, "OpenAI")
@@ -826,6 +831,7 @@ fn provider_request_json_preserves_omissions_casing_and_wire_fields() {
                 },
             }]),
             tool_call_id: None,
+            ..Default::default()
         }],
         tools: vec![],
         reasoning_effort: Some("high".into()),

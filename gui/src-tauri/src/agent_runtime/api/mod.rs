@@ -1,6 +1,8 @@
 //! API protocol mechanics shared by independently owned runtimes.
+pub(crate) mod context_budget;
 pub(crate) mod hosted_search;
 pub mod http;
+pub(crate) mod ollama;
 pub mod records;
 pub(crate) mod responses;
 pub(crate) mod streaming;

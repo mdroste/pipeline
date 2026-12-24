@@ -150,7 +150,7 @@ async fn two_validation_calls_reset_the_reader_and_reassemble_ranked_decisions()
             "role":"assistant","content":null,"tool_calls":[{"id":"read","type":"function",
             "function":{"name":"Read","arguments":json!({"file_path":"absent.txt"}).to_string()}}]}}]})));
         replies.push((200,json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":part.to_string()}}],
-            "usage":{"prompt_tokens":5,"completion_tokens":3}})));
+            "usage":{"prompt_tokens":5_000,"completion_tokens":3}})));
     }
     let (url, server) = crate::pipeline::api_common::web_tests::server(replies).await;
     let settings = crate::settings::Settings {

@@ -272,6 +272,8 @@ pub use wire::{
 };
 
 #[cfg(test)]
+mod local_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 pub(super) mod web_tests;

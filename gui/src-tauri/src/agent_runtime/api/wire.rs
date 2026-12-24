@@ -3,7 +3,8 @@
 //! Native assistant parts are retained within a turn (including Gemini thought
 //! signatures), except Anthropic thinking that `make_room` would invalidate;
 //! tool arguments are validated before any host action.
-use super::responses;
+use super::records::{arguments_as_text, new_call_id};
+use super::{context_budget, responses};
 use crate::connections::{ApiConnection as Connection, ApiProvider as Provider};
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -255,6 +256,13 @@ fn tool_images(provider: Provider, message: &Value) -> usize {
         .count()
 }
 
+/// Leaves out the first tool image of these messages. False if there is none.
+pub(crate) fn leave_out_oldest_image(provider: Provider, messages: &mut [Value]) -> bool {
+    messages
+        .iter_mut()
+        .any(|message| leave_out_image(provider, message).is_some())
+}
+
 /// Leaves out the message's first tool image and returns the bytes saved.
 fn leave_out_image(provider: Provider, message: &mut Value) -> Option<usize> {
     let top = message.get_mut(parts_key(provider))?.as_array_mut()?;
@@ -326,7 +334,8 @@ pub(crate) async fn request(
     exchange(client, connection, &mut body.clone(), None).await
 }
 
-/// The stream field belongs to this exchange alone. Restore the retry body
+/// The stream fields belong to this exchange alone. A local server reports
+/// what it read only when asked. Restore the retry body
 /// before yielding, even on an encoding error. The history and any images stay
 /// in place.
 fn request_bytes(body: &mut Value, provider: Provider, stream: bool) -> Result<Vec<u8>, String> {
@@ -336,12 +345,21 @@ fn request_bytes(body: &mut Value, provider: Provider, stream: bool) -> Result<V
     let map = body
         .as_object_mut()
         .ok_or("Expected a model request object")?;
-    let original = map.insert("stream".into(), json!(true));
+    let mut fields = vec![("stream", json!(true))];
+    if provider == Provider::Local {
+        fields.push(("stream_options", json!({"include_usage": true})));
+    }
+    let originals: Vec<_> = fields
+        .into_iter()
+        .map(|(name, value)| (name, map.insert(name.into(), value)))
+        .collect();
     let encoded = serde_json::to_vec(&map).map_err(|e| e.to_string());
-    match original {
-        Some(value) => map.insert("stream".into(), value),
-        None => map.remove("stream"),
-    };
+    for (name, original) in originals {
+        match original {
+            Some(value) => map.insert(name.into(), value),
+            None => map.remove(name),
+        };
+    }
     encoded
 }
 
@@ -361,6 +379,9 @@ fn stream_encoding_keeps_exact_bytes_and_the_retry_body() {
             let mut expected = before.clone();
             if provider != Provider::Google {
                 expected["stream"] = json!(true);
+            }
+            if provider == Provider::Local {
+                expected["stream_options"] = json!({"include_usage": true});
             }
             assert_eq!(
                 request_bytes(&mut body, provider, true).unwrap(),
@@ -385,7 +406,21 @@ pub(crate) async fn exchange(
         endpoint = endpoint.replace(":generateContent", ":streamGenerateContent");
         endpoint.push_str("?alt=sse");
     }
-    let bytes = request_bytes(body, connection.provider, emit.is_some())?;
+    let local = connection.provider == Provider::Local;
+    let ollama = connection.local.ollama;
+    if local {
+        if let Some(overflow) =
+            context_budget::surely_too_long(&body["messages"], connection.local.window)
+        {
+            return Err(overflow.to_string());
+        }
+    }
+    let bytes = if ollama {
+        let body = super::ollama::request(body, &connection.local, emit.is_some());
+        serde_json::to_vec(&body).map_err(|e| e.to_string())?
+    } else {
+        request_bytes(body, connection.provider, emit.is_some())?
+    };
     if bytes.len() > MAX_BODY {
         return Err("Conversation exceeds the 8 MB request limit. Start a new conversation or use less context.".into());
     }
@@ -409,11 +444,16 @@ pub(crate) async fn exchange(
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| {
-            v.split(';')
-                .next()
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("text/event-stream"))
+            v.split(';').next().is_some_and(|v| {
+                v.trim().eq_ignore_ascii_case(if ollama {
+                    "application/x-ndjson"
+                } else {
+                    "text/event-stream"
+                })
+            })
         });
     let mut stream = super::streaming::Stream::new(connection.provider);
+    let mut lines = super::ollama::Stream::default();
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| {
         if error.is_timeout() {
@@ -422,11 +462,16 @@ pub(crate) async fn exchange(
         "The model connection ended while receiving its reply. The request was not retried."
     })? {
         if streamed && status.is_success() {
-            stream.push(&chunk, &mut |text| {
+            let mut show = |text: &str| {
                 if let Some(emit) = emit.as_mut() {
                     emit(text);
                 }
-            })?;
+            };
+            if ollama {
+                lines.push(&chunk, &mut show)?;
+            } else {
+                stream.push(&chunk, &mut show)?;
+            }
             continue;
         }
         if bytes.len() + chunk.len() > MAX_BODY {
@@ -439,12 +484,27 @@ pub(crate) async fn exchange(
         if output_limit_refused(connection.provider, status, &bytes) {
             return Err(OUTPUT_LIMIT_REFUSED.into());
         }
+        // Its two counts are safe to show.
+        let overflow = context_budget::Overflow::from_refusal(&String::from_utf8_lossy(&bytes));
+        if let Some(overflow) = overflow.filter(|_| local) {
+            return Err(overflow.to_string());
+        }
         return Err(format!("Model server returned HTTP {}. Check the connection, model, and account limits. The request was not retried.",status.as_u16()));
     }
-    if streamed {
-        return stream.finish();
+    let reply = match (streamed, ollama) {
+        (true, true) => lines.finish()?,
+        (true, false) => stream.finish()?,
+        (false, true) => super::ollama::reply(&bytes)?,
+        (false, false) => {
+            serde_json::from_slice(&bytes).map_err(|_| "Model server returned invalid JSON")?
+        }
+    };
+    if local {
+        if let Some(error) = context_budget::dropped_text(&body["messages"], &reply["usage"]) {
+            return Err(error);
+        }
     }
-    serde_json::from_slice(&bytes).map_err(|_| "Model server returned invalid JSON".into())
+    Ok(reply)
 }
 
 #[cfg(test)]
@@ -530,7 +590,7 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
         Provider::Google => value["candidates"][0]["finishReason"] == "MAX_TOKENS",
         _ => value["choices"][0]["finish_reason"] == "length",
     };
-    let (message, parts, usage) = match provider {
+    let (mut message, parts, usage) = match provider {
         Provider::Anthropic => {
             if !truncated
                 && !matches!(
@@ -580,6 +640,18 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
         if message["role"] != "assistant" {
             return Err("Invalid assistant reply".into());
         }
+        // The next request repeats the calls, so each gets its ID there too.
+        for call in message["tool_calls"].as_array_mut().into_iter().flatten() {
+            if call["id"].as_str().is_none_or(str::is_empty) {
+                call["id"] = json!(new_call_id());
+            }
+            call["type"] = match call["type"].take() {
+                Value::Null => json!("function"),
+                kind => kind,
+            };
+            call["function"]["arguments"] =
+                json!(arguments_as_text(&call["function"]["arguments"]));
+        }
         text = message["content"]
             .as_str()
             .filter(|text| !text.is_empty())
@@ -588,18 +660,14 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
             .into();
         let tool_calls = message["tool_calls"].as_array().into_iter().flatten();
         for call in tool_calls.filter(|_| !truncated) {
-            if call["type"] != "function" {
+            if !call["type"].is_null() && call["type"] != "function" {
                 return Err("Unsupported tool call type".into());
             }
             calls.push(Call {
                 response_id: None,
                 id: call["id"].as_str().unwrap_or_default().into(),
                 name: call["function"]["name"].as_str().unwrap_or_default().into(),
-                arguments: arguments(
-                    call["function"]["arguments"]
-                        .as_str()
-                        .ok_or("Missing tool arguments")?,
-                )?,
+                arguments: arguments(&arguments_as_text(&call["function"]["arguments"]))?,
             });
         }
     } else {
@@ -774,6 +842,7 @@ mod tests {
             model: "test-model".into(),
             effort: None,
             thinking: None,
+            local: Default::default(),
         }
     }
 

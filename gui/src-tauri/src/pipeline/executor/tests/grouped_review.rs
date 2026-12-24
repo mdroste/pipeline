@@ -329,6 +329,8 @@ async fn a_failed_comment_group_fails_the_step_and_keeps_every_groups_usage() {
         json!({"findings":[comment("ALPHA"),comment("BETA")]}),
         checked(),
         json!({"unexpected":true}),
+        // The same answer, asked for once more in its format.
+        json!({"unexpected":true}),
     ]
     .iter()
     .map(|reply| (200, chat(reply)))
@@ -354,10 +356,10 @@ async fn a_failed_comment_group_fails_the_step_and_keeps_every_groups_usage() {
     assert_eq!(failure.calls.len(), 2);
     assert_eq!(
         failure.calls.iter().map(|c| c.output_tokens).sum::<u64>(),
-        6
+        9
     );
     // The ranking step never ran.
-    assert_eq!(server.await.unwrap().len(), 3);
+    assert_eq!(server.await.unwrap().len(), 4);
 }
 
 /// The first failing group cancels the step's pass, so a group still waiting
@@ -394,7 +396,8 @@ async fn a_failed_comment_group_stops_the_groups_still_running() {
     assert_eq!(failure.step_id, "referees");
     // The reported error is the failure, not the stop it caused.
     assert!(!is_cancellation_error(&failure.error), "{}", failure.error);
-    assert!(failure.calls.iter().any(|call| call.output_tokens == 3));
+    // Its answer and the request for it in the right format.
+    assert!(failure.calls.iter().any(|call| call.output_tokens == 6));
 }
 
 /// The ranking editor sees checked candidates without reviewer credits,
@@ -708,7 +711,7 @@ async fn exercise_reader(reuse: bool) {
         json!({"schema_version":2,"findings":[],"comment_dispositions":[{"comment_id":"reader:1","disposition":"confirmed","finding_ids":[],"reason":"The first paragraph supports the objection."}]}),
         json!({"selected":[decision("confirmed-1")],"omitted":[],"priorities":["confirmed-1"]}),
     ];
-    let responses=replies.into_iter().map(|r|(200,json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":r.to_string()}}],"usage":{"prompt_tokens":42,"completion_tokens":3}}))).collect();
+    let responses=replies.into_iter().map(|r|(200,json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":r.to_string()}}],"usage":{"prompt_tokens":42_000,"completion_tokens":3}}))).collect();
     let (url, server) =
         crate::pipeline::api_common::web_tests::server_with_barrier(responses, None).await;
     let settings = crate::settings::Settings {
@@ -775,7 +778,7 @@ async fn exercise_reader(reuse: bool) {
         .unwrap();
     assert_eq!(published.findings.len(), 1);
     assert_eq!(published.findings[0].evidence[0].page, Some(1));
-    assert_eq!(result.outputs[1].calls[0].peak_input_tokens, Some(42));
+    assert_eq!(result.outputs[1].calls[0].peak_input_tokens, Some(42_000));
     let requests = server.await.unwrap();
     assert_eq!(requests.len(), 3);
     let reader = requests[0]["messages"].to_string();

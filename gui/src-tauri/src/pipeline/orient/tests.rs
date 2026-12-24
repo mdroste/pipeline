@@ -214,7 +214,7 @@ pub(crate) fn serve_survey(
                     "message": {"role": "assistant", "content": survey.to_string()},
                     "finish_reason": "stop",
                 }],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+                "usage": {"prompt_tokens": 100_000, "completion_tokens": 1},
             })
             .to_string();
             let _ = write!(

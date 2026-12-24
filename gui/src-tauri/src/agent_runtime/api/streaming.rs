@@ -143,7 +143,17 @@ impl Stream {
                         }
                     }
                     for call in delta["tool_calls"].as_array().into_iter().flatten() {
-                        let index = index(call)?;
+                        // Without an index, a call that has an ID or a name
+                        // starts here, and anything else continues the last.
+                        let starts = !call["id"].is_null() || !call["function"]["name"].is_null();
+                        let index = match (&call["index"], starts) {
+                            (Value::Null, true) => self.calls.len(),
+                            (Value::Null, false) => self.calls.len().saturating_sub(1),
+                            _ => index(call)?,
+                        };
+                        if index >= 128 {
+                            return Err("Invalid streamed content index".into());
+                        }
                         let target = self.calls.entry(index).or_insert_with(|| json!({"type":"function","id":"","function":{"name":"","arguments":""}}));
                         if let Some(id) = call["id"].as_str() {
                             keep(&mut self.assembled, id.len())?;
@@ -153,6 +163,11 @@ impl Stream {
                             if kind != "function" {
                                 return Err("Unsupported streamed tool type".into());
                             }
+                        }
+                        if call["function"]["arguments"].is_object() {
+                            let whole = call["function"]["arguments"].to_string();
+                            keep(&mut self.assembled, whole.len())?;
+                            append(&mut target["function"]["arguments"], &whole);
                         }
                         for field in ["name", "arguments"] {
                             if let Some(text) = call["function"][field].as_str() {

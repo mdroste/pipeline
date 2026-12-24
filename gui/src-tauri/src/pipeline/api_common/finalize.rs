@@ -1,6 +1,8 @@
 //! The last request of a tool loop whose tool budget is used up: tools stay
 //! declared but are turned off, and the model is asked for its final answer
 //! from the evidence it already gathered, instead of the whole call failing.
+//! A Chat Completions step also gets its required format here; see
+//! [`HeldFormat`].
 
 use super::*;
 
@@ -14,6 +16,17 @@ const FINAL_ANSWER_NOTE: &str =
 Do not call any more tools. Write your final answer now from the evidence already gathered. Do not ask the user. \
 Flag any findings still requiring visual checks for manual review.";
 
+/// Asks for an answer that was written while tools were on, in the step's format.
+const FORMAT_NOTE: &str =
+    "Tools are now turned off. Give your final answer again as one JSON value that matches the response schema \
+in your task, with no text before or after it. Keep what your answer says and add nothing you have not already found.";
+
+/// Shows the model the schema its answer needs, which the request can't carry
+/// while tools are on.
+const SCHEMA_NOTE: &str =
+    "RESPONSE SCHEMA (supplied by Pipeline):\nWhen you have what you need from your tools, answer with one JSON value \
+that matches this schema, with no text before or after it.";
+
 /// Anthropic `pause_turn` continuations allowed in one call. They are not
 /// tool rounds, so they don't use up [`MAX_TOOL_ITERATIONS`].
 pub(super) const MAX_PAUSE_CONTINUATIONS: usize = 3;
@@ -26,7 +39,7 @@ pub(super) fn must_finalize(tool_rounds: usize, budget_exhausted: bool) -> bool 
 
 pub(super) fn kept_calling_tools(provider: &str, label: &str) -> String {
     format!(
-        "{} {provider} kept calling tools in {label} after the tool budget for this step was used up", crate::pipeline::provider_error::TOOL_LIMIT_MARKER
+        "{} {provider} kept calling tools in {label} after they were turned off for its final answer", crate::pipeline::provider_error::TOOL_LIMIT_MARKER
     )
 }
 
@@ -127,7 +140,76 @@ pub(super) fn openai_append_final_note(messages: &mut Vec<OpenAIMessage>) {
         content: Some(serde_json::json!(FINAL_ANSWER_NOTE)),
         tool_calls: None,
         tool_call_id: None,
+        ..Default::default()
     });
+}
+
+/// The answer format of a Chat Completions step, held back while tools are on.
+/// Some servers refuse a required format beside tools, and some models stop
+/// opening files once they have one. So the task shows the model its schema
+/// instead, and an answer that doesn't fit is asked for once more with tools
+/// off and the format required.
+pub(super) struct HeldFormat<'a> {
+    format: Option<serde_json::Value>,
+    schema: Option<&'a serde_json::Value>,
+}
+
+impl<'a> HeldFormat<'a> {
+    pub(super) fn hold(request: &mut OpenAIRequest, schema: Option<&'a serde_json::Value>) -> Self {
+        let format = if request.tools.is_empty() {
+            None
+        } else {
+            request.response_format.take()
+        };
+        if let (Some(format), Some(task)) = (&format, request.messages.last_mut()) {
+            // It follows the task, so text shared between steps stays a prefix.
+            let note = format!("{SCHEMA_NOTE}\n{}", format["json_schema"]["schema"]);
+            match &mut task.content {
+                Some(serde_json::Value::Array(parts)) => {
+                    parts.push(serde_json::json!({"type": "text", "text": note}));
+                }
+                Some(serde_json::Value::String(text)) => {
+                    text.push_str("\n\n");
+                    text.push_str(&note);
+                }
+                content => *content = Some(serde_json::Value::String(note)),
+            }
+        }
+        Self { format, schema }
+    }
+
+    /// Puts the format back, for a request that can't call tools.
+    pub(super) fn restore(&mut self, request: &mut OpenAIRequest) {
+        if let Some(format) = self.format.take() {
+            request.response_format = Some(format);
+        }
+    }
+
+    /// Whether an answer needs no second request.
+    pub(super) fn accepts(&self, answer: &str) -> bool {
+        self.format.is_none()
+            || self.schema.is_some_and(|schema| {
+                crate::pipeline::structured::canonicalize(schema, answer).is_ok()
+            })
+    }
+
+    /// Asks for `answer` again in the held format.
+    pub(super) fn ask_again(&mut self, request: &mut OpenAIRequest, answer: String) {
+        self.restore(request);
+        let mut push = |role: &str, content: String| {
+            request.messages.push(OpenAIMessage {
+                role: role.to_string(),
+                content: Some(serde_json::Value::String(content)),
+                tool_calls: None,
+                tool_call_id: None,
+                ..Default::default()
+            });
+        };
+        if !answer.trim().is_empty() {
+            push("assistant", answer);
+        }
+        push("user", FORMAT_NOTE.to_string());
+    }
 }
 
 /// Turn off function calls (keeping any other tool settings) and add the note

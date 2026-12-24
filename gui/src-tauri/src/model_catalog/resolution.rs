@@ -369,10 +369,15 @@ pub async fn resolve(
                 .map(|r| r.model.clone())
         }
         ModelSelection::Pinned { model } => {
-            if !catalog.stale
-                && !catalog.models.is_empty()
-                && !catalog.models.iter().any(|m| m.id == *model)
-            {
+            // Ollama lists `qwen3.6` as `qwen3.6:latest` and takes either.
+            let tagged = format!("{model}:latest");
+            let listed = |name: &str| catalog.models.iter().any(|m| m.id == name);
+            let model = if provider == "local" && !listed(model) && listed(&tagged) {
+                &tagged
+            } else {
+                model
+            };
+            if !catalog.stale && !catalog.models.is_empty() && !listed(model) {
                 return Err(format!("Pinned model '{model}' is not available for {provider} {}. Choose another model or Automatic.", catalog.transport));
             }
             Some(model.clone())

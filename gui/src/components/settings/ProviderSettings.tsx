@@ -26,6 +26,23 @@ import {
   SettingSelect,
 } from "./controls";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+
+const CONTEXT_SIZES = [16, 32, 64, 128, 256].map((thousands) => ({
+  value: thousands * 1024,
+  label: `${thousands}K tokens`,
+}));
+
+/** The sizes offered, with one saved another way kept in the list. */
+function contextSizes(current: number) {
+  const sizes = [{ value: 0, label: "Server’s setting" }, ...CONTEXT_SIZES];
+  if (!sizes.some((size) => size.value === current))
+    sizes.push({
+      value: current,
+      label: `${current.toLocaleString("en-US")} tokens`,
+    });
+  return sizes;
+}
+
 export function LocalProviderSection({
   settings,
   setSettings,
@@ -77,10 +94,10 @@ export function LocalProviderSection({
           >
             Ollama
           </a>{" "}
-          installed, run <code>ollama pull llama3.3</code>, then select the
-          model below. For LM Studio, llama.cpp, or vLLM, enter that server’s
-          URL. Choose a model that can use tools to work with files and search
-          the web.
+          installed, download a model with <code>ollama pull</code> and its
+          name, then select it below. For LM Studio, llama.cpp, or vLLM, enter
+          that server’s URL. Choose a model that uses tools, so it can open
+          files and search.
         </p>
       </div>
       {externalLinkError && (
@@ -110,6 +127,19 @@ export function LocalProviderSection({
           catalog={localCatalog}
           loading={catalogLoading.local}
           onRefresh={() => loadCatalog("local", settings, true)}
+        />
+      </Field>
+      <Field
+        label="Context size"
+        help="How much text the model reads at once. Pipeline sets this for Ollama; a larger size needs more memory."
+      >
+        <SettingSelect
+          label="Context size"
+          value={settings.local_context_tokens ?? 0}
+          options={contextSizes(settings.local_context_tokens ?? 0)}
+          onChange={(local_context_tokens) =>
+            setSettings({ ...settings, local_context_tokens })
+          }
         />
       </Field>
     </section>

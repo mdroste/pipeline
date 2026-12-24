@@ -411,8 +411,12 @@ tool arguments and thinking signatures. Only terminal replies enter the tool
 loop. OpenAI uses its Responses format, because its models take function tools
 and thinking together only there. The model's own items, including encrypted
 thinking, go back unchanged with each tool result, and every request asks
-OpenAI not to store it. Local and custom servers use Chat Completions.
-Redirects and automatic retries are disabled. Accepted submissions
+OpenAI not to store it. Local and custom servers use Chat Completions, except
+Ollama. Its compatible route cuts a long prompt without saying so, so requests
+go to its own route (`agent_runtime/api/ollama.rs`). When a local server refuses
+a request as too long, the conversation is shortened and sent again, because the
+server did no work (`workbench/api/fit.rs`); a review step stops.
+Redirects and other automatic retries are disabled. Accepted submissions
 interrupted by a restart are marked interrupted and never resent. API turns
 use the same turn registry and store gate as subscription turns.
 

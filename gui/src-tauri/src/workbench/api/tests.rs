@@ -115,6 +115,7 @@ pub(super) fn connection(provider: Provider) -> Connection {
         model: "test-model".into(),
         effort: None,
         thinking: None,
+        local: Default::default(),
     }
 }
 

@@ -2,6 +2,7 @@
 //! is processed once, and call IDs are host-assigned from the accepted turn.
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::*;
+use crate::agent_runtime::api::context_budget::Overflow;
 use std::{collections::HashSet, time::Duration};
 
 /// Model time allowed for one turn. Tools don't count: they have the turn's
@@ -43,12 +44,12 @@ pub(super) async fn run(
         let mut seen = HashSet::new();
         let mut ceiling = 0;
         for round in 0..32 {
-            wire::make_room(connection, instructions, &mut messages, specs);
-            let mut body = wire::body(connection, instructions, &messages, specs);
             let item_id = format!("{}-assistant-{round}", turn.id);
-            let reply = wire::parse(
-                connection.provider,
-                clock
+            let mut attempts = fit::ATTEMPTS;
+            let response = loop {
+                wire::make_room(connection, instructions, &mut messages, specs);
+                let mut body = wire::body(connection, instructions, &messages, specs);
+                let response = clock
                     .model(model_call(
                         client,
                         connection,
@@ -66,8 +67,19 @@ pub(super) async fn run(
                         }),
                     ))
                     .await
-                    .ok_or(MODEL_TIMEOUT)??,
-            )?;
+                    .ok_or(MODEL_TIMEOUT)?;
+                // A local server refused this as too long and did no work.
+                let overflow = response
+                    .as_ref()
+                    .err()
+                    .and_then(|e| Overflow::from_error(e));
+                attempts = attempts.saturating_sub(1);
+                match overflow {
+                    Some(overflow) if attempts > 0 && fit::shorten(&mut messages, overflow) => {}
+                    _ => break response?,
+                }
+            };
+            let reply = wire::parse(connection.provider, response)?;
             turn.usage
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -161,10 +173,13 @@ pub(super) async fn model_call(
                 *ceiling += 1;
             }
             result => {
-                if let (Some(hold), Ok(v)) = (hold, &result) {
-                    if let Some(tokens) = reported_tokens(connection.provider, v) {
-                        hold.settle(&connection.model, tokens);
-                    }
+                let tokens = match &result {
+                    Ok(value) => reported_tokens(connection.provider, value),
+                    // Refused before any work, so nothing was used.
+                    Err(error) => Overflow::from_error(error).map(|_| [0; 4]),
+                };
+                if let (Some(hold), Some(tokens)) = (hold, tokens) {
+                    hold.settle(&connection.model, tokens);
                 }
                 return result;
             }

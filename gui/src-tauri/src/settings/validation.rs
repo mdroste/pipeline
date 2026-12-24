@@ -268,6 +268,11 @@ impl Settings {
             return Err("Invalid default thinking level".to_string());
         }
         validate_local_base_url(&self.local_base_url)?;
+        if self.local_context_tokens != 0
+            && !(2_048..=1_048_576).contains(&self.local_context_tokens)
+        {
+            return Err("Context size must be between 2,048 and 1,048,576 tokens".to_string());
+        }
         Ok(())
     }
 }

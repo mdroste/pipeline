@@ -275,17 +275,48 @@ pub(super) fn api_error_detail(body: &str) -> String {
 
 /// Whether an error body says the prompt did not fit the model's context
 /// window: Anthropic's "prompt is too long", OpenAI's
-/// `context_length_exceeded`, Google's "exceeds the maximum number of tokens".
-fn context_overflow(body: &str) -> bool {
+/// `context_length_exceeded`, Google's "exceeds the maximum number of tokens",
+/// llama.cpp's "exceeds the available context size".
+pub(super) fn context_overflow(body: &str) -> bool {
     let lower = body.to_ascii_lowercase();
     [
         "prompt is too long",
         "context_length_exceeded",
         "maximum context length",
         "exceeds the maximum number of tokens",
+        // llama.cpp, and Ollama when it is told not to cut the prompt.
+        "exceeds the available context size",
     ]
     .iter()
     .any(|pattern| lower.contains(pattern))
+}
+
+/// Why a step can't go on after its server refused a request with tools. An
+/// answer written without the files or pages a step was told to use is made up,
+/// so only a step whose one tool saves files may continue without it.
+pub(super) fn refused_evidence(
+    tools: &[serde_json::Value],
+    provider: &str,
+    status: u16,
+    body: &str,
+) -> Option<String> {
+    let detail = format_api_error(provider, status, body);
+    if context_overflow(body) {
+        return Some(detail);
+    }
+    if super::web::declared(tools, "WebSearch") {
+        return Some(format!("{provider} rejected a request with Web search enabled. Choose a tool-capable model or turn off Web search for this step. {detail}"));
+    }
+    if tools.iter().all(|tool| tool["function"]["name"] == "Write") {
+        return None;
+    }
+    if !body.to_ascii_lowercase().contains("tool") {
+        return Some(detail);
+    }
+    Some(format!(
+        "{} {provider} did not let this model open files, so the step stopped instead of answering without its documents. Choose a model and server that can use tools. {detail}",
+        crate::pipeline::provider_error::API_CAPABILITY_MARKER
+    ))
 }
 
 pub(super) fn format_api_error(provider: &str, status: u16, body: &str) -> String {

@@ -2,24 +2,25 @@
 import { effortOptions } from "./providers";
 import type { ModelCatalog, ReviewModelChoice } from "./reviewModelTypes";
 
+/** Levels to offer before a provider's own model list has loaded. */
 const FALLBACK: Record<string, string[]> = {
   claude: ["low", "medium", "high", "max"],
   codex: ["low", "medium", "high"],
 };
 
-/** The levels a model offers; none when its provider has no such setting. */
+export const fallbackLevels = (provider: string): string[] =>
+  FALLBACK[provider] ?? [];
+
+/** The levels a model lists; none when it lists none. */
 export function thinkingLevels(
   choice: Pick<ReviewModelChoice, "provider" | "model">,
   catalog: ModelCatalog | undefined,
 ): string[] {
-  const fallback = FALLBACK[choice.provider];
-  return fallback
-    ? effortOptions(
-        catalog,
-        choice.model ? { mode: "pinned", model: choice.model } : undefined,
-        fallback,
-      )
-    : [];
+  return effortOptions(
+    catalog,
+    choice.model ? { mode: "pinned", model: choice.model } : undefined,
+    fallbackLevels(choice.provider),
+  );
 }
 
 /** An added model from the review model's provider can't be left on its
