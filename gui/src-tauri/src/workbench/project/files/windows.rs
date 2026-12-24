@@ -610,7 +610,7 @@ pub(super) fn delete(file: &File) -> io::Result<()> {
     {
         return Err(error);
     }
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     let ok = unsafe {
         SetFileInformationByHandle(
             file.as_raw_handle(),
