@@ -643,6 +643,14 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
                 }
             }
         }
+        "local" if settings.local_base_url == crate::local_models::engine::ADDRESS => {
+            use crate::connections::{local_apps::LocalApp, local_models};
+            let models = local_models::installed(LocalApp::Pipeline, "", "").await;
+            catalog.models = models
+                .into_iter()
+                .map(|(id, shown, facts)| local_models::entry(id, shown, facts))
+                .collect();
+        }
         "local" => {
             crate::settings::validate_local_base_url(&settings.local_base_url)?;
             // Trimmed like the chat endpoint, which a URL with a stray space

@@ -6,7 +6,7 @@
 //! route doesn't. This module sends no prompts and decides no retries.
 
 use crate::agent_runtime::api::http::custom_endpoint_client;
-use crate::local_models::lm_studio;
+use crate::local_models::{engine, lm_studio};
 use crate::settings::Settings;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -34,6 +34,12 @@ pub struct LocalServer {
     /// A model LM Studio should load with a chosen window before the first
     /// request. `None` for every other server.
     pub wanted: Option<Box<lm_studio::Wanted>>,
+    /// A model Pipeline's own engine should load before the first request.
+    pub engine: Option<engine::Wanted>,
+    /// Where the engine answers once the model is loaded, and its key.
+    pub address: Option<(String, String)>,
+    /// Keeps the engine's model in memory while this is held.
+    pub held: Option<Arc<engine::Claim>>,
     /// The name this model's measured speed is kept under.
     pub measured_as: String,
     /// Keeps a model Pipeline had loaded in memory while this is held.
@@ -58,6 +64,16 @@ impl LocalServer {
 
     pub async fn inspect(settings: &Settings, model: &str) -> Self {
         let chosen = Some(u64::from(settings.local_context_tokens)).filter(|tokens| *tokens > 0);
+        if settings.local_base_url == engine::ADDRESS {
+            return Self {
+                window: engine::window(model, chosen),
+                engine: Some(engine::Wanted {
+                    model: model.to_owned(),
+                    window: chosen,
+                }),
+                ..Self::default()
+            };
+        }
         let server = Server::of(settings);
         if server.is_ollama().await {
             let (about, running) = tokio::join!(
@@ -115,6 +131,12 @@ impl LocalServer {
     /// Call it once, just before the first request, and keep `self` until the
     /// last one is answered.
     pub async fn make_ready(&mut self, key: &str) -> Result<(), String> {
+        if let Some(wanted) = &self.engine {
+            let ready = engine::ready(wanted).await?;
+            self.window = Some(ready.window);
+            self.address = Some((ready.address, ready.key));
+            self.held = Some(ready.claim);
+        }
         if let Some(wanted) = &self.wanted {
             let ready = lm_studio::ready(wanted, key.trim()).await?;
             self.window = ready.window.or(self.window);
@@ -132,6 +154,9 @@ const TOGETHER: u32 = 4;
 /// answer one long request at a time best: several at once each read the
 /// document again and share one memory. vLLM and SGLang are built for many.
 pub async fn at_once(settings: &Settings) -> Option<u32> {
+    if settings.local_base_url == engine::ADDRESS {
+        return Some(1);
+    }
     let server = Server::of(settings);
     let url = reqwest::Url::parse(server.root).ok()?;
     let host = url.host_str()?.trim_matches(['[', ']']);

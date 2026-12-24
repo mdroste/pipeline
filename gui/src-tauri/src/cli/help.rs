@@ -13,6 +13,8 @@ USAGE:
   pipeline-cli engines [status] [--json]
   pipeline-cli engines install paddle
   pipeline-cli engines uninstall paddle --yes
+  pipeline-cli models [list] [--json]
+  pipeline-cli models <setup|install|remove|check> ...
   pipeline-cli project <status|checks|map> [FOLDER] [OPTIONS]
 
 COMMANDS:
@@ -22,6 +24,7 @@ COMMANDS:
   workflow  Author, validate, or explicitly install portable workflow JSON
   profiles  List or inspect installed workflows
   engines   Inspect or manage the PaddleOCR-VL Full Parser bundle
+  models    List local models, or download and check them
   project   Read a project folder: what is behind, its checks, and its map
   help      Show help for Pipeline or one command
 
@@ -217,6 +220,27 @@ or llama.cpp installation is used.
 
 On Windows, `paddle-gpu` adds graphics card recognition to an installed parser.
 It downloads roughly 1.9 GB and uses the Vulkan build included with Pipeline.
+";
+
+pub(super) const MODELS_HELP: &str = "\
+List the local models on this computer, or manage Pipeline's own
+
+USAGE:
+  pipeline-cli models [list] [--json]
+  pipeline-cli models setup
+  pipeline-cli models install <PUBLISHER/MODEL> [VERSION]
+  pipeline-cli models remove <PUBLISHER/MODEL> <VERSION> --yes
+  pipeline-cli models check <NAME>
+
+COMMANDS:
+  list      Models from Ollama, LM Studio, the shared Hugging Face folder, and
+            Pipeline's own engine, by the name to pass to --model local:NAME.
+  setup     Download the engine that runs models without another app. macOS on
+            Apple silicon and Linux only.
+  install   Download a model from Hugging Face into the shared folder. Without a
+            VERSION, takes the one suggested for this computer. A link works too.
+  remove    Delete a model Pipeline downloaded. Requires --yes.
+  check     Try a model on finding a fact, using a tool, and keeping a format.
 ";
 
 pub(super) const PROJECT_HELP: &str = "\

@@ -53,6 +53,9 @@ fn port_in(answer: &[u8]) -> Option<u16> {
 /// How to open an app, or nothing when it isn't installed or Pipeline can't
 /// start it.
 fn opener(app: LocalApp) -> Option<Command> {
+    if app == LocalApp::Pipeline {
+        return None; // It has nothing to open: it loads a model when asked.
+    }
     if app == LocalApp::LmStudio {
         let mut command = Command::new(lms()?);
         command.args(["server", "start"]);
@@ -121,6 +124,7 @@ pub async fn start(app: LocalApp) -> Result<(), String> {
         return Ok(());
     }
     Err(match app {
+        LocalApp::Pipeline => "Set up Pipeline’s engine in Settings → Models.".into(),
         LocalApp::Ollama => "Ollama didn’t start. Open it yourself, then try again.".into(),
         LocalApp::LmStudio => {
             "LM Studio didn’t start its server. Open LM Studio, turn the server on in its Developer tab, then try again.".into()

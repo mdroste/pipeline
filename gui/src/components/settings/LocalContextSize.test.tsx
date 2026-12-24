@@ -5,7 +5,7 @@ import { LocalProviderSection } from "./ProviderSettings";
 
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(() => Promise.resolve([])),
+  invoke: vi.fn(() => new Promise(() => {})),
 }));
 
 function show(local_context_tokens?: number) {

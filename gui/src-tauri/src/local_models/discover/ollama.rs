@@ -77,7 +77,7 @@ fn model(root: &Path, name: String, list: &Value) -> Option<Found> {
                 elsewhere: Some(host),
                 ..Facts::default()
             },
-            fingerprints: Vec::new(),
+            ..Found::default()
         });
     }
     let sizes = layers.iter().chain([&list["config"]]);
@@ -116,6 +116,8 @@ fn model(root: &Path, name: String, list: &Value) -> Option<Found> {
             ..Facts::default()
         },
         fingerprints: header.iter().map(|header| header.fingerprint).collect(),
+        // Ollama changes some files in ways only its own engine reads.
+        ..Found::default()
     })
 }
 

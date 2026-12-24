@@ -179,6 +179,14 @@ fn probe_local_models(
     let own = split(&settings.local_model).0;
     let typed_in = || probe_local_server(&settings.local_base_url, &settings.local_api_key);
     let answers = |app: LocalApp| {
+        if app == LocalApp::Pipeline {
+            // It loads the model just before the first call, so being ready
+            // means that it is set up and the file is here.
+            let model = split(&settings.local_model).1;
+            let ready = crate::local_models::engine::install::installed().is_some()
+                && crate::local_models::store::find(model).is_some();
+            return (ready, app.label().to_owned());
+        }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
@@ -815,7 +823,9 @@ fn check_all_for(
             path: local_desc,
             required: required_providers.contains("local"),
             hint: if local_reachable {
-                "OpenAI-compatible server responding at the configured URL.".into()
+                "The local model is ready.".into()
+            } else if local_app == Some(crate::connections::local_apps::LocalApp::Pipeline) {
+                "Pipeline can’t find this model, or its engine isn’t set up. Choose a model in Settings → Models.".into()
             } else if let Some(app) = local_app {
                 format!(
                     "{} isn’t running. Start it in Settings → Models.",
@@ -895,4 +905,31 @@ fn review_probes_include_the_backup_but_skip_unrelated_connections() {
     assert!(ProbeScope::Review.includes("claude", &required, backup));
     assert!(!ProbeScope::Review.includes("local", &required, backup));
     assert!(ProbeScope::Setup.includes("local", &required, backup));
+}
+
+#[cfg(test)]
+mod local_model_tests {
+    use super::probe_local_models;
+    use crate::local_models::engine::tests::Bench;
+
+    /// Its engine isn't running before the first call, and that is ready.
+    #[tokio::test]
+    async fn pipelines_own_engine_is_ready_when_it_and_the_model_are_here() {
+        let root = tempfile::tempdir().unwrap();
+        let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
+        let settings = crate::settings::Settings {
+            local_model: "pipeline::pub/Toy/Toy".into(),
+            ..Default::default()
+        };
+        assert!(!probe_local_models(&settings, None).0);
+        let folder = root
+            .path()
+            .join(crate::local_models::engine::install::VERSION);
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["llama-server", "llama-fit-params", "complete"] {
+            std::fs::write(folder.join(name), "").unwrap();
+        }
+        // The engine alone isn't enough without the model's file.
+        assert!(!probe_local_models(&settings, None).0);
+    }
 }

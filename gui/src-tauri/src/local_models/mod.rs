@@ -8,11 +8,19 @@
 
 pub mod advice;
 pub mod apps;
+pub mod check;
+pub mod commands;
 pub mod discover;
+pub mod download;
+pub mod engine;
 pub mod gguf;
+pub mod hub;
 pub mod keep_awake;
+pub mod library;
 pub mod lm_studio;
+pub mod memory;
 pub mod speed;
+pub mod store;
 
 use crate::connections::local_apps::{same_server, LocalApp, Status};
 use crate::connections::local_models::{installed, Facts};
@@ -39,7 +47,7 @@ pub enum State {
     NeedsKey,
     /// Its models are here, but the app that runs them isn't.
     NotInstalled,
-    /// A shared folder. Pipeline can't run its files without another app yet.
+    /// A shared folder, before Pipeline's engine is set up to run its files.
     Folder,
 }
 
@@ -58,6 +66,31 @@ pub struct Model {
     pub longest: Option<u64>,
     /// Another computer its app sends the text to.
     pub elsewhere: Option<String>,
+    /// For Pipeline's own engine: the app whose folder the file is in, and
+    /// whether there is room for it.
+    pub from: Option<&'static str>,
+    pub room: Option<Room>,
+    /// How it did when it was last tried.
+    pub checked: Option<check::Checked>,
+}
+
+/// Whether a model would fit, by its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Room {
+    Enough,
+    /// It would fit if other programs used less memory.
+    NotNow,
+    TooLarge,
+}
+
+fn room(bytes: Option<u64>) -> Option<Room> {
+    Some(match engine::fits(bytes?) {
+        Ok(()) => Room::Enough,
+        Err(memory::Refusal::TooLarge { .. }) => Room::TooLarge,
+        Err(memory::Refusal::Unknown) => return None,
+        Err(_) => Room::NotNow,
+    })
 }
 
 impl Model {
@@ -72,6 +105,19 @@ impl Model {
             window: facts.window,
             longest: facts.longest,
             elsewhere: facts.elsewhere,
+            from: None,
+            room: None,
+            checked: None,
+        }
+    }
+
+    fn stored(model: store::Stored) -> Self {
+        let mut facts = model.facts;
+        facts.window = engine::window(&model.id, None);
+        Self {
+            from: Some(model.from),
+            room: room(facts.bytes),
+            ..Self::new(LocalApp::Pipeline.qualified(&model.id), model.name, facts)
         }
     }
 }
@@ -81,20 +127,43 @@ impl Model {
 /// `key` the one saved for it.
 pub async fn list(server_url: &str, key: &str) -> Vec<Source> {
     let folders = crate::run_scope::blocking(|| {
+        let own = engine::install::installed().is_some();
+        let own = own.then(|| {
+            store::all()
+                .into_iter()
+                .map(Model::stored)
+                .collect::<Vec<_>>()
+        });
         let apps = LocalApp::ALL.map(discover::app);
         let shared = discover::hugging_face(&apps.concat());
         let installed = LocalApp::ALL.map(|app| (apps::installed(app), apps::can_start(app)));
-        (apps, shared, installed)
+        (own, apps, shared, installed)
     });
-    let ((apps, shared, on_computer), (ollama, studio)) = tokio::join!(folders, async {
+    let ((own, apps, mut shared, on_computer), (ollama, studio)) = tokio::join!(folders, async {
         tokio::join!(
             running(LocalApp::Ollama, server_url, key),
             running(LocalApp::LmStudio, server_url, key)
         )
     });
     let mut sources = Vec::new();
+    let runs_files = own.is_some();
+    if let Some(models) = own {
+        sources.push(Source {
+            id: LocalApp::Pipeline.id(),
+            name: LocalApp::Pipeline.label(),
+            state: State::Running,
+            can_start: false,
+            models,
+        });
+        shared.clear();
+    }
     let answers = [ollama, studio].into_iter().zip(apps).zip(on_computer);
-    for (app, ((answer, found), (installed, can_start))) in LocalApp::ALL.into_iter().zip(answers) {
+    for (app, ((answer, mut found), (installed, can_start))) in
+        LocalApp::ALL.into_iter().zip(answers)
+    {
+        // Pipeline's own list has the files it can run, so a closed app shows
+        // only the ones that need it.
+        found.retain(|found| !runs_files || found.file.is_none());
         sources.extend(source(app, server_url, answer, found, installed, can_start));
     }
     if !shared.is_empty() {
@@ -108,6 +177,10 @@ pub async fn list(server_url: &str, key: &str) -> Vec<Source> {
                 .map(|found| Model::new(String::new(), found.name, found.facts))
                 .collect(),
         });
+    }
+    let checks = check::results();
+    for model in sources.iter_mut().flat_map(|source| &mut source.models) {
+        model.checked = checks.get(&model.id).cloned();
     }
     sources
 }
@@ -166,7 +239,7 @@ fn source(
         // so its models can be chosen once it is running.
         let id = |name: &str| match app {
             LocalApp::Ollama => saved(name),
-            LocalApp::LmStudio => String::new(),
+            LocalApp::LmStudio | LocalApp::Pipeline => String::new(),
         };
         found
             .into_iter()
@@ -180,21 +253,6 @@ fn source(
         can_start: can_start && state == State::Stopped,
         models,
     })
-}
-
-#[tauri::command]
-pub async fn local_models_list(server_url: String) -> Vec<Source> {
-    let saved = crate::run_scope::blocking(crate::settings::load_persisted).await;
-    let own = same_server(&saved.local_base_url, &server_url);
-    let key = if own { saved.local_api_key.trim() } else { "" };
-    list(&server_url, key).await
-}
-
-/// Opens Ollama, or LM Studio's server, because the researcher asked.
-#[tauri::command]
-pub async fn local_models_start(app: String) -> Result<(), String> {
-    let app = LocalApp::from_id(&app).ok_or("Unknown app")?;
-    apps::start(app).await
 }
 
 #[cfg(test)]

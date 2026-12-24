@@ -11,6 +11,7 @@
 //! `lms` command.
 
 use super::local_server::{root, Server};
+use crate::local_models::engine;
 use crate::settings::Settings;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -19,6 +20,8 @@ use std::borrow::Cow;
 pub enum LocalApp {
     Ollama,
     LmStudio,
+    /// Pipeline's own engine, which runs a model file without another app.
+    Pipeline,
 }
 
 /// Whether an app's server can be used now, with its `/v1` address.
@@ -31,12 +34,14 @@ pub enum Status {
 }
 
 impl LocalApp {
+    /// The other apps, which have a server and a folder of their own.
     pub const ALL: [Self; 2] = [Self::Ollama, Self::LmStudio];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Ollama => "ollama",
             Self::LmStudio => "lmstudio",
+            Self::Pipeline => "pipeline",
         }
     }
 
@@ -44,11 +49,13 @@ impl LocalApp {
         match self {
             Self::Ollama => "Ollama",
             Self::LmStudio => "LM Studio",
+            Self::Pipeline => "Pipeline",
         }
     }
 
     pub fn from_id(id: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|app| app.id() == id)
+        let mut all = Self::ALL.into_iter().chain([Self::Pipeline]);
+        all.find(|app| app.id() == id)
     }
 
     /// The name to save for a model of this app.
@@ -61,11 +68,15 @@ impl LocalApp {
         match self {
             Self::Ollama => ollama_address(std::env::var("OLLAMA_HOST").ok().as_deref()),
             Self::LmStudio => "http://127.0.0.1:1234/v1".into(),
+            Self::Pipeline => engine::ADDRESS.into(),
         }
     }
 
     #[cfg(not(test))]
     pub async fn status(self) -> Status {
+        if self == Self::Pipeline {
+            return engine_status();
+        }
         let found = self.at(&self.usual_address()).await;
         if found != Status::Stopped || self != Self::LmStudio {
             return found;
@@ -88,6 +99,9 @@ impl LocalApp {
     /// Tests never look for the apps of the computer they run on.
     #[cfg(test)]
     pub async fn status(self) -> Status {
+        if self == Self::Pipeline {
+            return engine_status();
+        }
         match tests::ADDRESSES.try_with(|all| all.get(&self).cloned()) {
             Ok(Some(address)) => self.at(&address).await,
             _ => Status::Stopped,
@@ -99,6 +113,7 @@ impl LocalApp {
         let path = match self {
             Self::Ollama => "/api/version",
             Self::LmStudio => "/api/v1/models",
+            Self::Pipeline => return Status::Stopped,
         };
         match Server::at(base, "").status(path).await {
             Some((200, Some(answer))) if self.recognizes(&answer) => Status::Running(base.into()),
@@ -111,7 +126,18 @@ impl LocalApp {
         match self {
             Self::Ollama => answer["version"].is_string(),
             Self::LmStudio => answer["models"].is_array(),
+            Self::Pipeline => false,
         }
+    }
+}
+
+/// Pipeline's engine counts as running once it is set up: it loads a model
+/// just before the first request.
+fn engine_status() -> Status {
+    if engine::install::installed().is_some() {
+        Status::Running(engine::ADDRESS.into())
+    } else {
+        Status::Stopped
     }
 }
 
@@ -160,6 +186,9 @@ pub async fn route<'s, 'm>(
             "{} asks for a key. In Settings → Models, enter {address} as the Server URL and add the key.",
             app.label()
         )),
+        Status::Stopped if app == LocalApp::Pipeline => Err(
+            "Pipeline’s engine isn’t set up. Set it up in Settings → Models, then try again.".into(),
+        ),
         Status::Stopped => Err(format!(
             "{} isn’t running. Start it in Settings → Models, then try again.",
             app.label()

@@ -7,16 +7,19 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The folder and the ways to move it are in the Hub's guide to its cache.
-pub fn folder() -> Option<PathBuf> {
-    let folder = from_env("HF_HUB_CACHE")
+pub fn place() -> Option<PathBuf> {
+    from_env("HF_HUB_CACHE")
         .or_else(|| from_env("HUGGINGFACE_HUB_CACHE"))
         .or_else(|| Some(from_env("HF_HOME")?.join("hub")))
         .or_else(|| Some(from_env("XDG_CACHE_HOME")?.join("huggingface").join("hub")))
         .or_else(|| {
             let cache = dirs::home_dir()?.join(".cache");
             Some(cache.join("huggingface").join("hub"))
-        })?;
-    folder.is_dir().then_some(folder)
+        })
+}
+
+pub fn folder() -> Option<PathBuf> {
+    place().filter(|folder| folder.is_dir())
 }
 
 pub fn scan(root: &Path) -> Vec<Found> {

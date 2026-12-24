@@ -50,7 +50,7 @@ fn mlx(folder: &Path, name: &str, files: &[PathBuf]) -> Option<Found> {
             bytes: Some(bytes),
             ..Facts::default()
         },
-        fingerprints: Vec::new(),
+        ..Found::default()
     })
 }
 

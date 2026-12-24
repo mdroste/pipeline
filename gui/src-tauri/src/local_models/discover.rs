@@ -30,6 +30,11 @@ pub struct Found {
     /// What its app calls it, where the folder says so.
     pub name: String,
     pub facts: Facts,
+    /// The GGUF file, or the first part of a split one, that a llama.cpp engine
+    /// can open. None for other formats and for Ollama's own files.
+    pub file: Option<PathBuf>,
+    /// The file beside it that lets the model see images.
+    pub eyes: Option<PathBuf>,
     /// Tells copies of one file apart from different models.
     pub(super) fingerprints: Vec<u64>,
 }
@@ -39,6 +44,7 @@ pub fn app(app: LocalApp) -> Vec<Found> {
     match app {
         LocalApp::Ollama => ollama::folder().map(|folder| ollama::scan(&folder)),
         LocalApp::LmStudio => lm_studio::folder().map(|folder| lm_studio::scan(&folder)),
+        LocalApp::Pipeline => None,
     }
     .unwrap_or_default()
 }
@@ -55,6 +61,12 @@ pub fn hugging_face(elsewhere: &[Found]) -> Vec<Found> {
         .unwrap_or_default();
     found.retain(|found| !found.fingerprints.iter().any(|one| known.contains(one)));
     found
+}
+
+/// Where Hugging Face tools keep what they download, whether or not any has
+/// made the folder yet.
+pub fn shared_folder() -> Option<PathBuf> {
+    hugging_face::place()
 }
 
 /// The folders and files directly inside `folder`, in name order. Links are
@@ -141,7 +153,7 @@ fn json(path: &Path) -> Option<Value> {
 }
 
 /// `model-00002-of-00005` as its shared name, its number, and how many.
-fn part(stem: &str) -> Option<(&str, u64, u64)> {
+pub(super) fn part(stem: &str) -> Option<(&str, u64, u64)> {
     let (rest, all) = stem.rsplit_once("-of-")?;
     let (name, number) = rest.rsplit_once('-')?;
     let digits = |text: &str| text.len() == 5 && text.bytes().all(|b| b.is_ascii_digit());
@@ -158,7 +170,7 @@ fn stem(path: &Path) -> String {
 /// belongs to the models beside it, and the parts of a split model are one.
 fn gguf_models(folder_name: &str, files: &[PathBuf]) -> Vec<Found> {
     let mut models = Vec::new();
-    let mut reads_images = false;
+    let mut eyes = None;
     let ggufs = files.iter().filter(|path| {
         path.extension()
             .is_some_and(|kind| kind.eq_ignore_ascii_case("gguf"))
@@ -184,7 +196,9 @@ fn gguf_models(folder_name: &str, files: &[PathBuf]) -> Vec<Found> {
             continue;
         };
         if header.architecture == "clip" || header.kind == "mmproj" {
-            reads_images |= header.vision;
+            if header.vision {
+                eyes = Some(path.clone());
+            }
             continue;
         }
         if !header.chats() {
@@ -201,19 +215,21 @@ fn gguf_models(folder_name: &str, files: &[PathBuf]) -> Vec<Found> {
             }
             bytes = all.iter().map(|(_, size)| size).sum();
         }
-        models.push((name, header, bytes));
+        models.push((name, header, bytes, path.clone()));
     }
     // A folder is named after its model. Several versions need their own names.
     let single = models.len() == 1;
     models
         .into_iter()
-        .map(|(name, header, bytes)| Found {
+        .map(|(name, header, bytes, file)| Found {
             name: match short(folder_name) {
                 folder if single && !folder.is_empty() => folder.to_owned(),
                 _ => name,
             },
             fingerprints: vec![header.fingerprint],
-            facts: facts(&header, bytes, reads_images),
+            facts: facts(&header, bytes, eyes.is_some()),
+            file: Some(file),
+            eyes: eyes.clone(),
         })
         .collect()
 }

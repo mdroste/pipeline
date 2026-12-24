@@ -157,6 +157,10 @@ impl Watch {
 /// Reads this computer's memory. Everything is 0 where that isn't possible,
 /// which [`Memory::allows`] refuses.
 pub fn now() -> Memory {
+    #[cfg(test)]
+    if let Some(memory) = super::engine::tests::bench().memory {
+        return memory;
+    }
     system::now().unwrap_or_default()
 }
 
@@ -282,7 +286,9 @@ mod system {
             status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
             (GlobalMemoryStatusEx(&mut status) != 0).then_some(status)?
         };
-        let committed = status.ullTotalPageFile.saturating_sub(status.ullAvailPageFile);
+        let committed = status
+            .ullTotalPageFile
+            .saturating_sub(status.ullAvailPageFile);
         Some(Memory {
             total: status.ullTotalPhys,
             available: status.ullAvailPhys,
@@ -367,8 +373,11 @@ mod tests {
 
     #[test]
     fn this_computer_says_how_much_memory_it_has() {
-        let read = now();
+        let read = system::now().unwrap();
         assert!(read.total > GB, "{read:?}");
-        assert!(read.available > 0 && read.available < read.total, "{read:?}");
+        assert!(
+            read.available > 0 && read.available < read.total,
+            "{read:?}"
+        );
     }
 }

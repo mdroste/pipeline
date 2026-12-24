@@ -1,4 +1,6 @@
-use super::args::{parse_cli, Command, EnginesArgs, ParseAction, ProfilesArgs, WorkflowArgs};
+use super::args::{
+    parse_cli, Command, EnginesArgs, ModelsArgs, ParseAction, ProfilesArgs, WorkflowArgs,
+};
 use super::help::{BATCH_HELP, RUN_HELP};
 use super::interrupt::is_interruption;
 use super::io::{absolutize, absolutize_inputs, emit_to, validate_output_path, write_report_file};
@@ -499,4 +501,31 @@ fn workflow_loader_accepts_a_single_utf8_signature_and_still_validates_json() {
     assert_eq!(loaded.document.fingerprint, template.fingerprint);
     std::fs::write(&path, "\u{feff}{malformed").unwrap();
     assert!(load_cli_workflow(path.to_str().unwrap()).is_err());
+}
+
+#[test]
+fn models_commands_name_what_they_act_on() {
+    let parse = |words: &[&str]| {
+        let words: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+        parse_cli(&words)
+    };
+    let run = |words: &[&str]| match parse(words) {
+        Ok(ParseAction::Execute(Command::Models(args))) => args,
+        _ => panic!("{words:?}"),
+    };
+    assert_eq!(run(&["models"]), ModelsArgs::List { json: false });
+    assert_eq!(
+        run(&["models", "install", "Qwen/Toy-GGUF"]),
+        ModelsArgs::Install {
+            model: "Qwen/Toy-GGUF".into(),
+            version: None
+        }
+    );
+    // Deleting several gigabytes takes a word more.
+    assert!(parse(&["models", "remove", "Qwen/Toy-GGUF", "Q8_0"]).is_err());
+    assert!(parse(&["models", "install"]).is_err());
+    assert!(matches!(
+        parse(&["help", "models"]),
+        Ok(ParseAction::Help(_))
+    ));
 }

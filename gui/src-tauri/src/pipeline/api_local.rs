@@ -146,6 +146,12 @@ pub async fn call_local_api(
         crate::connections::local_server::LocalServer::inspect(settings, &request.model).await;
     server.make_ready(key).await?;
     server.measured_as = measured_as;
+    // Pipeline's own engine has an address once the model is loaded.
+    let own = server.address.clone();
+    let (base_url, key) = match &own {
+        Some((address, key)) => (address.as_str(), key.as_str()),
+        None => (base_url, key),
+    };
     let (text, usage) = openai_tool_loop(
         app,
         client,
@@ -158,7 +164,11 @@ pub async fn call_local_api(
         label,
         &access,
     )
-    .await?;
+    .await
+    .map_err(|error| match &own {
+        Some(_) => crate::local_models::engine::explain(error),
+        None => error,
+    })?;
 
     if usage.read_anew > 0 {
         crate::local_models::speed::learn_step(

@@ -372,6 +372,11 @@ pub(crate) async fn title(connection: &Connection, prompt: &str) -> Result<Strin
 async fn ready(connection: &Connection) -> Result<Connection, String> {
     let mut connection = connection.clone();
     connection.local.make_ready(&connection.key).await?;
+    // Pipeline's own engine has an address once the model is loaded.
+    if let Some((address, key)) = connection.local.address.clone() {
+        connection.endpoint = connection.local.chat_url(&address);
+        connection.key = key;
+    }
     Ok(connection)
 }
 

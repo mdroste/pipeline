@@ -19,12 +19,20 @@ pub async fn choices(
     if connection != ConnectionId::Local {
         return own.await;
     }
-    let (own, ollama, studio) =
-        tokio::join!(own, LocalApp::Ollama.status(), LocalApp::LmStudio.status());
+    let (own, ollama, studio, engine) = tokio::join!(
+        own,
+        LocalApp::Ollama.status(),
+        LocalApp::LmStudio.status(),
+        LocalApp::Pipeline.status()
+    );
     let mut catalog = own?;
     let mut others = Vec::new();
     let mut typed_in = None;
-    for (app, status) in [(LocalApp::Ollama, ollama), (LocalApp::LmStudio, studio)] {
+    for (app, status) in [
+        (LocalApp::Pipeline, engine),
+        (LocalApp::Ollama, ollama),
+        (LocalApp::LmStudio, studio),
+    ] {
         let (address, open) = match status {
             Status::Running(address) => (address, true),
             Status::NeedsKey(address) => (address, false),
@@ -79,6 +87,7 @@ mod tests {
     use super::*;
     use crate::connections::local_apps::tests::{serve_studio, ADDRESSES};
     use crate::connections::local_server::tests::serve;
+    use crate::local_models::engine::tests::Bench;
     use crate::model_catalog::resolve;
     use crate::settings::ModelSelection;
     use serde_json::json;
@@ -128,6 +137,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_running_app_is_listed_and_each_model_reaches_its_own() {
+        let _bench = Bench::set(None, Vec::new(), None).await;
         let (ollama, studio) = (ollama(), serve_studio());
         let apps = HashMap::from([
             (LocalApp::Ollama, ollama.clone()),
@@ -175,6 +185,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_typed_in_server_nobody_uses_does_not_look_broken() {
+        let _bench = Bench::set(None, Vec::new(), None).await;
         let studio = serve_studio();
         let apps = HashMap::from([(LocalApp::LmStudio, studio)]);
         ADDRESSES

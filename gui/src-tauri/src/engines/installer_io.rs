@@ -615,7 +615,7 @@ pub(super) fn unpack_layout_model_archive(
     Ok(model)
 }
 
-pub(super) fn unpack_llama_archive(
+pub(crate) fn unpack_llama_archive(
     archive_path: &Path,
     destination: &Path,
     zip_archive: bool,

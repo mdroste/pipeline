@@ -92,6 +92,13 @@ pub async fn describe(settings: &Settings, models: &mut Vec<ModelCatalogEntry>) 
 /// The chat models of an app on this computer: the name its server knows, the
 /// name to show, and what each can do.
 pub async fn installed(app: LocalApp, address: &str, key: &str) -> Vec<(String, String, Facts)> {
+    if app == LocalApp::Pipeline {
+        let models = crate::local_models::store::listed().await;
+        let named = models
+            .into_iter()
+            .map(|model| (model.id, model.name, model.facts));
+        return named.collect();
+    }
     let server = Server::at(address, key);
     let listed: Vec<(String, String, Facts)> = match app {
         LocalApp::Ollama => {
@@ -115,6 +122,7 @@ pub async fn installed(app: LocalApp, address: &str, key: &str) -> Vec<(String, 
                 })
                 .collect()
         }
+        LocalApp::Pipeline => Vec::new(),
     };
     let chats = |(_, _, facts): &(String, String, Facts)| facts.chats != Some(false);
     listed.into_iter().filter(chats).collect()
