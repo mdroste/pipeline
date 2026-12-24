@@ -4,11 +4,6 @@ use std::time::{Duration, Instant};
 
 use super::MIN_REMAINING_SECS;
 
-/// Longest a shared-context cache warm-up may run. A failed warm-up only
-/// falls back to the provider's implicit prefix caching, so it must not use
-/// up the step's time.
-pub(crate) const WARM_UP_MAX: Duration = Duration::from_secs(120);
-
 /// The configured step timeout counted from the start of the call, so the
 /// shared-context slot wait, the warm-up, the tool loop and any fallback
 /// share one deadline. `timeout_secs` stays as configured for error text.
@@ -74,17 +69,6 @@ impl StepClock {
     }
 }
 
-/// Logged when another step is still warming the shared context and waiting
-/// for it would leave this step too little time.
-pub(crate) fn log_slot_wait_skipped(app: &crate::emit::EventBus, label: &str) {
-    super::log(
-        app,
-        format!(
-            "{label}: another step is still preparing the shared context; continuing without waiting for it"
-        ),
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,7 +88,8 @@ mod tests {
         assert!(!capped.has_time_for_request());
         assert_eq!(capped.timeout_secs(), 600);
         // A cap later than the deadline changes nothing.
-        assert_eq!(clock.capped(WARM_UP_MAX).deadline(), clock.deadline());
+        let later = clock.capped(Duration::from_secs(120));
+        assert_eq!(later.deadline(), clock.deadline());
     }
 
     #[tokio::test]

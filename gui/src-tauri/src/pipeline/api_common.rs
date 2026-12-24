@@ -226,6 +226,7 @@ mod tool_access;
 mod tool_files;
 mod tool_schema;
 mod usage;
+mod warm_up;
 pub(super) mod web;
 use crate::agent_runtime::api::records as wire;
 
@@ -250,7 +251,6 @@ use retry::transient_api_status;
 
 pub use crate::agent_runtime::api::tool_output::{ToolImage, ToolResult};
 pub use clock::StepClock;
-pub(crate) use clock::{log_slot_wait_skipped, WARM_UP_MAX};
 pub(crate) use execution::{execute_native_tool, ToolBudget};
 pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, GoogleToolLoopContext};
 pub use responses_loop::responses_tool_loop;
@@ -264,6 +264,7 @@ pub use tool_schema::{
     WriteToolDef,
 };
 pub use usage::Usage;
+pub(crate) use warm_up::{WarmUp, WARM_UP_OUTPUT_TOKENS, WARM_UP_PROMPT};
 pub use wire::{
     anthropic_extract_text, anthropic_has_tool_use, AnthropicMessage, AnthropicRequest,
     AnthropicResponse, AnthropicServerToolUsage, AnthropicUsage, GoogleCandidate, GoogleContent,
