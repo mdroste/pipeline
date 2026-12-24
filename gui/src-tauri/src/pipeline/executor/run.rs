@@ -5,8 +5,8 @@ use super::checkpoints::{
 };
 use super::contracts::{ExecutionRequest, ExecutionSources, RunInputs};
 use super::findings::collapse_findings_fan_out;
+use super::merging::merge_wave;
 use super::model_call::CallFailure;
-use super::outputs::{effective_output_schema, enforce_merge_output_schemas, note_kept_apart};
 use super::parallel::run_parallel_wave;
 use super::schedule::{
     base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, mark_steps_done,
@@ -15,7 +15,6 @@ use super::schedule::{
 use super::sequential::run_sequential_step;
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
-use crate::pipeline::merge;
 use crate::pipeline_config::{Phase, StepConfig, StepKind};
 use std::sync::Arc;
 
@@ -207,7 +206,6 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         preloaded,
         write_dir,
         settings,
-        author_note,
         sources:
             ExecutionSources {
                 orientation_value,
@@ -555,109 +553,19 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     .ok();
                 }
                 if has_multi_agent && config.merge.enabled {
-                    let mut output_schemas = std::collections::BTreeMap::new();
-                    for step in &to_run {
-                        if let Some(schema) = effective_output_schema(step)? {
-                            output_schemas.insert(step.id.clone(), schema);
-                        }
-                    }
-                    match merge::merge_step_outputs(
-                        app,
-                        wave_outputs.clone(),
+                    let merged = merge_wave(
+                        &run,
                         &config.merge,
-                        &run.workers,
-                        write_dir,
-                        settings,
-                        &output_schemas,
-                        author_note,
+                        &enabled,
+                        &to_run,
+                        &state.all_outputs,
+                        wave_outputs,
                     )
-                    .await
-                    {
-                        Ok(merge::MergedOutputs {
-                            outputs: mut merged,
-                            responses,
-                        }) => {
-                            for output in &merged {
-                                if let Some(reason) =
-                                    output.coverage_note.as_deref().filter(|note| {
-                                        note.starts_with(super::budget::BUDGET_STOP_PREFIX)
-                                    })
-                                {
-                                    let base = base_id(&output.step_id);
-                                    state.successful.remove(base);
-                                    let failure = StepFailure {
-                                        step_id: output.step_id.clone(),
-                                        step_label: output.step_label.clone(),
-                                        phase: "merge".into(),
-                                        error: reason.into(),
-                                        ..Default::default()
-                                    };
-                                    checkpoint_failures(
-                                        app,
-                                        write_dir,
-                                        std::slice::from_ref(&failure),
-                                    )
-                                    .await?;
-                                    state.failed_steps.push(failure);
-                                }
-                            }
-                            let rejected = enforce_merge_output_schemas(
-                                app,
-                                &enabled,
-                                &wave_outputs,
-                                &state.all_outputs,
-                                &mut merged,
-                            );
-                            // `merged` holds clones of already-reserved
-                            // pass-through outputs plus newly synthesized
-                            // per-group merge reports; only the latter are new
-                            // bytes. A merge result that would exceed the run
-                            // budget degrades to the (already reserved)
-                            // unmerged outputs instead of failing the run.
-                            let already_reserved: std::collections::HashSet<&str> = wave_outputs
-                                .iter()
-                                .map(|output| output.raw_text.as_str())
-                                .collect();
-                            let mut reserve_failure = None;
-                            for output in &merged {
-                                if already_reserved.contains(output.raw_text.as_str()) {
-                                    continue;
-                                }
-                                if let Err(error) = run.output_budget.reserve(output) {
-                                    reserve_failure = Some(error);
-                                    break;
-                                }
-                            }
-                            merge::close_merge_responses(
-                                app,
-                                responses,
-                                &rejected,
-                                reserve_failure.is_some().then_some(
-                                    "Not used: the merged reports would exceed the run output limit, so the unmerged analyses were kept.",
-                                ),
-                            )
-                            .await;
-                            match reserve_failure {
-                                None => wave_outputs = merged,
-                                Some(error) => {
-                                    crate::pipeline::logging::emit(
-                                        app,
-                                        format!(
-                                            "WARNING: merged outputs exceed the run output budget ({error}); keeping the unmerged analyses."
-                                        ),
-                                    );
-                                    note_kept_apart(&mut wave_outputs);
-                                }
-                            }
-                        }
-                        Err(e) if is_cancellation_error(&e) => return Err(e),
-                        Err(e) => {
-                            crate::pipeline::logging::emit(
-                                app,
-                                format!("WARNING: merge failed: {e}. Using unmerged outputs."),
-                            );
-                            note_kept_apart(&mut wave_outputs);
-                        }
+                    .await?;
+                    wave_outputs = merged.outputs;
+                    for failure in merged.failures {
+                        state.successful.remove(base_id(&failure.step_id));
+                        state.failed_steps.push(failure);
                     }
                 }
                 wave_outputs = collapse_findings_fan_out(

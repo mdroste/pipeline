@@ -15,6 +15,7 @@ mod checkpoints;
 mod contracts;
 mod evidence;
 mod findings;
+mod merging;
 mod model_call;
 mod outputs;
 mod parallel;
