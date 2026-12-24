@@ -2,7 +2,7 @@
 use super::paths::step_slug;
 use super::schedule::base_id;
 use crate::models::StepOutput;
-use crate::pipeline::claude::normalize_cli_root;
+use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
 use crate::pipeline::unit_files;
 use crate::pipeline_config::{
     ArtifactSelector, NamedInputArtifactPart, Phase, PrimaryArtifactPart, StepArtifactPart,
@@ -103,6 +103,17 @@ pub(super) struct ResolvedArtifactContext {
 }
 
 impl ResolvedArtifactContext {
+    /// Where the step's call runs: beside its source, or in its private view.
+    pub(super) fn working_dir(&self) -> Option<String> {
+        if self.source_path.is_empty() {
+            Some(normalized_path(self._view.path()))
+        } else if std::path::Path::new(&self.source_path).is_dir() {
+            Some(self.source_path.clone())
+        } else {
+            cli_parent_dir(&self.source_path)
+        }
+    }
+
     pub(super) fn log_warnings(&self, app: &crate::emit::EventBus) {
         for warning in &self.warnings {
             crate::pipeline::logging::emit(app, format!("WARNING: {warning}"));

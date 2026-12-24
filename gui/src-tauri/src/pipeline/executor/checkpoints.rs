@@ -5,7 +5,7 @@
 //! partial report. Only a checkpoint that cannot be written ends the run.
 use super::paths::step_slug;
 use crate::models::{StepFailure, StepOutput};
-use crate::pipeline_config::{Phase, StepConfig};
+use crate::pipeline_config::StepConfig;
 use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -115,11 +115,7 @@ pub(super) async fn reuse_outputs(
         return Ok(Err(StepFailure {
             step_id: step.id.clone(),
             step_label: step.label.clone(),
-            phase: match step.phase {
-                Phase::Parallel => "parallel",
-                Phase::Sequential => "sequential",
-            }
-            .to_string(),
+            phase: super::schedule::phase_name(step).into(),
             error,
             ..Default::default()
         }));

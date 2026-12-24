@@ -6,7 +6,7 @@ use crate::output;
 /// The model calls held since the previous stage, as this stage's usage.
 /// A stage that called no model, such as local extraction, keeps only its
 /// duration; one that took under a second and called nothing returns `None`.
-pub(super) fn take_stage_usage(
+pub(in crate::commands) fn take_stage_usage(
     stage: &str,
     label: &str,
     elapsed: std::time::Duration,
@@ -23,7 +23,7 @@ pub(super) fn take_stage_usage(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::commands) fn assemble_report(
     app: &crate::emit::EventBus,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    writer: &mut crate::runs::RunWriter,
     execution_config: &crate::pipeline_config::PipelineConfig,
     mut result: crate::pipeline::executor::ExecutionResult,
     extraction: &crate::models::ExtractionResult,
@@ -70,16 +70,14 @@ pub(in crate::commands) fn assemble_report(
             }
         }
     }
-    if let Some(writer) = run_writer.as_mut() {
-        for warning in writer.capture_qualified_evidence(&mut products, &roots) {
-            crate::pipeline::logging::emit(app, format!("WARNING: {warning}"));
-        }
+    for warning in writer.capture_qualified_evidence(&mut products, &roots) {
+        crate::pipeline::logging::emit(app, format!("WARNING: {warning}"));
     }
     crate::pipeline::analyzers::quotes::verify_run(
         &mut products,
         document_bundle.as_ref(),
         extraction,
-        run_writer.as_ref().map(|writer| writer.dir()),
+        Some(writer.dir()),
     );
     let mut quality = output::build_report_quality(
         extraction,

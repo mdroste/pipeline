@@ -77,7 +77,7 @@ fn stopped_report(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::commands) fn finish(
     app: &crate::emit::EventBus,
-    writer: Option<crate::runs::RunWriter>,
+    writer: crate::runs::RunWriter,
     config: &crate::pipeline_config::PipelineConfig,
     extraction: &ExtractionResult,
     settings: &crate::settings::Settings,
@@ -178,7 +178,7 @@ mod tests {
             );
             finish(
                 &bus,
-                Some(writer),
+                writer,
                 &workflow.config,
                 &extraction,
                 &settings,

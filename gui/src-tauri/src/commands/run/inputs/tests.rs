@@ -22,8 +22,8 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
     std::fs::write(&original, text).unwrap();
     let run_input_dir = tempfile::tempdir().unwrap();
     let run_store = tempfile::tempdir().unwrap();
-    let mut run_writer =
-        Some(crate::runs::RunWriter::create_in(run_store.path(), "named-input-fixture").unwrap());
+    let mut writer =
+        crate::runs::RunWriter::create_in(run_store.path(), "named-input-fixture").unwrap();
     let mut config: crate::pipeline_config::PipelineConfig =
         crate::pipeline_config::ProfileData::new(
             "Named input fixture",
@@ -67,7 +67,7 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
             &provided,
             crate::pipeline::extract::MAX_FOLDER_COPY_FILES,
             &run_input_dir,
-            &mut run_writer,
+            &mut writer,
         )
         .await
         .unwrap();
@@ -75,11 +75,7 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
         assert_eq!(planning_inputs[0].text, text);
         assert_eq!(extra_sources, provided);
         assert_eq!(persisted_inputs["rubric"], "context/inputs/00_rubric.txt");
-        let durable = run_writer
-            .as_ref()
-            .unwrap()
-            .dir()
-            .join(&persisted_inputs["rubric"]);
+        let durable = writer.dir().join(&persisted_inputs["rubric"]);
         assert_eq!(std::fs::read_to_string(&durable).unwrap(), text);
         assert_eq!(
             std::fs::read_to_string(&runtime_extra_sources["rubric"]).unwrap(),

@@ -7,8 +7,8 @@ pub(super) async fn collect_visual_artifacts(
     input_mode: &str,
     captured_visual_pdf: Option<std::path::PathBuf>,
     extraction: &mut crate::models::ExtractionResult,
-    run_writer: &mut Option<RunWriter>,
-) {
+    mut writer: RunWriter,
+) -> RunWriter {
     let log = |line: String| {
         crate::pipeline::logging::emit(app, line);
     };
@@ -20,7 +20,8 @@ pub(super) async fn collect_visual_artifacts(
     let figure_pdf = captured_visual_pdf.clone();
     if input_mode == "document" {
         if let Some(pdf) = captured_visual_pdf {
-            let rendered = with_writer_blocking(run_writer, move |w| {
+            let rendered;
+            (writer, rendered) = with_writer_blocking(writer, move |w| {
                 let out_dir = w.dir().join("artifacts").join("pages");
                 let rendered =
                     crate::pipeline::extract::render_pdf_pages(&pdf, &out_dir, max_pages)?;
@@ -29,8 +30,7 @@ pub(super) async fn collect_visual_artifacts(
             })
             .await;
             match rendered {
-                None => {}
-                Some(Ok(Ok((count, truncated, warnings)))) => {
+                Ok(Ok((count, truncated, warnings))) => {
                     warnings.into_iter().for_each(&log);
                     log(format!(
                         "Rendered {count} page images into the run artifacts"
@@ -42,11 +42,11 @@ pub(super) async fn collect_visual_artifacts(
                         ));
                     }
                 }
-                Some(Ok(Err(e))) => {
+                Ok(Err(e)) => {
                     extraction.quality_notes.push(format!("Page images could not be rendered: {e}. Use the retained PDF for visual evidence."));
                     log(format!("WARNING: page image rendering skipped: {e}"));
                 }
-                Some(Err(e)) => {
+                Err(e) => {
                     extraction.quality_notes.push(format!("Page image rendering task failed: {e}. Use the retained PDF for visual evidence."));
                     log(format!("WARNING: page image rendering task failed: {e}"));
                 }
@@ -58,35 +58,30 @@ pub(super) async fn collect_visual_artifacts(
         let paper_hash = extraction.paper_hash.clone();
         let collect =
             move |w: &mut RunWriter| collect_figures(w, &paper_hash, figure_pdf.as_deref());
-        match with_writer_blocking(run_writer, collect).await {
-            None => {}
-            Some(Ok(lines)) => lines.into_iter().for_each(&log),
-            Some(Err(e)) => log(format!("WARNING: full-parser image collection failed: {e}")),
+        let collected;
+        (writer, collected) = with_writer_blocking(writer, collect).await;
+        match collected {
+            Ok(lines) => lines.into_iter().for_each(&log),
+            Err(e) => log(format!("WARNING: full-parser image collection failed: {e}")),
         }
     }
+    writer
 }
 
 /// Runs artifact file work (rendering, copying, hashing each file) on a
 /// blocking worker, which a few hundred page images would otherwise hold up the
 /// async runtime with. The writer goes with the work and comes back even if the
-/// work panics. `None` means there is no writer to register with.
+/// work panics.
 pub(super) async fn with_writer_blocking<T: Send + 'static>(
-    run_writer: &mut Option<RunWriter>,
+    mut writer: RunWriter,
     work: impl FnOnce(&mut RunWriter) -> T + Send + 'static,
-) -> Option<Result<T, String>> {
-    let mut writer = run_writer.take()?;
-    let joined = crate::run_scope::spawn_blocking(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut writer)));
+) -> (RunWriter, Result<T, String>) {
+    crate::run_scope::blocking(move || {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut writer)))
+            .map_err(|_| "it stopped unexpectedly".to_string());
         (writer, result)
     })
-    .await;
-    Some(match joined {
-        Ok((writer, result)) => {
-            *run_writer = Some(writer);
-            result.map_err(|_| "it stopped unexpectedly".to_string())
-        }
-        Err(error) => Err(error.to_string()),
-    })
+    .await
 }
 
 /// Registers each rendered page image. A page that can't be registered is a
@@ -293,34 +288,25 @@ mod tests {
     #[tokio::test]
     async fn page_images_register_off_the_runtime_and_the_writer_comes_back() {
         let temp = tempfile::tempdir().unwrap();
-        let mut run_writer = Some(RunWriter::create_in(temp.path(), "pages").unwrap());
-        let pages = run_writer.as_ref().unwrap().dir().join("artifacts/pages");
+        let writer = RunWriter::create_in(temp.path(), "pages").unwrap();
+        let pages = writer.dir().join("artifacts/pages");
         std::fs::create_dir_all(&pages).unwrap();
         std::fs::write(pages.join("page-007.png"), b"\x89PNG\r\n\x1a\nfixture").unwrap();
         let names = vec!["page-007.png".to_string(), "missing-2.png".to_string()];
-        let warnings = with_writer_blocking(&mut run_writer, move |w| register_pages(w, &names))
-            .await
-            .unwrap()
-            .unwrap();
+        let (writer, warnings) =
+            with_writer_blocking(writer, move |w| register_pages(w, &names)).await;
+        let warnings = warnings.unwrap();
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("missing-2.png"));
-        let writer = run_writer.as_ref().expect("the writer is returned");
         assert!(writer
             .artifact_digest("artifacts/pages/page-007.png")
             .is_some());
 
         // Work that panics still hands the writer back.
-        let failed = with_writer_blocking(&mut run_writer, |_| -> () { panic!("render failed") })
-            .await
-            .unwrap();
+        let (writer, failed) =
+            with_writer_blocking(writer, |_| -> () { panic!("render failed") }).await;
         assert!(failed.is_err());
-        assert!(run_writer.is_some());
-
-        // With no writer there is nothing to register with, and no work runs.
-        let mut none: Option<RunWriter> = None;
-        assert!(with_writer_blocking(&mut none, |_| unreachable!())
-            .await
-            .is_none());
+        assert!(writer.dir().is_dir());
     }
 
     #[test]

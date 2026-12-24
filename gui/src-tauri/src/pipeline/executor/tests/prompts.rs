@@ -175,7 +175,7 @@ fn build_parallel_prompt_empty_orientation() {
 fn build_parallel_prompt_output_format_substitution() {
     let step = make_step("test", Phase::Parallel);
     let template = "{step_prompt}\n{output_format}";
-    let block = output_format_block(Some("/runs/r1/artifacts"), "testnonce", None);
+    let block = output_format_block(Some("/runs/r1/artifacts"), None);
     let result = build_parallel_prompt(
         &step,
         "",
@@ -193,7 +193,6 @@ fn build_parallel_prompt_output_format_substitution() {
     assert!(result.contains("use `$...$` for inline mathematics"));
     assert!(result.contains("response schema supplied by Pipeline"));
     assert!(!result.contains("JSON object"));
-    assert!(!result.contains("PIPELINE REPORT testnonce START"));
     // Old templates without the placeholder receive the current contract.
     let old = "{step_prompt}\nREPORT START markers here";
     let result = build_parallel_prompt(
@@ -217,7 +216,7 @@ fn build_parallel_prompt_output_format_substitution() {
 #[test]
 fn schema_output_format_defers_serialization_to_native_schema() {
     let schema = serde_json::json!({"type": "object", "properties": {}});
-    let block = output_format_block(Some("/runs/r1/artifacts"), "unusednonce", Some(&schema));
+    let block = output_format_block(Some("/runs/r1/artifacts"), Some(&schema));
     assert!(block.contains("response schema supplied by Pipeline"));
     assert!(block.contains("/runs/r1/artifacts/files/"));
     assert!(!block.contains("PIPELINE REPORT"));
@@ -229,11 +228,10 @@ fn schema_output_format_defers_serialization_to_native_schema() {
 
 #[test]
 fn output_format_block_modes() {
-    let write = output_format_block(Some("/runs/x/artifacts"), "nonce123", None);
+    let write = output_format_block(Some("/runs/x/artifacts"), None);
     assert!(write.contains("/runs/x/artifacts/files/"));
     assert!(write.contains("response schema supplied by Pipeline"));
-    assert!(!write.contains("PIPELINE REPORT nonce123 START"));
-    let envelope = output_format_block(None, "nonce456", None);
+    let envelope = output_format_block(None, None);
     assert!(!envelope.contains("JSON object"));
     assert!(envelope.contains("Markdown report"));
     assert!(!envelope.contains("/runs/x/artifacts"));

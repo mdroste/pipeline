@@ -17,7 +17,7 @@ pub(super) fn restore_named_inputs(
     parent: &crate::runs::RunManifest,
     config: &crate::pipeline_config::PipelineConfig,
     run_input_dir: &tempfile::TempDir,
-    run_writer: &mut Option<crate::runs::RunWriter>,
+    writer: &mut crate::runs::RunWriter,
 ) -> Result<RestoredInputs, String> {
     // Rehydrate named inputs from the parent run's captured copies. Required
     // inputs from older runs that predate capture fail explicitly instead of
@@ -50,13 +50,7 @@ pub(super) fn restore_named_inputs(
         if let Some(path) = captured_source.source_path.as_ref() {
             runtime_extra_sources.insert(slot.key.clone(), path.to_string_lossy().into_owned());
         }
-        if let Some(writer) = run_writer.as_mut() {
-            crate::commands::reuse_artifacts::retain_named_source(
-                &slot.key,
-                &captured_source,
-                writer,
-            )?;
-        }
+        crate::commands::reuse_artifacts::retain_named_source(&slot.key, &captured_source, writer)?;
         let content = read_captured_text(parent_dir, parent, parent_rel)
             .map_err(|e| format!("Cannot restore named input '{}': {e}", slot.key))?;
         let rel_path = extra_input_artifact_path(input_index, &slot.key);
@@ -65,9 +59,6 @@ pub(super) fn restore_named_inputs(
         } else {
             &slot.label
         };
-        let writer = run_writer
-            .as_mut()
-            .ok_or_else(|| "Durable run workspace disappeared before named inputs".to_string())?;
         writer
             .add_text(&rel_path, label, "context", &content)
             .map_err(|error| format!("Could not save named input '{}': {error}", slot.key))?;

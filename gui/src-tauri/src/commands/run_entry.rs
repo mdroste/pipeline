@@ -21,7 +21,7 @@ pub(super) struct RunCompletion {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete_run(
     app: &crate::emit::EventBus,
-    writer: Option<crate::runs::RunWriter>,
+    writer: crate::runs::RunWriter,
     report: &PipelineReport,
     markdown: &str,
     extracted_text: &str,
@@ -64,10 +64,6 @@ pub(super) fn complete_run(
         extra_input_sources: completion.extra_input_sources,
         parent_run_id: completion.parent_run_id,
     };
-    let writer = writer.ok_or_else(|| {
-        "The run completed model work but has no durable workspace; partial checkpoints were preserved where possible."
-            .to_string()
-    })?;
     // Another review's retention must not trash this run while it finishes,
     // and neither must its own: a later-started review can sit ahead of it.
     let _retention_hold = crate::runs::hold_from_retention(writer.run_id());

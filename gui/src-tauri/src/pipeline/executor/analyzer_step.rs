@@ -3,7 +3,7 @@
 
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline::analyzers::{self, AnalyzerContext, UpstreamReport};
-use crate::pipeline_config::{ArtifactSelector, Phase, StepArtifactPart, StepConfig};
+use crate::pipeline_config::{ArtifactSelector, StepArtifactPart, StepConfig};
 
 pub(super) struct AnalyzerInputs<'a> {
     pub document_bundle_path: &'a str,
@@ -142,11 +142,7 @@ pub(super) async fn run_analyzer_step(
     Ok(StepOutput {
         step_id: step.id.clone(),
         step_label: step.label.clone(),
-        phase: match step.phase {
-            Phase::Parallel => "parallel",
-            Phase::Sequential => "sequential",
-        }
-        .to_string(),
+        phase: super::schedule::phase_name(step).into(),
         provider: "pipeline".to_string(),
         agent: "pipeline".to_string(),
         model: format!("{}@{}", spec.id, spec.version),
@@ -193,11 +189,7 @@ pub(super) async fn analyzer_result(
     Ok(Err(StepFailure {
         step_id: step.id.clone(),
         step_label: step.label.clone(),
-        phase: match step.phase {
-            Phase::Parallel => "parallel",
-            Phase::Sequential => "sequential",
-        }
-        .to_string(),
+        phase: super::schedule::phase_name(step).into(),
         error,
         ..Default::default()
     }))

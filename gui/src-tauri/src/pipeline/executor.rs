@@ -1,8 +1,11 @@
 //! Workflow executor entry points.
 //!
-//! `schedule` owns dependency readiness for both preview and runtime. `run`
-//! owns mutable execution state; `parallel` and `sequential` dispatch through
-//! `step_call`, whose provider calls remain supervised by `pipeline::call`.
+//! `schedule` owns dependency readiness and stage names for both preview and
+//! runtime. `run` owns mutable execution state and decides what happens to each
+//! step whose turn has come. `parallel` and `sequential` dispatch through
+//! `model_call`, which makes one `step_call`, whose provider calls remain
+//! supervised by `pipeline::call`. `merging` combines a wave's reports. Every
+//! step reads the same `RunInputs`.
 //! Artifact selection, prompts, findings and checkpoint products have separate
 //! owners within this feature. None share writable Workspace runtime state.
 
@@ -14,6 +17,8 @@ mod checkpoints;
 mod contracts;
 mod evidence;
 mod findings;
+mod merging;
+mod model_call;
 mod outputs;
 mod parallel;
 mod parallel_prepare;

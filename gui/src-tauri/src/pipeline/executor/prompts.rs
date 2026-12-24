@@ -6,7 +6,6 @@ use crate::pipeline_config::StepConfig;
 /// Build the OUTPUT FORMAT block appended to every step prompt.
 pub(super) fn output_format_block(
     write_dir: Option<&str>,
-    _report_nonce: &str,
     output_schema: Option<&serde_json::Value>,
 ) -> String {
     if output_schema.is_some() {

@@ -1,8 +1,8 @@
-//! Owned wave inputs and blocking preparation, admitted by the provider semaphore.
+//! Blocking preparation of a wave's units, admitted by the provider semaphore.
 use super::artifact_context::{
-    prepare_selected_shared_context, resolve_artifact_context, ArtifactRuntime,
-    ResolvedArtifactContext,
+    prepare_selected_shared_context, resolve_artifact_context, ResolvedArtifactContext,
 };
+use super::contracts::RunInputs;
 use super::outputs::effective_output_schema;
 use super::paths::step_write_dir;
 use super::prompts::{
@@ -11,30 +11,9 @@ use super::prompts::{
 };
 use super::units::Unit;
 use crate::models::StepOutput;
-use crate::output::new_report_nonce;
-use crate::pipeline::context_cache::{PreparedContext, PreparedContextPool};
+use crate::pipeline::context_cache::PreparedContext;
 use crate::pipeline_config::StepConfig;
 use std::{collections::HashMap, sync::Arc};
-
-pub(super) struct WaveInputs {
-    pub orientation_path: String,
-    pub orientation_value: serde_json::Value,
-    pub paper_text_path: String,
-    pub document_bundle_path: String,
-    pub source_path: String,
-    pub paper_type: String,
-    pub survey_hint: String,
-    pub context_template: String,
-    pub variables: HashMap<String, String>,
-    pub extra_inputs: HashMap<String, String>,
-    pub extra_input_sources: HashMap<String, String>,
-    pub prior_outputs: Arc<Vec<StepOutput>>,
-    pub write_dir: Option<String>,
-    pub context_cache_enabled: bool,
-    pub shared_context_pool: PreparedContextPool,
-    /// By step, how many of the wave's calls start from the same material.
-    pub readers: HashMap<String, usize>,
-}
 
 /// Counts, for each step, the calls of its wave that open the same way: the
 /// same selected material, instructions, tools, models and response schema.
@@ -76,148 +55,107 @@ pub(super) struct PreparedUnit {
     pub shared_context: Option<Arc<PreparedContext>>,
     pub task_write_dir: Option<String>,
     pub tools: Vec<String>,
-    pub report_nonce: String,
     pub prompt: String,
 }
 
-impl WaveInputs {
-    pub fn prepare(
-        &self,
-        step: &StepConfig,
-        unit: &Unit,
-        step_key: &str,
-        app: &crate::emit::EventBus,
-    ) -> Result<PreparedUnit, String> {
-        let Self {
-            orientation_path,
-            orientation_value,
-            paper_text_path,
-            document_bundle_path,
-            source_path,
-            paper_type,
-            survey_hint,
-            context_template,
-            variables,
-            extra_inputs,
-            extra_input_sources,
-            prior_outputs,
-            write_dir,
-            context_cache_enabled,
-            shared_context_pool,
-            readers,
-        } = self;
-        let write_dir = write_dir.as_deref();
-        let context_cache_enabled = *context_cache_enabled;
-        let output_schema = effective_output_schema(step)?;
-        let mut resolved = resolve_artifact_context(
-            step,
-            ArtifactRuntime {
-                orientation_path,
-                paper_text_path,
-                document_bundle_path,
-                source_path,
-                extra_inputs,
-                extra_input_sources,
-                outputs: prior_outputs,
-                run_artifact_dir: write_dir,
-                context_pool: shared_context_pool,
-            },
-        )?;
-        resolved.log_warnings(app);
-        // File fan-out stages the matched file into the artifact view and
-        // binds its path; artifact fan-out binds the element text itself.
-        let item_path = match unit.item.as_deref() {
-            Some(item) => resolved.stage_current_item(item)?,
-            None => unit.inline_item.clone().unwrap_or_default(),
-        };
-        let shared_context = prepare_selected_shared_context(
-            app,
-            context_cache_enabled,
-            step,
-            &mut resolved,
-            orientation_value,
-            shared_context_pool,
-        );
-        if let Some(shared) = &shared_context {
-            // A step without a schema still answers in the text one.
-            let text_schema = output_schema
-                .is_none()
-                .then(crate::output::text_artifact_schema);
-            shared.expect_readers(
-                output_schema.as_ref().or(text_schema.as_ref()),
-                readers.get(&step.id).copied().unwrap_or(1),
-            );
-        }
-        let task_write_dir = step_write_dir(write_dir, step_key)?;
-        // A step that gets its item's text and selects nothing has nothing to
-        // open, and shouldn't be told to look.
-        let reads = unit.item.is_some() || !step.context.include.is_empty();
-        let tools = tools_with_write(
-            &step.tools,
-            reads && !resolved.read_dirs.is_empty(),
-            resolved.has_visuals,
-            task_write_dir.as_deref(),
-        );
-        let report_nonce = new_report_nonce()?;
-        let output_format = output_format_block(
-            task_write_dir.as_deref(),
-            &report_nonce,
-            output_schema.as_ref(),
-        );
-        let mut prompt = build_parallel_prompt_with_context(
-            step,
-            if resolved.includes_survey {
-                paper_type
-            } else {
-                ""
-            },
-            &resolved.orientation_path,
-            match (resolved.includes_survey, &shared_context) {
-                (false, _) => "",
-                (true, Some(_)) => SHARED_SURVEY_HINT,
-                (true, None) => survey_hint,
-            },
-            &resolved.paper_text_path,
-            &resolved.document_bundle_path,
-            &resolved.source_path,
-            context_template,
-            &output_format,
-            resolved.artifact_root.as_deref(),
-            variables,
-            &resolved.extra_inputs,
-            &item_path,
-        )?;
-        crate::safety::push_str_limited(
-            &mut prompt,
-            &format!("\n\n{}", resolved.manifest),
-            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
-            "Parallel artifact context",
-        )?;
-        // Research deliberately receives only selected passages, so do not
-        // claim the entire extraction is present in its shared context.
-        let prompt = match shared_context
-            .as_ref()
-            .filter(|_| crate::findings::review::mode(step) != Some("sources"))
-        {
-            Some(shared) => append_shared_context_note(
-                prompt,
-                resolved.includes_primary_text,
-                resolved.includes_survey,
-                shared.compact(),
-            )?,
-            None => prompt,
-        };
-        let prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
-        Ok(PreparedUnit {
-            output_schema,
-            resolved,
-            shared_context,
-            task_write_dir,
-            tools,
-            report_nonce,
-            prompt,
-        })
+/// Selects and stages what one unit works from, and writes its prompt.
+/// `readers` is how many of the wave's calls start from the same material.
+pub(super) fn prepare_unit(
+    run: &RunInputs,
+    prior_outputs: &Arc<Vec<StepOutput>>,
+    step: &StepConfig,
+    readers: usize,
+    unit: &Unit,
+    step_key: &str,
+) -> Result<PreparedUnit, String> {
+    let write_dir = run.write_dir.as_deref();
+    let output_schema = effective_output_schema(step)?;
+    let mut resolved = resolve_artifact_context(step, run.artifacts(prior_outputs))?;
+    resolved.log_warnings(&run.app);
+    // File fan-out stages the matched file into the artifact view and
+    // binds its path; artifact fan-out binds the element text itself.
+    let item_path = match unit.item.as_deref() {
+        Some(item) => resolved.stage_current_item(item)?,
+        None => unit.inline_item.clone().unwrap_or_default(),
+    };
+    let shared_context = prepare_selected_shared_context(
+        &run.app,
+        run.context_cache_enabled,
+        step,
+        &mut resolved,
+        &run.orientation_value,
+        &run.context_pool,
+    );
+    if let Some(shared) = &shared_context {
+        // A step without a schema still answers in the text one.
+        let text_schema = output_schema
+            .is_none()
+            .then(crate::output::text_artifact_schema);
+        shared.expect_readers(output_schema.as_ref().or(text_schema.as_ref()), readers);
     }
+    let task_write_dir = step_write_dir(write_dir, step_key)?;
+    // A step that gets its item's text and selects nothing has nothing to
+    // open, and shouldn't be told to look.
+    let reads = unit.item.is_some() || !step.context.include.is_empty();
+    let tools = tools_with_write(
+        &step.tools,
+        reads && !resolved.read_dirs.is_empty(),
+        resolved.has_visuals,
+        task_write_dir.as_deref(),
+    );
+    let output_format = output_format_block(task_write_dir.as_deref(), output_schema.as_ref());
+    let mut prompt = build_parallel_prompt_with_context(
+        step,
+        if resolved.includes_survey {
+            &run.paper_type
+        } else {
+            ""
+        },
+        &resolved.orientation_path,
+        match (resolved.includes_survey, &shared_context) {
+            (false, _) => "",
+            (true, Some(_)) => SHARED_SURVEY_HINT,
+            (true, None) => &run.survey_hint,
+        },
+        &resolved.paper_text_path,
+        &resolved.document_bundle_path,
+        &resolved.source_path,
+        &run.context_template,
+        &output_format,
+        resolved.artifact_root.as_deref(),
+        &run.variables,
+        &resolved.extra_inputs,
+        &item_path,
+    )?;
+    crate::safety::push_str_limited(
+        &mut prompt,
+        &format!("\n\n{}", resolved.manifest),
+        crate::safety::MAX_EXPANDED_PROMPT_BYTES,
+        "Parallel artifact context",
+    )?;
+    // Research deliberately receives only selected passages, so do not
+    // claim the entire extraction is present in its shared context.
+    let prompt = match shared_context
+        .as_ref()
+        .filter(|_| crate::findings::review::mode(step) != Some("sources"))
+    {
+        Some(shared) => append_shared_context_note(
+            prompt,
+            resolved.includes_primary_text,
+            resolved.includes_survey,
+            shared.compact(),
+        )?,
+        None => prompt,
+    };
+    let prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
+    Ok(PreparedUnit {
+        output_schema,
+        resolved,
+        shared_context,
+        task_write_dir,
+        tools,
+        prompt,
+    })
 }
 
 #[cfg(test)]

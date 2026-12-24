@@ -162,6 +162,25 @@ fn build_contents(
     }])
 }
 
+/// The request that warms a shared context. It keeps the response schema and
+/// MIME type, which shape the prompt the context is cached under. Only the
+/// output cap and thinking change, so the warm-up stays short.
+fn warm_up_request(request: &GoogleRequest, contents: Vec<GoogleContent>) -> GoogleRequest {
+    let mut warm_request = request.clone();
+    warm_request.contents = contents;
+    let mut generation = request
+        .generation_config
+        .clone()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    generation["maxOutputTokens"] = WARM_UP_OUTPUT_TOKENS.into();
+    if let Some(config) = generation.as_object_mut() {
+        config.remove("thinkingConfig");
+    }
+    warm_request.generation_config = Some(generation);
+    warm_request
+}
+
 /// Call the Google Gemini API directly, with tool-use loop for Read.
 #[allow(clippy::too_many_arguments)]
 pub async fn call_google_api(
@@ -207,9 +226,7 @@ pub async fn call_google_api(
         generation_config: Some(generation_config(
             &model,
             overrides.effort.unwrap_or(""),
-            overrides
-                .max_output_tokens
-                .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+            overrides.output_ceiling(),
             overrides.output_schema,
         )?),
     };
@@ -219,6 +236,7 @@ pub async fn call_google_api(
         }));
     }
 
+    let api_key = crate::connections::ApiProvider::Google.key(settings)?;
     let mut warm_usage = Usage::default();
     if let Some(context) = shared_context {
         let tools_key = serde_json::to_string(&(request.tools.as_slice(), &request.tool_config))
@@ -239,65 +257,43 @@ pub async fn call_google_api(
                 attachment_key.as_str(),
             ],
         );
-        let slot = context.slot(cache_key).await;
-        let state = clock.lock_slot(&slot).await;
-        if state.is_none() {
-            log_slot_wait_skipped(app, label);
+        warm_usage = WarmUp {
+            app,
+            label,
+            clock,
+            provider: "Google",
+            fallback: "implicit prefix caching",
         }
-        // Only an unprepared slot needs the warm-up.
-        let unprepared = state.filter(|state| state.is_none());
-        if let Some(mut state) = unprepared {
-            let mut warm_request = request.clone();
-            warm_request.contents = build_contents(
-                "Acknowledge this shared context by replying only: Context prepared. Do not call tools.",
-                overrides.pdf_attachment,
-                Some(context),
-            )?;
-            // Keep the response schema and MIME type, which shape the prompt
-            // the context is cached under; only the output cap and thinking
-            // change, so the warm-up stays short.
-            let mut generation = request
-                .generation_config
-                .clone()
-                .filter(serde_json::Value::is_object)
-                .unwrap_or_else(|| serde_json::json!({}));
-            if let Some(config) = generation.as_object_mut() {
-                config.insert("maxOutputTokens".to_string(), serde_json::json!(32));
-                config.remove("thinkingConfig");
-            }
-            warm_request.generation_config = Some(generation);
-            let warm_label = format!("{label} · cache warm-up");
-            match google_tool_loop(
-                GoogleToolLoopContext {
-                    app,
-                    client,
-                    api_key: crate::connections::ApiProvider::Google.key(settings)?,
-                    model: &model,
-                    clock: clock.capped(WARM_UP_MAX),
-                    label: &warm_label,
-                    access: &access,
-                    accept_output_cap: true,
-                },
-                warm_request,
-            )
-            .await
-            {
-                Ok((_text, usage)) => {
-                    warm_usage = usage;
-                    *state = Some("ready".to_string());
-                    log(app, format!("{label}: Google shared context warmed"));
+        .run(
+            context,
+            cache_key,
+            || {
+                let contents =
+                    build_contents(WARM_UP_PROMPT, overrides.pdf_attachment, Some(context))?;
+                Ok(warm_up_request(&request, contents))
+            },
+            |warm_request, clock, label| {
+                let (model, access) = (&model, &access);
+                async move {
+                    google_tool_loop(
+                        GoogleToolLoopContext {
+                            app,
+                            client,
+                            api_key,
+                            model,
+                            clock,
+                            label: &label,
+                            access,
+                            accept_output_cap: true,
+                        },
+                        warm_request,
+                    )
+                    .await
                 }
-                Err(error) => {
-                    *state = Some("implicit".to_string());
-                    log(
-                        app,
-                        format!(
-                            "WARNING: {label}: Google cache warm-up was unavailable ({error}); continuing with implicit prefix caching"
-                        ),
-                    );
-                }
-            }
-        }
+            },
+        )
+        .await?
+        .usage;
     }
 
     let hosted_search_enabled = has_hosted_search(&request);
@@ -305,7 +301,7 @@ pub async fn call_google_api(
         GoogleToolLoopContext {
             app,
             client,
-            api_key: crate::connections::ApiProvider::Google.key(settings)?,
+            api_key,
             model: &model,
             clock,
             label,
@@ -360,6 +356,28 @@ mod tests {
         let task = contents[0].parts[1]["text"].as_str().unwrap();
         assert!(shared.contains("paper body"));
         assert_eq!(task, "task-specific request");
+    }
+
+    #[test]
+    fn a_warm_up_keeps_the_schema_and_drops_the_thinking() {
+        let schema = serde_json::json!({"type": "object"});
+        let config = generation_config("gemini-2.5-pro", "medium", 1234, Some(&schema)).unwrap();
+        assert!(config.get("thinkingConfig").is_some());
+        let request = GoogleRequest {
+            contents: Vec::new(),
+            system_instruction: None,
+            tools: Vec::new(),
+            tool_config: None,
+            generation_config: Some(config.clone()),
+        };
+        let warm = warm_up_request(&request, Vec::new())
+            .generation_config
+            .unwrap();
+        assert_eq!(warm["maxOutputTokens"], 32);
+        assert!(warm.get("thinkingConfig").is_none());
+        for key in ["responseMimeType", "responseJsonSchema"] {
+            assert_eq!(warm[key], config[key]);
+        }
     }
 
     #[test]

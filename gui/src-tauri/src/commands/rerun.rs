@@ -1,3 +1,7 @@
+//! The first half of a re-run: restore what the parent captured, and plan
+//! again only when its plan no longer fits. `run::execute` does the rest.
+
+use super::run::execute::{Origin, PlannedDocument, PlannedReview};
 use super::*;
 
 mod agents;
@@ -12,6 +16,7 @@ pub(super) use agents::save_agent_overrides;
 use files::read_parent_report;
 pub(super) use files::{load_run_report, load_run_report_in, read_run_file, read_run_file_in};
 use reuse::orientation_contract_error;
+pub(super) use reuse::ParentReview;
 #[cfg(test)]
 pub(super) use reuse::{
     collect_preloaded_outputs, failed_base_ids, incompatible_reuse_ids, resume_seed_ids,
@@ -369,7 +374,7 @@ async fn rerun_review(
         .as_deref()
         .and_then(|path| crate::pipeline::claude::normalize_cli_root(&path.to_string_lossy()));
 
-    let (mut run_writer, artifact_write_dir) = create_run_workspace(
+    let (mut writer, artifact_write_dir) = create_run_workspace(
         app,
         &parent_report.paper_hash,
         crate::runs::RunFinishMeta {
@@ -390,24 +395,22 @@ async fn rerun_review(
         },
         None,
     )?;
-    if let Some(writer) = run_writer.as_mut() {
-        crate::pipeline::author_note::save(writer, author_note.as_deref())?;
-        crate::pipeline::style_examples::save(writer, style_examples.as_deref())?;
-        super::reuse_artifacts::retain_source(&scoped_source, writer)?;
+    crate::pipeline::author_note::save(&mut writer, author_note.as_deref())?;
+    crate::pipeline::style_examples::save(&mut writer, style_examples.as_deref())?;
+    super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
+    writer
+        .add_text(
+            workflow::WORKFLOW_SNAPSHOT_PATH,
+            "Workflow snapshot",
+            "context",
+            &workflow_json,
+        )
+        .map_err(|error| format!("Could not save the workflow snapshot: {error}"))?;
+    save_agent_overrides(&mut writer, agent_overrides.as_ref())?;
+    for (key, path) in &extra_input_sources {
         writer
-            .add_text(
-                workflow::WORKFLOW_SNAPSHOT_PATH,
-                "Workflow snapshot",
-                "context",
-                &workflow_json,
-            )
-            .map_err(|error| format!("Could not save the workflow snapshot: {error}"))?;
-        save_agent_overrides(writer, agent_overrides.as_ref())?;
-        for (key, path) in &extra_input_sources {
-            writer
-                .record_extra_input_source(key, path)
-                .map_err(|error| format!("Could not record named input '{key}': {error}"))?;
-        }
+            .record_extra_input_source(key, path)
+            .map_err(|error| format!("Could not record named input '{key}': {error}"))?;
     }
     let resumed_extraction = crate::models::ExtractionResult {
         text: document_text.clone(),
@@ -421,25 +424,17 @@ async fn rerun_review(
         runtime_extra_sources,
         resolved_inputs,
         persisted_inputs,
-        extra_tmps,
+        // Held until the steps have read them.
+        extra_tmps: _extra_tmps,
         planning_inputs,
-    } = inputs::restore_named_inputs(
-        &parent_dir,
-        &parent,
-        &config,
-        &run_input_dir,
-        &mut run_writer,
-    )?;
+    } = inputs::restore_named_inputs(&parent_dir, &parent, &config, &run_input_dir, &mut writer)?;
 
-    let writer = run_writer
-        .as_mut()
-        .ok_or("Missing durable re-run workspace")?;
     let orientation_bundle = document::restore_base_document(
         &parent_dir,
         &parent,
         &resumed_extraction,
         &scoped_source,
-        writer,
+        &mut writer,
     )?;
     // Regenerate may run an edited workflow, so a cached orientation is
     // reusable only when it still satisfies that workflow's schema and semantic
@@ -486,19 +481,16 @@ async fn rerun_review(
         workflow_fingerprint,
         specialist_catalog_revision,
         variables: durable_variables,
-        extra_inputs: persisted_inputs.clone(),
+        extra_inputs: persisted_inputs,
         extra_input_sources,
         parent_run_id: Some(parent_run_id.to_string()),
     };
 
     let orientation_rebuilt = orientation_error.is_some();
-    let usage_before_orientation = crate::pipeline::logging::run_usage();
+    let mut orientation_usage = None;
+    let usage_before_planning = crate::pipeline::logging::run_usage();
     if let Some(contract_error) = orientation_error {
-        let orientation_label = if crate::auto_review::uses_auto_review_contract(&config) {
-            "Choosing reviewers"
-        } else {
-            "Identifying content"
-        };
+        let orientation_label = super::run::orientation::stage_label(&config);
         crate::pipeline::logging::emit(
             app,
             format!(
@@ -544,7 +536,7 @@ async fn rerun_review(
                 );
                 return super::run::preparation::finish(
                     app,
-                    run_writer,
+                    writer,
                     &config,
                     &extraction,
                     &settings,
@@ -556,8 +548,13 @@ async fn rerun_review(
             }
             Err(error) => return Err(error),
         };
-        prepared.persist_preparation(writer)?;
-        prepared.persist(writer)?;
+        orientation_usage = super::run::report::take_stage_usage(
+            "orienting",
+            orientation_label,
+            planning_start.elapsed(),
+        );
+        prepared.persist_preparation(&mut writer)?;
+        prepared.persist(&mut writer)?;
         orientation_value = prepared.orientation;
         if is_cancelled() {
             return Err("Pipeline cancelled".into());
@@ -578,37 +575,6 @@ async fn rerun_review(
         }
     }
     drop(planning_inputs);
-    // Review limits count from the start of the re-run, including a rebuilt
-    // orientation.
-    let budget_start = executor::budget::BudgetStart::after_orientation(
-        start,
-        &usage_before_orientation,
-        &settings,
-    )
-    .await;
-
-    // Reconstruct the same bounded Auto Review workflow before deciding what
-    // can be reused. Dynamic specialist IDs are ordinary steps from here on.
-    let mut execution_config = crate::auto_review::materialize_config(&config, &orientation_value)?;
-    crate::auto_review::apply_specialist_models(&mut execution_config, &config, &settings);
-    pipeline_config::apply_agent_defaults(&mut execution_config, &settings);
-    crate::pipeline::style_examples::apply(&mut execution_config, style_examples.as_deref());
-    crate::pipeline_config::validate_runtime_config(&execution_config)?;
-    crate::safety::validate_run_budget(&execution_config, &settings)?;
-
-    if scoped_source_path.is_empty()
-        && super::reuse_artifacts::requires_primary_source(&execution_config)
-    {
-        return Err("The expanded workflow requires source files that this run did not capture. Start a new run.".into());
-    }
-
-    for key in persisted_inputs.keys() {
-        if !runtime_extra_sources.contains_key(key)
-            && super::reuse_artifacts::requires_named_source(&execution_config, key)
-        {
-            return Err(format!("The expanded workflow requires source files for '{key}' that this run did not capture. Start a new run."));
-        }
-    }
     // A reused orientation keeps the coverage it actually received, even if
     // the sampling policy has changed since the parent run.
     let saved_sampling = (!orientation_rebuilt)
@@ -631,157 +597,48 @@ async fn rerun_review(
         &orientation_value,
         &orientation_sampling,
         orientation_bundle,
+        &mut writer,
+    )?;
+
+    let run_id = parent_run_id.to_string();
+    super::run::execute::execute_review(PlannedReview {
+        app,
+        started: start,
+        usage_before_planning,
+        settings: &settings,
+        config: &config,
+        recipe: &recipe,
+        author_note: author_note.as_deref(),
+        style_examples: style_examples.as_deref(),
         writer,
-    )?;
-
-    document::require_visual_input(&execution_config, report_bundle.as_ref())?;
-
-    // Document + orientation + named-input temp files for the steps to
-    // Read, confined to the same private root as the staged source context.
-    let (_text_tmp, paper_text_path) = write_run_input_file(
-        run_input_dir.path(),
-        "pipeline_document_",
-        ".md",
-        &rerun_document_text,
-        "document-view",
-    )?;
-    let mut _bundle_tmp = None;
-    let document_bundle_path = if let Some(json) = rerun_bundle_json.as_deref() {
-        let (file, path) = write_run_input_file(
-            run_input_dir.path(),
-            "pipeline_document_bundle_",
-            ".json",
-            json,
-            "document-bundle",
-        )?;
-        _bundle_tmp = Some(file);
-        path
-    } else {
-        String::new()
-    };
-
-    let mut _orient_tmp = None;
-    let orientation_path = if makes_overview {
-        let orient_json = serde_json::to_string(&orientation_value).unwrap_or_default();
-        let (file, path) = write_run_input_file(
-            run_input_dir.path(),
-            "pipeline_orient_",
-            ".json",
-            &orient_json,
-            "orientation",
-        )?;
-        _orient_tmp = Some(file);
-        path
-    } else {
-        String::new()
-    };
-
-    let mut contract = super::run_contract::ExecutionContract::build(
-        &execution_config,
-        &settings,
-        &recipe,
-        &orientation_value,
+        artifact_write_dir,
+        run_input_dir: run_input_dir.path(),
+        extraction: resumed_extraction,
+        document: PlannedDocument {
+            bundle: report_bundle,
+            bundle_json: rerun_bundle_json,
+            text: rerun_document_text,
+        },
+        orientation: orientation_value,
+        orientation_sampling,
         orientation_notes,
-        author_note.as_deref(),
-        &variables,
-        &persisted_inputs,
-        writer.artifacts(),
-    )?;
-    let mut changed = contract.changed_steps(parent_contract.as_ref());
-    let preloaded = if !orientation_rebuilt && (only_failed || from_step.is_some()) {
-        let config = execution_config.clone();
-        let id = parent_run_id.to_owned();
-        let bus = app.clone();
-        let child_root = writer.dir().join("artifacts");
-        crate::run_scope::spawn_blocking(move || {
-            let parent_root = parent_dir.join("artifacts");
-            for step in config.steps.iter().filter(|step| step.enabled) {
-                if !changed.contains(&step.id) && !crate::runs::receipts::matches(&parent_root, &parent_root, &step.id, &parent_report.step_outputs) {
-                    changed.insert(step.id.clone());
-                }
-            }
-            let cached = reuse::select_reusable_outputs(&bus, &id, &parent_dir, &config, &parent_report, false, &changed, from_step, only_failed);
-            super::reuse_artifacts::restore_producers(&parent_dir, &child_root, cached.keys().cloned())?;
-            // Verify the copy as well as the parent. A replaced file between
-            // verification and copying cannot feed a consumer of cached work.
-            for (step, outputs) in &cached {
-                if !crate::runs::receipts::matches(&parent_root, &child_root, step, outputs) {
-                    return Err(format!("The retained files for step '{step}' changed during restoration. Regenerate the review."));
-                }
-            }
-            Ok::<_, String>(cached)
-        }).await.map_err(|e|e.to_string())??
-    } else {
-        Default::default()
-    };
-    contract.save(
-        writer,
-        preloaded
-            .keys()
-            .map(|id| (id.clone(), parent_run_id.to_owned())),
-    )?;
-
-    let paper_type = crate::models::paper_view(&orientation_value)
-        .map(|v| v.metadata.paper_type.to_string())
-        .unwrap_or_default();
-    let survey_hint = crate::models::survey_hint(&orientation_value);
-
-    let result = executor::budget::counted_from(
-        budget_start,
-        executor::execute_steps(crate::pipeline::executor::ExecutionRequest {
-            app,
-            config: &execution_config,
-            variables: &variables,
-            extra_inputs: &resolved_inputs,
-            extra_input_sources: &runtime_extra_sources,
-            preloaded: &preloaded,
-            write_dir: artifact_write_dir.as_deref(),
-            settings: &settings,
-            author_note: author_note.as_deref(),
-            sources: crate::pipeline::executor::ExecutionSources {
-                orientation_path: &orientation_path,
-                orientation_value: &orientation_value,
-                paper_text_path: &paper_text_path,
-                document_bundle_path: &document_bundle_path,
-                source_path: &scoped_source_path,
-                paper_type: &paper_type,
-                survey_hint: &survey_hint,
-            },
-        }),
-    )
-    .await?;
-    drop(extra_tmps);
-    if is_cancelled() {
-        return Err("Pipeline cancelled".into());
-    }
-
-    let mut report = super::run::report::assemble_report(
-        app,
-        &mut run_writer,
-        &execution_config,
-        result,
-        &resumed_extraction,
-        &report_bundle,
-        &orientation_sampling,
-        orientation_value,
-        &scoped_source_path,
-        &runtime_extra_sources,
-    );
-    report.paper_hash = resumed_extraction.paper_hash.clone();
-    let elapsed = start.elapsed();
-    let markdown =
-        output::render_markdown(&report, &completion.profile_name, None, elapsed, &settings);
-
-    complete_run(
-        app,
-        run_writer,
-        &report,
-        &markdown,
-        &document_text,
-        elapsed,
-        &settings,
+        source_path: scoped_source_path,
+        variables: &variables,
+        named_texts: resolved_inputs,
+        named_sources: runtime_extra_sources,
+        stage_usage: orientation_usage.into_iter().collect(),
         completion,
-    )
+        origin: Origin::Rerun(Box::new(ParentReview {
+            run_id,
+            dir: parent_dir,
+            report: parent_report,
+            contract: parent_contract,
+            plan_rebuilt: orientation_rebuilt,
+            from_step,
+            only_failed,
+        })),
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -900,6 +757,112 @@ mod plan_tests {
             std::fs::read(parent_dir.join("manifest.json")).unwrap(),
             before
         );
+        std::fs::write(home.join("verified"), "").unwrap();
+    }
+
+    // Rebuilding the plan calls a model, so the report's usage lists it, as a
+    // new review's does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_rebuilt_plan_is_counted_in_the_reports_usage() {
+        use std::sync::{atomic::AtomicUsize, Arc};
+        const CHILD: &str = "PIPELINE_REPLAN_USAGE_TEST_HOME";
+        let Some(home) = std::env::var_os(CHILD) else {
+            let home = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "commands::rerun::plan_tests::a_rebuilt_plan_is_counted_in_the_reports_usage",
+                    "--nocapture",
+                ])
+                .env(CHILD, home.path())
+                .env("HOME", home.path())
+                .env("RUST_MIN_STACK", "16777216")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(home.path().join("verified").exists());
+            return;
+        };
+        let home = std::path::PathBuf::from(home);
+        let mut parent = crate::runs::RunWriter::create("parent").unwrap();
+        for (path, text) in [
+            (
+                crate::runs::DOCUMENT_TEXT_PATH,
+                "<!-- PAGE 1 -->\nLabor supply.",
+            ),
+            ("report.json", r#"{"paper_hash":"1234567890abcdef"}"#),
+        ] {
+            parent.add_text(path, "Saved", "document", text).unwrap();
+        }
+        parent
+            .finish(crate::runs::RunFinishMeta {
+                status: "done".into(),
+                input_mode: "document".into(),
+                input_path: "paper.pdf".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let local_base_url = orient::serve_survey(calls.clone(), |call, _| {
+            if call == 0 {
+                serde_json::json!({"summary": "Labor supply."})
+            } else {
+                serde_json::json!({"content": "The labor supply result holds as stated."})
+            }
+        });
+        let mut plan = RerunPlan::fixture();
+        plan.settings = crate::settings::Settings {
+            preferred_provider: "local".into(),
+            default_orientation_agent: "local".into(),
+            local_base_url,
+            local_model: "fixture".into(),
+            max_saved_runs: 0,
+            max_saved_run_bytes: 0,
+            ..Default::default()
+        };
+        let config = &mut plan.workflow.document.config;
+        config.outputs = Default::default();
+        config.orientation_schema = Some(serde_json::json!({"type": "object"}));
+        config.orientation_prompt = "Describe {input_text}".into();
+        config.steps = vec![crate::pipeline_config::StepConfig {
+            id: "report".into(),
+            label: "Report".into(),
+            phase: crate::pipeline_config::Phase::Sequential,
+            prompt: "Review the paper.".into(),
+            agents: vec!["local".into()],
+            ..Default::default()
+        }];
+
+        let bus: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let run = crate::run_scope::ActiveScope::begin("replan-usage");
+        let result = crate::run_scope::scoped(
+            run.scope().clone(),
+            Box::pin(rerun_run_inner(
+                &bus,
+                "parent",
+                None,
+                false,
+                Default::default(),
+                plan,
+            )),
+        )
+        .await
+        .unwrap();
+        let report = load_run_report(result["run_id"].as_str().unwrap()).unwrap();
+        assert_eq!(report.step_outputs.len(), 1);
+        let [planning] = &report.stage_usage[..] else {
+            panic!("expected the planning stage: {:?}", report.stage_usage);
+        };
+        assert_eq!(planning.stage, "orienting");
+        assert_eq!(planning.label, "Identifying content");
+        assert_eq!(planning.calls.len(), 1);
+        assert_eq!(planning.calls[0].input_tokens, 100_000);
         std::fs::write(home.join("verified"), "").unwrap();
     }
 

@@ -21,9 +21,8 @@ pub struct LlmOverrides<'a> {
     /// this — there the prompt references the file path and the CLI's Read
     /// tool handles PDFs natively.
     pub pdf_attachment: Option<&'a std::path::Path>,
-    /// Max output tokens on direct-API paths. The default (16384) suits
-    /// analysis steps; full-document transcription needs more. CLI paths
-    /// ignore this.
+    /// Max output tokens on direct-API paths, where unset leaves the choice
+    /// to `output_ceiling` or the service. CLI paths ignore this.
     pub max_output_tokens: Option<u32>,
     /// Optional schema for the terminal artifact. Every provider transport
     /// receives a native structured-output constraint when this is present;
@@ -46,6 +45,13 @@ pub struct LlmOverrides<'a> {
 }
 
 impl<'a> LlmOverrides<'a> {
+    /// The reply limit sent to a service whose requests must name one. The
+    /// console reports the same number.
+    pub(crate) fn output_ceiling(&self) -> u32 {
+        self.max_output_tokens
+            .unwrap_or(crate::pipeline::api_common::DEFAULT_STEP_MAX_OUTPUT_TOKENS)
+    }
+
     pub fn from_step_strings(model: &'a str, effort: &'a str) -> Self {
         Self {
             model: if model.trim().is_empty() {

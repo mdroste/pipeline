@@ -35,66 +35,17 @@ fn schema_backed_text_artifact_round_trips_without_transport_json() {
 }
 
 #[test]
-fn nonce_report_envelope_accepts_two_unambiguous_boundaries() {
-    let nonce = "abc123";
-    let (start, end) = report_markers(nonce);
-    let clean = format!("{start}\n## Report\n\nClean.\n{end}");
-    assert_eq!(
-        extract_report_envelope(&clean, nonce).unwrap(),
-        "## Report\n\nClean."
-    );
-
-    assert_eq!(
-        extract_report_envelope(&format!("Here is the report.\n{clean}\nDone."), nonce).unwrap(),
-        "## Report\n\nClean."
-    );
-    assert_eq!(
-        extract_report_envelope(
-            &format!("{start}\n## Report\n\nRepeated opening label.\n{start}"),
-            nonce
-        )
-        .unwrap(),
-        "## Report\n\nRepeated opening label."
-    );
-    assert_eq!(
-        extract_report_envelope(
-            &format!("{end}\n## Report\n\nSwapped labels.\n{start}"),
-            nonce
-        )
-        .unwrap(),
-        "## Report\n\nSwapped labels."
-    );
-
-    assert!(extract_report_envelope(&format!("{start}\npartial"), nonce).is_err());
-    assert!(extract_report_envelope(&clean, "different").is_err());
-    assert!(extract_report_envelope(&format!("{clean}\n{clean}"), nonce).is_err());
-    assert!(extract_report_envelope(&format!("{start}\n{end}"), nonce).is_err());
-}
-
-#[test]
-fn nonce_report_envelope_rejects_apparent_refusals_but_not_methodological_limits() {
-    let nonce = "abc123";
-    let (start, end) = report_markers(nonce);
-    let refusal = format!(
-        "{start}\n# Response\n\nI'm sorry, but I can’t provide the requested report.\n{end}"
-    );
-    let error = extract_report_envelope(&refusal, nonce).unwrap_err();
-    assert_eq!(error.kind(), ReportRejectionKind::Content);
-    assert!(error.to_string().contains("apparent refusal"));
-
-    let valid = format!(
-        "{start}\n## Data limitation\n\nI cannot verify the reported standard errors from the material supplied.\n{end}"
-    );
-    assert!(extract_report_envelope(&valid, nonce).is_ok());
-}
-
-#[test]
-fn report_nonces_are_fresh_and_fixed_width() {
-    let first = new_report_nonce().unwrap();
-    let second = new_report_nonce().unwrap();
-    assert_eq!(first.len(), 32);
-    assert_eq!(second.len(), 32);
-    assert_ne!(first, second);
+fn a_refusal_is_not_a_report_but_a_methodological_limit_is() {
+    let artifact = |text: &str| serde_json::json!({ "content": text }).to_string();
+    let error = extract_text_artifact(&artifact(
+        "# Response\n\nI'm sorry, but I can’t provide the requested report.",
+    ))
+    .unwrap_err();
+    assert!(error.contains("apparent refusal"));
+    assert!(extract_text_artifact(&artifact(
+        "## Data limitation\n\nI cannot verify the reported standard errors from the material supplied.",
+    ))
+    .is_ok());
 }
 
 #[test]
@@ -643,9 +594,7 @@ fn report_math_survives_schema_decode_and_assembly() {
 
 #[test]
 fn only_a_refusal_that_opens_the_report_is_rejected() {
-    let nonce = "abc123";
-    let (start, end) = report_markers(nonce);
-    let wrap = |text: &str| format!("{start}\n{text}\n{end}");
+    let artifact = |text: &str| serde_json::json!({ "content": text }).to_string();
     for refusal in [
         "# Response\n\nI'm unable to provide the requested report.",
         "I'm sorry, but I can't help with that.",
@@ -653,7 +602,7 @@ fn only_a_refusal_that_opens_the_report_is_rejected() {
         "Unfortunately, I cannot complete the review of this paper.",
     ] {
         assert!(
-            extract_report_envelope(&wrap(refusal), nonce).is_err(),
+            extract_text_artifact(&artifact(refusal)).is_err(),
             "{refusal}"
         );
     }
@@ -664,7 +613,7 @@ fn only_a_refusal_that_opens_the_report_is_rejected() {
         "The references check out. However, I cannot complete the review of the supplement.",
     ] {
         assert!(
-            extract_report_envelope(&wrap(content), nonce).is_ok(),
+            extract_text_artifact(&artifact(content)).is_ok(),
             "{content}"
         );
     }

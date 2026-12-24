@@ -1,6 +1,7 @@
 //! One dependency algorithm for preview and runtime readiness.
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
+use std::collections::HashSet;
 
 /// One authoritative row in the profile's planned execution timeline.
 #[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
@@ -45,9 +46,9 @@ pub(super) fn step_stage_label(step: &StepConfig) -> &'static str {
     }
 }
 
-/// Simulate the exact readiness scheduler used by [`execute_steps`] without
-/// running dynamic `run_if` predicates. The resulting waves are the canonical
-/// preflight timeline exposed to the UI.
+/// Follow the [`Schedule`] a run uses, without its dynamic `run_if`
+/// predicates. The resulting waves are the canonical preflight timeline
+/// exposed to the UI.
 pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>, String> {
     let mut plan = vec![ExecutionPlanStage {
         id: "extracting".to_string(),
@@ -73,86 +74,18 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
         });
     }
 
-    let enabled: Vec<&StepConfig> = config.steps.iter().filter(|step| step.enabled).collect();
-    let dependencies = resolve_dependencies(&enabled);
-    let mut done = std::collections::HashSet::new();
-    let mut remaining: Vec<usize> = (0..enabled.len()).collect();
-    let mut schedule_index = 0usize;
-    let mut parallel_number = 0usize;
-    let mut sequential_number = 0usize;
-    while !remaining.is_empty() {
-        let ready = ready_indices(&remaining, &dependencies, &done);
-        if ready.is_empty() {
-            let stuck = remaining
-                .iter()
-                .map(|index| enabled[*index].label.as_str())
-                .collect::<Vec<_>>();
-            return Err(format!(
-                "Pipeline plan has unsatisfiable dependencies: {}",
-                stuck.join(", ")
-            ));
-        }
-        schedule_index += 1;
-        let ready_parallel = ready
-            .iter()
-            .copied()
-            .filter(|index| enabled[*index].phase == Phase::Parallel)
-            .collect::<Vec<_>>();
-        if !ready_parallel.is_empty() {
-            parallel_number += 1;
-            let wave_steps = ready_parallel
-                .iter()
-                .map(|index| enabled[*index])
-                .collect::<Vec<_>>();
-            plan.push(ExecutionPlanStage {
-                id: format!("wave-{schedule_index}-parallel"),
-                kind: "dispatching".to_string(),
-                label: "Parallel agent wave".to_string(),
-                step_ids: wave_steps.iter().map(|step| step.id.clone()).collect(),
-                step_labels: wave_steps.iter().map(|step| step.label.clone()).collect(),
-                bookkeeping: wave_steps.iter().all(|step| bookkeeping(step)),
-            });
-            let merged_step_ids = wave_steps
-                .iter()
-                .filter(|step| step.agents.len() > 1)
-                .map(|step| step.id.clone())
-                .collect::<Vec<_>>();
-            if config.merge.enabled && !merged_step_ids.is_empty() {
-                plan.push(ExecutionPlanStage {
-                    id: format!("wave-{schedule_index}-merge"),
-                    kind: "merging".to_string(),
-                    label: format!("Merge parallel wave {parallel_number}"),
-                    step_ids: merged_step_ids,
-                    step_labels: wave_steps
-                        .iter()
-                        .filter(|step| step.agents.len() > 1)
-                        .map(|step| step.label.clone())
-                        .collect(),
-                    bookkeeping: false,
-                });
-            }
-            mark_steps_done(&mut done, &wave_steps);
-            remaining.retain(|index| !ready_parallel.contains(index));
-            continue;
-        }
-
-        let index = *ready.iter().min().expect("ready list is non-empty");
-        let step = enabled[index];
-        sequential_number += 1;
-        plan.push(ExecutionPlanStage {
-            id: format!("wave-{schedule_index}-sequential"),
-            kind: "synthesizing".to_string(),
-            label: step_stage_label(step).to_string(),
-            step_ids: vec![step.id.clone()],
-            step_labels: vec![if step.label.is_empty() {
-                format!("Sequential step {sequential_number}")
-            } else {
-                step.label.clone()
-            }],
-            bookkeeping: bookkeeping(step),
-        });
-        done.insert(step.id.clone());
-        remaining.retain(|candidate| *candidate != index);
+    let mut schedule = Schedule::new(config);
+    while let Some(wave) = schedule.next_wave() {
+        wave.steps.iter().for_each(|step| schedule.finish(step));
+        plan.push(wave.stage);
+        plan.extend(wave.merge);
+    }
+    let stuck = schedule.remaining();
+    if !stuck.is_empty() {
+        return Err(format!(
+            "Pipeline plan has unsatisfiable dependencies: {}",
+            labels(&stuck).join(", ")
+        ));
     }
     plan.push(ExecutionPlanStage {
         id: "done".to_string(),
@@ -165,16 +98,202 @@ pub fn execution_plan(config: &PipelineConfig) -> Result<Vec<ExecutionPlanStage>
     Ok(plan)
 }
 
-pub(super) fn ready_indices(
-    remaining: &[usize],
-    deps: &[std::collections::HashSet<String>],
-    done: &std::collections::HashSet<String>,
-) -> Vec<usize> {
-    remaining
-        .iter()
-        .copied()
-        .filter(|&i| deps[i].iter().all(|d| done.contains(d)))
-        .collect()
+/// One wave of a [`Schedule`]: parallel steps that start together, or one
+/// sequential step.
+pub(super) struct Wave<'a> {
+    pub(super) steps: Vec<&'a StepConfig>,
+    /// The steps several models answer. Their reports are merged after the
+    /// wave when the workflow merges.
+    several_agents: Vec<&'a StepConfig>,
+    stage: ExecutionPlanStage,
+    merge: Option<ExecutionPlanStage>,
+}
+
+impl Wave<'_> {
+    pub(super) fn is_parallel(&self) -> bool {
+        self.steps.iter().any(|step| step.phase == Phase::Parallel)
+    }
+
+    pub(super) fn announce(&self, app: &crate::emit::EventBus) {
+        let _ = app.emit_event("pipeline:stage", self.event());
+    }
+
+    /// `skipped` when no step of the wave has several reports to merge.
+    pub(super) fn announce_merge(&self, app: &crate::emit::EventBus, skipped: bool) {
+        if let Some(stage) = &self.merge {
+            let mut event = stage_event(stage);
+            event["skipped"] = skipped.into();
+            let _ = app.emit_event("pipeline:stage", event);
+        }
+    }
+
+    fn event(&self) -> serde_json::Value {
+        let mut event = stage_event(&self.stage);
+        if self.is_parallel() {
+            event["mergeStepIds"] = ids(&self.several_agents).into();
+            event["mergeStepLabels"] = labels(&self.several_agents).into();
+        }
+        event
+    }
+}
+
+fn stage_event(stage: &ExecutionPlanStage) -> serde_json::Value {
+    serde_json::json!({
+        "stage": stage.kind,
+        "id": stage.id,
+        "label": stage.label,
+        "stepIds": stage.step_ids,
+        "stepLabels": stage.step_labels,
+    })
+}
+
+fn ids(steps: &[&StepConfig]) -> Vec<String> {
+    steps.iter().map(|step| step.id.clone()).collect()
+}
+
+fn labels(steps: &[&StepConfig]) -> Vec<String> {
+    steps.iter().map(|step| step.label.clone()).collect()
+}
+
+/// The order a workflow's enabled steps run in, and the only source of the
+/// names of its stages. The preview follows it without running anything, a run
+/// follows it step by step, and a run that ends early follows a copy to name
+/// the waves it never starts.
+#[derive(Clone)]
+pub(super) struct Schedule<'a> {
+    steps: Vec<&'a StepConfig>,
+    deps: Vec<HashSet<String>>,
+    merges: bool,
+    remaining: Vec<usize>,
+    /// Steps that ended, whatever the outcome, so their dependents can start.
+    done: HashSet<String>,
+    waves: usize,
+    parallel_waves: usize,
+    sequential_waves: usize,
+}
+
+impl<'a> Schedule<'a> {
+    pub(super) fn new(config: &'a PipelineConfig) -> Self {
+        let steps: Vec<_> = config.steps.iter().filter(|step| step.enabled).collect();
+        Self {
+            deps: resolve_dependencies(&steps),
+            merges: config.merge.enabled,
+            remaining: (0..steps.len()).collect(),
+            done: HashSet::new(),
+            waves: 0,
+            parallel_waves: 0,
+            sequential_waves: 0,
+            steps,
+        }
+    }
+
+    pub(super) fn steps(&self) -> &[&'a StepConfig] {
+        &self.steps
+    }
+
+    /// The steps no wave has taken yet.
+    pub(super) fn remaining(&self) -> Vec<&'a StepConfig> {
+        self.remaining.iter().map(|&i| self.steps[i]).collect()
+    }
+
+    pub(super) fn finish(&mut self, step: &StepConfig) {
+        self.done.insert(step.id.clone());
+    }
+
+    /// Takes the next wave: every parallel step whose dependencies ended, or
+    /// else the first sequential one. None when no step is left, or when the
+    /// remaining ones wait for each other or for a step that is off.
+    pub(super) fn next_wave(&mut self) -> Option<Wave<'a>> {
+        let ready: Vec<usize> = self
+            .remaining
+            .iter()
+            .copied()
+            .filter(|&i| self.deps[i].iter().all(|id| self.done.contains(id)))
+            .collect();
+        let parallel: Vec<usize> = ready
+            .iter()
+            .copied()
+            .filter(|&i| self.steps[i].phase == Phase::Parallel)
+            .collect();
+        let taken = if parallel.is_empty() {
+            vec![*ready.iter().min()?]
+        } else {
+            parallel
+        };
+        self.remaining.retain(|i| !taken.contains(i));
+        self.waves += 1;
+        let steps: Vec<_> = taken.iter().map(|&i| self.steps[i]).collect();
+        Some(if steps[0].phase == Phase::Parallel {
+            self.parallel_wave(steps)
+        } else {
+            self.sequential_wave(steps[0])
+        })
+    }
+
+    fn parallel_wave(&mut self, steps: Vec<&'a StepConfig>) -> Wave<'a> {
+        self.parallel_waves += 1;
+        let several_agents: Vec<_> = steps
+            .iter()
+            .copied()
+            .filter(|step| step.agents.len() > 1)
+            .collect();
+        Wave {
+            stage: ExecutionPlanStage {
+                id: format!("wave-{}-parallel", self.waves),
+                kind: "dispatching".into(),
+                label: "Parallel agent wave".into(),
+                step_ids: ids(&steps),
+                step_labels: labels(&steps),
+                bookkeeping: steps.iter().all(|step| bookkeeping(step)),
+            },
+            merge: (self.merges && !several_agents.is_empty()).then(|| ExecutionPlanStage {
+                id: format!("wave-{}-merge", self.waves),
+                kind: "merging".into(),
+                label: format!("Merge parallel wave {}", self.parallel_waves),
+                step_ids: ids(&several_agents),
+                step_labels: labels(&several_agents),
+                bookkeeping: false,
+            }),
+            several_agents,
+            steps,
+        }
+    }
+
+    fn sequential_wave(&mut self, step: &'a StepConfig) -> Wave<'a> {
+        self.sequential_waves += 1;
+        Wave {
+            stage: ExecutionPlanStage {
+                id: format!("wave-{}-sequential", self.waves),
+                kind: "synthesizing".into(),
+                label: step_stage_label(step).into(),
+                step_ids: vec![step.id.clone()],
+                step_labels: vec![if step.label.is_empty() {
+                    format!("Sequential step {}", self.sequential_waves)
+                } else {
+                    step.label.clone()
+                }],
+                bookkeeping: bookkeeping(step),
+            },
+            merge: None,
+            several_agents: Vec::new(),
+            steps: vec![step],
+        }
+    }
+
+    /// Marks every wave the run will no longer start as skipped, so the
+    /// progress view never shows steps that did not run as completed. Call
+    /// before any pass event for those steps, so the events cannot land in
+    /// the last wave that did run.
+    pub(super) fn announce_unstarted(&self, app: &crate::emit::EventBus) {
+        let mut rest = self.clone();
+        while let Some(wave) = rest.next_wave() {
+            let mut event = wave.event();
+            event["skipped"] = true.into();
+            let _ = app.emit_event("pipeline:stage", event);
+            wave.announce_merge(app, true);
+            wave.steps.iter().for_each(|step| rest.finish(step));
+        }
+    }
 }
 
 /// The placeholder text of a fan-out that had no files or items to run on.
@@ -185,7 +304,7 @@ pub(super) const EMPTY_FAN_OUT: &str = "_(skipped: fan-out matched no files)_";
 /// policy's own message would send a reader looking for an error.
 pub(super) fn empty_fan_out_failure(
     step: &StepConfig,
-    successful: &std::collections::HashSet<String>,
+    successful: &HashSet<String>,
     outputs: &[crate::models::StepOutput],
 ) -> Option<String> {
     let missing = step
@@ -210,7 +329,7 @@ pub(super) fn empty_fan_out_failure(
 
 pub(super) fn dependency_policy_failure(
     step: &StepConfig,
-    successful: &std::collections::HashSet<String>,
+    successful: &HashSet<String>,
 ) -> Option<String> {
     let missing_required = step
         .dependency_policy
@@ -266,19 +385,19 @@ pub(super) fn not_started<'a>(
         .map(|step| StepFailure {
             step_id: step.id.clone(),
             step_label: step.label.clone(),
-            phase: match step.phase {
-                Phase::Parallel => "parallel",
-                _ => "sequential",
-            }
-            .to_string(),
+            phase: phase_name(step).into(),
             error: error.to_string(),
             ..Default::default()
         })
         .collect()
 }
 
-pub(super) fn mark_steps_done(done: &mut std::collections::HashSet<String>, steps: &[&StepConfig]) {
-    done.extend(steps.iter().map(|step| step.id.clone()));
+/// The phase saved with a step's output or failure.
+pub(super) fn phase_name(step: &StepConfig) -> &'static str {
+    match step.phase {
+        Phase::Parallel => "parallel",
+        Phase::Sequential => "sequential",
+    }
 }
 
 /// Base id of a (possibly composite) step key: "technical/claude" → "technical".
@@ -288,19 +407,14 @@ pub(super) fn base_id(step_key: &str) -> &str {
 
 /// Delegate to the configuration module so validation and scheduling use the
 /// exact same effective dependency graph.
-pub(super) fn resolve_dependencies(
-    enabled: &[&StepConfig],
-) -> Vec<std::collections::HashSet<String>> {
+pub(super) fn resolve_dependencies(enabled: &[&StepConfig]) -> Vec<HashSet<String>> {
     crate::pipeline_config::resolve_dependencies(enabled)
 }
 
 /// The set of enabled steps that transitively depend on any of `seeds`
 /// (i.e. everything downstream of the seeds, seeds excluded). Used by resume to
 /// decide what must re-run when some upstream steps are re-executed.
-pub fn dependents_of(
-    config: &PipelineConfig,
-    seeds: &std::collections::HashSet<String>,
-) -> std::collections::HashSet<String> {
+pub fn dependents_of(config: &PipelineConfig, seeds: &HashSet<String>) -> HashSet<String> {
     let enabled: Vec<&StepConfig> = config.steps.iter().filter(|s| s.enabled).collect();
     let deps = resolve_dependencies(&enabled);
     // Reverse edges: dep -> steps that depend on it.
@@ -314,7 +428,7 @@ pub fn dependents_of(
                 .push(s.id.as_str());
         }
     }
-    let mut out: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out: HashSet<String> = HashSet::new();
     let mut stack: Vec<String> = seeds.iter().cloned().collect();
     while let Some(node) = stack.pop() {
         if let Some(children) = dependents.get(node.as_str()) {
@@ -333,10 +447,7 @@ pub(super) fn skip_output(step: &StepConfig) -> StepOutput {
     StepOutput {
         step_id: step.id.clone(),
         step_label: step.label.clone(),
-        phase: match step.phase {
-            Phase::Parallel => "parallel".into(),
-            Phase::Sequential => "sequential".into(),
-        },
+        phase: phase_name(step).into(),
         raw_text: "_(skipped: run_if condition not met)_".to_string(),
         skipped: true,
         ..Default::default()

@@ -33,62 +33,6 @@ static LEADING_HEADINGS_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:#{1,6}[^\n]*(?:\n|$)|\s+)+").expect("heading regex is invalid")
 });
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReportRejectionKind {
-    Envelope,
-    Content,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReportValidationError {
-    kind: ReportRejectionKind,
-    reason: String,
-}
-
-impl ReportValidationError {
-    fn envelope(reason: impl Into<String>) -> Self {
-        Self {
-            kind: ReportRejectionKind::Envelope,
-            reason: reason.into(),
-        }
-    }
-
-    fn content(reason: impl Into<String>) -> Self {
-        Self {
-            kind: ReportRejectionKind::Content,
-            reason: reason.into(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn kind(&self) -> ReportRejectionKind {
-        self.kind
-    }
-}
-
-impl std::fmt::Display for ReportValidationError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.reason)
-    }
-}
-
-impl std::error::Error for ReportValidationError {}
-
-/// Generate a fresh identifier for the legacy report-file compatibility path.
-/// New terminal artifacts use provider-native JSON Schema constraints.
-pub fn new_report_nonce() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|error| format!("RNG failed: {error}"))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-pub fn report_markers(nonce: &str) -> (String, String) {
-    (
-        format!("<!-- PIPELINE REPORT {nonce} START -->"),
-        format!("<!-- PIPELINE REPORT {nonce} END -->"),
-    )
-}
-
 /// Presentation instructions apply only to authored Markdown, never opaque
 /// identifiers, structured data, or evidence quoted verbatim from the source.
 const REPORT_MATH_FORMAT: &str = r#"For authored Markdown report text and Markdown-bearing finding fields (titles, bodies, problems, consequences, and recommended actions), use `$...$` for inline mathematics, including individual variables, and `$$` on separate lines for display equations. Use TeX for symbols, scripts, and accents, for example `$\kappa_w = c\lambda_w(1-\beta)$` and `$\hat{\sigma}_K$`. Preserve complete formulas and their delimiters through consolidation and validation. Escape literal currency dollar signs as `\$` in the decoded Markdown. Apply the response format's normal string escaping to backslashes; do not double-escape the decoded Markdown. These formatting rules do not apply to identifiers, URLs, arbitrary structured data, code, or verbatim evidence quotations; preserve those exactly."#;
@@ -164,50 +108,6 @@ pub fn extract_text_artifact(text: &str) -> Result<String, String> {
         return Err("structured text artifact contained an apparent refusal".to_string());
     }
     Ok(content.to_string())
-}
-
-/// Extract a complete, nonce-delimited report.
-///
-/// The random nonce, rather than the human-readable START/END label, identifies
-/// the boundary. Exactly two nonce-bearing markers therefore delimit an
-/// unambiguous report even when a model repeats START as the closing label,
-/// swaps the labels, or adds narration outside them. Fewer markers may indicate
-/// truncated output and more markers are ambiguous, so both still fail closed.
-pub fn extract_report_envelope(text: &str, nonce: &str) -> Result<String, ReportValidationError> {
-    let (start, end) = report_markers(nonce);
-    let start_count = text.matches(&start).count();
-    let end_count = text.matches(&end).count();
-    let mut boundaries = text
-        .match_indices(&start)
-        .map(|(position, marker)| (position, marker.len()))
-        .chain(
-            text.match_indices(&end)
-                .map(|(position, marker)| (position, marker.len())),
-        )
-        .collect::<Vec<_>>();
-    boundaries.sort_unstable_by_key(|(position, _)| *position);
-
-    if boundaries.len() != 2 {
-        return Err(ReportValidationError::envelope(format!(
-            "expected exactly two report boundary markers; found {} ({start_count} START, {end_count} END)",
-            boundaries.len()
-        )));
-    }
-
-    let content_start = boundaries[0].0 + boundaries[0].1;
-    let content_end = boundaries[1].0;
-    let report = text[content_start..content_end].trim();
-    if report.is_empty() {
-        return Err(ReportValidationError::content(
-            "report between boundary markers was empty",
-        ));
-    }
-    if apparent_refusal(report) {
-        return Err(ReportValidationError::content(
-            "response contained an apparent refusal instead of the requested report",
-        ));
-    }
-    Ok(report.to_string())
 }
 
 fn apparent_refusal(report: &str) -> bool {
