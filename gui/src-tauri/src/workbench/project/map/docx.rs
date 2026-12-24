@@ -2,8 +2,9 @@
 //! after another, its styles, comments, relationships and properties. Only
 //! what the map uses is kept; `word.rs` makes a paper of it.
 //!
-//! Every part is read through a size limit, and nothing is written. Deleted
-//! and moved-away text is kept apart from the text a reader sees, and an
+//! Every part is read through a size limit, and nothing is written. Bytes that
+//! aren't valid text are replaced, so they don't cost the rest. Deleted and
+//! moved-away text is kept apart from the text a reader sees, and an
 //! `mc:AlternateContent` block is read once, from its first branch.
 
 use quick_xml::events::{BytesStart, Event};
@@ -204,14 +205,13 @@ pub(super) fn attribute(element: &BytesStart<'_>, name: &str) -> Option<String> 
 /// The characters a text event holds.
 fn characters(event: &Event<'_>) -> Option<String> {
     match event {
-        Event::Text(text) => text.decode().ok().map(|value| value.into_owned()),
-        Event::CData(text) => text.decode().ok().map(|value| value.into_owned()),
+        Event::Text(text) => Some(text.to_string()),
+        Event::CData(text) => Some(text.to_string()),
         Event::GeneralRef(reference) => {
             if let Ok(Some(c)) = reference.resolve_char_ref() {
                 return Some(c.to_string());
             }
-            let name = reference.decode().ok()?;
-            quick_xml::escape::resolve_predefined_entity(&name).map(str::to_owned)
+            quick_xml::escape::resolve_predefined_entity(reference).map(str::to_owned)
         }
         _ => None,
     }
@@ -379,12 +379,12 @@ impl Walk {
         }
     }
 
-    fn drawing_part(&mut self, element: &BytesStart<'_>, name: &[u8]) {
+    fn drawing_part(&mut self, element: &BytesStart<'_>, name: &str) {
         let Some(drawing) = self.drawings.last_mut() else {
             return;
         };
         match name {
-            b"wp:docPr" | b"pic:cNvPr" => {
+            "wp:docPr" | "pic:cNvPr" => {
                 for key in ["name", "descr", "title"] {
                     if let Some(value) =
                         attribute(element, key).filter(|value| !value.trim().is_empty())
@@ -395,7 +395,7 @@ impl Walk {
                     }
                 }
             }
-            b"a:blip" | b"asvg:svgBlip" => {
+            "a:blip" | "asvg:svgBlip" => {
                 if let Some(id) = attribute(element, "r:embed") {
                     drawing.embeds.push(id);
                 }
@@ -403,15 +403,15 @@ impl Walk {
                     drawing.link.get_or_insert(id);
                 }
             }
-            b"c:chart" => drawing.chart = true,
+            "c:chart" => drawing.chart = true,
             _ => {}
         }
     }
 
     /// A picture in the older VML form, within `w:pict` or `w:object`.
-    fn vml(&mut self, element: &BytesStart<'_>, name: &[u8]) {
+    fn vml(&mut self, element: &BytesStart<'_>, name: &str) {
         match name {
-            b"v:imagedata" => {
+            "v:imagedata" => {
                 let mut picture = Picture::default();
                 if let Some(id) = attribute(element, "r:id") {
                     picture.embeds.push(id);
@@ -424,7 +424,7 @@ impl Walk {
                     paragraph.pictures.push(picture);
                 }
             }
-            b"v:shape" => {
+            "v:shape" => {
                 if let (Some(alt), Some(paragraph)) =
                     (attribute(element, "alt"), self.open.last_mut())
                 {
@@ -453,10 +453,10 @@ impl Walk {
             self.drawing_part(element, name);
         }
         match name {
-            b"w:tab" | b"w:ptab" | b"w:br" | b"w:cr" => self.characters(" "),
-            b"w:noBreakHyphen" => self.characters("-"),
-            b"w:fldChar" => self.field_char(element),
-            b"w:pStyle" => {
+            "w:tab" | "w:ptab" | "w:br" | "w:cr" => self.characters(" "),
+            "w:noBreakHyphen" => self.characters("-"),
+            "w:fldChar" => self.field_char(element),
+            "w:pStyle" => {
                 let style = attribute(element, "w:val");
                 if let Some(paragraph) = self.paragraph() {
                     paragraph
@@ -464,19 +464,19 @@ impl Walk {
                         .get_or_insert_with(|| style.unwrap_or_default());
                 }
             }
-            b"w:outlineLvl" => {
+            "w:outlineLvl" => {
                 let level = attribute(element, "w:val").and_then(|level| level.parse::<u8>().ok());
                 if let Some(paragraph) = self.paragraph() {
                     paragraph.outline = paragraph.outline.or(level);
                 }
             }
-            b"w:numPr" => {
+            "w:numPr" => {
                 if let Some(paragraph) = self.paragraph() {
                     paragraph.numbered = true;
                 }
             }
             // Between paragraphs, these belong to the next one.
-            b"w:bookmarkStart" => {
+            "w:bookmarkStart" => {
                 if let Some(bookmark) = attribute(element, "w:name") {
                     match self.open.last_mut() {
                         Some(paragraph) => paragraph.bookmarks.push(bookmark),
@@ -484,7 +484,7 @@ impl Walk {
                     }
                 }
             }
-            b"w:commentRangeStart" | b"w:commentReference" => {
+            "w:commentRangeStart" | "w:commentReference" => {
                 if let Some(id) = attribute(element, "w:id") {
                     let paragraph = self.open.last_mut().unwrap_or(&mut self.pending);
                     if !paragraph.comments.contains(&id) {
@@ -492,28 +492,28 @@ impl Walk {
                     }
                 }
             }
-            b"w:gridSpan" if self.depth == 1 => {
+            "w:gridSpan" if self.depth == 1 => {
                 // A cell that spans columns moves the next one along.
                 self.span = attribute(element, "w:val")
                     .and_then(|span| span.parse::<usize>().ok())
                     .unwrap_or(1)
                     .clamp(1, 40);
             }
-            b"v:imagedata" | b"v:shape" => self.vml(element, name),
+            "v:imagedata" | "v:shape" => self.vml(element, name),
             _ => {}
         }
         if empty {
             match name {
-                b"w:p" => {
+                "w:p" => {
                     self.open_paragraph();
                     self.close_paragraph();
                 }
-                b"w:tc" if self.depth == 1 => {
+                "w:tc" if self.depth == 1 => {
                     if let Some((_, _, column)) = self.table.as_mut() {
                         *column += 1;
                     }
                 }
-                b"w:fldSimple" => self.finish(Field {
+                "w:fldSimple" => self.finish(Field {
                     instruction: attribute(element, "w:instr").unwrap_or_default(),
                     paragraph: self.body.paragraphs.len(),
                     ..Field::default()
@@ -523,31 +523,31 @@ impl Walk {
             return true;
         }
         let frame = match name {
-            b"w:p" => {
+            "w:p" => {
                 self.open_paragraph();
                 Frame::Paragraph
             }
-            b"w:t" => Frame::Text,
-            b"w:delText" => {
+            "w:t" => Frame::Text,
+            "w:delText" => {
                 self.deleted_text = true;
                 Frame::Text
             }
-            b"w:instrText" => Frame::Instruction,
+            "w:instrText" => Frame::Instruction,
             // What a tracked change replaced is not the document as it is.
-            b"w:pPrChange" | b"w:rPrChange" | b"w:sectPrChange" | b"w:tblPrChange"
-            | b"w:trPrChange" | b"w:tcPrChange" | b"w:numberingChange" => {
+            "w:pPrChange" | "w:rPrChange" | "w:sectPrChange" | "w:tblPrChange" | "w:trPrChange"
+            | "w:tcPrChange" | "w:numberingChange" => {
                 self.hidden += 1;
                 Frame::Hidden
             }
-            b"w:ins" | b"w:moveTo" => {
+            "w:ins" | "w:moveTo" => {
                 self.revision(element, Change::Insertion);
                 Frame::Change
             }
-            b"w:del" | b"w:moveFrom" => {
+            "w:del" | "w:moveFrom" => {
                 self.revision(element, Change::Deletion);
                 Frame::Change
             }
-            b"w:fldSimple" => {
+            "w:fldSimple" => {
                 self.fields.push((
                     Field {
                         instruction: attribute(element, "w:instr").unwrap_or_default(),
@@ -558,11 +558,11 @@ impl Walk {
                 ));
                 Frame::Simple
             }
-            b"w:drawing" => {
+            "w:drawing" => {
                 self.drawings.push(Picture::default());
                 Frame::Drawing
             }
-            b"w:tbl" => {
+            "w:tbl" => {
                 self.depth += 1;
                 if self.depth == 1 {
                     self.table = Some((self.tables, 0, 0));
@@ -570,10 +570,10 @@ impl Walk {
                 }
                 Frame::Table
             }
-            b"w:tr" => Frame::Row,
-            b"w:tc" => Frame::Cell,
-            b"mc:AlternateContent" => Frame::Alternate { read: false },
-            b"mc:Choice" | b"mc:Fallback" => match self.stack.last() {
+            "w:tr" => Frame::Row,
+            "w:tc" => Frame::Cell,
+            "mc:AlternateContent" => Frame::Alternate { read: false },
+            "mc:Choice" | "mc:Fallback" => match self.stack.last() {
                 Some(Frame::Alternate { read: true }) => {
                     self.hidden += 1;
                     Frame::Hidden
@@ -664,26 +664,25 @@ fn included_picture(instruction: &str) -> Option<String> {
 
 /// Visit every element of a small part, with whether it is empty.
 fn elements(xml: &[u8], mut visit: impl FnMut(&BytesStart<'_>, bool)) {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     loop {
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(element)) => visit(&element, false),
             Ok(Event::Empty(element)) => visit(&element, true),
             Ok(Event::Eof) | Err(_) | Ok(Event::DocType(_)) => return,
             _ => {}
         }
-        buf.clear();
     }
 }
 
 /// The document's body. `None` when it is not well-formed XML.
 pub(super) fn body(xml: &[u8]) -> Option<Body> {
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let mut walk = Walk::default();
     loop {
-        let event = reader.read_event_into(&mut buf).ok()?;
+        let event = reader.read_event().ok()?;
         match &event {
             Event::Start(element) => {
                 if !walk.start(element, false) {
@@ -699,7 +698,6 @@ pub(super) fn body(xml: &[u8]) -> Option<Body> {
             Event::Eof => break,
             _ => {}
         }
-        buf.clear();
     }
     Some(walk.body)
 }
@@ -709,7 +707,7 @@ pub(super) fn body(xml: &[u8]) -> Option<Body> {
 pub(super) fn relations(xml: &[u8]) -> HashMap<String, Relation> {
     let mut found = HashMap::new();
     elements(xml, |element, _| {
-        if element.local_name().as_ref() != b"Relationship" {
+        if element.local_name().as_ref() != "Relationship" {
             return;
         }
         let (Some(id), Some(target)) = (attribute(element, "Id"), attribute(element, "Target"))
@@ -743,21 +741,21 @@ pub(super) fn styles(xml: &[u8]) -> HashMap<String, Style> {
     let mut found: HashMap<String, Style> = HashMap::new();
     let mut current: Option<String> = None;
     elements(xml, |element, empty| match element.name().as_ref() {
-        b"w:style" => {
+        "w:style" => {
             current = attribute(element, "w:styleId");
             if let (Some(id), false) = (&current, empty) {
                 found.insert(id.clone(), Style::default());
             }
         }
-        b"w:name" | b"w:basedOn" | b"w:outlineLvl" | b"w:numPr" => {
+        "w:name" | "w:basedOn" | "w:outlineLvl" | "w:numPr" => {
             let Some(style) = current.as_ref().and_then(|id| found.get_mut(id)) else {
                 return;
             };
             let value = attribute(element, "w:val");
             match element.name().as_ref() {
-                b"w:name" => style.name = value.unwrap_or_default(),
-                b"w:basedOn" => style.based_on = value,
-                b"w:outlineLvl" => style.outline = value.and_then(|level| level.parse().ok()),
+                "w:name" => style.name = value.unwrap_or_default(),
+                "w:basedOn" => style.based_on = value,
+                "w:outlineLvl" => style.outline = value.and_then(|level| level.parse().ok()),
                 _ => style.numbered = true,
             }
         }
@@ -779,15 +777,15 @@ pub(super) struct Comment {
 
 pub(super) fn comments(xml: &[u8]) -> HashMap<String, Comment> {
     let mut found: HashMap<String, Comment> = HashMap::new();
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let mut current: Option<String> = None;
     let mut in_text = false;
     loop {
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
                 match element.name().as_ref() {
-                    b"w:comment" => {
+                    "w:comment" => {
                         current = attribute(&element, "w:id");
                         if let Some(id) = &current {
                             found.insert(
@@ -800,7 +798,7 @@ pub(super) fn comments(xml: &[u8]) -> HashMap<String, Comment> {
                             );
                         }
                     }
-                    b"w:p" => {
+                    "w:p" => {
                         if let Some(comment) = current.as_ref().and_then(|id| found.get_mut(id)) {
                             if !comment.text.is_empty() {
                                 comment.text.push(' ');
@@ -809,13 +807,13 @@ pub(super) fn comments(xml: &[u8]) -> HashMap<String, Comment> {
                                 attribute(&element, "w14:paraId").or(comment.paragraph.take());
                         }
                     }
-                    b"w:t" => in_text = true,
+                    "w:t" => in_text = true,
                     _ => {}
                 }
             }
             Ok(Event::End(element)) => match element.name().as_ref() {
-                b"w:t" => in_text = false,
-                b"w:comment" => current = None,
+                "w:t" => in_text = false,
+                "w:comment" => current = None,
                 _ => {}
             },
             Ok(event @ (Event::Text(_) | Event::GeneralRef(_) | Event::CData(_))) if in_text => {
@@ -829,7 +827,6 @@ pub(super) fn comments(xml: &[u8]) -> HashMap<String, Comment> {
             Ok(Event::Eof) | Err(_) | Ok(Event::DocType(_)) => break,
             _ => {}
         }
-        buf.clear();
     }
     found
 }
@@ -838,7 +835,7 @@ pub(super) fn comments(xml: &[u8]) -> HashMap<String, Comment> {
 pub(super) fn settled_comments(xml: &[u8]) -> HashSet<String> {
     let mut found = HashSet::new();
     elements(xml, |element, _| {
-        if element.local_name().as_ref() != b"commentEx" {
+        if element.local_name().as_ref() != "commentEx" {
             return;
         }
         let done = attribute(element, "w15:done").as_deref() == Some("1");
@@ -853,14 +850,14 @@ pub(super) fn settled_comments(xml: &[u8]) -> HashSet<String> {
 /// The text of each simple element of a properties part, by local name.
 pub(super) fn properties(xml: &[u8]) -> HashMap<String, String> {
     let mut found = HashMap::new();
-    let mut reader = Reader::from_reader(xml);
-    let mut buf = Vec::new();
+    let xml = String::from_utf8_lossy(xml);
+    let mut reader = Reader::from_str(&xml);
     let mut open: Option<String> = None;
     let mut text = String::new();
     loop {
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(element)) => {
-                open = Some(String::from_utf8_lossy(element.local_name().as_ref()).into_owned());
+                open = Some(element.local_name().as_ref().to_owned());
                 text.clear();
             }
             Ok(event @ (Event::Text(_) | Event::GeneralRef(_) | Event::CData(_))) => {
@@ -879,7 +876,6 @@ pub(super) fn properties(xml: &[u8]) -> HashMap<String, String> {
             Ok(Event::Eof) | Err(_) | Ok(Event::DocType(_)) => break,
             _ => {}
         }
-        buf.clear();
     }
     found
 }

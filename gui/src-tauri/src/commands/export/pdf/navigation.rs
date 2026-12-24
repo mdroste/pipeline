@@ -60,7 +60,7 @@ fn position(
 fn link(rect: [f32; 4], destination: Object) -> Object {
     dictionary! {
         "Type" => "Annot", "Subtype" => "Link", "Dest" => destination,
-        "Rect" => rect.into_iter().map(Object::Real).collect::<Vec<_>>(),
+        "Rect" => rect.map(Object::from).to_vec(),
         "Border" => vec![0.into(), 0.into(), 0.into()],
     }
     .into()

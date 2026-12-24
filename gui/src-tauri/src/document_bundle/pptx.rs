@@ -76,7 +76,7 @@ fn attributes(
         .attributes()
         .map(|attribute| {
             let attribute = attribute.map_err(|e| e.to_string())?;
-            let key = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
+            let key = attribute.key.as_ref().to_owned();
             let value = attribute
                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map_err(|e| e.to_string())?
@@ -129,7 +129,7 @@ fn relationships(
     let mut result = Vec::new();
     walk(&source, |event| {
         if let Event::Start(e) | Event::Empty(e) = event {
-            if e.local_name().as_ref() == b"Relationship" {
+            if e.local_name().as_ref() == "Relationship" {
                 let attrs = attributes(e)?;
                 if attrs.get("TargetMode").is_some_and(|v| v == "External") {
                     return Ok(());
@@ -157,19 +157,19 @@ fn text(source: &str) -> Result<String, String> {
     let mut in_text = false;
     walk(source, |event| {
         match event {
-            Event::Start(e) if e.local_name().as_ref() == b"t" => in_text = true,
-            Event::End(e) if e.local_name().as_ref() == b"t" => in_text = false,
-            Event::End(e) if e.local_name().as_ref() == b"p" => result.push('\n'),
-            Event::End(e) if e.local_name().as_ref() == b"tc" => result.push('\t'),
+            Event::Start(e) if e.local_name().as_ref() == "t" => in_text = true,
+            Event::End(e) if e.local_name().as_ref() == "t" => in_text = false,
+            Event::End(e) if e.local_name().as_ref() == "p" => result.push('\n'),
+            Event::End(e) if e.local_name().as_ref() == "tc" => result.push('\t'),
             // PowerPoint writes a soft line break as `<a:br><a:rPr/></a:br>`,
             // so the Start form counts as a break as well as the empty one.
-            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"br" => {
+            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == "br" => {
                 result.push('\n')
             }
-            Event::Text(e) if in_text => result.push_str(&e.decode().map_err(|e| e.to_string())?),
-            Event::CData(e) if in_text => result.push_str(&e.decode().map_err(|e| e.to_string())?),
+            Event::Text(e) if in_text => result.push_str(e),
+            Event::CData(e) if in_text => result.push_str(e),
             Event::GeneralRef(e) if in_text => {
-                let encoded = format!("&{};", e.decode().map_err(|e| e.to_string())?);
+                let encoded = format!("&{};", &**e);
                 result.push_str(&quick_xml::escape::unescape(&encoded).map_err(|e| e.to_string())?);
             }
             _ => {}
@@ -191,7 +191,7 @@ fn slides(archive: &mut Archive) -> Result<Vec<Slide>, String> {
     let mut order = Vec::new();
     walk(&presentation, |event| {
         if let Event::Start(e) | Event::Empty(e) = event {
-            if e.local_name().as_ref() == b"sldId" {
+            if e.local_name().as_ref() == "sldId" {
                 let attrs = attributes(e)?;
                 let mut ids = attrs.iter().filter(|(key, _)| key.ends_with(":id"));
                 let (_, id) = ids

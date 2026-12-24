@@ -9,7 +9,7 @@ use quick_xml::{
 use std::collections::BTreeMap;
 
 /// Heading levels, 1 to 6, by style ID.
-pub(super) type HeadingStyles = BTreeMap<Vec<u8>, usize>;
+pub(super) type HeadingStyles = BTreeMap<String, usize>;
 
 /// A style based on this many others isn't one anybody made.
 const DEEPEST: usize = 16;
@@ -17,7 +17,7 @@ const DEEPEST: usize = 16;
 #[derive(Default)]
 struct Style {
     name: String,
-    based_on: Vec<u8>,
+    based_on: String,
     /// What `w:outlineLvl` says, when the style has one: None is body text.
     outline: Option<Option<usize>>,
 }
@@ -25,7 +25,7 @@ struct Style {
 /// The level `w:outlineLvl` gives, from 0 for the first to 9 for body text.
 pub(super) fn outline_level(element: &BytesStart<'_>) -> Option<usize> {
     let value = element.try_get_attribute("w:val").ok().flatten()?;
-    let level: usize = std::str::from_utf8(&value.value).ok()?.parse().ok()?;
+    let level: usize = value.value.parse().ok()?;
     (level < 9).then(|| (level + 1).min(6))
 }
 
@@ -40,35 +40,34 @@ pub(super) fn headings(xml: &str) -> HeadingStyles {
             .map(|value| value.value.into_owned())
             .unwrap_or_default()
     };
-    let mut styles: BTreeMap<Vec<u8>, Style> = BTreeMap::new();
-    let mut open: Option<(Vec<u8>, Style)> = None;
+    let mut styles: BTreeMap<String, Style> = BTreeMap::new();
+    let mut open: Option<(String, Style)> = None;
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event() {
             Ok(Event::Start(element) | Event::Empty(element)) => {
-                if element.name().as_ref() == b"w:style" {
-                    open = (value(&element, "w:type") == b"paragraph")
+                if element.name().as_ref() == "w:style" {
+                    open = (value(&element, "w:type") == "paragraph")
                         .then(|| (value(&element, "w:styleId"), Style::default()));
                 } else if let Some((_, style)) = &mut open {
                     match element.name().as_ref() {
-                        b"w:name" => {
-                            style.name =
-                                String::from_utf8_lossy(&value(&element, "w:val")).to_lowercase();
+                        "w:name" => {
+                            style.name = value(&element, "w:val").to_lowercase();
                         }
-                        b"w:basedOn" => style.based_on = value(&element, "w:val"),
-                        b"w:outlineLvl" => style.outline = Some(outline_level(&element)),
+                        "w:basedOn" => style.based_on = value(&element, "w:val"),
+                        "w:outlineLvl" => style.outline = Some(outline_level(&element)),
                         _ => {}
                     }
                 }
             }
-            Ok(Event::End(element)) if element.name().as_ref() == b"w:style" => {
+            Ok(Event::End(element)) if element.name().as_ref() == "w:style" => {
                 styles.extend(open.take());
             }
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
-    let level = |id: &[u8]| {
+    let level = |id: &str| {
         let mut style = styles.get(id)?;
         for _ in 0..DEEPEST {
             if let Some(level) = style.name.strip_prefix("heading ") {
@@ -85,4 +84,19 @@ pub(super) fn headings(xml: &str) -> HeadingStyles {
         .keys()
         .filter_map(|id| Some((id.clone(), level(id)?)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styles_are_matched_by_ids_outside_ascii() {
+        let xml = concat!(
+            r#"<w:styles><w:style w:type="paragraph" w:styleId="Überschrift1"><w:name w:val="Heading 1"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Eigene"><w:name w:val="A &amp; B"/><w:basedOn w:val="Überschrift1"/></w:style>"#,
+            r#"<w:style w:type="paragraph" w:styleId="Text"><w:name w:val="Body"/><w:basedOn w:val="Uberschrift1"/></w:style></w:styles>"#,
+        );
+        assert_eq!(headings(xml).into_values().collect::<Vec<_>>(), [1, 1]);
+    }
 }
