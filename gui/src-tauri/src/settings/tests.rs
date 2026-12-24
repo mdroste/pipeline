@@ -1,5 +1,5 @@
 use super::crypto::{decrypt_string, encrypt_string, ENC_PREFIX, KEY_SIZE};
-use super::extraction::resolve_pdf_extractor_for_paddle_availability;
+use super::extraction::resolve_pdf_extractor_for_parser;
 use super::persistence::{
     load_raw_settings_required, prepare_secret_for_save, read_settings_file, save_raw_unlocked,
     MAX_SETTINGS_BYTES,
@@ -290,19 +290,13 @@ fn automatic_pdf_extractor_prefers_an_installed_full_parser() {
     assert_eq!(without_saved_preference.pdf_extractor, "auto");
 
     assert_eq!(
-        resolve_pdf_extractor_for_paddle_availability("auto", true),
+        resolve_pdf_extractor_for_parser("auto", true),
         "paddleocr-vl-full"
     );
+    assert_eq!(resolve_pdf_extractor_for_parser("auto", false), "llm");
+    assert_eq!(resolve_pdf_extractor_for_parser("llm", true), "llm");
     assert_eq!(
-        resolve_pdf_extractor_for_paddle_availability("auto", false),
-        "llm"
-    );
-    assert_eq!(
-        resolve_pdf_extractor_for_paddle_availability("llm", true),
-        "llm"
-    );
-    assert_eq!(
-        resolve_pdf_extractor_for_paddle_availability("pdftotext", true),
+        resolve_pdf_extractor_for_parser("pdftotext", true),
         "pdftotext"
     );
 }

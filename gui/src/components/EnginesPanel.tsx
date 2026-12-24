@@ -252,7 +252,9 @@ export default function EnginesPanel({
     );
     if (failed && !cancelRequested.current)
       setError(
-        `Couldn’t finish installing ${failed.label}. Choose Install to retry.`,
+        `Couldn’t finish installing ${failed.label}. Choose ${
+          failed.damaged ? "Repair" : "Install"
+        } to retry.`,
       );
     cancelRequested.current = false;
   }, [busy, engines, onSystemChange]);
@@ -325,6 +327,8 @@ export default function EnginesPanel({
                   <Badge showLabel kind="attention" label="Unavailable" />
                 ) : engine.installed ? (
                   <Badge showLabel kind="ok" label={`Installed${version}`} />
+                ) : engine.damaged ? (
+                  <Badge showLabel kind="attention" label="Damaged" />
                 ) : (
                   <Badge showLabel kind="idle" label="Not installed" />
                 )}
@@ -334,7 +338,9 @@ export default function EnginesPanel({
                   <Button size="sm" onClick={cancel}>
                     Stop
                   </Button>
-                ) : engine.installed || engine.update_version ? (
+                ) : engine.installed ||
+                  engine.damaged ||
+                  engine.update_version ? (
                   <>
                     <Button
                       size="sm"

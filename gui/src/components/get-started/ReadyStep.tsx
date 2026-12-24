@@ -110,7 +110,11 @@ export default function ReadyStep({
     !ready.length && !connections.some((row) => row.state === "checking");
   const parserInstalled =
     status.parserInstalled ?? fullParserInstalled(dependencies);
-  const pdf = pdfMethodStatus({ settings: status.settings, parserInstalled });
+  const pdf = pdfMethodStatus({
+    settings: status.settings,
+    parserInstalled,
+    parserDamaged: status.parserDamaged,
+  });
   const tools = report
     ? foundToolNames(report.tools.map((tool) => tool.kind))
     : [];

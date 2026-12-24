@@ -39,6 +39,7 @@ function stepTones(
     settings: status.settings,
     parserInstalled:
       status.parserInstalled ?? fullParserInstalled(dependencies),
+    parserDamaged: status.parserDamaged,
   });
   return [model, model === "ok" && pdf.tone === "ok" ? "ok" : pdf.tone];
 }

@@ -320,10 +320,9 @@ fn built_in_parser_status_needs_no_llama_component() {
     assert!(!native.path().join(CURRENT.recognition_root).exists());
 }
 
-#[test]
-fn parser_status_probe_uses_committed_file_shapes() {
-    let native = tempfile::tempdir().unwrap();
-    let base = native.path().join(CURRENT.recognition_root);
+/// The recognition folder as the installer leaves it, with small files.
+pub(super) fn write_recognition_fixture(native: &Path) {
+    let base = native.join(CURRENT.recognition_root);
     let base_models = base.join("models");
     let base_runtime = base.join("runtime");
     std::fs::create_dir_all(&base_models).unwrap();
@@ -346,8 +345,13 @@ fn parser_status_probe_uses_committed_file_shapes() {
         .unwrap(),
     )
     .unwrap();
+}
 
-    let parser = native.path().join("paddleocr-parser");
+/// The parser folder as the installer leaves it, with small files. Everything
+/// but `install.json`, which the installer writes last, is also what an
+/// interrupted install can leave.
+pub(super) fn write_parser_fixture(native: &Path) -> PathBuf {
+    let parser = native.join("paddleocr-parser");
     let version = parser.join("versions").join(PADDLE_PARSER_RELEASE);
     let layout = version.join("models/PP-DocLayoutV4_infer");
     let python = venv_python(&version.join("venv"));
@@ -379,12 +383,21 @@ fn parser_status_probe_uses_committed_file_shapes() {
         .unwrap(),
     )
     .unwrap();
+    version
+}
+
+#[test]
+fn parser_status_probe_uses_committed_file_shapes() {
+    let native = tempfile::tempdir().unwrap();
+    write_recognition_fixture(native.path());
+    let version = write_parser_fixture(native.path());
 
     let status = paddle_full_parser_status_at(native.path()).unwrap();
     assert_eq!(status.release, PADDLE_PARSER_RELEASE);
     assert_eq!(status.script, version.join("paddle_parser_sidecar.py"));
 
-    std::fs::remove_file(base_models.join(PADDLE_MMPROJ_FILE)).unwrap();
+    let models = native.path().join(CURRENT.recognition_root).join("models");
+    std::fs::remove_file(models.join(PADDLE_MMPROJ_FILE)).unwrap();
     assert!(paddle_full_parser_status_at(native.path()).is_none());
 }
 

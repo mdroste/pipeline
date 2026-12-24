@@ -44,6 +44,8 @@ export interface GuideStatus {
    * list; undefined until the Reading PDFs row has loaded it.
    */
   parserInstalled: boolean | undefined;
+  /** The Full Parser was installed and no longer works. */
+  parserDamaged: boolean;
   /** Stable, for EnginesPanel's onEngineStatusChange. */
   onEngineStatusChange: (engines: EngineStatus[]) => void;
 }
@@ -71,6 +73,7 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     error: null,
   });
   const [parserInstalled, setParserInstalled] = useState<boolean>();
+  const [parserDamaged, setParserDamaged] = useState(false);
   const [apiCheck, setApiCheck] = useState<ApiCheck>();
   const generation = useRef(0);
   const mounted = useRef(true);
@@ -79,7 +82,9 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     const parser = engines.find(
       (engine) => engine.id === FULL_PARSER_ENGINE_ID,
     );
-    if (parser) setParserInstalled(parser.installed);
+    if (!parser) return;
+    setParserInstalled(parser.installed);
+    setParserDamaged(parser.damaged === true);
   }, []);
 
   const loadSettings = useCallback(() => {
@@ -229,6 +234,7 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     tools,
     detectTools,
     parserInstalled,
+    parserDamaged,
     onEngineStatusChange,
   };
 }

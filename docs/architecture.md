@@ -244,9 +244,9 @@ products and attributes a missing result to its producer.
 
 PDF extraction methods are `llm`, `paddleocr-vl-full` (the managed PaddleOCR-VL
 Full Parser), and `pdftotext`. The `auto` setting picks the Full Parser when it
-is installed and `llm` otherwise. LaTeX projects resolve `\input` and
-`\include` and use a compiled PDF as a visual companion. DOCX files are read as
-Office Open XML.
+was installed, even if it is damaged now, and `llm` otherwise. LaTeX projects
+resolve `\input` and `\include` and use a compiled PDF as a visual companion.
+DOCX files are read as Office Open XML.
 
 **DocumentBundle.** `document_bundle.rs` defines the format every extractor
 produces: origins, pages, ordered semantic nodes, run-relative assets,

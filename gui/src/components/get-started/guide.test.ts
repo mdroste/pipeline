@@ -204,6 +204,17 @@ describe("PDF reading", () => {
     });
     expect(model.detail).toMatch(/sent to your model's provider/);
     expect(model.detail).toMatch(/Install the Full Parser/);
+    // A damaged parser is still the method, so nothing is sent to a model.
+    const damaged = pdfMethodStatus({
+      settings: auto,
+      parserInstalled: false,
+      parserDamaged: true,
+    });
+    expect(damaged).toMatchObject({
+      method: "the Full Parser, which is damaged",
+      tone: "attention",
+    });
+    expect(damaged.detail).toMatch(/stop with an error until you repair it/);
     // A local server can't read PDFs, so Automatic without the parser fails.
     expect(
       pdfMethodStatus({

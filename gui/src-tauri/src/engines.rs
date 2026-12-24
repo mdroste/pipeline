@@ -521,6 +521,8 @@ use parser_release::*;
 use process::*;
 
 #[cfg(test)]
+mod parser_state_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) use gpu_recognition::gpu_update_pending;
