@@ -257,11 +257,12 @@ fn accepted_text_stays_exact_in_the_product_and_quoted_in_the_report() {
     assert_eq!(report.final_output(), Some(rendered.as_str()));
     let exported = crate::output::render_markdown(
         &report,
+        "Deslopify",
         None,
         std::time::Duration::ZERO,
         &crate::settings::Settings::default(),
     );
-    assert!(exported.starts_with("# Deslopify review"));
+    assert!(exported.starts_with("# Deslopify\n"));
     assert!(exported.contains("**Review subject**: Wage setting"));
     let clean = crate::output::clean_export_markdown(&exported);
     assert!(clean.contains("cite{x}"));

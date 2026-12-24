@@ -291,6 +291,7 @@ pub(super) fn recover_resumable_run_dir(
     let settings = crate::settings::load();
     let markdown = crate::output::render_markdown(
         &report,
+        &manifest.profile_name,
         None,
         std::time::Duration::from_secs(manifest.duration_secs),
         &settings,

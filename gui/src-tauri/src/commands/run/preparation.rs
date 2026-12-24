@@ -88,7 +88,8 @@ pub(in crate::commands) fn finish(
 ) -> Result<serde_json::Value, String> {
     let mut report = stopped_report(config, extraction, error);
     report.stage_usage = stage_usage;
-    let markdown = crate::output::render_markdown(&report, None, elapsed, settings);
+    let markdown =
+        crate::output::render_markdown(&report, &completion.profile_name, None, elapsed, settings);
     complete_run(
         app,
         writer,

@@ -236,6 +236,9 @@ impl PipelineReport {
     /// report. Parallel-only workflows still fall back to their last output.
     pub fn final_output(&self) -> Option<&str> {
         if !self.step_outputs.is_empty() {
+            if !self.products.readable_report.is_empty() {
+                return Some(&self.products.readable_report);
+            }
             if !self.products.primary_step_id.is_empty() {
                 return self.step_outputs.iter().rev().find_map(|output| {
                     let matches = !output.skipped

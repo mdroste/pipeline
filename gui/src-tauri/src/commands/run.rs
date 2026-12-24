@@ -629,7 +629,13 @@ pub(super) async fn run_pipeline_inner_with_snapshot(
             None
         };
     let elapsed = pipeline_start.elapsed();
-    let markdown = output::render_markdown(&report, diff_text.as_deref(), elapsed, &settings);
+    let markdown = output::render_markdown(
+        &report,
+        &completion.profile_name,
+        diff_text.as_deref(),
+        elapsed,
+        &settings,
+    );
 
     completion.extra_inputs = persisted_inputs;
     completion.extra_input_sources = extra_sources;
@@ -728,6 +734,7 @@ mod revision_diff_tests {
 
         let markdown = crate::output::render_markdown(
             &report,
+            "Paper Review",
             None,
             std::time::Duration::from_secs(1),
             &crate::settings::Settings::default(),

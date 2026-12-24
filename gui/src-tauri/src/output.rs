@@ -5,6 +5,7 @@ pub mod formats;
 mod markdown;
 mod quality;
 mod render;
+mod structured;
 mod summary;
 
 pub use artifact_contract::{
@@ -18,6 +19,7 @@ pub(crate) use quality::describe_orientation;
 pub use quality::{build_report_quality, review_is_complete, status_label, status_notes};
 pub(crate) use render::capitalize;
 pub use render::render_markdown;
+pub(crate) use structured::render_structured;
 #[cfg(test)]
 pub(crate) use summary::estimate_cost;
 pub use summary::{api_cost_of, model_price};

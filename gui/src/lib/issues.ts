@@ -530,6 +530,17 @@ function tableCell(value: unknown): string {
   return bounded.replace(/\|/g, "\\|");
 }
 
+/** A field's name in words: `scope_note` or `scopeNote` as "Scope note". */
+function fieldLabel(key: string): string {
+  const words = key
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase()
+    .replace(/\b(?:doi|id|pdf|url)\b/g, (name) => name.toUpperCase());
+  return words ? words[0].toUpperCase() + words.slice(1) : key;
+}
+
 function renderJsonValue(value: unknown, depth: number): string {
   if (depth > 4) return `\`${tableCell(value)}\``;
   if (Array.isArray(value)) {
@@ -547,7 +558,7 @@ function renderJsonValue(value: unknown, depth: number): string {
             keys.push(key);
         }
       }
-      const header = `| ${keys.join(" | ")} |\n| ${keys.map(() => "---").join(" | ")} |`;
+      const header = `| ${keys.map((key) => tableCell(fieldLabel(key))).join(" | ")} |\n| ${keys.map(() => "---").join(" | ")} |`;
       const rows = value
         .slice(0, MAX_TABLE_ROWS)
         .map(
@@ -570,8 +581,8 @@ function renderJsonValue(value: unknown, depth: number): string {
       .map(([key, child]) => {
         const rendered = renderJsonValue(child, depth + 1);
         return rendered.includes("\n")
-          ? `**${key}**\n\n${rendered}`
-          : `**${key}**: ${rendered}`;
+          ? `**${fieldLabel(key)}**\n\n${rendered}`
+          : `**${fieldLabel(key)}:** ${rendered}`;
       })
       .join("\n\n");
   }

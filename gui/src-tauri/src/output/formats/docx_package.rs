@@ -100,7 +100,7 @@ fn verification_color(verification: Verification) -> &'static str {
     }
 }
 
-fn write_finding(body: &mut Body, finding: &ExportFinding) {
+fn write_finding(body: &mut Body, finding: &ExportFinding, grouped: bool) {
     body.text(
         Some("Heading3"),
         &format!("#{}. {}", finding.number, finding.title),
@@ -113,6 +113,9 @@ fn write_finding(body: &mut Body, finding: &ExportFinding) {
     }];
     if !finding.confidence.is_empty() {
         facts.push(Run::plain(format!(" · Confidence: {}", finding.confidence)));
+    }
+    if !grouped && !finding.category.is_empty() {
+        facts.push(Run::plain(format!(" · {}", finding.category)));
     }
     body.paragraph(Some("ReportDetails"), 0, &facts);
     if finding.problem.is_empty() {
@@ -205,7 +208,7 @@ fn document_body(export: &ReportExport) -> String {
             ..Run::default()
         }],
     );
-    if export.findings.is_empty() {
+    if export.findings.is_empty() || export.report_first {
         body.markdown(&export.report_markdown, 1);
         if !export
             .report_markdown
@@ -213,20 +216,23 @@ fn document_body(export: &ReportExport) -> String {
         {
             write_quality(&mut body, export);
         }
-    } else {
-        body.text(Some("Heading1"), "Findings");
+    }
+    if !export.findings.is_empty() {
+        body.text(Some("Heading1"), export.findings_heading());
         let mut category = None;
         for finding in &export.findings {
-            if category != Some(finding.category.as_str()) {
+            if export.grouped && category != Some(finding.category.as_str()) {
                 category = Some(finding.category.as_str());
                 if !finding.category.is_empty() {
                     body.text(Some("Heading2"), &finding.category);
                 }
             }
-            write_finding(&mut body, finding);
+            write_finding(&mut body, finding, export.grouped);
         }
-        write_quality(&mut body, export);
-        if !export.report_markdown.trim().is_empty() {
+        if !export.report_first {
+            write_quality(&mut body, export);
+        }
+        if !export.report_first && !export.report_markdown.trim().is_empty() {
             body.text(Some("Heading1"), "Full report");
             body.markdown(&export.report_markdown, 1);
         }

@@ -400,7 +400,7 @@ const QUALITY_LINES = [
   `**Observed tool classes:** ${QUALITY.observed_capabilities?.join(", ")}.`,
 ];
 
-export const EXAMPLE_REPORT_MARKDOWN = `# Referee Report
+export const EXAMPLE_REPORT_MARKDOWN = `# Paper Review
 
 <!-- PIPELINE RUN DETAILS START -->
 **Review subject**: ${EXAMPLE_PAPER.title}  

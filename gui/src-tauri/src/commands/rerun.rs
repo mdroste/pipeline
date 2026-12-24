@@ -752,7 +752,8 @@ pub(super) async fn rerun_run_inner(
     );
     report.paper_hash = resumed_extraction.paper_hash.clone();
     let elapsed = start.elapsed();
-    let markdown = output::render_markdown(&report, None, elapsed, &settings);
+    let markdown =
+        output::render_markdown(&report, &completion.profile_name, None, elapsed, &settings);
 
     complete_run(
         app,
@@ -1029,6 +1030,7 @@ mod plan_tests {
             let mut plan = RerunPlan::fixture();
             plan.settings.max_saved_runs = 0;
             plan.settings.max_saved_run_bytes = 0;
+            plan.workflow.document.name = "Pangram Check".into();
             let config = &mut plan.workflow.document.config;
             *config = crate::pipeline_config::stock_builtin("pangram-check");
             if approved {

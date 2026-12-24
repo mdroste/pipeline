@@ -90,6 +90,15 @@ public release was not tracked as a stable release series.
   tabs, and lines that restated a tab are gone.
 - Keep a button's tooltip off the menu it opens, and drop the empty band under the
   messages you send.
+- See each report under its workflow's name, such as **Grant Proposal Review**.
+  Every saved and exported report was titled "Referee Report". Reports you
+  already have keep their title.
+- Read a custom workflow's scores and checklists as headings and tables. A final
+  step that answered in fields put raw JSON in the report.
+- Find a workflow's own report at the start of **Word** and **HTML** exports,
+  before its findings. **Revision Response Check** put its table of referee
+  comments last, and HTML folded it away. Word also lists findings from most to
+  least serious without repeating category headings.
 
 ## 1.8.4 — 2026-12-22
 

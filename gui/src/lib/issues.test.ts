@@ -464,8 +464,8 @@ describe("renderStructuredMarkdown", () => {
         ],
       }),
     );
-    expect(markdown).toContain("**summary**: Two entries");
-    expect(markdown).toContain("| name | value |");
+    expect(markdown).toContain("**Summary:** Two entries");
+    expect(markdown).toContain("| Name | Value |");
     expect(markdown).toContain("| a | 1 |");
   });
 

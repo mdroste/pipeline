@@ -368,7 +368,13 @@ fn failed_synthesis_is_not_replaced_by_a_parallel_analysis() {
         ..Default::default()
     });
 
-    let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
+    let markdown = render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
     assert!(markdown.contains("## Final report unavailable"));
     assert!(markdown.contains("has not"));
     assert!(!markdown.contains("This is one specialist analysis."));
@@ -394,11 +400,16 @@ fn empty_published_findings_render_as_a_human_result_not_raw_json() {
         }),
         validation_dispositions: Vec::new(),
         named: Vec::new(),
-        edits: None,
-        pangram: None,
+        ..Default::default()
     };
 
-    let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
+    let markdown = render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
     assert!(markdown.contains("No findings."));
     assert!(!markdown.contains(r#"{"findings":[]}"#));
 }
@@ -432,11 +443,16 @@ fn a_separate_findings_product_does_not_replace_the_primary_report() {
         }),
         validation_dispositions: Vec::new(),
         named: Vec::new(),
-        edits: None,
-        pangram: None,
+        ..Default::default()
     };
 
-    let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
+    let markdown = render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
     assert!(markdown.contains("Narrative report."));
     assert!(!markdown.contains("**#1. Finding**"));
 }
@@ -544,7 +560,13 @@ fn undeclared_primary_never_promotes_a_parallel_reviewer_over_a_failed_final_ste
         error: "failed".to_string(),
         ..Default::default()
     });
-    let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
+    let markdown = render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
     assert!(markdown.contains("Final report unavailable"), "{markdown}");
     assert!(!markdown.contains("One reviewer's analysis."));
 }
@@ -559,7 +581,13 @@ fn a_workflow_with_only_parallel_steps_still_reports_its_last_output() {
 
     let mut report = report_with(vec![parallel]);
     report.products = products;
-    let markdown = render_markdown(&report, None, Duration::from_secs(1), &Settings::default());
+    let markdown = render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
     assert!(markdown.contains("The only analysis."), "{markdown}");
 }
 
@@ -569,7 +597,13 @@ fn report_opening_with(opening: &str, schema_version: u32) -> String {
     output.raw_text = format!("{opening}\n\n## Details\n\nMore.");
     let mut report = report_with(vec![output]);
     report.quality.schema_version = schema_version;
-    render_markdown(&report, None, Duration::from_secs(1), &Settings::default())
+    render_markdown(
+        &report,
+        "Paper Review",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    )
 }
 
 #[test]
@@ -668,4 +702,67 @@ fn run_summary_lists_planning_calls_before_the_steps_and_in_the_total() {
         summary.contains("**700.0k logical in = 700.0k fresh · 8.0k out**"),
         "{summary}"
     );
+}
+
+#[test]
+fn a_report_is_titled_with_its_workflow() {
+    let mut output = metric_output("Final", "opus", "claude", 0, 0, 0);
+    output.phase = "sequential".to_string();
+    output.raw_text = "Text.".to_string();
+    let report = report_with(vec![output]);
+    for (workflow, title) in [
+        ("Grant Proposal Review", "# Grant Proposal Review\n"),
+        ("My\n# *draft* [v2]", "# My \\# \\*draft\\* \\[v2\\]\n"),
+        ("  ", "# Review\n"),
+    ] {
+        let markdown = render_markdown(
+            &report,
+            workflow,
+            None,
+            Duration::from_secs(1),
+            &Settings::default(),
+        );
+        assert!(markdown.starts_with(title), "{markdown}");
+    }
+}
+
+#[test]
+fn a_main_step_that_answers_in_fields_is_reported_as_text() {
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    let id = config.outputs.primary_step.clone();
+    config.outputs.findings_step.clear();
+    let step = config.steps.iter_mut().find(|step| step.id == id).unwrap();
+    step.output_schema = Some(serde_json::json!({
+        "type": "object", "required": ["verdict", "checks"],
+        "properties": {
+            "verdict": {"type": "string"},
+            "checks": {"type": "array", "items": {"type": "object",
+                "required": ["name", "met"],
+                "properties": {"name": {"type": "string"}, "met": {"type": "boolean"}}}}
+        }
+    }));
+    let mut output = metric_output(&id, "opus", "claude", 0, 0, 0);
+    output.phase = "sequential".to_string();
+    output.structured_json = true;
+    output.raw_text = r#"{"checks":[{"met":true,"name":"Data"}],"verdict":"Ready"}"#.to_string();
+    let outputs = vec![output];
+
+    let mut report = report_with(outputs.clone());
+    report.products = crate::findings::build_run_products(&config, &outputs);
+    // Resume compares each step's saved output with its receipt.
+    assert!(report.step_outputs[0].rendered_markdown.is_none());
+    let markdown = render_markdown(
+        &report,
+        "Checklist",
+        None,
+        Duration::from_secs(1),
+        &Settings::default(),
+    );
+    assert!(
+        markdown.contains(
+            "**Verdict:** Ready\n\n## Checks\n\n| Name | Met |\n| --- | --- |\n| Data | Yes |"
+        ),
+        "{markdown}"
+    );
+    assert!(!markdown.contains(r#""met""#), "{markdown}");
 }

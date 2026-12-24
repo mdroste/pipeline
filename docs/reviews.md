@@ -912,7 +912,8 @@ reviewed file with the findings or edits on it, when the reviewed file is a
 Word document or a PDF. **Report** saves the report as a PDF, Word, HTML, or
 Markdown file, or prints it. **Findings list** saves **Findings with your
 notes…** as Markdown. Suggested file names start with the reviewed file's
-name, such as `draft review.pdf` and `draft findings.md`.
+name, such as `draft review.pdf` and `draft findings.md`. A saved report is
+titled with the name of its workflow, such as **Grant Proposal Review**.
 
 **PDF…** lists numbered findings in report order. Select a title in
 **Contents** or a PDF bookmark to jump to a finding. Select its blue number
@@ -932,6 +933,10 @@ shrink individually to fit the page while the surrounding text keeps its print s
 | **HTML…** | One file with the report, each finding's severity, confidence, category, and quoted evidence, plus filters | Opens offline in any browser. Equations appear as LaTeX source |
 | **Markdown…** | The report as plain text with Markdown formatting | Opens in any text editor |
 | **Findings with your notes…** | Every finding with its evidence and your notes, in report order | The same file as **Export findings** in **Findings** |
+
+Word and HTML files start with the findings when the findings are the report.
+When a workflow writes a report of its own, such as the table in **Revision
+Response Check**, that comes first and the findings follow.
 
 While a file is being made, its progress shows under **Export**. When it is
 saved, the same place names the file and offers **Show in folder** (**Show in
@@ -1049,6 +1054,11 @@ The designer opens on **Review overview**. Select a stage to edit it, or use
 **Choose a stage** to switch stages or find a disabled reviewer. **Back to
 overview** returns to the graph. **Review settings** applies to the whole review.
 
+The final step can answer in fields, such as a score for each criterion,
+instead of Markdown. Pipeline lays the fields out as headings and tables in the
+order the output schema lists them under `required`. Give a field a `title` to
+choose its label.
+
 Use **Step actions** to move a sequential step or remove a step. Choose
 **Advanced** for model settings and output schemas. Choose **Save** to keep
 your changes.
@@ -1115,9 +1125,9 @@ For batches, workflow files, and scripting, see the
 
 To report a bug, see [Support](../.github/SUPPORT.md).
 
-Resume and Regenerate compare the saved instructions, selected inputs, and
-upstream results before reusing work. A changed step and its dependents run
-again. A step that uses a secret variable runs again when you re-enter the
+Resume compares the saved instructions, selected inputs, and upstream results
+before reusing work. A changed step and its dependents run again. Regenerate
+runs every step again. A step that uses a secret variable runs again when you re-enter the
 secret. Under **Sources → Files**, the effective workflow record lists reused steps
 and their parent run. Older runs without this record reuse the captured
 document and recompute the review. When extraction stopped before Pipeline

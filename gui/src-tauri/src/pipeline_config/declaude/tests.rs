@@ -385,6 +385,7 @@ fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidat
     assert_eq!(report.final_output(), Some(markdown));
     let rendered = crate::output::render_markdown(
         &report,
+        "Deslopify",
         None,
         std::time::Duration::ZERO,
         &crate::settings::Settings::default(),
@@ -401,6 +402,7 @@ fn declaude_markdown_is_primary_and_failed_verification_never_publishes_candidat
     assert!(report.final_output().is_none());
     let rendered = crate::output::render_markdown(
         &report,
+        "Deslopify",
         None,
         std::time::Duration::ZERO,
         &crate::settings::Settings::default(),

@@ -7,6 +7,7 @@ import ReportNotices from "./report-workspace/ReportNotices";
 import {
   reportTitle,
   splitUnexpectedPreamble,
+  readableStructuredReport,
   reportBodyForPdf,
   canonicalReportProblem,
   canonicalProblemMessage,
@@ -304,8 +305,13 @@ export default function ReportWorkspace({
       : "";
   const legacyReport = isLegacyReport(report);
   const presentation = useMemo(
-    () => splitUnexpectedPreamble(markdown, paperTitle, legacyReport),
-    [legacyReport, markdown, paperTitle],
+    () =>
+      splitUnexpectedPreamble(
+        readableStructuredReport(markdown, report),
+        paperTitle,
+        legacyReport,
+      ),
+    [legacyReport, markdown, paperTitle, report],
   );
   const visibleMarkdown =
     outputView === "clean" ? presentation.clean : markdown;
@@ -323,7 +329,7 @@ export default function ReportWorkspace({
       ? async () => {
           const full = await reportExportClient.fullReport({ runId });
           const { clean } = splitUnexpectedPreamble(
-            full,
+            readableStructuredReport(full, report),
             paperTitle,
             legacyReport,
           );
