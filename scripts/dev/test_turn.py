@@ -10,6 +10,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import turn  # noqa: E402
@@ -337,6 +338,19 @@ class Commands(unittest.TestCase):
             "npx tsc --noEmit": ["build"],
         }.items():
             self.assertEqual(self.kinds(text), kinds, text)
+
+    def test_only_checks_use_the_parallel_compiler(self):
+        def wrapper(*command, **extra):
+            with patch.dict(os.environ, extra):
+                for name in {"RUSTC_WRAPPER", "PIPELINE_SERIAL_CHECKS"} - set(extra):
+                    os.environ.pop(name, None)
+                return turn.environment("build", Path("."), list(command)).get("RUSTC_WRAPPER", "")
+
+        for command in (["cargo", "check"], ["cargo", "clippy", "--locked"], ["cargo", "+1.97.1", "check"]):
+            self.assertTrue(os.access(wrapper(*command), os.X_OK), command)
+        for command in (["cargo", "build"], ["cargo", "test"], ["npm", "run", "check"]):
+            self.assertEqual(wrapper(*command), "", command)
+        self.assertEqual(wrapper("cargo", "check", PIPELINE_SERIAL_CHECKS="1"), "")
 
     def test_an_unknown_command_has_to_say_what_it_needs(self):
         for text in ("cargo run", "npm run dev", "make", "npx prettier --check src", "cargo", "npx"):

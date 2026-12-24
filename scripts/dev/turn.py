@@ -47,6 +47,8 @@ LOW_MEMORY_PATIENCE_SECONDS = 300
 POLL_SECONDS = 0.5
 REPORT_SECONDS = 120
 STOP_SECONDS = 10
+# Only the ones that make nothing that runs. See parallel-rustc.sh.
+CHECKS = {"check", "clippy"}
 # Set for everything a job starts, so a command that calls this script again
 # runs at once instead of waiting for its own place.
 HELD = "PIPELINE_TURN_HELD"
@@ -284,8 +286,11 @@ def memory_is_low() -> bool:
 # Running a command
 
 
-def environment(kind: str, folder: Path) -> dict:
+def environment(kind: str, folder: Path, command=()) -> dict:
     env = {**os.environ, HELD: "1"}
+    if list(command[:1]) == ["cargo"] and CHECKS & set(command[1:3]):
+        if not env.get("PIPELINE_SERIAL_CHECKS"):
+            env.setdefault("RUSTC_WRAPPER", str(Path(__file__).with_name("parallel-rustc.sh")))
     if kind == "quiet":
         return env
     cores = os.cpu_count() or 4
@@ -390,7 +395,7 @@ def run_phase(folder: Path, kind: str, command, label: str, child: Child, limit=
         if command is None:
             time.sleep(limit)
             return 0
-        child.start(command, environment(kind, folder), job)
+        child.start(command, environment(kind, folder, command), job)
         try:
             return exit_code(child.process.wait(timeout=limit))
         except subprocess.TimeoutExpired:
