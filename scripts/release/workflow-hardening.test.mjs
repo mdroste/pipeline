@@ -117,6 +117,8 @@ test("native tests start the app compiled with them", () => {
   assert.ok(steps[helper].run.includes('echo "PIPELINE_NATIVE_TEST_HELPER=$PWD/target/debug/pipeline-gui" >> "$GITHUB_ENV"'));
   assert.ok(at("Compile the library tests on their own") < compiled);
   assert.ok(at("Lint the library on its own") < at("Strict Rust lint"));
+  // Only a test target checks the library as the full lint does; see the workflow.
+  assert.match(steps[at("Lint the library on its own")].run, /clippy --locked --test \w+ --all-features/);
   assert.ok(compiled < helper && helper < at("Rust all-target tests"));
   // Without the tests' features, building the app alone compiles it all again.
   for (const step of steps) assert.doesNotMatch(step.run ?? "", /cargo build/);

@@ -156,10 +156,12 @@ jobs:
 
       # Checking or compiling the library beside its larger test version takes
       # 9 to 14 GB of memory, and GitHub's Mac runner has 7. So on macOS the first
-      # is finished before the step that needs both.
+      # is finished before the step that needs both. Naming one small test file
+      # checks the library with the features tests turn on, as the next step does,
+      # so that step can use the result; `--lib` would check it without them.
       - name: Lint the library on its own
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'macOS' }}
-        run: cargo clippy --locked --lib --all-features -- -D warnings
+        run: cargo clippy --locked --test cli_transcripts --all-features -- -D warnings
 
       - name: Strict Rust lint
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
