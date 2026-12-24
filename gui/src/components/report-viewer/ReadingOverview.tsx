@@ -1,0 +1,128 @@
+// The top of a reading's edits: how many paragraphs in each section read as AI
+// and are decided, and where to start.
+import {
+  countVerdict,
+  isDecided,
+  isRewriting,
+  type Decisions,
+  type ReadingSection,
+} from "../../lib/reading";
+import type { EditReading } from "../../lib/reviewTypes";
+import Button from "../../ui/Button";
+
+/** Passages of fewer words aren't judged (`MIN_WORDS` in v3/verdicts.rs). */
+const MIN_WORDS = 40;
+
+/** "Not judged: 82 passages under 40 words." and what got no answer. */
+function leftOut(reading: EditReading): string {
+  const passages = (count: number) =>
+    `${count} ${count === 1 ? "passage" : "passages"}`;
+  const short = countVerdict(reading, "short");
+  const unread = countVerdict(reading, "unread");
+  return [
+    short && `Not judged: ${passages(short)} under ${MIN_WORDS} words.`,
+    unread && `Not read: ${passages(unread)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** "189 of 220 paragraphs read as AI." Those too short or not read don't
+ *  count. */
+export function readingTotal(reading: EditReading): string {
+  const ai = countVerdict(reading, "ai");
+  const judged = ai + countVerdict(reading, "clear");
+  if (!judged) return "No paragraph could be judged.";
+  return `${ai} of ${judged} ${judged === 1 ? "paragraph" : "paragraphs"} ${ai === 1 ? "reads" : "read"} as AI.`;
+}
+
+export default function ReadingOverview({
+  reading,
+  sections,
+  decisions,
+  cuts,
+  start,
+  onSection,
+  onCuts,
+  onStart,
+}: {
+  reading: EditReading;
+  /** In the paper's order. */
+  sections: readonly ReadingSection[];
+  decisions: Decisions;
+  /** How many sentences can go and have no decision. */
+  cuts: number;
+  /** The first section with something to decide. */
+  start?: ReadingSection;
+  onSection: (section: ReadingSection) => void;
+  onCuts: () => void;
+  onStart: (section: ReadingSection) => void;
+}) {
+  const rest = leftOut(reading);
+  return (
+    <div className="reading-overview">
+      {sections.length > 0 && (
+        <table className="reading-table">
+          <thead>
+            <tr>
+              <th scope="col">Section</th>
+              <th scope="col">Reads as AI</th>
+              <th scope="col">No clear signs</th>
+              <th scope="col">Decided</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sections.map((section) => {
+              const { name, ai, clear, cards } = section;
+              const go =
+                cards.length > 0 ? () => onSection(section) : undefined;
+              return (
+                <tr key={name} onClick={go} data-link={!!go || undefined}>
+                  <th scope="row">
+                    {go ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          go();
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ) : (
+                      name
+                    )}
+                  </th>
+                  <td>{ai}</td>
+                  <td>{clear}</td>
+                  <td>
+                    {isRewriting(section, decisions)
+                      ? "Rewriting"
+                      : cards.filter((card) => isDecided(card, decisions))
+                          .length}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {rest && <p className="reading-rest">{rest}</p>}
+      {(cuts > 0 || start) && (
+        <div className="reading-start">
+          <span>Start with</span>
+          {cuts > 0 && (
+            <Button size="sm" onClick={onCuts}>
+              Cuts ({cuts})
+            </Button>
+          )}
+          {start && (
+            <Button size="sm" onClick={() => onStart(start)}>
+              {start.name}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -41,6 +41,8 @@ pub struct AnalyzerContext<'a> {
     pub crossref_api: &'a str,
     /// Captured named inputs by key: a folder or a file.
     pub named_sources: &'a std::collections::HashMap<String, String>,
+    /// The extracted text of each named document by key, as a file.
+    pub named_texts: &'a std::collections::HashMap<String, String>,
     /// Reports of the steps this step selects, in run order.
     pub upstream: &'a [UpstreamReport],
     /// The most items a step that runs once per item of this step's product
@@ -114,6 +116,7 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
         }
         registry::PAPER_CODE_REPORT => paper_code::run_report(context.upstream),
         registry::PROSE_FIND
+        | registry::PROSE_VERDICTS
         | registry::PROSE_MARKS
         | registry::PROSE_VERSIONS
         | registry::PROSE_REPORT => {
@@ -122,10 +125,22 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
                 .and_then(|bytes| String::from_utf8(bytes).ok())
                 .ok_or("The document’s readable text isn’t available")?;
             let upstream = context.upstream.to_vec();
-            let limit = context.fan_out_limit;
+            let fan_out = context.fan_out_limit;
             let options = spec.options.clone();
+            // An earlier draft is a help, so one that can't be read is no draft.
+            let earlier = crate::pipeline::editorial::v3::earlier_input(&options)
+                .and_then(|key| context.named_texts.get(key))
+                .and_then(|path| read_bounded(path, limit))
+                .and_then(|bytes| String::from_utf8(bytes).ok());
             crate::run_scope::spawn_blocking(move || {
-                crate::pipeline::editorial::v3::run(info.id, &options, &source, &upstream, limit)
+                crate::pipeline::editorial::v3::run(
+                    info.id,
+                    &options,
+                    &source,
+                    earlier.as_deref(),
+                    &upstream,
+                    fan_out,
+                )
             })
             .await
             .map_err(|error| format!("Deslopify stopped: {error}"))?

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EditSet } from "../../lib/reviewTypes";
@@ -36,6 +36,7 @@ const plan: ReviewEditPlan = {
     { edit: "b", place: 0, page: 5, reason: "reference" },
     { edit: "b", place: 2, page: 8, reason: "notFound" },
   ],
+  done: 0,
 };
 
 const project = (id: string, name: string, root: string | null) => ({
@@ -52,6 +53,7 @@ let notes: Record<string, { status: string }>;
 let run = 0;
 
 beforeEach(() => {
+  localStorage.clear();
   invoke.mockReset();
   stage.mockReset().mockResolvedValue("checkpoint-1");
   navigate.mockReset().mockResolvedValue(true);
@@ -124,6 +126,30 @@ it("plans the accepted edits for the project that holds the paper", async () => 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+it("says when the paper already has the accepted edits", async () => {
+  const answer = invoke.getMockImplementation()!;
+  let again = { ...plan, files: [], placed: [], done: 3 };
+  invoke.mockImplementation(async (command: string) =>
+    command === "workbench_review_edit_plan" ? again : answer(command),
+  );
+  const { dialog } = await open();
+  expect(
+    await within(dialog).findByText("This paper already has 3 changes."),
+  ).toBeVisible();
+  cleanup();
+
+  again = { ...again, unplaced: [] };
+  const { dialog: next } = await open();
+  expect(
+    await within(next).findByText(
+      "This paper already has all the edits you accepted.",
+    ),
+  ).toBeVisible();
+  expect(
+    within(next).getByRole("button", { name: "Propose changes" }),
+  ).toBeDisabled();
+});
+
 it("asks for a project when none holds the reviewed file", async () => {
   const { user, dialog } = await open("/elsewhere/paper.pdf");
   const choose = await within(dialog).findByRole("combobox", {
@@ -178,4 +204,81 @@ it("keeps the dialog open and plans again when the files moved on", async () => 
     ([command]) => command === "workbench_review_edit_plan",
   );
   expect(plans).toHaveLength(2);
+});
+
+it("lists what the author's own paragraph no longer has", async () => {
+  const reading = {
+    edits: [
+      { id: "P2", paragraph: 2, whole: true, page: 3, versions: [] },
+      { id: "M1", paragraph: 2, versions: [{ id: "1", kind: "cut" }] },
+      {
+        id: "P5",
+        paragraph: 5,
+        whole: true,
+        page: 6,
+        words: ["spans the gamut"],
+        versions: [],
+      },
+      { id: "P6", paragraph: 6, whole: true, page: 7, versions: [] },
+    ],
+    reading: { test: { passed: true }, paragraphs: [] },
+    brief: {},
+  } as unknown as EditSet;
+  notes = Object.fromEntries(
+    ["P2", "P5", "P6"].map((id) => [
+      id,
+      { status: "accept", text: "New words.", source: "Old \\words." },
+    ]),
+  );
+  const run = "run-reading";
+  localStorage.setItem(
+    "pipeline.ui.latexPapers",
+    JSON.stringify([[run, "p1", "old/paper.tex"]]),
+  );
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "get_annotations") return JSON.stringify(notes);
+    if (command === "workbench_list_workspaces")
+      return { workspaces: projects, nextCursor: null };
+    return {
+      ...plan,
+      placed: [
+        { edit: "P2", place: 0, path: "a.tex", line: 4 },
+        {
+          edit: "P5",
+          place: 0,
+          path: "a.tex",
+          line: 9,
+          missing: ["Lee (2020)", "4.2 percent"],
+        },
+      ],
+      unplaced: [{ edit: "P6", place: 0, page: 7, reason: "changed" }],
+      done: 0,
+    };
+  });
+  const user = userEvent.setup();
+  render(
+    <ApplyEdits runId={run} set={reading} inputPath="/work/schools/a.pdf" />,
+  );
+  await user.click(screen.getByRole("button", { name: "Apply to LaTeX…" }));
+  // Numbered as the report's cards are, which a paragraph's edits share.
+  expect(
+    await screen.findByRole("region", { name: "Missing from your wording" }),
+  ).toHaveTextContent("2. “spans the gamut”p. 6 · Lee (2020), 4.2 percent");
+  expect(
+    screen.getByRole("region", { name: "Left to make by hand" }),
+  ).toHaveTextContent("3. p. 7The LaTeX has changed since you wrote this");
+  expect(
+    screen.getByRole("button", { name: "Propose 2 changes" }),
+  ).toBeEnabled();
+  // It starts with the paper they wrote from.
+  expect(invoke).toHaveBeenCalledWith("workbench_review_edit_plan", {
+    workspaceId: "p1",
+    runId: run,
+    accepted: ["P2", "P5", "P6"].map((edit) => ({
+      edit,
+      text: "New words.",
+      source: "Old \\words.",
+    })),
+    root: "old/paper.tex",
+  });
 });

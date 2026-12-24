@@ -29,6 +29,7 @@ pub const PAPER_CODE_MAP: &str = super::paper_code::MAP;
 pub const PAPER_CODE_PLAN: &str = super::paper_code::PLAN;
 pub const PAPER_CODE_REPORT: &str = super::paper_code::REPORT;
 pub const PROSE_FIND: &str = crate::pipeline::editorial::v3::FIND;
+pub const PROSE_VERDICTS: &str = crate::pipeline::editorial::v3::VERDICTS;
 pub const PROSE_MARKS: &str = crate::pipeline::editorial::v3::MARKS;
 pub const PROSE_VERSIONS: &str = crate::pipeline::editorial::v3::VERSIONS;
 pub const PROSE_REPORT: &str = crate::pipeline::editorial::v3::REPORT;
@@ -92,6 +93,21 @@ pub const ANALYZERS: &[AnalyzerInfo] = &[
         label: "Paragraphs to read",
         description: "Numbers the document's paragraphs, footnotes, and exhibit notes, and divides a document too long for one reader, up to the limit of the step that reads it.",
         reads: &["Extracted document"],
+        network_services: &[],
+        network_payload: "",
+        bookkeeping: true,
+    },
+    AnalyzerInfo {
+        id: PROSE_VERDICTS,
+        version: 1,
+        label: "Paragraphs that read as AI",
+        description: "Matches the reader's answers to the document's paragraphs, scores the reader on passages of known origin, and chooses the paragraphs to edit. A reader that can't tell AI prose from human prose gives no verdicts.",
+        reads: &[
+            "Extracted document",
+            "Earlier draft (named input)",
+            "Paragraphs to read",
+            "Readings",
+        ],
         network_services: &[],
         network_payload: "",
         bookkeeping: true,
@@ -190,7 +206,11 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         REPLICATION_STATIC => &["max_files"],
         PAPER_CODE_MAP | PAPER_CODE_PLAN => &["code_input"],
         PANGRAM_CHECK => &["network", "approval", "max_words", "appendices"],
-        PROSE_FIND => &[crate::pipeline::editorial::v3::PART_WORDS_OPTION],
+        PROSE_FIND => &[
+            crate::pipeline::editorial::v3::PART_WORDS_OPTION,
+            crate::pipeline::editorial::v3::TEST_OPTION,
+        ],
+        PROSE_VERDICTS => &[crate::pipeline::editorial::v3::EARLIER_OPTION],
         _ => &[],
     };
     if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
@@ -204,11 +224,15 @@ pub fn validate_options(info: &AnalyzerInfo, options: &Value) -> Result<(), Stri
         }
         REPLICATION_STATIC => check_count(map, "max_files", 1..=20_000),
         PAPER_CODE_MAP | PAPER_CODE_PLAN => check_key(map, "code_input"),
-        PROSE_FIND => check_count(
-            map,
-            crate::pipeline::editorial::v3::PART_WORDS_OPTION,
-            500..=100_000,
-        ),
+        PROSE_FIND => {
+            check_bool(map, crate::pipeline::editorial::v3::TEST_OPTION)?;
+            check_count(
+                map,
+                crate::pipeline::editorial::v3::PART_WORDS_OPTION,
+                500..=100_000,
+            )
+        }
+        PROSE_VERDICTS => check_key(map, crate::pipeline::editorial::v3::EARLIER_OPTION),
         PANGRAM_CHECK => {
             check_bool(map, "network")?;
             check_bool(map, "appendices")?;

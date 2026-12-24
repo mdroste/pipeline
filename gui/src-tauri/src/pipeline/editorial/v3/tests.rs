@@ -76,12 +76,13 @@ fn number(words: &str) -> usize {
 
 /// The marks step's product for `marks`, all from the first part.
 fn marks(marks: Vec<Value>) -> Value {
-    let parts = run(FIND, &Value::Null, &paper(), &[], Some(40)).unwrap();
+    let parts = run(FIND, &Value::Null, &paper(), None, &[], Some(40)).unwrap();
     let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
     run(
         MARKS,
         &Value::Null,
         &paper(),
+        None,
         &[
             upstream("parts", None, parts),
             upstream("find", Some(&name), json!({"marks": marks})),
@@ -90,6 +91,8 @@ fn marks(marks: Vec<Value>) -> Value {
     )
     .unwrap()
 }
+
+mod reading;
 
 #[test]
 fn paragraphs_keep_their_place_and_say_where_they_are() {
@@ -132,200 +135,56 @@ fn lines_broken_into_paragraphs_are_one_sentence_again() {
     assert_eq!(passages[1].text, "where x is the rate in each year.");
 }
 
-/// The marks step's product for what each search found in the first part.
-fn searched(searches: &[(&str, Vec<Value>)]) -> Value {
-    let parts = run(FIND, &Value::Null, &paper(), &[], Some(40)).unwrap();
-    let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
-    let mut reports = vec![upstream("parts", None, parts)];
-    reports.extend(
-        searches
-            .iter()
-            .map(|(step, marks)| upstream(step, Some(&name), json!({"marks": marks}))),
-    );
-    run(MARKS, &Value::Null, &paper(), &reports, Some(20)).unwrap()
-}
-
-#[test]
-fn a_sentence_two_searches_stop_at_is_one_strong_mark() {
-    let at = number("We link attendance");
-    let caveat = "Attendance also reflects illness, weather, and transport.";
-    let both = searched(&[
-        (
-            "caveats",
-            vec![found(at, caveat, "also reflects", "likely")],
-        ),
-        (
-            "wording",
-            vec![found(
-                at,
-                caveat,
-                "illness, weather, and transport",
-                "likely",
-            )],
-        ),
-    ]);
-    let marks = both["marks"].as_array().unwrap();
-    assert_eq!(marks.len(), 1);
-    assert_eq!(marks[0]["strong"], true);
-    assert_eq!(
-        marks[0]["words"],
-        json!(["also reflects", "illness, weather, and transport"])
-    );
-    // One search that marks a sentence twice agrees only with itself.
-    let twice = searched(&[(
-        "caveats",
-        vec![
-            found(at, caveat, "also reflects", "likely"),
-            found(at, caveat, "transport", "likely"),
-        ],
-    )]);
-    assert_eq!(twice["marks"].as_array().unwrap().len(), 1);
-    assert_eq!(twice["marks"][0]["strong"], false);
-}
-
-#[test]
-fn marks_from_different_searches_never_share_a_sentence() {
-    let at = number("We link attendance");
-    let (one, two, three) = (
-        "We link attendance records to class rosters.",
-        "Attendance also reflects illness, weather, and transport.",
-        "The estimates describe public schools (Table ??).",
-    );
-    // The last search's mark spans the two marks the others made.
-    let joined = searched(&[
-        ("caveats", vec![found(at, one, "link", "likely")]),
-        ("staging", vec![found(at, three, "describe", "likely")]),
-        (
-            "wording",
-            vec![found(
-                at,
-                &format!("{one} {two} {three}"),
-                "records",
-                "likely",
-            )],
-        ),
-    ]);
-    let marks = joined["marks"].as_array().unwrap();
-    assert_eq!(marks.len(), 1, "{marks:?}");
-    assert_eq!(marks[0]["original"], format!("{one} {two} {three}"));
-    assert_eq!(marks[0]["words"], json!(["link", "records", "describe"]));
-}
-
-#[test]
-fn a_repeated_caveat_names_the_place_that_keeps_it() {
-    let first = number("We link attendance");
-    let again = number("We find that smaller");
-    let quote = "The policy may matter less where classes are already small.";
-    let caveat = |why: &str| {
-        let mut mark = found(again, quote, "may matter less", "likely");
-        mark["pattern"] = json!(REPEATED_CAVEAT);
-        mark["why"] = json!(why);
-        mark
-    };
-    let marked = searched(&[(
-        "defensive",
-        vec![caveat(&format!("P{first} explains this."))],
-    )]);
-    // The author sees a page, and the writer sees the passage that stays.
-    assert_eq!(marked["marks"][0]["why"], "Page 2 explains this.");
-    let batch = marked["batches"][0][ITEM_TEXT_KEY].as_str().unwrap();
-    assert!(batch.contains("\nSaid elsewhere: We link attendance records"));
-
-    let versions = run(
-        VERSIONS,
-        &Value::Null,
-        &paper(),
-        &[
-            upstream("marks", None, marked),
-            upstream(
-                "rewrite",
-                Some("Sentence 1"),
-                json!({"marks": [{"id": "M1", "question": "", "versions": [written("cut", "")]}]}),
-            ),
-        ],
-        Some(20),
-    )
-    .unwrap();
-    // The checker sees it too, so it doesn't reject the cut as a lost limit.
-    let batch = versions["batches"][0][ITEM_TEXT_KEY].as_str().unwrap();
-    assert!(batch.contains("\nSaid elsewhere: We link attendance records"));
-
-    // Without another place that says it, a repeat is only a claim.
-    for why in [
-        "It repeats an earlier limit.".to_string(),
-        format!("P{again} explains this."),
-        "P900 explains this.".to_string(),
-    ] {
-        let marked = searched(&[("defensive", vec![caveat(&why)])]);
-        assert_eq!(marked["marks"], json!([]), "{why}");
-        assert_eq!(marked["notes"].as_array().unwrap().len(), 1);
-    }
-}
-
 #[test]
 fn a_reason_names_pages_and_never_paragraph_numbers() {
     let at = number("We link attendance");
     let other = number("We find that smaller");
-    let quote = "We link attendance records to class rosters.";
-    let mut mark = found(at, quote, "link", "likely");
-    mark["why"] = json!(format!("P{other} and P{at} agree, unlike P900."));
-    let marked = searched(&[("jargon", vec![mark])]);
+    let passages = passages::read(&paper());
+    let placed = |paragraph: usize, why: String, passages: &[Passage]| {
+        let mark = Mark {
+            paragraph,
+            pattern: habits::SAID_ALREADY.into(),
+            why,
+            ..Default::default()
+        };
+        let mark = marks::placed(mark, passages);
+        (mark.why, mark.elsewhere)
+    };
+    // The prompt asks for the place first, so only that is one.
     assert_eq!(
-        marked["marks"][0]["why"],
-        "Page 3 and this paragraph agree, unlike another paragraph."
+        placed(at, format!("P{other} says it above the P90."), &passages),
+        ("Page 3 says it above the P90.".into(), Some(other))
     );
+    assert_eq!(
+        placed(at, format!("P{at} opens with it."), &passages),
+        ("This paragraph opens with it.".into(), None)
+    );
+    let percentile = "The P90 of pay has it, and so does P900.";
+    assert_eq!(
+        placed(at, percentile.into(), &passages),
+        (percentile.into(), None)
+    );
+    // A paragraph about percentiles means those.
+    let mut about = passages.clone();
+    about[at - 1].text.push_str(" Pay at P10 is flat.");
+    let why = format!("P{other} pay is flat, as it says.");
+    assert_eq!(placed(at, why.clone(), &about), (why, None));
 }
 
 #[test]
-fn deleting_an_empty_caveat_is_always_a_choice() {
-    let at = number("We link attendance");
-    let quote = "Attendance also reflects illness, weather, and transport.";
-    let offered = |pattern: &str, versions: Vec<Value>| {
-        let mut mark = found(at, quote, "also reflects", "strong");
-        mark["pattern"] = json!(pattern);
-        let marks = searched(&[("defensive", vec![mark])]);
-        let written = json!({"marks": [{"id": "M1", "question": "", "versions": versions}]});
-        let screened = run(
-            VERSIONS,
-            &Value::Null,
-            &paper(),
-            &[
-                upstream("marks", None, marks),
-                upstream("rewrite", Some("Sentence 1"), written),
-            ],
-            Some(20),
-        )
-        .unwrap();
-        let kinds: Vec<String> = screened["marks"][0]["versions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|version| version["kind"].as_str().unwrap().to_string())
-            .collect();
-        let batch = screened["batches"][0][ITEM_TEXT_KEY].to_string();
-        // The checker knows which words a version is meant to lose.
-        assert!(batch.contains("Marked words: also reflects"));
-        kinds
-    };
-    let say = |text: &str| written("say it", text);
-    let three = vec![
-        say("Pupils miss school when they are ill."),
-        say("Weather keeps some pupils at home."),
-        say("Some pupils have no way to get to school."),
-    ];
-    assert_eq!(
-        offered("Stranded caveat", three.clone()),
-        ["say it", "say it", "cut"]
-    );
-    // The writer's own cut stays where the writer put it.
-    assert_eq!(
-        offered(
-            "Stranded caveat",
-            vec![written("cut", ""), three[0].clone()]
-        ),
-        ["cut", "say it"]
-    );
-    assert_eq!(offered("Stand-in word", three).len(), 3);
+fn a_paragraph_is_named_by_one_number() {
+    for (field, number) in [
+        ("P12", Some(12)),
+        ("[P12]", Some(12)),
+        ("12", Some(12)),
+        ("P1–P3", None),
+        ("P1, P3", None),
+        ("Paragraph 12", None),
+        ("P", None),
+        ("", None),
+    ] {
+        assert_eq!(paragraph_number(field), number, "{field}");
+    }
 }
 
 #[test]
@@ -341,32 +200,8 @@ fn a_cut_is_added_only_when_no_fact_goes_with_it() {
         ),
         ("The share $s$ may differ.", true),
     ] {
-        assert_eq!(versions::holds_a_fact(text), holds, "{text}");
+        assert_eq!(facts::holds_a_fact(text), holds, "{text}");
     }
-}
-
-#[test]
-fn a_search_that_missed_a_part_is_named_in_the_notes() {
-    let paragraph = "Attendance rises when classes shrink and falls when they grow. ".repeat(30);
-    let source = format!("## 1. Data\n\n{}", format!("{paragraph}\n\n").repeat(12));
-    let options = json!({ PART_WORDS_OPTION: 2_000 });
-    let parts = run(FIND, &options, &source, &[], Some(10)).unwrap();
-    let names: Vec<_> = parts["parts"].as_array().unwrap().iter().collect();
-    assert_eq!(names.len(), 2);
-    let name = |index: usize| names[index]["id"].as_str().unwrap().to_string();
-    let none = json!({"marks": []});
-    let reports = [
-        upstream("parts", None, parts.clone()),
-        upstream("caveats", Some(&name(0)), none.clone()),
-        upstream("caveats", Some(&name(1)), none.clone()),
-        upstream("staging", Some(&name(0)), none),
-    ];
-    let marked = run(MARKS, &Value::Null, &source, &reports, Some(20)).unwrap();
-    assert_eq!(marked["not_read"], json!([]));
-    assert_eq!(
-        marked["notes"],
-        json!([format!("{}: 1 search didn’t finish.", name(1))])
-    );
 }
 
 #[test]
@@ -394,12 +229,12 @@ fn a_paper_is_one_part_when_the_workflow_allows_it() {
     let paragraph = "Attendance rises when classes shrink and falls when they grow. ".repeat(30);
     let source = format!("## 1. Data\n\n{}", format!("{paragraph}\n\n").repeat(60));
     let count = |options: &Value| {
-        let parts = run(FIND, options, &source, &[], Some(40)).unwrap();
+        let parts = run(FIND, options, &source, None, &[], Some(40)).unwrap();
         parts["parts"].as_array().unwrap().len()
     };
     let whole = json!({ PART_WORDS_OPTION: 40_000 });
     assert_eq!(count(&whole), 1);
-    let parts = run(FIND, &whole, &source, &[], Some(40)).unwrap();
+    let parts = run(FIND, &whole, &source, None, &[], Some(40)).unwrap();
     assert_eq!(parts["parts"][0]["id"], "Whole document");
     assert!(count(&Value::Null) > 5);
 }
@@ -418,12 +253,12 @@ fn a_long_document_is_divided_within_the_steps_limit() {
         assert_eq!(parts.last().unwrap().end, passages.len());
         assert!(parts.windows(2).all(|pair| pair[0].end == pair[1].start));
     }
-    assert!(run(FIND, &Value::Null, "# Title\n", &[], None).is_err());
+    assert!(run(FIND, &Value::Null, "# Title\n", None, &[], None).is_err());
 }
 
 #[test]
 fn a_reader_gets_plain_paragraphs_and_not_json() {
-    let parts = run(FIND, &Value::Null, &paper(), &[], Some(40)).unwrap();
+    let parts = run(FIND, &Value::Null, &paper(), None, &[], Some(40)).unwrap();
     let text = parts["parts"][0][ITEM_TEXT_KEY].as_str().unwrap();
     assert!(text.starts_with("[P1] We study"));
     assert!(text.contains("\n\n[P2] We compare schools"));
@@ -498,8 +333,31 @@ fn marks_are_numbered_in_order_and_shared_sentences_join() {
 }
 
 #[test]
+fn a_mark_that_takes_in_two_others_leaves_one() {
+    let data = number("We link attendance");
+    let (one, two) = (
+        "Attendance also reflects illness, weather, and transport.",
+        "The estimates describe public schools (Table ??).",
+    );
+    let product = marks(vec![
+        found(data, one, "also reflects illness", "strong"),
+        found(data, two, "The estimates describe", "likely"),
+        found(
+            data,
+            &format!("{one} {two}"),
+            "weather, and transport",
+            "likely",
+        ),
+    ]);
+    let marked: Marked = serde_json::from_value(product).unwrap();
+    assert_eq!(marked.marks.len(), 1);
+    assert_eq!(marked.marks[0].original, format!("{one} {two}"));
+    assert_eq!(marked.marks[0].words.len(), 3);
+}
+
+#[test]
 fn a_part_nobody_read_is_named() {
-    let parts = run(FIND, &Value::Null, &paper(), &[], Some(40)).unwrap();
+    let parts = run(FIND, &Value::Null, &paper(), None, &[], Some(40)).unwrap();
     let name = parts["parts"][0]["id"].clone();
     let mut two = parts.clone();
     two["ranges"] = json!([[name, 0, 2], ["Pages 9–12", 2, 3]]);
@@ -507,6 +365,7 @@ fn a_part_nobody_read_is_named() {
         MARKS,
         &Value::Null,
         &paper(),
+        None,
         &[
             upstream("parts", None, two),
             upstream("find", name.as_str(), json!({"marks": []})),
@@ -521,6 +380,7 @@ fn a_part_nobody_read_is_named() {
         MARKS,
         &Value::Null,
         &paper(),
+        None,
         &[upstream("parts", None, parts)],
         None
     )
@@ -600,6 +460,9 @@ fn a_version_keeps_what_pipeline_can_check() {
         "We link attendance records to class rosters. Attendance also reflects illness, weather, and transport."
     );
     join["also_replaces"] = json!("The enrollment margin governs the response.");
+    assert_eq!(accept(&caveat, join.clone()), None);
+    // Without that sentence, the document would say it twice.
+    join["also_replaces"] = json!("");
     assert_eq!(accept(&caveat, join), None);
 
     // A finished caveat quotes where the document says it, outside itself.
@@ -612,6 +475,31 @@ fn a_version_keeps_what_pipeline_can_check() {
     assert_eq!(accept(&caveat, finish.clone()), None);
     finish["source"] = json!("because their rosters are incomplete");
     assert!(accept(&caveat, finish).is_some());
+}
+
+#[test]
+fn a_numeral_is_not_the_first_person() {
+    let source =
+        "## 1. Data\n\nTitle I schools also differ in many ways, highlighting the role of aid.\n";
+    let passages = passages::read(source);
+    let row = found(
+        1,
+        "Title I schools also differ in many ways",
+        "highlighting",
+        "strong",
+    );
+    let mark = super::marks::accept(&passages, &serde_json::from_value(row).unwrap()).unwrap();
+    let accept = |text: &str| {
+        super::versions::accept(
+            &mark,
+            &serde_json::from_value(written("trim", text)).unwrap(),
+            &passages[0],
+            source,
+            Some("we"),
+        )
+    };
+    assert!(accept("Title I schools also differ in many ways.").is_some());
+    assert!(accept("Title I schools differ, as I show.").is_none());
 }
 
 #[test]
@@ -665,7 +553,7 @@ fn finished(decisions: Value) -> StepOutput {
     let versions = run(
         VERSIONS,
         &Value::Null,
-        &paper(),
+        &paper(), None,
         &[
             upstream("marks", None, list),
             upstream("rewrite", Some("Sentences 1–2"), json!({"marks": [
@@ -688,6 +576,7 @@ fn finished(decisions: Value) -> StepOutput {
         REPORT,
         &Value::Null,
         &paper(),
+        None,
         &[
             upstream("versions", None, versions),
             upstream(
@@ -778,6 +667,7 @@ fn a_choice_decides_the_text_that_is_used() {
         edit: edit.into(),
         version: version.map(str::to_string),
         text: text.map(str::to_string),
+        ..Default::default()
     };
     let text = |index: usize, choices: &[EditChoice]| {
         set.edits[index]
@@ -803,7 +693,7 @@ fn a_choice_decides_the_text_that_is_used() {
 fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
     let tex = "\\documentclass{article}\n\\begin{document}\n\\section{Data}\n\\noindent We link attendance records\nto class rosters. The enrollment margin governs the response\\footnote{See the rosters. They cover every school.} of each school.\n\\begin{equation}\ny = x\n\\end{equation}\n\\end{document}\n";
     let source = format!("{PREAMBLE}{tex}");
-    let parts = run(FIND, &Value::Null, &source, &[], None).unwrap();
+    let parts = run(FIND, &Value::Null, &source, None, &[], None).unwrap();
     let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(
         parts["parts"][0][ITEM_TEXT_KEY],
@@ -812,7 +702,7 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
     let list = run(
         MARKS,
         &Value::Null,
-        &source,
+        &source, None,
         &[
             upstream("parts", None, parts),
             upstream(
@@ -830,7 +720,7 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
     let versions = run(
         VERSIONS,
         &Value::Null,
-        &source,
+        &source, None,
         &[
             upstream("marks", None, list),
             upstream(
@@ -856,6 +746,7 @@ fn a_latex_paragraph_is_marked_and_found_in_the_file_again() {
         REPORT,
         &Value::Null,
         &source,
+        None,
         &[upstream("versions", None, versions)],
         None,
     )

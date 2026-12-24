@@ -319,6 +319,7 @@ pub fn run() {
             workbench::commands::workbench_propose_passage_revision,
             workbench::commands::workbench_passage_comments,
             workbench::commands::workbench_review_edit_plan,
+            workbench::commands::workbench_review_edit_source,
             workbench::commands::workbench_add_passage_comment,
             workbench::commands::workbench_passage_build,
             workbench::commands::workbench_conversation_index,

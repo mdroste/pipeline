@@ -220,3 +220,67 @@ fn a_scan_survives_the_notes_it_is_saved_in() {
     // The workflow reads these names to decide who runs.
     assert_eq!(scan.present, PARTS);
 }
+
+#[test]
+fn only_what_the_chat_window_left_is_found() {
+    let left = |text: &str| -> Vec<String> {
+        leftovers::find(text)
+            .into_iter()
+            .map(|at| text[at].to_string())
+            .collect()
+    };
+    // The whole text is one.
+    for text in [
+        "Here is the revised paragraph:",
+        "Here’s an improved version of your paragraph:",
+        "Here is a polished version of your abstract.",
+        "Here is an edited version:",
+        "Certainly, here is the updated section of the paper:",
+        "Here is the updated section with the changes you asked for:",
+        "As an AI language model, I can’t see the table.",
+        "Let me know if you’d like me to shorten it.",
+        "\u{e200}cite\u{e202}turn0search3\u{e202}turn1news4\u{e201}",
+        "fileciteturn0file0L10-L20",
+    ] {
+        assert_eq!(left(text), [text]);
+    }
+    // The rest is the author's.
+    for (text, found) in [
+        (
+            "Here is the revised paragraph: Attendance rises by 2.3%.",
+            &["Here is the revised paragraph:"][..],
+        ),
+        (
+            "Attendance rises :contentReference[oaicite:3]{index=3}.",
+            &[":contentReference[oaicite:3]{index=3}"],
+        ),
+        (
+            "Attendance rises【1†source】【4:0†source】.",
+            &["【1†source】【4:0†source】"],
+        ),
+        (
+            "Attendance rises【1†source】 and stays high【2†source】.",
+            &["【1†source】", "【2†source】"],
+        ),
+    ] {
+        assert_eq!(left(text), found);
+    }
+    for own in [
+        "Here is the revised estimate for small schools.",
+        "Here is the updated text that Congress passed.",
+        "Here is a condensed version of the argument: classes shrink.",
+        "Here is the updated section of the tax code: rates rose.",
+        "Principals let us know if a class was split.",
+        "We cite turnover rates.",
+    ] {
+        assert!(left(own).is_empty(), "{own}");
+    }
+    // A line this short is no paragraph, unless it is one of these.
+    let source = "## 1. Data\n\nHere is the revised paragraph:\n\nWe link the attendance records of every school to its class rosters.\n\nSix large schools.\n";
+    let texts: Vec<_> = passages::read(source)
+        .into_iter()
+        .map(|passage| passage.text)
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert_eq!(texts[0], "Here is the revised paragraph:");
+}

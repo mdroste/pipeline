@@ -36,7 +36,7 @@ fn waves(profile: &ProfileData) -> Vec<Vec<String>> {
 }
 
 #[test]
-fn several_searches_read_the_whole_document_then_one_writes_and_one_checks() {
+fn every_paragraph_is_read_before_habits_are_named_and_suggestions_written() {
     let profile = declaude_profile();
     assert!(profile_summary(DECLAUDE_ID.into(), &profile).builtin);
     assert_eq!(profile.outputs.primary_step, LIST);
@@ -46,20 +46,10 @@ fn several_searches_read_the_whole_document_then_one_writes_and_one_checks() {
     assert!(!crate::auto_review::uses_auto_review_contract(
         &loaded.config
     ));
-    let searches: Vec<String> = SEARCHES.iter().map(|search| search.id.into()).collect();
-    let one = |id: &str| vec![id.to_string()];
-    assert_eq!(
-        waves(&profile),
-        [
-            one(PARTS),
-            searches,
-            one(MARKS),
-            one(REWRITE),
-            one(VERSIONS),
-            one(MEANING),
-            one(LIST)
-        ]
-    );
+    let order = [
+        PARTS, READ, VERDICTS, HABITS, MARKS, REWRITE, VERSIONS, MEANING, LIST,
+    ];
+    assert_eq!(waves(&profile), order.map(|id| vec![id.to_string()]));
     for step in &profile.steps {
         if let Some(spec) = &step.analyzer {
             let info = crate::pipeline::analyzers::registry::find(&spec.id, spec.version).unwrap();
@@ -73,8 +63,24 @@ fn several_searches_read_the_whole_document_then_one_writes_and_one_checks() {
     }
 }
 
+/// The reader is asked how each paragraph came about and is never told what
+/// Deslopify looks for: a list of habits turns a verdict into a search for them.
 #[test]
-fn a_run_shows_three_steps_and_plans_nothing() {
+fn the_reader_never_sees_the_habits() {
+    let steps = declaude_profile().steps;
+    let prompt = |id: &str| &steps.iter().find(|step| step.id == id).unwrap().prompt;
+    for name in prose::habits::names() {
+        assert!(!prompt(READ).contains(name), "{name}");
+        assert!(prompt(HABITS).contains(name), "{name}");
+    }
+    // And no later step learns that a paragraph was flagged, or how strongly.
+    for id in [HABITS, REWRITE, MEANING] {
+        assert!(!prompt(id).contains("language model"), "{id}");
+    }
+}
+
+#[test]
+fn a_run_shows_only_the_steps_that_use_a_model_and_plans_nothing() {
     let config: PipelineConfig = declaude_profile().into();
     assert!(config.calls_model() && !config.makes_overview());
     let plan = crate::pipeline::executor::execution_plan(&config).unwrap();
@@ -87,8 +93,9 @@ fn a_run_shows_three_steps_and_plans_nothing() {
     assert_eq!(
         shown,
         [
-            "Defensive writing, Staged writing, Needless jargon, Commentary",
-            "Write new versions",
+            "Read every paragraph",
+            "Name the habits",
+            "Write suggestions",
             "Check the meaning"
         ]
     );
@@ -106,22 +113,7 @@ fn listed(prompt: &str) -> Vec<&str> {
 }
 
 #[test]
-fn each_search_is_offered_only_the_patterns_its_answer_allows() {
-    let steps = declaude_profile().steps;
-    let mut every = std::collections::HashSet::new();
-    for search in &SEARCHES {
-        assert_eq!(listed(search.kind), search.patterns, "{}", search.id);
-        let step = steps.iter().find(|step| step.id == search.id).unwrap();
-        assert!(step.prompt.contains(search.kind.trim()) && !step.prompt.contains("{kind}"));
-        let allowed = step
-            .output_schema
-            .as_ref()
-            .unwrap()
-            .pointer("/properties/marks/items/properties/pattern/enum");
-        assert_eq!(allowed, Some(&json!(search.patterns)));
-        // Two searches for one pattern would report agreement that isn't there.
-        assert!(search.patterns.iter().all(|pattern| every.insert(*pattern)));
-    }
+fn prompts_name_every_pattern_and_kind_their_answers_allow() {
     assert_eq!(
         listed(include_str!("../../../prompts/declaude/v3/find.md")),
         super::v3::PATTERNS

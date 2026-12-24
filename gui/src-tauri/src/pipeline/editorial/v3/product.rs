@@ -2,8 +2,12 @@
 //! The record holds document text, not positions: the copy the steps read opens
 //! with an inventory the saved document lacks, so places are found again in the
 //! saved one when the list is published.
+use super::facts::keep;
+use super::verdicts::{reading, verdicts, Verdicts};
 use super::{marked, reports, Mark, Marked, Passage};
-use crate::models::{DocumentEdit, EditBrief, EditSection, EditSet, EditVersion, StepOutput};
+use crate::models::{
+    DocumentEdit, EditBrief, EditSection, EditSet, EditVersion, StepOutput, Verdict,
+};
 use crate::pipeline::analyzers::prose::{page_at, passages};
 use crate::pipeline::analyzers::{UpstreamReport, REPORT_MARKDOWN_KEY};
 use crate::pipeline::editorial::product::{source_hash, text_at};
@@ -15,6 +19,8 @@ use std::collections::HashMap;
 /// Marks the record this module writes, so a finished run is recognized.
 const STAGE: &str = "prose-marks-v1";
 const SCHEMA_VERSION: u32 = 2;
+/// The kind of the version an earlier draft supplies.
+const EARLIER: &str = "earlier draft";
 
 #[derive(Debug, Default, Deserialize)]
 struct Checked {
@@ -25,8 +31,18 @@ struct Checked {
 struct Decision {
     version: String,
     decision: String,
+    /// Whether the version is as sure as the sentence. Checkers before this one
+    /// weren't asked.
+    #[serde(default)]
+    certainty: String,
     #[allow(dead_code)]
     reason: String,
+}
+
+impl Decision {
+    fn allows(&self) -> bool {
+        self.decision == "accept" && ["", "same"].contains(&self.certainty.as_str())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -39,7 +55,7 @@ fn edit(mark: &Mark, passage: &Passage, allowed: &HashMap<String, bool>) -> Docu
     let versions: Vec<EditVersion> = mark
         .versions
         .iter()
-        .filter(|version| allowed.get(&version.id) == Some(&true))
+        .filter(|version| version.certain || allowed.get(&version.id) == Some(&true))
         .map(|version| EditVersion {
             id: version
                 .id
@@ -78,6 +94,49 @@ fn edit(mark: &Mark, passage: &Passage, allowed: &HashMap<String, bool>) -> Docu
         words: mark.words.clone(),
         versions: Some(versions),
         question: mark.question.clone(),
+        paragraph: Some(passage.number as u32),
+        ..Default::default()
+    }
+}
+
+/// A paragraph that reads as AI, as something the author can write anew.
+fn paragraph(passage: &Passage, verdicts: &Verdicts) -> DocumentEdit {
+    let reached = &verdicts.verdicts[passage.number - 1];
+    let page = passage.pages.first().copied().flatten();
+    DocumentEdit {
+        id: format!("P{}", passage.number),
+        page,
+        section: crate::pipeline::editorial::render::clip(&passage.section, 60),
+        location: [
+            Some(passage.section.clone()).filter(|name| !name.is_empty()),
+            page.map(|page| format!("p. {page}")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", "),
+        original: passage.text.clone(),
+        reason: reached.reason.clone(),
+        words: Some(reached.quote.clone())
+            .filter(|quote| !quote.is_empty())
+            .into_iter()
+            .collect(),
+        // What an earlier draft had in its place is the author's to take back.
+        versions: Some(
+            Some(&reached.before.text)
+                .filter(|text| !text.is_empty())
+                .map(|text| EditVersion {
+                    id: "1".into(),
+                    kind: EARLIER.into(),
+                    text: text.clone(),
+                    ..Default::default()
+                })
+                .into_iter()
+                .collect(),
+        ),
+        paragraph: Some(passage.number as u32),
+        whole: true,
+        keep: keep(&passage.text),
         ..Default::default()
     }
 }
@@ -110,35 +169,52 @@ fn sections(passages: &[Passage], marks: &[Mark]) -> Vec<EditSection> {
     sections
 }
 
-fn assemble(source: &str, mut marked: Marked, checked: Vec<(String, Checked)>) -> EditSet {
+fn assemble(
+    source: &str,
+    mut marked: Marked,
+    checked: Vec<(String, Checked)>,
+    verdicts: Option<Verdicts>,
+) -> EditSet {
     let passages = passages::read(source);
     marked.note_missing(&checked, "The meaning of the versions wasn’t checked for");
     let allowed: HashMap<String, bool> = checked
         .into_iter()
         .flat_map(|(_, report)| report.decisions)
         .map(|decision| {
-            (
-                decision.version.trim().to_string(),
-                decision.decision == "accept",
-            )
+            let allows = decision.allows();
+            (decision.version.trim().to_string(), allows)
         })
         .collect();
-    let edits: Vec<DocumentEdit> = marked
+    let mut edits: Vec<DocumentEdit> = marked
         .marks
         .iter()
         .filter_map(|mark| Some(edit(mark, passages.get(mark.paragraph - 1)?, &allowed)))
         .collect();
+    if let Some(verdicts) = &verdicts {
+        // Each paragraph comes before the sentences in it.
+        edits.extend(
+            passages
+                .iter()
+                .filter(|passage| verdicts.is(passage.number, Verdict::Ai))
+                .map(|passage| paragraph(passage, verdicts)),
+        );
+        edits.sort_by_key(|edit| (edit.paragraph, !edit.whole));
+        marked.read.clone_from(&verdicts.parts_read);
+        marked.not_read.clone_from(&verdicts.parts_unread);
+        marked.notes.splice(0..0, verdicts.reading_notes.clone());
+    }
     let mut repeats = crate::pipeline::analyzers::prose::repeated_sentences(source);
     for row in &mut repeats {
         row.edit = edits
             .iter()
-            .find(|edit| has_words(&edit.original, &row.text))
+            .find(|edit| !edit.whole && has_words(&edit.original, &row.text))
             .map(|edit| edit.id.clone())
             .unwrap_or_default();
     }
     EditSet {
         schema_version: SCHEMA_VERSION,
         sections: sections(&passages, &marked.marks),
+        reading: verdicts.map(|verdicts| reading(&verdicts, &passages)),
         edits,
         repeats,
         brief: EditBrief {
@@ -154,7 +230,12 @@ fn assemble(source: &str, mut marked: Marked, checked: Vec<(String, Checked)>) -
 
 /// The last step's product, with the report as Markdown.
 pub(super) fn publish(source: &str, upstream: &[UpstreamReport]) -> Result<Value, String> {
-    let set = assemble(source, marked(upstream)?, reports::<Checked>(upstream));
+    let set = assemble(
+        source,
+        marked(upstream)?,
+        reports::<Checked>(upstream),
+        verdicts(upstream),
+    );
     let markdown = crate::pipeline::editorial::render::report(&set)?;
     let record = Record {
         stage: STAGE.into(),

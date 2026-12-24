@@ -5,6 +5,7 @@
 // A report can unmount while its final write is pending. Keep the latest
 // unacknowledged snapshot and serialize writes across successive table mounts.
 import type { Issue } from "../../lib/issues";
+import { inForce, notOffered } from "../../lib/reading";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
 import type { EditChoice, EditSet } from "../../lib/reviewTypes";
 import {
@@ -20,6 +21,15 @@ export interface Annotation {
   version?: string;
   /** The author's own wording for an accepted edit. */
   text?: string;
+  /** The project's LaTeX that `text` was written from. */
+  source?: string;
+  /** What they wrote for a paragraph and haven't used, whatever they decided. */
+  draft?: Draft;
+}
+/** The author's own wording, with the LaTeX it was written from, if any. */
+export interface Draft {
+  text: string;
+  source?: string;
 }
 export type Annotations = Record<string, Annotation>;
 
@@ -112,22 +122,27 @@ export function parseNotes(text: string): Annotations {
 }
 
 /** A report's accepted edits with the text chosen for each, and the undecided
- *  ones that suggest something, a moment-old decision included. */
+ *  ones that suggest something, a moment-old decision included. Only decisions
+ *  still in force count. */
 export async function editDecisions(runId: string, set: EditSet) {
-  const notes = parseNotes((await readNotes(runId)).text);
+  const saved = parseNotes((await readNotes(runId)).text);
+  const settled = notOffered(set, saved);
+  const notes = inForce(set, saved);
   const having = (status: Verdict) =>
     set.edits
       .filter((edit) => (notes[edit.id]?.status ?? "") === status)
+      .filter((edit) => status || !settled.has(edit.id))
       .filter(
         (edit) =>
           !edit.versions || edit.versions.length > 0 || notes[edit.id]?.text,
       )
       .map((edit): EditChoice => {
-        const { version, text } = notes[edit.id] ?? {};
+        const { version, text, source } = notes[edit.id] ?? {};
         return {
           edit: edit.id,
           ...(version ? { version } : {}),
           ...(text ? { text } : {}),
+          ...(source ? { source } : {}),
         };
       });
   return { accepted: having("accept"), undecided: having("") };

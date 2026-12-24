@@ -166,7 +166,13 @@ fn document_shares(
             // document is tables, which nobody reads.
             let words = v3::part_words(&analyzer.options) as u64;
             let high = calls(words * 8 / 5);
-            return (calls(words * 18 / 5), high, document_tokens.div_ceil(high));
+            // The reader test is one more call, about as long as a part.
+            let test = u64::from(v3::tests_reader(&analyzer.options));
+            return (
+                calls(words * 18 / 5) + test,
+                high + test,
+                document_tokens.div_ceil(high),
+            );
         }
         (
             calls(SHARE_TOKENS.1),

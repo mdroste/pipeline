@@ -11,6 +11,8 @@ pub(super) struct AnalyzerInputs<'a> {
     pub source_path: &'a str,
     pub crossref_api: &'a str,
     pub extra_input_sources: &'a std::collections::HashMap<String, String>,
+    /// The extracted text of each named document, by key.
+    pub extra_inputs: &'a std::collections::HashMap<String, String>,
     /// The workflow's steps, for the limit of a step that fans out over this
     /// one.
     pub steps: &'a [StepConfig],
@@ -123,6 +125,7 @@ pub(super) async fn run_analyzer_step(
                 source_path: inputs.source_path,
                 crossref_api: inputs.crossref_api,
                 named_sources: inputs.extra_input_sources,
+                named_texts: inputs.extra_inputs,
                 upstream: &upstream,
                 fan_out_limit: fan_out_limit(step, inputs.steps),
                 run: inputs.run,

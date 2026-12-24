@@ -35,8 +35,8 @@ PaddleOCR from **Settings → Reviews**. It typically extracts equations and
 tables more accurately than Claude, ChatGPT, or Gemini.
 
 **Slide Review** and **Grant Proposal Review** cover presentations and
-proposals, and **Deslopify** marks sentences that sound like a language model
-and offers other ways to put them.
+proposals, and **Deslopify** finds the paragraphs that read as AI and offers ways
+to cut or reword them.
 
 You can annotate findings, compare reviews, and track comments across drafts.
 See the [review guide](docs/reviews.md).

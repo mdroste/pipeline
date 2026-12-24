@@ -47,6 +47,55 @@ pub(crate) fn versions() -> Value {
     )
 }
 
+/// The reader's answer: one row for every paragraph, as its prompt was tested.
+pub(crate) fn readings() -> Value {
+    titled(
+        "Paragraphs read",
+        object(json!({
+            "paragraphs": {"type": "array", "description": "One entry for every paragraph.", "items": object(json!({
+                "paragraph": {"type": "string", "minLength": 1, "description": "The paragraph's number, such as P12."},
+                "score": {"type": "number", "description": "0 to 100."},
+                "label": {"type": "string", "enum": ["authors", "revised", "model"]},
+                "evidence": {"type": "string", "description": "The words that decided it, at most 12; empty when there are none."},
+                "why": {"type": "string", "description": "At most 15 words."}
+            }))}
+        })),
+    )
+}
+
+/// The habits of every sentence sent, "fine" included, so that none is skipped.
+pub(crate) fn habits() -> Value {
+    let mut names = super::habits::names();
+    names.push(super::habits::FINE);
+    titled(
+        "Habits",
+        object(json!({
+            "sentences": {"type": "array", "description": "One entry for every sentence.", "items": object(json!({
+                "paragraph": {"type": "string", "minLength": 1, "description": "The paragraph's number, such as P12."},
+                "sentence": {"type": "integer", "description": "The sentence's number in the paragraph."},
+                "habit": {"type": "string", "enum": names},
+                "words": {"type": "string", "description": "The words that show the habit, at most 12; otherwise empty."},
+                "why": {"type": "string", "description": "What a colleague would think; empty when fine."},
+                "says": {"type": "string", "description": "What the sentence tells the reader; empty when fine."}
+            }))}
+        })),
+    )
+}
+
+/// `decisions`, with how sure each version is beside the sentence it replaces.
+pub(crate) fn compared() -> Value {
+    let mut schema = decisions();
+    let row = &mut schema["properties"]["decisions"]["items"];
+    row["properties"]["certainty"] = json!({
+        "type": "string", "enum": ["stronger", "weaker", "same"],
+        "description": "The version's claims against the sentence's. Same for a cut."
+    });
+    if let Some(required) = row["required"].as_array_mut() {
+        required.push(json!("certainty"));
+    }
+    schema
+}
+
 pub(crate) fn decisions() -> Value {
     titled(
         "Checked versions",

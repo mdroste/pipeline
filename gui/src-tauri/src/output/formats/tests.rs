@@ -58,6 +58,60 @@ fn edited() -> ReportExport {
     )
 }
 
+#[test]
+fn a_paragraph_in_the_authors_wording_goes_out_without_its_reading_or_its_latex() {
+    use crate::models::{DocumentEdit, EditChoice, EditSet};
+    let set = EditSet {
+        edits: vec![DocumentEdit {
+            id: "P4".into(),
+            title: "Reads as AI".into(),
+            original: "Attendance rises in smaller classes.".into(),
+            reason: "Every sentence restates the one before it.".into(),
+            whole: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let written = |text: &str, source: Option<&str>| {
+        let made = ReportExport::default().with_edits(
+            &set,
+            &[EditChoice {
+                edit: "P4".into(),
+                text: Some(text.into()),
+                source: source.map(str::to_string),
+                ..Default::default()
+            }],
+        );
+        let finding = made.findings[0].clone();
+        assert!(finding.body.is_empty());
+        let note = finding.note_paragraphs(None);
+        assert!(
+            note.len() == 2 && note[1].starts_with("Suggested: "),
+            "{note:?}"
+        );
+        finding.evidence[0].suggestion.clone().unwrap()
+    };
+    // Typed for a PDF, it is the text itself.
+    assert_eq!(written("Pay is 5% of \\ref.", None), "Pay is 5% of \\ref.");
+    for (latex, printed) in [
+        (
+            "Pay rose by \\$5 and hours by 2\\% \\citep[p.~3]{lee}, as Table~\\ref{tab:pay} shows.",
+            "Pay rose by $5 and hours by 2% [lee], as Table [tab:pay] shows.",
+        ),
+        (
+            "We \\emph{do} keep $\\hat{\\beta}_{1}$ here.\\footnote{We use \\textbf{all} of $x_{1}$.} So we stop.",
+            "We do keep $\\hat{\\beta}_{1}$ here. (We use all of $x_{1}$.) So we stop.",
+        ),
+        (
+            "Attendance is high.\n% ask Anna: is this still true?\nIt rose by 5\\% \\citep{lee}.",
+            "Attendance is high. It rose by 5% [lee].",
+        ),
+        ("The ``cap'' costs \\$5 or \\$6.", "The “cap” costs $5 or $6."),
+    ] {
+        assert_eq!(written(latex, Some("Attendance rises.")), printed);
+    }
+}
+
 fn finding(
     number: usize,
     title: &str,

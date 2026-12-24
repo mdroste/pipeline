@@ -130,7 +130,10 @@ impl ExportFinding {
             } else {
                 format!("Suggested: {}", truncate_chars(suggestion, 3_000))
             });
-            paragraphs.push(truncate_chars(&one_line(&self.body), 1_500));
+            let body = one_line(&self.body);
+            if !body.is_empty() {
+                paragraphs.push(truncate_chars(&body, 1_500));
+            }
             return paragraphs;
         }
         if self.problem.is_empty() {
@@ -242,7 +245,13 @@ impl ReportExport {
     /// The same Review with the accepted edits in place of findings, one for
     /// each place an edit changes, numbered as the edits are on screen.
     pub fn with_edits(&self, set: &EditSet, accepted: &[EditChoice]) -> Self {
-        let places = |(index, edit): (usize, DocumentEdit)| {
+        // Wording the author wrote in a project's LaTeX, for a note in a PDF.
+        let from_latex = |id: &str| {
+            accepted
+                .iter()
+                .any(|choice| choice.edit == id && choice.source.is_some())
+        };
+        let places = |(number, edit): (usize, DocumentEdit)| {
             let title = [&edit.title, &edit.kind, &edit.location]
                 .into_iter()
                 .find(|text| !text.is_empty())
@@ -256,14 +265,24 @@ impl ReportExport {
             std::iter::once(first)
                 .chain(more)
                 .map(|(page, original, replacement)| ExportFinding {
-                    number: index + 1,
+                    number,
                     title: title.clone(),
                     category: edit.kind.clone(),
-                    body: edit.reason.clone(),
+                    // Why a paragraph reads as AI is for its author. This copy
+                    // goes to others.
+                    body: if edit.whole {
+                        String::new()
+                    } else {
+                        edit.reason.clone()
+                    },
                     evidence: vec![ExportEvidence {
                         page,
                         quote: without_formulas(original),
-                        suggestion: Some(replacement.clone()),
+                        suggestion: Some(if from_latex(&edit.id) {
+                            without_commands(replacement)
+                        } else {
+                            replacement.clone()
+                        }),
                         ..Default::default()
                     }],
                     ..Default::default()
@@ -274,8 +293,8 @@ impl ReportExport {
             findings: set
                 .edits
                 .iter()
-                .enumerate()
-                .filter_map(|(index, edit)| Some((index, edit.chosen(accepted)?)))
+                .zip(set.numbers())
+                .filter_map(|(edit, number)| Some((number, edit.chosen(accepted)?)))
                 .flat_map(places)
                 .collect(),
             ..self.clone()
@@ -301,6 +320,72 @@ fn without_formulas(passage: &str) -> String {
         regex::Regex::new(r"\$\$?\s[^$]*\$\$?|\$[^$\n]*[\\^_][^$\n]*\$").expect("formula pattern")
     });
     FORMULA.replace_all(passage, " ... ").trim().to_string()
+}
+
+/// LaTeX as a note beside a manuscript can show it: the words, with citations
+/// and cross-references as their keys in brackets and footnotes in parentheses.
+/// A formula stays as it is written, since without its commands it says nothing.
+pub(super) fn without_commands(latex: &str) -> String {
+    static FORMULA: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\$[^$]+\$").expect("valid formula pattern"));
+    static KEYED: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\\[a-zA-Z]*(?:cite[a-zA-Z]*|ref)\*?(?:\[[^\]]*\])*\{([^}]*)\}")
+            .expect("valid key pattern")
+    });
+    static COMMAND: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\\[a-zA-Z]+\*?\s*").expect("valid command pattern"));
+    static ESCAPED: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\\([%&#_])").expect("valid sign pattern"));
+    // A group with none inside it, and whether it is a footnote's.
+    static GROUP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(\x{e002})?\{([^{}]*)\}").expect("valid group pattern")
+    });
+    const SIGN: char = '\u{e000}';
+    const HELD: char = '\u{e001}';
+    const NOTE: &str = "\u{e002}";
+
+    // A line that starts with % is the author's note to themselves.
+    let lines: Vec<&str> = latex
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('%'))
+        .collect();
+    let mut formulas = Vec::new();
+    let text = lines.join("\n").replace("\\$", &SIGN.to_string());
+    let text = FORMULA.replace_all(&text, |found: &regex::Captures| {
+        formulas.push(found[0].to_string());
+        HELD.to_string()
+    });
+    let text = KEYED.replace_all(&text, "[$1]");
+    let text = text.replace("\\footnote{", &format!("{NOTE}{{"));
+    let text = COMMAND.replace_all(&text, "");
+    let mut text = ESCAPED.replace_all(&text, "$1").into_owned();
+    for (written, printed) in [
+        ("\\,", " "),
+        ("\\ ", " "),
+        ("~", " "),
+        ("``", "“"),
+        ("''", "”"),
+    ] {
+        text = text.replace(written, printed);
+    }
+    while GROUP.is_match(&text) {
+        text = GROUP
+            .replace_all(&text, |found: &regex::Captures| match found.get(1) {
+                Some(_) => format!(" ({})", &found[2]),
+                None => found[2].to_string(),
+            })
+            .into_owned();
+    }
+    let mut formulas = formulas.into_iter();
+    let mut out = String::new();
+    for character in text.chars() {
+        match character {
+            SIGN => out.push('$'),
+            HELD => out.push_str(&formulas.next().unwrap_or_default()),
+            other => out.push(other),
+        }
+    }
+    one_line(&out.replace(SIGN, "\\$"))
 }
 
 fn ordered_findings(set: &FindingSet) -> Vec<ExportFinding> {

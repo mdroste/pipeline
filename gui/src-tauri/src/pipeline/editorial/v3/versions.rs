@@ -1,8 +1,7 @@
 //! Which of the writers' versions stand, and the batches the checkers get.
+use super::facts::{fixed, holds_a_fact};
 use super::marks::span;
-use super::{
-    item, marked, reports, said_elsewhere, Mark, Marked, Passage, Version, BATCH, REPEATED_CAVEAT,
-};
+use super::{habits, item, marked, reports, said_elsewhere, Mark, Marked, Passage, Version, BATCH};
 use crate::pipeline::analyzers::prose::{added_slip, passages};
 use crate::pipeline::analyzers::UpstreamReport;
 use crate::pipeline::editorial::v2::merge::Folded;
@@ -11,9 +10,6 @@ use serde::Deserialize;
 use std::sync::LazyLock;
 
 const MAX_VERSIONS: usize = 3;
-/// Marks on a sentence that tells the reader nothing. Deleting it is one of the
-/// choices, whether or not the writer thought of it, unless a fact goes with it.
-const EMPTY: [&str; 3] = ["Stranded caveat", "Unasked defense", REPEATED_CAVEAT];
 
 #[derive(Debug, Default, Deserialize)]
 struct Written {
@@ -37,31 +33,6 @@ pub(super) struct WrittenVersion {
     pub source: String,
 }
 
-/// Citations, cross-references, footnotes, and formulas: LaTeX commands with a
-/// key, marks a PDF prints as "??", bracketed citations, and math.
-static FIXED: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(
-        r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref)\*?(?:\[[^\]]*\])*\{[^}]*\}|\\footnote\b|\$[^$]+\$|\?\?+|\(\?\)",
-    )
-    .expect("valid reference pattern")
-});
-
-/// "$250,000" and "\$5 million": a dollar sign that opens no formula.
-static CURRENCY: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"\\?\$(\d[\d,.]*(?:[KMB]\b)?)([\s,;:.)\]–—-]|$)")
-        .expect("valid currency pattern")
-});
-
-fn fixed(text: &str) -> Vec<String> {
-    let text = CURRENCY.replace_all(text, "$1$2");
-    let mut found: Vec<String> = FIXED
-        .find_iter(&text)
-        .map(|part| part.as_str().split_whitespace().collect())
-        .collect();
-    found.sort();
-    found
-}
-
 /// Whether `needed` has something `given` lacks, counting copies.
 fn lacks(needed: Vec<String>, mut given: Vec<String>) -> bool {
     needed
@@ -73,15 +44,6 @@ fn lacks(needed: Vec<String>, mut given: Vec<String>) -> bool {
             }
             None => true,
         })
-}
-
-/// Whether deleting `text` takes a number, a citation, a footnote, or a formula
-/// with it. A cross-reference alone is no loss.
-pub(super) fn holds_a_fact(text: &str) -> bool {
-    !numbers(text).is_empty()
-        || fixed(text)
-            .iter()
-            .any(|part| !part.contains("ref") && !part.starts_with("??"))
 }
 
 /// "we" or "I", when the document uses one and hardly ever the other.
@@ -140,6 +102,11 @@ pub(super) fn accept(
     } else {
         written.kind.trim()
     };
+    if kind == "join" && !text.is_empty() && widened.is_empty() {
+        // Its text has the neighbor's words, which the document would then have
+        // twice.
+        return None;
+    }
     if kind == "finish it" {
         // The document has to say it somewhere other than in the sentence
         // being finished.
@@ -162,19 +129,22 @@ pub(super) fn accept(
             || kept.iter().any(|number| !known.contains(number))
             || lacks(fixed(&original), fixed(&text))
             || added_slip(&original, &text).is_some()
-            || (person == Some("we") && says_i(&text) > 0)
+            || (person == Some("we") && says_i(&text) > says_i(&original))
             || (person == Some("I") && says_we(&text) > says_we(&original))
         {
             return None;
         }
-    } else if !widened.is_empty() {
-        // Deleting the sentence beside it too is a different suggestion.
+    } else if !widened.is_empty() || (habits::known(&mark.pattern) && holds_a_fact(&mark.original))
+    {
+        // Deleting the sentence beside it too is a different suggestion, and
+        // one that takes a fact with it is not a cut.
         return None;
     }
     Some(Version {
         id: String::new(),
         kind: kind.to_string(),
         text,
+        certain: false,
         original: widened,
     })
 }
@@ -230,6 +200,8 @@ pub(super) fn screen(
         .iter()
         .map(|mark| (mark.id.clone(), mark.paragraph, mark.sentences))
         .collect();
+    // The sentences that joins offered so far take in.
+    let mut joined = Vec::new();
     for (_, report) in reports {
         for written in report.marks {
             let Some(mark) = marked
@@ -242,19 +214,23 @@ pub(super) fn screen(
             let Some(passage) = passages.get(mark.paragraph - 1) else {
                 continue;
             };
-            // Two choices must never change the same sentence.
+            // Two choices must never change the same sentence, whether another
+            // mark is on it or another join takes it in.
             let clashes = |version: &Version| {
                 let Some(at) = passage.text.find(&version.original) else {
                     return true;
                 };
                 let both = passage.touching(&(at..at + version.original.len()));
                 !version.original.is_empty()
-                    && taken.iter().any(|(id, paragraph, (start, end))| {
-                        *id != mark.id
-                            && *paragraph == mark.paragraph
-                            && *start < both.end
-                            && both.start < *end
-                    })
+                    && taken
+                        .iter()
+                        .chain(&joined)
+                        .any(|(id, paragraph, (start, end))| {
+                            *id != mark.id
+                                && *paragraph == mark.paragraph
+                                && *start < both.end
+                                && both.start < *end
+                        })
             };
             let mut versions: Vec<Version> = Vec::new();
             for candidate in &written.versions {
@@ -271,7 +247,7 @@ pub(super) fn screen(
                     None => dropped += 1,
                 }
             }
-            if EMPTY.contains(&mark.pattern.as_str())
+            if habits::EMPTY.contains(&mark.pattern.as_str())
                 && versions.iter().all(|version| !version.text.is_empty())
                 && !holds_a_fact(&mark.original)
             {
@@ -280,6 +256,19 @@ pub(super) fn screen(
                     kind: "cut".into(),
                     ..Default::default()
                 });
+            }
+            if habits::known(&mark.pattern) {
+                // Deleting is the quickest fix, and leaves only the author's words.
+                versions.sort_by_key(|version| !version.text.is_empty());
+            }
+            for version in versions
+                .iter()
+                .filter(|version| !version.original.is_empty())
+            {
+                if let Some(at) = passage.text.find(&version.original) {
+                    let both = passage.touching(&(at..at + version.original.len()));
+                    joined.push((mark.id.clone(), mark.paragraph, (both.start, both.end)));
+                }
             }
             for (index, version) in versions.iter_mut().enumerate() {
                 version.id = format!("{}.{}", mark.id, index + 1);
@@ -301,7 +290,7 @@ pub(super) fn screen(
     let with: Vec<&Mark> = marked
         .marks
         .iter()
-        .filter(|mark| !mark.versions.is_empty())
+        .filter(|mark| mark.versions.iter().any(|version| !version.certain))
         .collect();
     let size = BATCH.max(with.len().div_ceil(limit.max(1)));
     marked.batches = with

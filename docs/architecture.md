@@ -186,7 +186,7 @@ Each module's header comment has the details.
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
 | `workbench/project/overview.rs` | Local layout preference per project. The project home snapshot includes the choice. Saving it leaves research records and document settings unchanged. |
 | `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
-| `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word, writes only the words that differ, reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
+| `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
@@ -326,25 +326,36 @@ schema checks. A rejected response stays as evidence and never becomes context
 for a later step. Each step reads only its selected roots and writes only to
 its own folder.
 
-Deslopify (profile ID `declaude`) is owned by `pipeline/editorial/`. Finding
-sentences, writing versions of them, and checking their meaning are separate
-model steps, so no call is asked both to find and to improve. Several searches
-read the whole document, each with its own few patterns, because one given every
-pattern finds the easiest and misses the rest. Writing and checking run once per
-batch of marks. No step reads a document overview, so a run makes none
+Deslopify (profile ID `declaude`) is owned by `pipeline/editorial/`. Judging
+paragraphs, naming habits, writing, and checking meaning are separate model
+steps, so no call is asked both to find and to improve. The first asks for a
+verdict on every paragraph, because a model asked to list what sounds like AI
+stops early and says nothing about the rest. It also reads passages of known
+origin (`prompts/declaude/test_passages.json`). A model that fails on them gives
+no verdicts, and nothing is written. The prompt (`read.md`) and the score a
+paragraph is flagged at (`editorial/v3/verdicts.rs`) were tested together, so
+changing either needs that test again. The score decides the verdict and nothing
+else: nothing ranks, picks, or retries wording by it, and the writer never sees
+the verdict. Habits come from a dated list with a source for each
+(`prompts/declaude/habits.json`). The steps whose IDs start with `declaude_find`
+read the document, so they get no style examples, and the run page gives
+neighbors among them one row.
+
+No step reads a document overview, so a run makes none
 (`PipelineConfig::makes_overview`). Between the model steps, the model-free ones
-in `editorial/v3/` join the marks, keep only marks and versions the document
-bears out, and build `products.edits`. The registry calls these `bookkeeping`:
-the designer shows them, and the run page leaves them out unless one fails. The
-paragraphs they share come from `pipeline/analyzers/prose/passages.rs`. A saved
-choice names a version or holds the author's own wording, and
-`DocumentEdit::chosen` turns it into the text that the LaTeX and the exports
-use. The three workflows before it still run for copies. The first two have
-editors, and `editorial/v2/` and `editorial/context.rs` accept their answers.
-Raw records stay in `StepOutput.raw_text`, so opening an older run derives the
-same list. The optional `rendered_markdown` field carries the list as Markdown
-for exports, the CLI, and Tasks, and is included in checkpoint receipts.
-Semantic fidelity remains a model judgment.
+in `editorial/v3/` match the verdicts to the paragraphs, keep only marks and
+versions the document bears out, and build `products.edits`. The registry calls
+these `bookkeeping`: the designer shows them, and the run page leaves them out
+unless one fails. The paragraphs they share come from
+`pipeline/analyzers/prose/passages.rs`. A saved choice names a version or holds
+the author's own wording, and `DocumentEdit::chosen` turns it into the text that
+the LaTeX and the exports use. The three workflows before it still run for
+copies. The first two have editors, and `editorial/v2/` and
+`editorial/context.rs` accept their answers. Raw records stay in
+`StepOutput.raw_text`, so opening an older run derives the same list. The
+optional `rendered_markdown` field carries the list as Markdown for exports, the
+CLI, and Tasks, and is included in checkpoint receipts. Semantic fidelity
+remains a model judgment.
 
 **Pipeline checks.** Analyzer steps (`pipeline/analyzers/`) make no model
 call. `executor/analyzer_step.rs` gives a check the primary source, the named

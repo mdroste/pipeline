@@ -234,6 +234,12 @@ Before you publish, test the candidate by hand:
   local/custom server. Run real conversations and reviews through each,
   including supported tool calls, image inputs, and approvals. Check model
   selection, thinking controls, provider switching, and API key errors.
+- When a new model has come out, or the Deslopify reading prompt, its cutoff, or
+  its test passages have changed, run
+  `node scripts/deslopify-benchmark.mjs --set <folder>` on your own account. It
+  has to pass. The header of the script says what the folder holds. Replace the
+  AI-written half of `gui/src-tauri/prompts/declaude/test_passages.json` with
+  text from current models, and check the habits in `habits.json` that are due.
 - On macOS, try **Voice chat** with microphone and speech recognition access
   denied, then granted. Ask two questions in one conversation. Check that
   the microphone turns off during replies and when you switch conversations.

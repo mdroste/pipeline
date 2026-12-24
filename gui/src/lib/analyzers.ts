@@ -17,6 +17,7 @@ export interface AnalyzerInfo {
  *  around them use. The designer shows them; lists of what a review does don't. */
 const BOOKKEEPING: ReadonlySet<string> = new Set([
   "prose_find",
+  "prose_verdicts",
   "prose_marks",
   "prose_versions",
   "prose_report",

@@ -139,7 +139,9 @@ export type EditRefusal =
   | "note"
   | "formula"
   | "formatting"
-  | "overlap";
+  | "overlap"
+  | "changed"
+  | "braces";
 /** A Review's accepted edits, worked into a project's LaTeX. */
 export interface ReviewEditPlan {
   /** The paper's main file; null when the project has no LaTeX paper. */
@@ -149,13 +151,30 @@ export interface ReviewEditPlan {
   /** The files that change, with their new text and the hash they had. */
   files: { path: string; content: string; hash: string }[];
   /** Places an edit changes, counted from 0 within the edit. */
-  placed: { edit: string; place: number; path: string; line: number }[];
+  placed: {
+    edit: string;
+    place: number;
+    path: string;
+    line: number;
+    /** What a paragraph in the author's own wording no longer has. */
+    missing?: string[];
+  }[];
   unplaced: {
     edit: string;
     place: number;
     page: number | null;
     reason: EditRefusal;
   }[];
+  /** How many changes the paper already has. */
+  done: number;
+}
+/** The LaTeX one paragraph has in a project's paper. */
+export interface ParagraphSource {
+  /** The paper's main file; null when the project has no LaTeX paper. */
+  root: string | null;
+  text: string | null;
+  /** Why there is no text, when there is a paper. */
+  reason: EditRefusal | null;
 }
 export interface FindingPackage {
   version: number;

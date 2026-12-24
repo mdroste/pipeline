@@ -72,23 +72,208 @@ describe("a step repeated over parts of the work", () => {
     ]);
   });
 
-  it("names Deslopify's searches, with pages only when there are several parts", () => {
-    const ids = ["declaude_find_defensive", "declaude_find_staging"];
+  it("names a step repeated beside another, and its item only when it has several", () => {
+    const ids = ["defensive", "staging"];
     const labels = ["Defensive writing", "Staged writing"];
-    const whole = wave(ids, labels, {
-      "declaude_find_defensive/item_001": "Pages 1–87",
-      "declaude_find_staging/item_001": "Pages 1–87",
-    });
-    expect(whole.label).toBe("Find sentences");
-    expect(whole.subitems.map((item) => item.label)).toEqual(labels);
     const divided = wave(ids, labels, {
-      "declaude_find_defensive/item_001": "Pages 1–200",
-      "declaude_find_defensive/item_002": "Pages 201–400",
+      "defensive/item_001": "Pages 1–200",
+      "defensive/item_002": "Pages 201–400",
+      "staging/item_001": "Pages 1–400",
     });
     expect(divided.subitems.map((item) => item.label)).toEqual([
       "Defensive writing: Pages 1–200",
       "Defensive writing: Pages 201–400",
       "Staged writing",
+    ]);
+  });
+});
+
+describe("Deslopify's steps", () => {
+  const step = (
+    id: string,
+    label: string,
+    bookkeeping = false,
+  ): ExecutionPlanStage => ({
+    id: `wave-${id}`,
+    kind: bookkeeping ? "synthesizing" : "dispatching",
+    label: bookkeeping ? "Sequential agent wave" : "Parallel agent wave",
+    stepIds: [id],
+    stepLabels: [label],
+    bookkeeping,
+  });
+  const read = step("declaude_find_read", "Read every paragraph");
+  const match = step("declaude_verdicts", "Match the verdicts", true);
+  const habits = step("declaude_find_habits", "Name the habits");
+  const write = step("declaude_rewrite", "Write suggestions");
+  const check = step("declaude_meaning", "Check the meaning");
+  const schedule = [
+    plan[0],
+    step("declaude_parts", "Number the paragraphs", true),
+    read,
+    match,
+    habits,
+    step("declaude_marks", "Check the habits", true),
+    write,
+    step("declaude_versions", "Check numbers and references", true),
+    check,
+    step("declaude_list", "Write the report", true),
+    plan[4],
+  ];
+  const ran = (
+    stage: ExecutionPlanStage,
+    status: RuntimeStage["status"],
+    passes: [item: string, status: RuntimeStage["passes"][string]][] = [],
+    times: Pick<RuntimeStage, "startedAt" | "endedAt"> = {},
+  ): RuntimeStage => {
+    const key = (index: number) => `${stage.stepIds[0]}/item_00${index + 1}`;
+    return {
+      ...stage,
+      kind: stage.kind as RuntimeStage["kind"],
+      status,
+      passes: Object.fromEntries(
+        passes.map(([, state], index) => [key(index), state]),
+      ),
+      items: Object.fromEntries(
+        passes.map(([item], index) => [key(index), item]),
+      ),
+      ...times,
+    };
+  };
+  const reading = (last: RuntimeStage["passes"][string]) =>
+    ran(
+      read,
+      last === "running" ? "active" : "done",
+      [
+        ["Pages 1–14", "done"],
+        ["Pages 15–28", last],
+        ["Test passages", "done"],
+      ],
+      { startedAt: 1_000, endedAt: last === "running" ? undefined : 61_000 },
+    );
+  const naming = (status: "active" | "done") =>
+    ran(
+      habits,
+      status,
+      [["Pages 1–6, from paragraph 1", status === "done" ? "done" : "running"]],
+      { startedAt: 62_000, endedAt: status === "done" ? 90_000 : undefined },
+    );
+  const show = (
+    stageHistory: RuntimeStage[],
+    state: Parameters<typeof buildProgressStages>[0]["state"] = {
+      kind: "dispatching",
+      passes: {},
+    },
+    planned = schedule,
+  ) =>
+    buildProgressStages({ state, plan: planned, stageHistory }).stages.filter(
+      (stage) => stage.kind !== "extracting" && stage.kind !== "done",
+    );
+  const rows = (stages: ReturnType<typeof show>) =>
+    stages.map(({ label, status }) => [label, status]);
+
+  it("are three, with reading and naming habits in one row", () => {
+    expect(rows(show([], { kind: "idle" }))).toEqual([
+      ["Read", "pending"],
+      ["Write suggestions", "pending"],
+      ["Check the meaning", "pending"],
+    ]);
+    const [row] = show([reading("done"), ran(match, "done"), naming("done")]);
+    expect(row).toMatchObject({
+      label: "Read",
+      status: "done",
+      startedAt: 1_000,
+      endedAt: 90_000,
+    });
+    expect(row.subitems.map((item) => item.label)).toEqual([
+      "Pages 1–14",
+      "Pages 15–28",
+      "Test passages",
+      "Pages 1–6, from paragraph 1",
+    ]);
+  });
+
+  it("keep that row running until both stages finish", () => {
+    const active = (history: RuntimeStage[]) => {
+      const [row] = show(history);
+      return [row.status, row.endedAt];
+    };
+    expect(active([reading("running")])).toEqual(["active", undefined]);
+    // The model-free step between the two has no row of its own.
+    expect(active([reading("done"), ran(match, "active")])).toEqual([
+      "active",
+      undefined,
+    ]);
+    // A part that failed doesn't stop the rest.
+    expect(
+      active([reading("error"), ran(match, "done"), naming("active")]),
+    ).toEqual(["active", undefined]);
+    expect(
+      show([reading("error"), ran(match, "done"), naming("done")])[0].status,
+    ).toBe("failed");
+  });
+
+  it("show a failed step between the two in their row", () => {
+    const [row, ...rest] = show([reading("done"), ran(match, "failed")], {
+      kind: "error",
+      message: "The document changed",
+      failedAt: "synthesizing",
+    });
+    expect(row.label).toBe("Read");
+    expect(row.status).toBe("failed");
+    expect(row.subitems.map(({ label, status }) => [label, status])).toEqual([
+      ["Pages 1–14", "done"],
+      ["Pages 15–28", "done"],
+      ["Test passages", "done"],
+      ["Match the verdicts", "error"],
+      ["Name the habits", "pending"],
+    ]);
+    expect(rows(rest)).toEqual([
+      ["Write suggestions", "pending"],
+      ["Check the meaning", "pending"],
+    ]);
+  });
+
+  it("keep their names when there is nothing to write", () => {
+    const nothing = (stage: ExecutionPlanStage): RuntimeStage => ({
+      ...ran(stage, "done"),
+      passes: { [stage.stepIds[0]]: "skipped" },
+    });
+    expect(
+      rows(
+        show([
+          reading("done"),
+          ran(match, "done"),
+          nothing(habits),
+          nothing(write),
+          nothing(check),
+        ]),
+      ),
+    ).toEqual([
+      ["Read", "done"],
+      ["Write suggestions", "skipped"],
+      ["Check the meaning", "skipped"],
+    ]);
+  });
+
+  it("look as they did in a copy of the 1.8.4 workflow", () => {
+    const find = step("declaude_find", "Find sentences");
+    const stages = show(
+      [ran(find, "active", [["Pages 1–14", "running"]])],
+      undefined,
+      [
+        find,
+        step("declaude_marks", "Check what was found", true),
+        step("declaude_rewrite", "Write new versions"),
+        check,
+      ],
+    );
+    expect(rows(stages)).toEqual([
+      ["Find sentences", "active"],
+      ["Write new versions", "pending"],
+      ["Check the meaning", "pending"],
+    ]);
+    expect(stages[0].subitems.map((item) => item.label)).toEqual([
+      "Pages 1–14",
     ]);
   });
 });

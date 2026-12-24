@@ -150,7 +150,7 @@ even when they do not fit in one index file.
 | Paper Review | Assesses the argument, presentation, and contribution. Adds subject and method specialists, checks their comments against the paper, and ranks the findings |
 | Slide Review | Assesses a deck's argument, figures, readability, and slide order. Comments cite slide numbers |
 | Grant Proposal Review | Assesses aims, feasibility, readability for the panel, and consistency, then combines the comments |
-| Deslopify | Marks sentences that sound like a language model wrote them, and offers versions to choose from |
+| Deslopify | Finds the paragraphs that read as AI, and offers ways to cut or reword them |
 | Pangram Check | Shows which passages [Pangram](https://www.pangram.com) labels as AI-generated or AI-assisted. Uses your own Pangram account and credits |
 
 The **Workflow gallery** also has **Revision Response Check**, **Literature Positioning
@@ -220,85 +220,136 @@ with Code** step, up to 100.
 
 ### Editing prose with Deslopify
 
-Deslopify marks sentences that sound like a language model wrote them, and
-offers other ways to put each one. It isn't a copyeditor. It leaves a sentence
-that is only long, dull, or hard to follow.
+Deslopify finds the paragraphs in your draft that read as AI, and helps you cut
+or reword them. It isn't a copyeditor. It leaves a sentence that is only long,
+dull, or hard to follow.
 
-1. **Find sentences.** Four searches read your whole document at once, with its
-   footnotes and the notes under tables and figures. Each looks for a different
-   kind of sentence, because one reader looking for everything finds the obvious
-   kind and misses the rest. A search must copy the words that give a sentence
-   away. Pipeline drops a mark when your document doesn't have those words.
-2. **Write new versions.** A writer offers up to three versions of each marked
-   sentence. Pipeline drops a version that loses a number, a citation, a
+1. **Read.** A reader judges every paragraph, with the footnotes and the notes
+   under tables and figures. A second reader then goes through the paragraphs
+   that read as AI and names what each sentence does wrong, if anything.
+2. **Write suggestions.** A writer offers up to three ways to fix each of those
+   sentences. Pipeline drops a suggestion that loses a number, a citation, a
    cross-reference, a footnote, or a formula.
-3. **Check the meaning.** A checker compares each remaining version with your
-   sentence and rejects one that changes what it says. It rejects a cut only when
-   a fact would go with the sentence, or the text around it would mislead.
-
-Each mark is labeled with a pattern:
-
-| Search | Pattern | What it means | Example |
-|---|---|---|---|
-| Defensive writing | Stranded caveat | States a limit or a distinction and never says what it changes | “Enrollment also reflects demographics, migration, and grade retention.” |
-| | Unasked defense | Answers an objection nobody raised | “We do not claim that tenure is the only source of wage growth.” |
-| | Extra hedge | Adds a qualifier the claim didn't need | “Attendance rises when classes shrink, although other changes could matter.” |
-| | Repeated caveat | Says a limit again that the document explains elsewhere | “As before, these estimates cover public schools only.” |
-| Staged writing | Denied alternative | Rejects something nobody claimed | “Tenure captures experience, not a separate return to loyalty.” |
-| | Staged contrast | Sets short sentences against each other for effect | “Their design varies prices. Mine varies information.” |
-| | Closing verdict | Pronounces on what you just read without adding a fact | “The other cohorts tell the same story.” |
-| Needless jargon | Stand-in word | Names a part or a mechanism instead of the thing | “The enrollment margin governs the response.” |
-| | Packed label | Stacks nouns into a name you have to unpack | “Cohort-specific exposure-weighted peer composition is the regressor.” |
-| | Insider shorthand | Uses a name from your own files or earlier drafts | “The restricted run keeps the updated weights.” |
-| | Dressed-up wording | Makes a simple statement sound like more | “Hours worked offer a window onto effort.” |
-| | Hidden author | Has an abstraction do what the author did | “The analysis proceeds by comparing states.” |
-| Commentary | Narrated exhibit | Says what a figure is doing instead of what it shows | “The coefficients mirror this pattern.” |
-| | Trailing comment | Adds a clause that says why a result matters | “Attendance rises by 2 percent, highlighting the role of class size.” |
-| | Echo | Says the sentence before it again | “Prices rose. This increase shows that prices went up.” |
-
-People write all of these too. A **strong** mark would stop someone who reads a
-lot of model prose, or two searches stopped at the same sentence. A **likely**
-one would make them hesitate.
-
-The report opens on **Edits**. A table counts the marks in each section. Below
-it, choose **Strong** or **All**. Each mark shows your sentence with the words
-that give it away, a short reason, and its versions:
-
-| Version | What it does |
-|---|---|
-| **Cut** | Deletes the sentence. Offered for a caveat that is empty or repeated, unless a fact goes with it |
-| **Trim** | Takes out the words that give it away |
-| **Say it** | Says who does what, or gives the number |
-| **Join** | Folds what is worth keeping into the sentence beside it |
-| **Finish it** | Says what a caveat changes, when your document says so elsewhere |
-
-Choose **Use** next to a version, **Write my own**, or **Keep mine**. **Change**
-takes a decision back. Some marks ask a question only you can answer, and some
-have no version good enough to offer. Select the page to see the sentence in
-**Sources**. Pipeline saves your choices with the review. They don't change your
-document. When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
-
-- **Repeated sentences**, below the marks, lists sentences and passages your
-  document repeats word for word and the pages they are on. Pipeline finds
-  these without a model. It leaves out figure and table notes, which often
-  repeat on purpose.
-- **Details** shows what was read and what was left out. If a part wasn't read,
-  the header says so.
-
-A document of more than about 40,000 words is divided, and each search reads
-every part.
-
-The marks, versions, and checks are AI judgments, so read each version before
-you use it. Check sentences from a PDF against the original, because reading a
-PDF can introduce errors. Deslopify assesses how a sentence reads, not whether AI
-wrote it.
-
-Deslopify reviews from earlier versions open as they did, with one suggestion
-for each edit and **Accept** or **Skip**.
+3. **Check the meaning.** A checker compares each suggestion with your sentence.
+   It rejects one that changes what the sentence says or how sure it is. It
+   rejects a cut only when a fact would go with the sentence, or the text around
+   it would mislead.
 
 When you choose a PDF for Deslopify and its LaTeX file is in the same folder,
 **New review** offers a button to use that file instead. LaTeX has none of the
 split words that come from reading a PDF.
+
+If you have a draft from before you used AI, open **Optional files and folders**
+on **New review** and add it as **Earlier draft**. A paragraph that was written
+over then offers its earlier version, and one whose wording was mostly there
+already says so. You don't need one.
+
+#### What the verdicts mean
+
+| Verdict | What it means |
+|---|---|
+| **Reads as AI** | The paragraph has clear signs of AI writing |
+| **No clear signs** | The reader found none. AI may still have edited it |
+
+A verdict is one model's reading. It can't show who wrote a passage. Light
+editing by AI usually can't be seen. Passages under 40 words are too short to
+judge, and the report says how many there are.
+
+Every review tests its reader. The reader also gets short passages whose origin
+is known, half written by people and half by AI. If it gets too many wrong, the
+review gives no verdicts and stops before it writes anything. Choose a stronger
+model and run it again. **Details** shows how the reader did.
+
+#### What Deslopify looks for
+
+Inside a paragraph that reads as AI, a sentence can have one of these habits:
+
+| Habit | What it means | Example |
+|---|---|---|
+| Empty caveat | States a limit or a defense that changes nothing for the reader | “Enrollment also reflects demographics, migration, and grade retention.” |
+| Unasked contrast | Rejects something nobody claimed, or sets short sentences against each other for effect | “Tenure captures experience, not a separate return to loyalty.” |
+| Said already | Repeats the sentence before it, or another page | “Prices rose. This increase shows that prices went up.” |
+| Dressed-up wording | Uses an abstract noun, a stack of nouns, or a made-up name where a plain word says the same | “Hours worked offer a window onto effort.” |
+| Trailing comment | Adds a clause that says why a result matters | “Attendance rises by 2 percent, highlighting the role of class size.” |
+| Closing verdict | Ends a paragraph by pronouncing on it without a new fact. Shown when several paragraphs end this way | “The other cohorts tell the same story.” |
+| Chat leftover | A line that a chat window added. Pipeline finds these anywhere in the document, without a model | “Here is the revised paragraph.” |
+
+People write all of these too. A habit is a reason to edit a sentence. It isn't
+why the paragraph reads as AI.
+
+#### Work through the report
+
+The report opens on **Edits**. A table counts, for each section, the paragraphs
+that read as AI, those with no clear signs, and those you've decided. **Paper**
+shows your text with the paragraphs that read as AI shaded. Select one to decide
+on it there. Exports leave the shading out. If you also ran a
+[Pangram Check](#check-a-paper-with-pangram) on the same file, **Pangram labels**
+adds what Pangram says of each paragraph.
+
+Start with **Cuts**, a list of the sentences you can delete anywhere in the
+paper, each between the sentences beside it. Then go through the sections: the
+abstract, introduction, and conclusion first, and the notes and appendices last.
+Each paragraph shows the words the reader noticed, a short reason, and your
+choices:
+
+| Choice | What it does |
+|---|---|
+| **Cut** | Deletes the sentence. Offered when no fact goes with it |
+| **Use** | Puts in the suggested wording beside it, labeled **Written by AI** |
+| **Keep** | Leaves the sentence as it is |
+| **Use** under **Earlier draft** | Puts back the paragraph your earlier draft had in its place |
+| **Write my own** | Opens the whole paragraph for you to rewrite. Beside it is a list of the numbers, citations, cross-references, and formulas to keep, each ticked off when your text has it |
+| **Keep mine** | Leaves the whole paragraph as it is |
+
+Suggested wording comes in four kinds:
+
+| Kind | What it does |
+|---|---|
+| **Trim** | Takes out the words that show the habit |
+| **Say it** | Says who does what, or gives the number |
+| **Join** | Folds what is worth keeping into the sentence beside it |
+| **Finish it** | Says what a caveat changes, when your document says so elsewhere |
+
+**Change** takes a decision back. For your own wording it opens the box again,
+and **Don't use my wording** takes it back. Pipeline keeps what you typed but
+haven't used, and **Continue my draft** returns to it.
+
+Some sentences come with a question only you can answer, and some have no
+suggestion good enough to offer. Select the page to see the passage in
+**Sources**. J and K move between paragraphs, and Enter takes the first choice.
+Pipeline saves your choices with the review. They don't change your document.
+When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
+
+Pipeline writes suggestions for up to 40 paragraphs: the abstract, introduction,
+and conclusion first, then the rest of the paper in order. The others show the
+words the reader noticed, the reason, **Write my own**, and **Keep mine**. If you
+plan to rewrite a whole section, choose **I'll rewrite this section**. That takes
+its paragraphs out of the count and lists what your new text has to keep.
+
+**Repeated sentences** lists sentences and passages your document repeats word
+for word and the pages they are on. Pipeline finds these without a model. It
+leaves out figure and table notes, which often repeat on purpose.
+
+The verdicts, suggestions, and checks are AI judgments, so read each suggestion
+before you use it. Check sentences from a PDF against the original, because
+reading a PDF can introduce errors.
+
+Deslopify reviews from earlier versions open as they did.
+
+#### Disclose the wording you used
+
+Many journals ask how you used AI. When you accept suggested wording, **Details**
+counts the sentences that use it. It also drafts a sentence for your paper:
+
+> We used gpt-6.3-astra through Pipeline to suggest wording for 14 sentences and
+> reviewed each one.
+
+Edit it, then choose **Copy**. Cuts and your own wording don't count. **Details**
+links to the rules of the
+[AEA](https://www.aeaweb.org/journals/aer/submissions),
+[Elsevier](https://www.elsevier.com/about/policies-and-standards/generative-ai-policies-for-journals),
+and
+[Springer Nature](https://group.springernature.com/gp/group/ai/ai-guidance-for-our-researchers-and-communities).
 
 #### Use the edits you accepted
 
@@ -308,19 +359,40 @@ as of LaTeX.
 
 1. Choose the project whose folder holds the paper. If the folder has several
    papers, check that **Paper** names the right main file.
-2. Read what is **Left to make by hand**. Pipeline leaves a change out when it
-   isn't sure of it: the LaTeX reads differently from the document you
-   reviewed, or the change touches a footnote, a new cross-reference, or text
-   that a LaTeX command prints.
-3. Choose **Propose changes**. The changes open in the project under
+2. Read what is **Left to make by hand**. Pipeline leaves out a change it isn't
+   sure of. The LaTeX may read differently from the document you reviewed. Or the
+   change may touch a footnote, a new cross-reference, or text that a LaTeX
+   command prints.
+3. Look at **Missing from your wording**, if it's there. It lists the citations,
+   cross-references, numbers, formulas, and footnotes that a paragraph you
+   rewrote no longer has. You may have dropped them on purpose, so Pipeline
+   proposes the paragraph anyway.
+4. Choose **Propose changes**. The changes open in the project under
    [**Changes → Assistant edits**](analysis-and-writing.md#assistant-edits),
    where you see each file's differences and accept all or some of them. Your
    files stay as they are until then.
 
-Pipeline changes only the words that differ, so citations, cross-references,
-formulas, and commands stay as you wrote them. It reads the main file and the
-files it includes, not other drafts in the folder. Rebuild the paper after you
-accept the changes.
+For suggested wording, Pipeline changes only the words that differ, so citations,
+cross-references, formulas, and commands stay as you wrote them. It reads the
+main file and the files it includes, not other drafts in the folder. Rebuild the
+paper after you accept the changes. You can decide on more edits later and apply
+again: Pipeline leaves alone the ones your paper already has.
+
+To rewrite whole paragraphs after a review of a PDF, choose **Use LaTeX from a
+project…** at the top of the report first. Pick the project and the paper, then
+choose **Use this LaTeX**. **Write my own** then opens the paragraph as your
+LaTeX file has it, with its citations, cross-references, formulas, and
+footnotes. If Pipeline can't find the paragraph there, it says why and opens the
+text it read from the PDF. LaTeX commands you type into that text go in only
+when the paragraph is plain prose. After a review of LaTeX, **Write my own**
+always opens the LaTeX.
+
+**Apply to LaTeX…** puts a paragraph you wrote in the place of the old one, and
+the suggestions inside that paragraph no longer count. Comments in the file stay.
+Signs you type as in $5, 3%, or R&D get the backslash that LaTeX needs, and a
+line that starts with % stays a comment. An earlier draft that was a PDF or Word
+file is written as LaTeX too. If the old paragraph has changed in the file since,
+or a footnote has lost its sentence, Pipeline leaves it for you to make by hand.
 
 For Word documents and PDFs, **Export → On your manuscript** saves a copy with
 each suggestion as a comment or a highlight on the passage it changes. It
@@ -332,11 +404,13 @@ haven't accepted any.
 When you have style notes or papers marked as style examples in
 [About you](settings.md#about-you), **New review** shows **Match my writing**
 below **Additional instructions** for Deslopify. It's on unless you turn it off
-for that review. The step that writes new versions then receives your style
-notes and up to three passages from your marked papers, and writes in your
-voice. Without them it follows the sentences in your document that weren't
-marked. Your Additional instructions come first. It doesn't receive your
-background, and it's told never to edit, quote, or cite your papers.
+for that review. The step that writes suggestions then receives your style notes
+and up to three passages from your marked papers, and writes in your voice. It
+starts with your oldest papers, which are the likeliest to be all your own words.
+Without marked papers, it follows the paragraphs in your document that have no
+clear signs of AI. Your Additional instructions come first. It doesn't receive
+your background, and it's told never to edit, quote, or cite your papers. The
+readers and the checker don't receive your writing.
 
 **Details** on **New review** says when editors will match your writing. Each run keeps a
 copy of what it sent under **Sources → Files**, and Resume and Regenerate

@@ -325,6 +325,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         source_path,
         crossref_api: &crossref_api,
         extra_input_sources,
+        extra_inputs,
         steps: &config.steps,
         run: run_id(write_dir),
     };

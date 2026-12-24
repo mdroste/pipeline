@@ -380,6 +380,12 @@ fn passages_prefer_the_kind_asked_for_then_the_newest() {
     };
     assert_eq!(titles("paper"), ["new.md", "old.md", "reply.md"]);
     assert_eq!(titles("grant"), ["grant.md", "reply.md", "new.md"]);
+    // Deslopify looks for the author's own words, so for it the oldest is first.
+    let oldest: Vec<_> = oldest_passages(&folder, &examples, "paper")
+        .into_iter()
+        .map(|passage| passage.title)
+        .collect();
+    assert_eq!(oldest, ["old.md", "new.md", "grant.md"]);
     let first = &passages(&folder, &examples, "grant")[0];
     assert_eq!(
         (first.kind.as_str(), first.year, first.text.as_str()),

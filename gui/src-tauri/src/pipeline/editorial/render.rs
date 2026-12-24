@@ -2,7 +2,7 @@
 //! reader draws the structured list instead. Passages are block quotes, so they
 //! wrap and typeset like the document; the exact text to insert is in the
 //! structured list.
-use crate::models::{DocumentEdit, EditSet, EditVersion};
+use crate::models::{DocumentEdit, EditReading, EditSet, EditVersion, ReaderTest, Verdict};
 
 /// `text` on one line, cut at a word near `limit` characters.
 pub(super) fn clip(text: &str, limit: usize) -> String {
@@ -107,9 +107,14 @@ fn edit(number: usize, edit: &DocumentEdit, set: &EditSet) -> String {
 }
 
 /// A marked sentence with every version the author can choose from.
-fn mark(number: usize, edit: &DocumentEdit, versions: &[EditVersion]) -> String {
+fn mark(number: usize, edit: &DocumentEdit, versions: &[EditVersion], read_first: bool) -> String {
     let place = place(edit.page, &edit.section);
-    let strength = if edit.optional { "Likely" } else { "Strong" };
+    // Only the workflow of release 1.8.4 tells two strengths apart.
+    let strength = match (edit.optional, read_first) {
+        (true, _) => "Likely",
+        (false, true) => "",
+        (false, false) => "Strong",
+    };
     let details: Vec<_> = [place.as_str(), strength]
         .into_iter()
         .filter(|detail| !detail.is_empty())
@@ -126,7 +131,12 @@ fn mark(number: usize, edit: &DocumentEdit, versions: &[EditVersion]) -> String 
         .map(|words| format!("“{}”", prose(words)))
         .collect();
     if !words.is_empty() {
-        text.push_str(&format!("Gives it away: {}. ", words.join(", ")));
+        let label = if read_first {
+            "Shows in"
+        } else {
+            "Gives it away"
+        };
+        text.push_str(&format!("{label}: {}. ", words.join(", ")));
     }
     text.push_str(&format!("{}\n\n", prose(&edit.reason)));
     for version in versions {
@@ -154,8 +164,86 @@ fn mark(number: usize, edit: &DocumentEdit, versions: &[EditVersion]) -> String 
     text
 }
 
+/// What the reader found, with the sections in the document's order. The text of
+/// a paragraph isn't here: this goes to exports and shared copies, and a
+/// document marked up by who seems to have written it is not for sharing.
+fn reading(reading: &EditReading) -> String {
+    let ReaderTest {
+        finished,
+        passed,
+        human,
+        human_wrong,
+        ai,
+        ai_missed,
+    } = &reading.test;
+    if !passed {
+        return if *finished {
+            format!(
+                "## This model can’t tell AI writing from human writing\n\nIt got {} of {} test passages wrong, so this review gives no verdicts and suggests no edits. Choose a stronger model and run the review again.\n\n",
+                human_wrong + ai_missed,
+                human + ai
+            )
+        } else {
+            "## The reader test didn’t finish\n\nThis review gives no verdicts, because nothing shows that the model can tell AI writing from human writing. Resume it to try the test again.\n\n".into()
+        };
+    }
+    let count = |verdict: Verdict, chapter: Option<&str>| {
+        reading
+            .paragraphs
+            .iter()
+            .filter(|paragraph| {
+                paragraph.verdict == verdict
+                    && chapter.is_none_or(|chapter| paragraph.chapter == chapter)
+            })
+            .count()
+    };
+    let (ai, clear) = (count(Verdict::Ai, None), count(Verdict::Clear, None));
+    let mut text = format!(
+        "## Paragraphs that read as AI\n\n{ai} of {} {} as AI.\n\n",
+        ai + clear,
+        if ai == 1 {
+            "paragraphs reads"
+        } else {
+            "paragraphs read"
+        }
+    );
+    let mut chapters: Vec<&str> = Vec::new();
+    for paragraph in &reading.paragraphs {
+        if !chapters.contains(&paragraph.chapter.as_str()) {
+            chapters.push(&paragraph.chapter);
+        }
+    }
+    if chapters.len() > 1 {
+        text.push_str("| Section | Reads as AI | No clear signs |\n|---|---:|---:|\n");
+        for chapter in chapters {
+            text.push_str(&format!(
+                "| {} | {} | {} |\n",
+                prose(chapter),
+                count(Verdict::Ai, Some(chapter)),
+                count(Verdict::Clear, Some(chapter))
+            ));
+        }
+        text.push('\n');
+    }
+    let short = count(Verdict::Short, None);
+    if short > 0 {
+        text.push_str(&format!(
+            "Not judged: {short} {} under 40 words.\n\n",
+            if short == 1 { "passage" } else { "passages" }
+        ));
+    }
+    text.push_str("A verdict is one model’s reading. It can’t show who wrote a passage, and light editing by AI usually can’t be seen.\n\n");
+    text
+}
+
 pub(super) fn report(set: &EditSet) -> Result<String, String> {
     let mut report = String::new();
+    if let Some(reading) = &set.reading {
+        report.push_str(&self::reading(reading));
+        if !reading.test.passed {
+            return Ok(report);
+        }
+    }
     if !set.repeats.is_empty() {
         report.push_str("## Repeated sentences\n\n");
         for row in &set.repeats {
@@ -179,22 +267,31 @@ pub(super) fn report(set: &EditSet) -> Result<String, String> {
     }
     // Only the workflow that marks sentences counts them by section.
     let marks = !set.sections.is_empty();
-    report.push_str(if marks {
+    // A whole paragraph is there for the author's own wording.
+    let edits: Vec<_> = set
+        .edits
+        .iter()
+        .zip(set.numbers())
+        .filter(|(edit, _)| !edit.whole)
+        .collect();
+    report.push_str(if marks && set.reading.is_none() {
         "## Marked sentences\n\n"
     } else {
         "## Suggested edits\n\n"
     });
-    if set.edits.is_empty() {
-        report.push_str(if marks {
+    if edits.is_empty() {
+        report.push_str(if set.reading.is_some() {
+            "No sentence needs one of the edits this review suggests.\n\n"
+        } else if marks {
             "No sentence was marked in the text that was read.\n\n"
         } else {
             "No edits met the review standard in the material the editors read.\n\n"
         });
     }
-    for (index, item) in set.edits.iter().enumerate() {
+    for (item, number) in edits {
         report.push_str(&match &item.versions {
-            Some(versions) => mark(index + 1, item, versions),
-            None => edit(index + 1, item, set),
+            Some(versions) => mark(number, item, versions, set.reading.is_some()),
+            None => edit(number, item, set),
         });
     }
     if !set.questions.is_empty() {

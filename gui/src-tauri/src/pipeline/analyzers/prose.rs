@@ -10,9 +10,11 @@
 //! - `signs` finds the constructions that model-written prose overuses.
 //! - `leads` gathers every lead and gives each to one part's editor.
 //! - `passages` numbers the paragraphs for readers that mark sentences.
+//! - `leftovers` finds what a chat window left in copied text.
 
 pub(crate) mod latex;
 mod leads;
+pub(crate) mod leftovers;
 mod parts;
 pub(crate) mod passages;
 mod repeats;

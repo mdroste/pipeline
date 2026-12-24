@@ -50,7 +50,7 @@ export const BUILTIN_REVIEWS = [
     id: "declaude",
     name: "Deslopify",
     description:
-      "Marks sentences that sound like a language model wrote them, and offers versions to choose from.",
+      "Finds the paragraphs that read as AI, and offers ways to cut or reword them.",
   },
   {
     id: "pangram-check",
@@ -245,6 +245,42 @@ function WorkflowsBody() {
       <p>
         The <Place name="Workflow gallery" onOpen={open.page("gallery")} /> has
         more, including Reference Check and Thesis Chapter Review.
+      </p>
+
+      <h2>Edit your draft with Deslopify</h2>
+      <p>
+        Deslopify gives each paragraph of 40 words or more a verdict,{" "}
+        <Label>Reads as AI</Label> or <Label>No clear signs</Label>. A verdict
+        is one model’s reading. It can’t show who wrote a passage, and light
+        editing by AI usually can’t be seen. For a paragraph that reads as AI,
+        you can choose:
+      </p>
+      <Terms
+        items={[
+          {
+            name: "Cut",
+            description: "Deletes a sentence that no fact goes with.",
+          },
+          {
+            name: "Use",
+            description:
+              "Puts in the suggested wording beside it, which AI wrote.",
+          },
+          {
+            name: "Write my own",
+            description:
+              "Opens the paragraph, with a list of the numbers, citations, and formulas to keep.",
+          },
+          {
+            name: "Keep mine",
+            description: "Leaves the paragraph as it is.",
+          },
+        ]}
+      />
+      <p>
+        To use your choices, open <Label>Apply to LaTeX…</Label> or{" "}
+        <Label>Export</Label>. If you use suggested wording,{" "}
+        <Label>Details</Label> drafts a sentence that discloses it.
       </p>
 
       <h2>Make your own</h2>

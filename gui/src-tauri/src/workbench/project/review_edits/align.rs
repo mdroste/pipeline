@@ -12,6 +12,22 @@ const GRAM: usize = 3;
 const MAX_PLACES: usize = 60;
 const MAX_CANDIDATES: usize = 8;
 
+/// What comes before the number of a cross-reference.
+pub(super) const NAMES: [&str; 12] = [
+    "figure",
+    "figures",
+    "fig",
+    "table",
+    "tables",
+    "section",
+    "sections",
+    "equation",
+    "equations",
+    "eq",
+    "appendix",
+    "footnote",
+];
+
 /// What became of one token of the passage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Fate {
@@ -39,6 +55,139 @@ pub(super) struct Match {
     /// The source tokens it covers.
     pub span: Range<usize>,
     pub cost: f32,
+}
+
+/// One token as part of a word or number: a point or a sign counts only before
+/// a digit.
+fn spelled(tokens: &[Token], at: usize) -> String {
+    let number = |at: usize| {
+        tokens
+            .get(at)
+            .is_some_and(|token| token.key.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    match tokens[at].kind {
+        Kind::Word => tokens[at].key.to_lowercase(),
+        // `$-$2` has its sign in a formula.
+        Kind::Mark | Kind::Math
+            if number(at + 1) && matches!(tokens[at].key.as_str(), "." | "-") =>
+        {
+            tokens[at].key.clone()
+        }
+        _ => String::new(),
+    }
+}
+
+/// The numbers in `text`, as runs of digits.
+fn numbers(text: &str) -> Vec<&str> {
+    text.split(|c: char| !c.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .collect()
+}
+
+/// Whether `source` can't stand for the `printed` tokens: a formula with other
+/// numbers, a citation of another year, or words that neither a citation nor
+/// the command itself has.
+fn prints_otherwise(source: &Token, printed: &[Token]) -> bool {
+    let text: String = printed
+        .iter()
+        .map(|token| format!("{} ", token.key))
+        .collect();
+    if source.kind == Kind::Math {
+        return numbers(&text).concat() != numbers(&source.key).concat();
+    }
+    let key = source.key.to_lowercase();
+    let ordinary = |token: &Token| {
+        let word = token.key.to_lowercase();
+        token.kind == Kind::Word
+            && printed_by(source, token).is_none_or(|cost| cost > 0.1)
+            && !key.contains(&word)
+            && !NAMES.contains(&word.as_str())
+    };
+    let years = |text: &str| -> Vec<String> {
+        let year = |run: &&str| run.len() == 4 && (run.starts_with("19") || run.starts_with("20"));
+        numbers(text)
+            .into_iter()
+            .filter(year)
+            .map(str::to_string)
+            .collect()
+    };
+    let (said, cited) = (years(&text), years(&source.key));
+    printed.iter().any(ordinary)
+        || (source.kind == Kind::Reference
+            && !said.is_empty()
+            && !cited.is_empty()
+            && !said.iter().any(|year| cited.contains(year)))
+}
+
+impl Match {
+    /// The words and numbers of `passage` that the source has otherwise, or
+    /// None when the two say the same. A word that reading the document split
+    /// or joined is the same word. The number a macro prints can't be told, so
+    /// it is no difference. One inside a formula or a citation adds no word, nor
+    /// does a sentence that starts earlier or goes on in the source.
+    pub fn differing(&self, passage: &[Token], source: &[Token]) -> Option<Vec<String>> {
+        let mut differs = false;
+        let near = |fate: Option<&Fate>| match fate {
+            Some(Fate::Near(at)) => Some(&source[*at]),
+            _ => None,
+        };
+        // "schools" for "Schools", or a comma for the stop.
+        let mut unlike = near(self.fates.first())
+            .is_some_and(|first| first.key.eq_ignore_ascii_case(&passage[0].key))
+            || near(self.fates.last()).is_some_and(|last| last.kind == Kind::Mark);
+        let mut words = Vec::new();
+        // What each side has between two places where they agree.
+        let (mut here, mut there) = (Vec::new(), String::new());
+        let mut next = self.span.start;
+        let mut note = false;
+        let mut settle = |here: &mut Vec<String>, there: &mut String, note: &mut bool| {
+            let said = here.concat();
+            // A note's number printed in the text: "in the region.6 Yet".
+            let number = *note
+                && there.is_empty()
+                && said.len() < 4
+                && said.bytes().all(|b| b.is_ascii_digit());
+            *note = false;
+            if said != *there && !number {
+                differs = true;
+                words.append(here);
+            }
+            here.clear();
+            there.clear();
+        };
+        let mut index = 0;
+        while index < passage.len() {
+            let fate = self.fates[index];
+            let Some(at) = fate.at() else {
+                here.push(spelled(passage, index));
+                index += 1;
+                continue;
+            };
+            for skipped in next..at {
+                there.push_str(&spelled(source, skipped));
+                note |= source[skipped].kind == Kind::Note;
+            }
+            next = at + 1;
+            let mut end = index + 1;
+            match fate {
+                Fate::Near(_) if source[at].kind != Kind::Math => {
+                    here.push(spelled(passage, index));
+                    there.push_str(&spelled(source, at));
+                }
+                Fate::Same(_) => settle(&mut here, &mut there, &mut note),
+                _ => {
+                    settle(&mut here, &mut there, &mut note);
+                    while self.fates.get(end) == Some(&Fate::Inside(at)) {
+                        end += 1;
+                    }
+                    unlike |= prints_otherwise(&source[at], &passage[index..end]);
+                }
+            }
+            index = end;
+        }
+        settle(&mut here, &mut there, &mut note);
+        (differs || unlike).then_some(words)
+    }
 }
 
 /// The cost of a passage token the source doesn't have, or the reverse.
@@ -129,12 +278,17 @@ pub(super) fn align(passage: &[Token], source: &[Token], offset: usize) -> Optio
                 let (enter, stay) = (costs[at(i - 1, j - 1)], printed[at(i - 1, j)].0);
                 printed[at(i, j)] = (enter.min(stay) + cost, stay < enter);
             }
-            let choices = [
+            let mut choices = [
                 (costs[at(i - 1, j - 1)] + paired(from, token), Step::Pair),
                 (printed[at(i, j)].0, Step::Printed),
                 (costs[at(i, j - 1)] + missing(from.kind), Step::Skip),
                 (costs[at(i - 1, j)] + missing(token.kind) + 0.01, Step::Lose),
             ];
+            if !from.same(token) {
+                // A passage starts with its first word, and not with a new one
+                // after it.
+                choices.swap(0, 2);
+            }
             let best = choices
                 .into_iter()
                 .min_by(|a, b| a.0.total_cmp(&b.0))

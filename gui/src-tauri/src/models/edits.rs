@@ -23,7 +23,94 @@ pub struct EditSet {
     /// sentences, from schema version 2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<EditSection>,
+    /// What the reader made of each paragraph. None for reviews from before
+    /// one read them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<EditReading>,
     pub brief: EditBrief,
+}
+
+impl EditSet {
+    /// The number each edit has on screen. Where a reader judged the paragraphs
+    /// there is a card for each paragraph, so its edits share one.
+    pub fn numbers(&self) -> Vec<usize> {
+        let mut number = 0;
+        let mut last = None;
+        self.edits
+            .iter()
+            .map(|edit| {
+                if self.reading.is_none() || last != Some(edit.paragraph) {
+                    number += 1;
+                    last = Some(edit.paragraph);
+                }
+                number
+            })
+            .collect()
+    }
+}
+
+/// The document as the reader judged it, paragraph by paragraph.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EditReading {
+    pub test: ReaderTest,
+    /// Every paragraph in order. Empty when the model failed the test.
+    pub paragraphs: Vec<ReadParagraph>,
+}
+
+/// How the model did on passages of known origin, read beside the document.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReaderTest {
+    /// False when the model gave no answer at all.
+    pub finished: bool,
+    /// Whether its verdicts on the document can be shown.
+    pub passed: bool,
+    pub human: u32,
+    /// Human passages it took for AI, and AI passages it took for human.
+    pub human_wrong: u32,
+    pub ai: u32,
+    pub ai_missed: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    /// Reads as AI.
+    Ai,
+    /// No clear signs.
+    Clear,
+    /// Too few words to judge.
+    Short,
+    /// The reader gave no usable answer.
+    #[default]
+    Unread,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReadParagraph {
+    /// From 1, in document order.
+    pub number: u32,
+    /// The main section, and the nearest heading or the exhibit it explains.
+    pub chapter: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// A note, a footnote, or part of the exhibits and appendices, which an
+    /// author gets to last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub behind: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub footnote: bool,
+    pub verdict: Verdict,
+    /// Most of its wording was already in the earlier draft the author gave.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stood: bool,
+    /// What the reader noticed in one that reads as AI.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub quote: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    pub text: String,
 }
 
 /// A main section of the document and the marks in it.
@@ -85,6 +172,17 @@ pub struct DocumentEdit {
     /// What only the author can settle about the sentence.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub question: String,
+    /// The number of the paragraph in `EditSet::reading` it is part of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paragraph: Option<u32>,
+    /// The whole paragraph, for the author's own wording. Its only version, if
+    /// any, is what an earlier draft had in its place.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub whole: bool,
+    /// What new wording has to keep, as the document writes it: numbers,
+    /// citations, cross-references, and formulas. Only for a whole paragraph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
 }
 
 /// One way to put a marked sentence.
@@ -92,7 +190,8 @@ pub struct DocumentEdit {
 pub struct EditVersion {
     /// Its number among the versions written, which a saved choice names.
     pub id: String,
-    /// What it does: "cut", "trim", "say it", "join", or "finish it".
+    /// What it does: "cut", "trim", "say it", "join", or "finish it". For a
+    /// whole paragraph, "earlier draft".
     pub kind: String,
     /// Empty to delete the sentence.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -113,6 +212,10 @@ pub struct EditChoice {
     /// The author's own wording, in place of any version.
     #[serde(default)]
     pub text: Option<String>,
+    /// The LaTeX paragraph that wording was written from, as the author was
+    /// shown it. None when they wrote from the document's own text.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 impl DocumentEdit {

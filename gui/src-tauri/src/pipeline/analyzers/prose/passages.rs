@@ -1,8 +1,11 @@
 //! The document's paragraphs in order, numbered for readers that mark
 //! sentences and divided into parts one reader can take in. The numbering
 //! depends only on the text, so later steps find the same paragraph again.
+use super::leftovers;
 use super::parts::{divide, is_introduction, name};
+use super::repeats::alike;
 use super::text::{Document, Heading, Sentence};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -256,13 +259,40 @@ pub(crate) fn read(source: &str) -> Vec<Passage> {
         let heading = places
             .heading_before(head.start, 6)
             .map_or("", |heading| heading.text.as_str());
-        if passage.words() < MIN_WORDS || is_set_text(heading, &passage.text) {
+        let label = passage.words() < MIN_WORDS && leftovers::find(&passage.text).is_empty();
+        if label || is_set_text(heading, &passage.text) {
             continue;
         }
         passage.number = passages.len() + 1;
         passages.push(passage);
     }
     passages
+}
+
+/// Whether a passage is behind the paper's own text, with the exhibits and
+/// appendices.
+pub(crate) fn is_back(passage: &Passage) -> bool {
+    passage.chapter == BACK
+}
+
+/// Sentences that another paragraph said first in nearly the same words, each as
+/// its paragraph's number and its place in it. Exhibit notes repeat on purpose.
+pub(crate) fn near_copies(passages: &[Passage]) -> HashMap<(usize, usize), (usize, usize)> {
+    let (mut places, mut texts) = (Vec::new(), Vec::new());
+    for passage in passages.iter().filter(|passage| !passage.note) {
+        for (index, sentence) in passage.sentences.iter().enumerate() {
+            places.push((passage.number, index));
+            texts.push(&passage.text[sentence.clone()]);
+        }
+    }
+    let mut copies = HashMap::new();
+    for (first, second, _) in alike(&texts) {
+        let (earlier, later) = (places[first.min(second)], places[first.max(second)]);
+        if earlier.0 != later.0 {
+            copies.entry(later).or_insert(earlier);
+        }
+    }
+    copies
 }
 
 /// Consecutive runs of `passages` of about `words` words, at most `limit` of

@@ -215,8 +215,12 @@ describe("HelpPage", () => {
     ])
       expect(screen.getByText(name, { selector: "dt" })).toBeVisible();
     expect(
-      screen.getByText(/Marks sentences that sound like a language model/i),
+      screen.getByText(/Finds the paragraphs that read as AI/i),
     ).toBeVisible();
+    // What Deslopify's verdicts mean, and what they can't show.
+    expect(
+      screen.getByText(/It can’t show who wrote a passage/i),
+    ).toHaveTextContent("Reads as AI or No clear signs");
     // Researchers see "workflow"; "review design" is the older name.
     expect(screen.queryByText(/review design/i)).not.toBeInTheDocument();
   });

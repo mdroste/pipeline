@@ -1,15 +1,16 @@
-//! Deslopify's workflow (profile ID `declaude`). Several searches read the whole
-//! document at once, each for a different kind of sentence that sounds written by
-//! a language model. A writer offers versions of what they mark, and a checker
-//! rejects the versions that change what a sentence says.
+//! Deslopify's workflow (profile ID `declaude`). A reader judges every paragraph
+//! of the document: does it read as AI? Inside the ones that do, a second reader
+//! names each sentence's habit, a writer offers other ways to put the sentences
+//! that have one, and a checker rejects what changes their meaning.
 //!
-//! One reader given every pattern looks hardest for the easiest one and misses
-//! the rest, so each search has its own few. Finding and writing never share a
-//! call: a model asked to improve what it finds finds things to improve.
+//! Asking for a verdict on everything is the point. A reader asked to list what
+//! sounds like a language model stops after a few dozen sentences, however many
+//! there are, and says nothing about the rest. Judging, naming, and writing never
+//! share a call: a model asked to improve what it finds finds things to improve.
 //!
-//! The model-free steps between them are bookkeeping, which `editorial::v3` does:
-//! numbering paragraphs, joining the marks, and screening versions. No step reads
-//! a document overview, so the workflow asks for none.
+//! The reading step's IDs start with `declaude_find`, which the run page, Match
+//! my writing, and the usage estimate go by. The model-free steps between the
+//! others are bookkeeping, which `editorial::v3` does.
 //!
 //! `v1`, `v2`, and `v3` are the workflows it replaced.
 
@@ -31,70 +32,24 @@ pub(super) use v3::third_declaude_profile;
 
 pub(super) const DECLAUDE_ID: &str = "declaude";
 const PARTS: &str = "declaude_parts";
+const READ: &str = "declaude_find_read";
+const VERDICTS: &str = "declaude_verdicts";
+const HABITS: &str = "declaude_find_habits";
 const MARKS: &str = "declaude_marks";
 const REWRITE: &str = "declaude_rewrite";
 const VERSIONS: &str = "declaude_versions";
 const MEANING: &str = "declaude_meaning";
 const LIST: &str = "declaude_list";
 
-/// What every search is told. `{kind}` becomes its own few patterns.
-const SEARCH: &str = include_str!("../../prompts/declaude/find/search.md");
+/// The named input for a draft from before, which nobody has to give.
+const EARLIER: &str = "earlier_draft";
 
-/// One search of the whole document.
-struct Search {
-    /// The IDs start alike, so the run page and Match my writing know them.
-    id: &'static str,
-    label: &'static str,
-    kind: &'static str,
-    /// As `kind` lists them.
-    patterns: &'static [&'static str],
-}
-
-const SEARCHES: [Search; 4] = [
-    Search {
-        id: "declaude_find_defensive",
-        label: "Defensive writing",
-        kind: include_str!("../../prompts/declaude/find/defensive.md"),
-        patterns: &[
-            "Stranded caveat",
-            "Unasked defense",
-            "Extra hedge",
-            prose::REPEATED_CAVEAT,
-        ],
-    },
-    Search {
-        id: "declaude_find_staging",
-        label: "Staged writing",
-        kind: include_str!("../../prompts/declaude/find/staging.md"),
-        patterns: &["Denied alternative", "Staged contrast", "Closing verdict"],
-    },
-    Search {
-        id: "declaude_find_jargon",
-        label: "Needless jargon",
-        kind: include_str!("../../prompts/declaude/find/jargon.md"),
-        patterns: &[
-            "Stand-in word",
-            "Packed label",
-            "Insider shorthand",
-            "Dressed-up wording",
-            "Hidden author",
-        ],
-    },
-    Search {
-        id: "declaude_find_commentary",
-        label: "Commentary",
-        kind: include_str!("../../prompts/declaude/find/commentary.md"),
-        patterns: &["Narrated exhibit", "Trailing comment", "Echo"],
-    },
-];
-
-/// A search takes in this many words at once, more than nearly any paper has.
-/// A longer document is divided, into at most `MAX_PARTS`.
-const PART_WORDS: usize = 40_000;
-const MAX_PARTS: u32 = 10;
-/// The most batches of a dozen or so marks.
+/// About as many words as one reader gets. A longer document has more parts,
+/// up to the limit, and then longer ones. The limit counts the reader test.
+const PART_WORDS: usize = 6_000;
+const MAX_PARTS: u32 = 16;
+/// The most batches of a dozen or so marks, or of ten or so paragraphs.
 const MAX_BATCHES: u32 = 20;
-
 /// A model-free step that reads the document and the reports of `producers`.
 fn screen(id: &str, label: &str, analyzer: &str, producers: &[&str]) -> StepConfig {
     let mut step = StepConfig {
@@ -166,25 +121,41 @@ fn publishing(steps: Vec<StepConfig>) -> ProfileData {
 pub(super) fn declaude_profile() -> ProfileData {
     let mut parts = screen(PARTS, "Number the paragraphs", prose::FIND, &[]);
     if let Some(analyzer) = parts.analyzer.as_mut() {
-        analyzer.options = serde_json::json!({ "part_words": PART_WORDS });
+        analyzer.options = serde_json::json!({
+            "part_words": PART_WORDS,
+            "reader_test": true,
+        });
     }
-    let mut steps = vec![parts];
-    steps.extend(SEARCHES.iter().map(|search| {
+    let mut verdicts = screen(
+        VERDICTS,
+        "Match the verdicts",
+        prose::VERDICTS,
+        &[PARTS, READ],
+    );
+    if let Some(analyzer) = verdicts.analyzer.as_mut() {
+        analyzer.options = serde_json::json!({ "earlier_draft": EARLIER });
+    }
+    let mut profile = publishing(vec![
+        parts,
         each(
-            search.id,
-            search.label,
-            SEARCH.replace("{kind}", search.kind.trim()),
-            prose::schemas::marks(search.patterns),
+            READ,
+            "Read every paragraph",
+            include_str!("../../prompts/declaude/read.md").into(),
+            prose::schemas::readings(),
             (PARTS, "/parts", MAX_PARTS),
-        )
-    }));
-    let mut found = vec![PARTS];
-    found.extend(SEARCHES.iter().map(|search| search.id));
-    steps.extend([
-        screen(MARKS, "Join the marks", prose::MARKS, &found),
+        ),
+        verdicts,
+        each(
+            HABITS,
+            "Name the habits",
+            include_str!("../../prompts/declaude/habits.md").into(),
+            prose::schemas::habits(),
+            (VERDICTS, "/batches", MAX_BATCHES),
+        ),
+        screen(MARKS, "Check the habits", prose::MARKS, &[VERDICTS, HABITS]),
         each(
             REWRITE,
-            "Write new versions",
+            "Write suggestions",
             include_str!("../../prompts/declaude/rewrite.md").into(),
             prose::schemas::versions(),
             (MARKS, "/batches", MAX_BATCHES),
@@ -199,15 +170,20 @@ pub(super) fn declaude_profile() -> ProfileData {
             MEANING,
             "Check the meaning",
             include_str!("../../prompts/declaude/meaning.md").into(),
-            prose::schemas::decisions(),
+            prose::schemas::compared(),
             (VERSIONS, "/batches", MAX_BATCHES),
         ),
         screen(
             LIST,
             "Write the report",
             prose::REPORT,
-            &[VERSIONS, MEANING],
+            &[VERDICTS, VERSIONS, MEANING],
         ),
     ]);
-    publishing(steps)
+    profile.extraction.extra_inputs = vec![InputSlot {
+        key: EARLIER.into(),
+        label: "Earlier draft".into(),
+        ..Default::default()
+    }];
+    profile
 }

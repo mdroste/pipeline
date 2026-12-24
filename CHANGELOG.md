@@ -14,26 +14,6 @@ public release was not tracked as a stable release series.
   incomplete. **Automatic** used to send them to your model as if the parser had
   never been installed. The review now stops, and **Settings → Reviews → PDF
   extraction** shows the parser as **Damaged** with a **Repair** button.
-- Fix reviews on a local or custom server that could finish without opening your
-  document. Current versions of llama.cpp refused a setting Pipeline sent, and
-  Pipeline then took away the model's access to files and carried on. The model
-  could make up its answer, and the report was still marked complete. Steps now
-  keep that access, and stop with a reason if the server refuses it.
-- Stop Ollama from silently dropping the start of a long document. A review could
-  be written from its last pages, or from none of it. Reviews now stop and give
-  both lengths, and conversations leave out their oldest parts instead. Choose how
-  much Ollama reads at once with **Context size** in **Settings → Models**.
-- See what a local model can do before you choose it. The model lists say whether it
-  uses tools and reads images, how large it is, and whether Ollama would send your
-  text to another computer.
-- Choose a thinking level for Gemini and local models in **New review** and in
-  **Review models**. Changing the model no longer drops the level.
-- Say in the report when a local model never opened the document it was given.
-- Find a local model by its name without `:latest`, and work with servers that
-  leave out parts of a tool call.
-
-## 1.8.4 — 2026-12-22
-
 - Show what the assistant may really do under the message box. New conversations
   could say **Work freely** or **Ask before changes** while the assistant could
   only read, until you opened **Access**.
@@ -55,15 +35,53 @@ public release was not tracked as a stable release series.
   windows, such as search and project settings, had the same problem.
 - Open the ChatGPT sign-in page again if your browser starts without it. Firefox
   could lose the page when it installed an update as it opened.
-- Find more of what sounds like AI with **Deslopify**. Four searches now read your
-  whole document, each for a different kind of sentence: defensive writing, staged
-  writing, needless jargon, and commentary. One reader looking for everything
-  missed most of the short, staged ones.
-- Catch a caveat your document repeats in several sections. The mark says which
-  page already explains it.
+- See which paragraphs of your draft read as AI with **Deslopify**. It now judges
+  every paragraph, where it used to list sentences and miss most of the rest. The
+  report counts them by section, and **Paper** shows them shaded in your text.
+- Know whether the model can tell. Each Deslopify review also gives it passages
+  written by people and by AI. If it gets too many wrong, the review gives no
+  verdicts and asks you to choose a stronger model.
+- Start with **Cuts**, one list of the sentences you can delete, or rewrite a
+  paragraph yourself. **Write my own** opens the whole paragraph with the numbers,
+  citations, and formulas it has to keep, and ticks each off as you write.
+  Suggested wording is labeled **Written by AI**.
+- Rewrite a paragraph in the LaTeX of your project. After a review of a PDF,
+  choose **Use LaTeX from a project…**, and **Write my own** opens the paragraph
+  as your file has it. **Apply to LaTeX…** puts your wording in and lists any
+  citation, number, or formula it no longer has.
+- Fix **Apply to LaTeX…** changing the wrong one of two identical sentences, and
+  leaving the footnote of a sentence you cut on the sentence before it.
+- See why a sentence needs work from a shorter list of habits, such as a caveat
+  that changes nothing or a sentence that repeats another page.
+- Get suggestions closer to your own voice. **Match my writing** starts with your
+  oldest marked papers. Without any, it follows only the paragraphs of your draft
+  that have no clear signs of AI.
+- Go back to your own words. Add an **Earlier draft** to a Deslopify review, and a
+  paragraph that was written over offers the version it replaced.
+- Compare the verdicts with Pangram's. After a **Pangram Check** of the same file,
+  **Paper** can show Pangram's label on each paragraph.
+- Disclose the AI wording you use. **Details** counts the sentences that have it
+  and drafts one you can copy into your paper.
 - Follow a Deslopify review in three steps instead of eight. Each row of a
   running review says what it covers, such as **Sentences 1–12**, in place of
   “Item 001”.
+- Fix reviews on a local or custom server that could finish without opening your
+  document. Current versions of llama.cpp refused a setting Pipeline sent, and
+  Pipeline then took away the model's access to files and carried on. The model
+  could make up its answer, and the report was still marked complete. Steps now
+  keep that access, and stop with a reason if the server refuses it.
+- Stop Ollama from silently dropping the start of a long document. A review could
+  be written from its last pages, or from none of it. Reviews now stop and give
+  both lengths, and conversations leave out their oldest parts instead. Choose how
+  much Ollama reads at once with **Context size** in **Settings → Models**.
+- See what a local model can do before you choose it. The model lists say whether it
+  uses tools and reads images, how large it is, and whether Ollama would send your
+  text to another computer.
+- Choose a thinking level for Gemini and local models in **New review** and in
+  **Review models**. Changing the model no longer drops the level.
+- Say in the report when a local model never opened the document it was given.
+- Find a local model by its name without `:latest`, and work with servers that
+  leave out parts of a tool call.
 
 ## 1.8.4 — 2026-12-22
 
