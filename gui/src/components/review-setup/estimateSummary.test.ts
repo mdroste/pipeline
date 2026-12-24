@@ -124,3 +124,29 @@ describe("estimate summaries", () => {
     expect(inputKindLabel("odd_kind")).toBe("Odd kind");
   });
 });
+
+describe("a local model's time", () => {
+  const local = (low: number | null, high: number | null) =>
+    estimateHeadline({
+      ...estimate,
+      apiCostLow: null,
+      apiCostHigh: null,
+      unpricedCalls: 0,
+      subscriptionCallsHigh: 0,
+      localCallsHigh: 12,
+      localSecondsLow: low,
+      localSecondsHigh: high,
+    });
+
+  it("is given once the model has been timed", () => {
+    expect(local(null, null)).toContain("runs on your local model");
+    expect(local(1200, 3100)).toContain(
+      "about 20–50 minutes on your local model",
+    );
+    expect(local(6000, 17000)).toContain("about 2–5 hours on your local model");
+    expect(local(100, 420)).toContain("about 2–7 minutes on your local model");
+    expect(local(20, 60)).toContain(
+      "about a minute or two on your local model",
+    );
+  });
+});

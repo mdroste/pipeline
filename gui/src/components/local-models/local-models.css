@@ -1,0 +1,54 @@
+/* Models on this computer: a dense table, one group per app. */
+.local-models {
+  container-type: inline-size;
+}
+.local-models table {
+  @apply mt-1 w-full text-left text-ui-label;
+  border-collapse: collapse;
+}
+.local-models td {
+  @apply border-t border-line text-ink-muted;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  vertical-align: middle;
+}
+.local-models td:first-child {
+  @apply w-full text-ink;
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+.local-models td:not(:first-child) {
+  white-space: nowrap;
+}
+.local-models td:last-child {
+  padding-right: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.local-models th {
+  @apply font-medium;
+  padding: var(--ui-space-2) 0 var(--ui-space-1);
+}
+.local-models-source {
+  @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+}
+.local-models-source > span + span {
+  @apply flex-1 text-ui-meta font-normal text-ink-muted;
+}
+.local-models label {
+  @apply inline-flex items-center gap-2;
+}
+.local-models label:has(input:disabled) {
+  @apply text-ink-muted;
+}
+.local-models label:has(input:enabled) {
+  cursor: pointer;
+}
+.local-models input:disabled {
+  opacity: 0.4;
+}
+/* A narrow window keeps the name, what it can do, and its size. */
+@container (max-width: 30rem) {
+  .local-models td:nth-child(3) {
+    display: none;
+  }
+}

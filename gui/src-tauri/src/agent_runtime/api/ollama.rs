@@ -275,6 +275,14 @@ impl Stream {
             last["eval_count"].as_u64(),
         ) {
             reply["usage"] = json!({"prompt_tokens": read, "completion_tokens": written});
+            // The same fields llama.cpp gives, from nanoseconds. The prompt's
+            // count includes what was already in memory; its time doesn't.
+            let ms = |name: &str| last[name].as_f64().unwrap_or(0.0) / 1e6;
+            reply["timings"] = json!({
+                "prompt_n": read, "prompt_ms": ms("prompt_eval_duration"),
+                "predicted_n": written, "predicted_ms": ms("eval_duration"),
+                "prompt_n_includes_reused": true,
+            });
         }
         Ok(reply)
     }

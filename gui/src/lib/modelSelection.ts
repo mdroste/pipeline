@@ -2,6 +2,7 @@
 // connection's catalog. Shared by the model picker and the second model.
 import { isApiProvider, type ConversationProvider } from "./workspaceProviders";
 import type { SelectOption } from "../ui/Select";
+import { localModelLabel } from "./localModels";
 import type { WorkspaceModel } from "./workbench/runtimeTypes";
 
 /** A thinking level as the picker names it. */
@@ -56,7 +57,9 @@ export function describeSelection(
     unknownModel,
     unknownEffort,
     effortOptions,
-    modelName: model ? (selected?.displayName ?? model) : "Auto",
+    modelName: model
+      ? (selected?.displayName ?? localModelLabel(model))
+      : "Auto",
     shownEffort: effort || selected?.defaultReasoningEffort || "",
     thinkingHint: !model
       ? "Uses your connection's default. Choose a model to set a level."

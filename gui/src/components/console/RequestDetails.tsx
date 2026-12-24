@@ -12,6 +12,7 @@ import {
   hasTokenUsage,
   requestText,
 } from "../../lib/consolePresentation";
+import { localModelLabel } from "../../lib/localModels";
 import { displayPath } from "../../lib/displayPath";
 import TokenUsage from "./TokenUsage";
 
@@ -177,9 +178,9 @@ export default function RequestDetails({
         ) : (
           <Fact
             label="Model"
-            title={`${request.model} (${request.model_policy})`}
+            title={`${localModelLabel(request.model)} (${request.model_policy})`}
           >
-            <span className="font-mono">{request.model}</span>{" "}
+            <span className="font-mono">{localModelLabel(request.model)}</span>{" "}
             <span className="text-ink-muted">· {request.model_policy}</span>
           </Fact>
         )}

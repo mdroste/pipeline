@@ -669,6 +669,8 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             for item in value["data"].as_array().into_iter().flatten() {
                 if let Some(id) = item["id"].as_str() {
                     let mut model = entry(id);
+                    // The name people download it by, not a tidied one.
+                    model.display_name = id.to_owned();
                     model.supported_efforts = item["supported_efforts"]
                         .as_array()
                         .into_iter()
@@ -682,7 +684,9 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             if catalog.models.is_empty() {
                 for item in value["models"].as_array().into_iter().flatten() {
                     if let Some(id) = item["name"].as_str() {
-                        catalog.models.push(entry(id));
+                        let mut model = entry(id);
+                        model.display_name = id.to_owned();
+                        catalog.models.push(model);
                     }
                 }
             }
@@ -698,6 +702,7 @@ mod chatgpt;
 mod choice;
 mod discovery;
 pub(crate) mod effort;
+mod local;
 mod pricing;
 mod resolution;
 mod tiers;
@@ -708,6 +713,7 @@ pub use choice::{
 };
 use discovery::cli_catalog;
 pub(crate) use discovery::rpc_exchange;
+pub use local::choices;
 pub(crate) use pricing::{list_price, ListPrice};
 pub(crate) use resolution::{bundled_model, fastest_openai, openai_side_model};
 pub use resolution::{discover, discover_connection, resolve};

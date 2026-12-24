@@ -39,6 +39,7 @@ pub(super) async fn run(
             },
         )
         .await?;
+        let connection = &ready(connection).await?;
         let mut messages = wire::initial(connection.provider, instructions, prompt);
         let mut calls = 0;
         let mut seen = HashSet::new();
@@ -366,6 +367,14 @@ pub(crate) async fn title(connection: &Connection, prompt: &str) -> Result<Strin
     .await
 }
 
+/// The connection with its model loaded. LM Studio may take a minute over a
+/// large one, which counts against neither the model's time nor the tools'.
+async fn ready(connection: &Connection) -> Result<Connection, String> {
+    let mut connection = connection.clone();
+    connection.local.make_ready(&connection.key).await?;
+    Ok(connection)
+}
+
 /// One tool-free request outside any conversation, such as a title or a draft
 /// of the researcher's style notes. Returns the reply's text.
 pub(crate) async fn side_call(
@@ -375,6 +384,7 @@ pub(crate) async fn side_call(
     limit: Duration,
 ) -> Result<String, String> {
     let client = wire::client_for(connection)?;
+    let connection = &ready(connection).await?;
     let messages = wire::initial(connection.provider, instructions, prompt);
     let mut body = wire::body(connection, instructions, &messages, &[]);
     let response = tokio::time::timeout(

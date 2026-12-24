@@ -504,6 +504,74 @@ fn announce_usage_fallback(
     Ok(())
 }
 
+/// A call's turn with a model on this computer.
+struct LocalTurn {
+    _turn: crate::model_calls::Turn,
+    _awake: Option<Arc<crate::local_models::keep_awake::Awake>>,
+    timeout_secs: u64,
+}
+
+/// Waits in line for a model on this computer, or returns nothing for a call
+/// that goes elsewhere. As with a slot, the wait comes before the call's own
+/// time limit, which is longer for a model known to be slow.
+async fn wait_for_local_turn(
+    request: &OwnedRequest,
+    provider: &str,
+    model: Option<&str>,
+) -> std::result::Result<Option<LocalTurn>, String> {
+    use crate::connections::{local_apps, local_server};
+    use crate::model_calls::Place;
+    if provider != "local" {
+        return Ok(None);
+    }
+    let settings = &request.settings;
+    let model = model.filter(|model| !model.trim().is_empty());
+    let model = model.unwrap_or(&settings.local_model).trim();
+    // An app that isn't running is the call's own error to report.
+    let Ok((server, _)) = local_apps::route(settings, model).await else {
+        return Ok(None);
+    };
+    let Some(at_once) = local_server::at_once(&server).await else {
+        return Ok(None);
+    };
+    let shared = request.shared_context.as_ref();
+    // What a server must see unchanged to reuse the document it has read.
+    let kind = format!(
+        "{} {model} {:?} {:?}",
+        shared.map_or("", |context| context.key()),
+        request.effort,
+        request.tools
+    );
+    let root = local_server::root(&server.local_base_url);
+    let turn = match crate::model_calls::line(root, at_once, &kind) {
+        Place::Now(turn) => turn,
+        Place::Waiting(told) => {
+            super::logging::emit(
+                &request.app,
+                format!(
+                    "{}: waiting for the model on this computer to finish another step",
+                    request.log_label
+                ),
+            );
+            crate::cancellation::await_or_cancel(told, Some(&request.pass_key))
+                .await?
+                .map_err(|_| "The wait for the local model ended unexpectedly.".to_owned())?
+        }
+    };
+    let bytes = request.prompt.len() + shared.map_or(0, |context| context.bytes());
+    Ok(Some(LocalTurn {
+        _turn: turn,
+        _awake: settings
+            .local_keep_awake
+            .then(crate::local_models::keep_awake::hold),
+        timeout_secs: crate::local_models::speed::time_limit(
+            request.timeout_secs,
+            &local_apps::measured_as(settings, model),
+            bytes as u64 / 3,
+        ),
+    }))
+}
+
 /// Waits for one of the app's model-call slots. The wait comes before the
 /// call's own time limit starts, and a cancelled review leaves the line.
 async fn wait_for_slot(
@@ -546,20 +614,6 @@ async fn execute_inner(request: OwnedRequest) -> Result {
 
     let pass_key = request.pass_key.clone();
     super::logging::with_pass(pass_key, async {
-        // Held through a backup provider's call too: only one runs at a time.
-        let _slot = match wait_for_slot(&request).await {
-            Ok(slot) => slot,
-            Err(error) => {
-                return Result {
-                    output: Err(error),
-                    usage: Default::default(),
-                    duration_secs: 0,
-                    reported_model: None,
-                    usage_limit_fallback: None,
-                }
-            }
-        };
-        let total_started = Instant::now();
         let primary_provider = request
             .agent
             .as_deref()
@@ -569,14 +623,38 @@ async fn execute_inner(request: OwnedRequest) -> Result {
         } else {
             primary_provider
         };
+        let stopped = |error| Result {
+            output: Err(error),
+            usage: Default::default(),
+            duration_secs: 0,
+            reported_model: None,
+            usage_limit_fallback: None,
+        };
+        let model = request.command_model.as_deref();
+        let local = match wait_for_local_turn(&request, primary_provider, model).await {
+            Ok(local) => local,
+            Err(error) => return stopped(error),
+        };
+        // Held through a backup provider's call too: only one runs at a time. A
+        // model on this computer needs no slot, so its line can't use them up.
+        let _slot = match &local {
+            Some(_) => None,
+            None => match wait_for_slot(&request).await {
+                Ok(slot) => slot,
+                Err(error) => return stopped(error),
+            },
+        };
+        let total_started = Instant::now();
+        let timeout_secs = local.as_ref().map_or(request.timeout_secs, |turn| turn.timeout_secs);
         let primary = execute_provider_once(
             &request,
             &primary_overrides,
             request.agent.as_deref(),
             &request.log_label,
-            request.timeout_secs,
+            timeout_secs,
         )
         .await;
+        drop(local);
         let primary_error = match &primary.output {
             Err(error) => error.clone(),
             Ok(_) => {
@@ -698,8 +776,25 @@ async fn execute_inner(request: OwnedRequest) -> Result {
         fallback_overrides.correction = None;
         fallback_overrides.effort = (!effort.trim().is_empty()).then_some(effort.as_str());
 
+        // A model on this computer may be busy with another step of the review.
+        let model = resolution.command_model.as_deref();
+        let backup_turn = match wait_for_local_turn(&request, fallback_provider, model).await {
+            Ok(turn) => turn,
+            Err(error) => {
+                return Result {
+                    output: Err(error),
+                    usage: primary.usage,
+                    duration_secs: total_started.elapsed().as_secs(),
+                    reported_model: primary.reported_model,
+                    usage_limit_fallback: None,
+                }
+            }
+        };
         let elapsed = total_started.elapsed().as_secs();
-        let remaining = request.timeout_secs.saturating_sub(elapsed).max(1);
+        let remaining = backup_turn.as_ref().map_or_else(
+            || request.timeout_secs.saturating_sub(elapsed).max(1),
+            |turn| turn.timeout_secs,
+        );
         // The primary attempt failed, so its files are not the fallback's.
         let set_aside = match request.write_dir.as_deref() {
             Some(root) => super::unit_files::set_aside_files(root).await,
@@ -740,6 +835,7 @@ async fn execute_inner(request: OwnedRequest) -> Result {
             remaining,
         )
         .await;
+        drop(backup_turn);
         let mut total_usage = primary.usage;
         total_usage.add_usage(fallback.usage);
         let status = if fallback.output.is_ok() {

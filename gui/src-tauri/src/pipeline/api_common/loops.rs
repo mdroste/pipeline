@@ -544,6 +544,7 @@ pub async fn openai_tool_loop(
         let reply: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|e| format!("Failed to parse {provider} response: {e}"))?;
         let dropped = context_budget::dropped_text(&chat["messages"], &reply["usage"]);
+        usage.read_anew += crate::local_models::speed::learn(&server.measured_as, &reply);
         let body: OpenAIResponse = serde_json::from_value(reply)
             .map_err(|e| format!("Failed to parse {provider} response: {e}"))?;
 
@@ -634,6 +635,7 @@ pub async fn openai_tool_loop(
                     } else {
                         ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
                     };
+                    let result = super::given::leave_out(result, access.given.as_deref());
                     append_openai_tool_result(
                         &mut request.messages,
                         &tc.id,

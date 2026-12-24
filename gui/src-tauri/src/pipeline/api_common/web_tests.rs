@@ -62,7 +62,8 @@ pub(in crate::pipeline) async fn server_with_barrier(
                 }
             }
             let (status, body) = if discovery {
-                (200, json!({"data":[{"id":"fixture"}]}))
+                // vLLM is given several calls at once, as other providers are.
+                (200, json!({"data":[{"id":"fixture","owned_by":"vllm"}]}))
             } else {
                 responses.next().unwrap()
             };

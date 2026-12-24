@@ -109,6 +109,7 @@ export interface Settings {
   local_base_url: string;
   /** Tokens a local model reads at once. 0 leaves the server's own setting. */
   local_context_tokens?: number;
+  local_keep_awake?: boolean;
   /** Model name on the local server; required for the local provider. */
   local_model: string;
   /** Optional bearer token for the local server. */

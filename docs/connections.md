@@ -360,19 +360,70 @@ data retention rules still apply.
 
 ## Use a local or custom server
 
-Connect a server that supports OpenAI-compatible chat completions, such as
-Ollama, LM Studio, llama.cpp, or vLLM. On the **Local server** card:
+Pipeline can use models that already run on your computer, or any server that
+supports OpenAI-compatible chat completions. Both are on the **Local models** card
+in **Settings → Models**.
 
-1. Enter the **Server URL**, such as `http://localhost:11434/v1` for Ollama.
-2. Add a key under **Local API key** if the server needs one.
+### Models on this computer
+
+**On this computer** lists the models you have downloaded with
+[Ollama](https://ollama.com) and [LM Studio](https://lmstudio.ai), whether each can
+use tools and read images, how much text it can read, and its size. Choose one to
+use it. The model lists for conversations and reviews then include every model of
+an app that is running, with the app's name when there is more than one.
+
+- **Start Ollama** or **Start LM Studio** opens an app that isn't running.
+  Pipeline never opens one on its own, and opening it loads no model. On Linux,
+  start Ollama yourself. If you have LM Studio's Bionic app instead, its models
+  are listed under LM Studio, and the button opens Bionic.
+- **Hugging Face folder** lists GGUF models that other tools have downloaded.
+  Pipeline can't run these files by itself. Import one into LM Studio to use it.
+- **Context size** sets how much text the model reads at once. Without it, the app
+  decides, and its own setting can be as low as 4,096 tokens, about seven pages. A
+  larger size needs more memory, so go up one step at a time.
+
+Pipeline reads the description at the start of each model file and never changes,
+moves, or deletes another app's files. Looking for models sends nothing over the
+internet.
+
+With a **Context size**, Pipeline asks LM Studio to load the model with that much
+room. It unloads that model after ten unused minutes, when you quit, or before it
+loads another. It never unloads a model you loaded in LM Studio, and uses it with
+the size you gave it there.
+
+### How long a local review takes
+
+A model on your computer works on one review step at a time, and the others wait
+their turn. Waiting doesn't count toward a step's time limit. Steps that read the
+same document follow one another, so the model reads it once instead of once for
+each reviewer. vLLM and SGLang are built for several calls and get up to four at
+once.
+
+After you have used a model, **New review** shows about how long the review will
+take, based on the model's own speed on your computer. It also tells you beforehand
+if the document is too long for the model, or if the review may take more than two
+hours. A step gets more time than your limit when its model is known to need it, up
+to four hours.
+
+Turn on **Keep this computer awake during local reviews** if a review should go on
+while you're away. The screen can still turn off. Closing a laptop's lid still puts
+it to sleep.
+
+### Connect a server
+
+For llama.cpp, vLLM, or a server on another computer, use **Connect a server** on
+the same card:
+
+1. Enter the **Server URL**, such as `http://localhost:8080/v1` for llama.cpp.
+2. Add a key under **Local API key** if the server needs one. If you turned on
+   authentication in LM Studio, enter its URL and key here too.
 3. Choose a **Model** from the list the server reports.
-4. For Ollama, choose a **Context size** if your documents are long. It sets how
-   much text the model reads at once. Ollama's own setting can be as low as 4,096
-   tokens, about seven pages. A larger size needs more memory, so go up one step
-   at a time.
 
-A saved key belongs to its server. Changing the **Server URL** removes the key,
-so Pipeline asks first, and you can then add a key for the new server.
+A saved key belongs to its server and is never sent to another one, including the
+apps on your computer. Changing the **Server URL** removes the key, so Pipeline
+asks first, and you can then add a key for the new server.
+
+### What a model can do
 
 For a conversation, choose **Local / custom** in the model picker. Choose a
 listed model or enter its name under **Model ID**. A name such as `qwen3.6` finds
@@ -390,13 +441,13 @@ didn't, the report is marked **Completed with limitations** and names the step.
 
 A review step also stops when its text is longer than the model can read at
 once. A conversation leaves out older tool results and messages instead, and
-keeps your question and instructions whole. Other servers have a context size of
-their own to raise. If a server reads clearly less than Pipeline sent, Pipeline
-doesn't use its answer.
+keeps your question and instructions whole. Raise **Context size** for Ollama and
+LM Studio. Other servers have a setting of their own. If a server reads clearly
+less than Pipeline sent, Pipeline doesn't use its answer.
 
-Calls go to the address you enter. They stay on your computer only if that
-address is on your computer. Use HTTP for a server on this computer and HTTPS
-for a remote server. Model requirements are described below.
+Calls go to the app you chose or the address you entered. They stay on your
+computer only if that server runs the model on your computer. Use HTTP for a server
+on this computer and HTTPS for a remote server. Model requirements are described below.
 
 ## API conversations
 

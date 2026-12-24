@@ -311,6 +311,23 @@ const modelCatalog = {
   roles: [],
 };
 
+// Ollama running, LM Studio closed, and a file only another tool has used.
+const localModel = (id: string, name: string, bytes: number, longest: number, tools = true, images = true) =>
+  ({ id, name, bytes, longest, tools, images, parameters: null, window: null, elsewhere: null });
+const localSources = [
+  { id: "ollama", name: "Ollama", state: "running", canStart: false, models: [
+    localModel("ollama::qwen3.6:latest", "qwen3.6:latest", 23938333577, 262144),
+    localModel("ollama::gemma:2b", "gemma:2b", 1678456656, 8192, false, false),
+    { ...localModel("ollama::qwen4:480b-cloud", "qwen4:480b-cloud", 0, 262144), elsewhere: "https://ollama.com:443" },
+  ] },
+  { id: "lmstudio", name: "LM Studio", state: "stopped", canStart: true, models: [
+    localModel("", "Muse-Glimmer-1.5-30B", 15686273760, 1048576),
+  ] },
+  { id: "huggingface", name: "Hugging Face folder", state: "folder", canStart: false, models: [
+    localModel("", "Qwen3-0.6B", 639446688, 40960, true, false),
+  ] },
+];
+
 // ?deps=attention shows a report with model and PDF blockers.
 const depsAttention = params.get("deps") === "attention";
 const depsReport = {
@@ -407,6 +424,12 @@ const commandData: Record<string, unknown> = {
   list_profiles: profiles,
   get_active_profile: "auto-paper-review",
   get_model_catalog: modelCatalog,
+  local_models_list: localSources,
+  local_models_start: () => {
+    localSources[1].state = "running";
+    localSources[1].canStart = false;
+    localSources[1].models[0].id = "lmstudio::meta/muse-glimmer-1.5";
+  },
   get_model_roster: [],
   review_pdf_options: { method: "pdftotext" },
   list_runs: reviewRuns,

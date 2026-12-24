@@ -262,7 +262,49 @@ fn priced(provider: &str, _selection: Option<&ModelSelection>) -> ProviderPricin
         api: provider != "codex",
         price: (provider == "claude").then_some((3.0, 15.0)),
         cached_input_price: (provider == "claude").then_some(0.3),
+        local: None,
     }
+}
+
+#[test]
+fn a_timed_local_model_gives_a_time_and_reads_the_document_once() {
+    use crate::local_models::speed::{Speed, Work};
+    let workflow = config(vec![
+        step("a", Phase::Parallel, &["local"]),
+        step("b", Phase::Parallel, &["local"]),
+    ]);
+    let estimate = |local: Option<LocalPace>, document: u64| {
+        let pricing = |provider: &str, selection: Option<&ModelSelection>| ProviderPricing {
+            local,
+            api: false,
+            ..priced(provider, selection)
+        };
+        let settings = Settings {
+            preferred_provider: "local".into(),
+            ..Default::default()
+        };
+        let budget = RunBudget::from_settings(&settings);
+        estimate_usage(&workflow, document, &settings, &pricing, budget, None)
+    };
+    assert_eq!(estimate(None, 50_000).local_seconds_low, None);
+    let speed = Speed {
+        read: 500.0,
+        write: 40.0,
+    };
+    let pace = |usual| Some(LocalPace { speed, usual });
+    let (short, long) = (estimate(pace(None), 1_000), estimate(pace(None), 51_000));
+    // 50,000 more tokens at 500 a second, read once however many reviewers.
+    let more = long.local_seconds_low.unwrap() - short.local_seconds_low.unwrap();
+    assert!((95..=110).contains(&more), "{more}");
+    assert!(long.local_seconds_high > long.local_seconds_low);
+    // Once its usual steps are known, they replace the general estimate.
+    let work = Work {
+        read: 1_000,
+        written: 400,
+    };
+    let known = estimate(pace(Some((work, work))), 5_000);
+    let calls = known.calls_low;
+    assert_eq!(known.local_seconds_low, Some(calls * 12 + 10));
 }
 
 #[test]

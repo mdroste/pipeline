@@ -91,7 +91,7 @@ export const PROVIDER_LINKS = [
   { id: "anthropic-provider", label: "Anthropic" },
   { id: "openai-provider", label: "OpenAI" },
   { id: "google-provider", label: "Google" },
-  { id: "local-provider", label: "Local server" },
+  { id: "local-provider", label: "Local models" },
 ];
 
 /** Every link stays on the Reviews page. */

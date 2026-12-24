@@ -10,6 +10,9 @@ pub struct Usage {
     pub cached_input_tokens: u64,
     pub cache_write_input_tokens: u64,
     pub requests: u32,
+    /// Tokens a local server had to read, beyond what it still had in memory.
+    /// 0 when it doesn't time itself.
+    pub read_anew: u64,
     pub tool_calls: crate::models::ToolCallCounts,
 }
 

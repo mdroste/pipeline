@@ -8,6 +8,7 @@ import type { ExecutionPlanEnvelope } from "../../lib/appRunPreparation";
 import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
 import type { RosterEntry } from "../../lib/reviewModelTypes";
 import {
+  formatDuration,
   formatTokens,
   formatUsd,
   limitSummary,
@@ -80,7 +81,15 @@ export function estimateHeadline(
     parts.push(
       `${priced ? "some calls count" : "counts"} toward ${subscriptionPlans(roster)}`,
     );
-  else if (!priced && estimate.localCallsHigh)
+  if (estimate.localSecondsHigh != null)
+    parts.push(
+      `about ${formatDuration(estimate.localSecondsLow ?? 0, estimate.localSecondsHigh)} on your local model`,
+    );
+  else if (
+    !priced &&
+    estimate.localCallsHigh &&
+    estimate.subscriptionCallsHigh === 0
+  )
     parts.push("runs on your local model");
   return parts.join(" · ");
 }
@@ -111,7 +120,9 @@ export function estimateCaveats(estimate: UsageEstimate): string[] {
     );
   if (estimate.localCallsHigh)
     notes.push(
-      `Up to ${estimate.localCallsHigh} local calls use the configured local model.`,
+      estimate.localSecondsHigh != null
+        ? `Up to ${estimate.localCallsHigh} calls use your local model, one at a time. The time comes from its last replies on this computer.`
+        : `Up to ${estimate.localCallsHigh} calls use your local model, one at a time. Pipeline can estimate the time once it has used the model.`,
     );
   if (estimate.unpricedCalls > 0)
     notes.push(

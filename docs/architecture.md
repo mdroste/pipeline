@@ -104,6 +104,20 @@ only as copies.
 supply the settings captured at run start. Conversations supply current device
 settings at the start of a turn. The shared code does not read run state.
 
+A model that Ollama or LM Studio runs on this computer is saved as `ollama::name`
+or `lmstudio::name`, and a plain name belongs to the typed-in server.
+`connections/local_apps.rs` turns the name into an address for both runtimes, and
+the saved key goes only to the typed-in server. `local_models/` reads other apps'
+folders without changing them. The model Pipeline has LM Studio load is held by the
+calls using it, from either runtime, and unloaded when none are.
+
+A model on this computer answers one review call at a time, in a line of its own
+that uses none of the app's model-call slots (`model_calls.rs`). Its requests start
+with a fixed instruction and the shared document, and everything that differs
+between steps follows (`pipeline/api_local.rs`), because a local server reuses only
+an identical beginning. Keep it that way: one changed word before the document
+makes every reviewer read it again.
+
 `model_catalog/` discovers models through shared API clients, independent CLI
 probes, or the app's ChatGPT account. Catalogs remain tied to their connection.
 Model information distinguishes supported, unsupported, and unknown options;
@@ -143,6 +157,7 @@ Each module's header comment has the details.
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
+| `local_models/`, `connections/local_apps.rs` | Models other apps downloaded, starting those apps, LM Studio loading, and which server a saved local name reaches |
 | `agent_runtime/api/` | API request and response formats, streaming, HTTP clients, and tool-result encoding |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |

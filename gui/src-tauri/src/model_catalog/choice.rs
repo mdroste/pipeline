@@ -79,10 +79,14 @@ pub fn recorded_model_label(provider: &str, transport: &str, model: &str, basis:
             model_chooser(provider, transport)
         );
     }
+    let model = match provider {
+        "local" => crate::connections::local_apps::display(model),
+        _ => model.to_string(),
+    };
     if basis == "expected" {
         format!("{model} (expected)")
     } else {
-        model.to_string()
+        model
     }
 }
 
@@ -114,6 +118,10 @@ mod tests {
         assert_eq!(
             recorded_model_label("claude", "cli", "claude-opus-5-5", "reported"),
             "claude-opus-5-5"
+        );
+        assert_eq!(
+            recorded_model_label("local", "api", "lmstudio::google/gemma-4", "requested"),
+            "google/gemma-4 (LM Studio)"
         );
         assert_eq!(
             recorded_effort_label("claude", "cli", "default"),

@@ -6,6 +6,7 @@ fn thinking_model(window: Option<u64>) -> LocalServer {
         window,
         requested_window: window,
         thinks: Some(true),
+        ..Default::default()
     }
 }
 

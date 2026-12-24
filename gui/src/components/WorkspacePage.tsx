@@ -1,3 +1,4 @@
+import { localModelLabel } from "../lib/localModels";
 import { connectionDescription } from "../lib/connections";
 import { startTiming } from "../lib/performanceTrace";
 import { assistantLabel } from "../lib/secondModel";
@@ -276,7 +277,8 @@ function WorkspacePage({
     items: SourceSummary[];
   } | null>(null);
   const modelLabel = (id: string) =>
-    models.find((choice) => choice.model === id)?.displayName ?? id;
+    models.find((choice) => choice.model === id)?.displayName ??
+    localModelLabel(id);
 
   const [entryTiming] = useState(() => startTiming("workspace-entry"));
   useEffect(() => {

@@ -24,6 +24,18 @@ public release was not tracked as a stable release series.
   text to another computer.
 - Choose a thinking level for Gemini and local models in **New review** and in
   **Review models**. Changing the model no longer drops the level.
+- Find the models you already have. **Settings → Models** now lists what you
+  downloaded with Ollama and LM Studio, with each model's size and whether it uses
+  tools and reads images. Choose one without typing an address, start the app from
+  the same place, and use models from both apps in one review.
+- Load an LM Studio model with room for a whole paper. **Context size** now applies
+  to LM Studio too.
+- Wait less for a review on a local model. Reviewers now share one reading of your
+  document instead of each reading it again. In a test with ten reviewers, 85% of
+  the text was reused. Steps take turns, and waiting no longer uses up their time.
+- See about how long a local review will take before you start it, and whether the
+  document is too long for the model. Pipeline learns the model's speed as you use
+  it, and can keep your computer awake during the review.
 - Say in the report when a local model never opened the document it was given.
 - Find a local model by its name without `:latest`, and work with servers that
   leave out parts of a tool call.

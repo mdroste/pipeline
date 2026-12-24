@@ -51,7 +51,7 @@ describe("connection rows", () => {
       ["ChatGPT", "connected"],
       ["Claude", "sign-in-needed"],
       ["API key", "not-checked"],
-      ["Local server", "connected"],
+      ["Local models", "connected"],
     ]);
     expect(rows[0].use).toBe("Use your ChatGPT plan.");
     expect(rows[1].detail).toBe(
@@ -60,7 +60,7 @@ describe("connection rows", () => {
     expect(rows[2].use).toMatch(/The provider bills each use/);
     expect(rows[2].detail).toMatch(/^Saved: OpenAI\. Verify/);
     expect(connectionSummary(rows)).toMatch(/A model is connected/);
-    expect(readyConnections(rows)).toEqual(["ChatGPT", "Local server"]);
+    expect(readyConnections(rows)).toEqual(["ChatGPT", "Local models"]);
   });
 
   it("reports missing connections without claiming readiness", () => {

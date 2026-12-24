@@ -72,6 +72,7 @@ pub fn run(args: Vec<String>) -> ! {
     let code = rt.block_on(async {
         let code = dispatch(command).await;
         crate::pipeline::codex_server::shutdown().await;
+        crate::local_models::lm_studio::shutdown().await;
         code
     });
     std::process::exit(output_exit_code(code));

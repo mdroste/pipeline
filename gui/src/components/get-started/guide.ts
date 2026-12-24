@@ -247,7 +247,7 @@ function localRow({
 }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "local" as const,
-    name: "Local server",
+    name: "Local models",
     use: "Ollama, LM Studio, or another server you run.",
     target: "local-provider",
   };

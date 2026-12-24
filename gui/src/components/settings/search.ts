@@ -17,6 +17,7 @@ import {
   defaultMergeAgent,
   defaultSequentialAgent,
 } from "../../lib/providers";
+import { localModelLabel } from "../../lib/localModels";
 import { stageModelSummary } from "../../lib/modelChoice";
 
 export interface SettingsSearchEntry {
@@ -47,7 +48,7 @@ const SEARCH_DESCRIPTIONS: Record<string, string> = {
   "anthropic-provider": "Connect Claude with an account or API key.",
   "openai-provider": "Connect reviews to OpenAI.",
   "workspace-provider": "Manage your ChatGPT account connection.",
-  "local-provider": "Connect a model running on your own server.",
+  "local-provider": "Use models on this computer or a server you run.",
   "workflow-models": "Set review defaults and stage exceptions.",
   "default-model": "Choose the default for reviews and new conversations.",
   "review-limits": "Limit review spending, calls, and time.",
@@ -269,9 +270,9 @@ export function settingsSearchEntries(
   add(
     "providers",
     "local-provider",
-    "Local server",
-    "Ollama, LM Studio, llama.cpp, OpenAI-compatible server, local model, endpoint, API key",
-    s.local_model || "No model selected",
+    "Local models",
+    "Local server, Ollama, LM Studio, llama.cpp, OpenAI-compatible server, local model, endpoint, API key",
+    localModelLabel(s.local_model) || "No model selected",
   );
   // The control exists only with a subscription connection.
   if (s.codex_access_mode !== "api")

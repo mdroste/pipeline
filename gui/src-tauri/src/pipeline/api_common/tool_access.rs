@@ -10,6 +10,9 @@ pub struct ToolAccess {
     /// longer one short without saying where to continue.
     pub(super) text_result_limit: Option<usize>,
     pub(super) write_root: Option<std::path::PathBuf>,
+    /// The document the step starts with, whose text a file read needn't
+    /// repeat. Only local models use it.
+    pub(super) given: Option<std::sync::Arc<crate::pipeline::context_cache::PreparedContext>>,
 }
 
 impl ToolAccess {
@@ -25,6 +28,14 @@ impl ToolAccess {
         };
         self.read_limit =
             Some(limit.clamp(1, crate::settings::Settings::MAX_DOCUMENT_READS) as usize);
+        self
+    }
+
+    pub(crate) fn already_given(
+        mut self,
+        context: Option<std::sync::Arc<crate::pipeline::context_cache::PreparedContext>>,
+    ) -> Self {
+        self.given = context;
         self
     }
 
@@ -50,6 +61,7 @@ impl ToolAccess {
             read_limit: None,
             text_result_limit: None,
             write_root,
+            given: None,
         }
     }
 }

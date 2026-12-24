@@ -40,6 +40,7 @@ pub struct ApiConnection {
     pub provider: ApiProvider,
     pub endpoint: String,
     pub key: String,
+    /// As saved. [`Self::sent_model`] is the name its server knows.
     pub model: String,
     pub effort: Option<String>,
     pub thinking: Option<Value>,
@@ -48,6 +49,14 @@ pub struct ApiConnection {
 }
 
 impl ApiConnection {
+    /// The model's name in a request.
+    pub fn sent_model(&self) -> &str {
+        match self.provider {
+            ApiProvider::Local => super::local_apps::split(&self.model).1,
+            _ => &self.model,
+        }
+    }
+
     pub async fn from_settings(
         provider: ApiProvider,
         model: Option<&str>,
@@ -57,7 +66,7 @@ impl ApiConnection {
         if provider == ApiProvider::Local {
             crate::settings::validate_local_base_url(&settings.local_base_url)?;
         }
-        let key = provider.key(settings)?.to_owned();
+        provider.key(settings)?;
         let model = match model.filter(|m| !m.trim().is_empty()) {
             Some(model) => model.trim().to_owned(),
             None if provider == ApiProvider::Local && !settings.local_model.trim().is_empty() => {
@@ -115,14 +124,21 @@ impl ApiConnection {
                 }
             }
         }
-        let mut endpoint = provider.endpoint(settings, &model)?;
-        let mut local = super::local_server::LocalServer::default();
-        if provider == ApiProvider::Local {
-            local = super::local_server::LocalServer::inspect(settings, &model).await;
-            if local.ollama {
-                endpoint = local.chat_url(&settings.local_base_url);
-            }
-        }
+        let (endpoint, key, local) = if provider == ApiProvider::Local {
+            let measured_as = super::local_apps::measured_as(settings, &model);
+            let (settings, name) = super::local_apps::route(settings, &model).await?;
+            let mut local = super::local_server::LocalServer::inspect(&settings, name).await;
+            local.measured_as = measured_as;
+            let endpoint = local.chat_url(&settings.local_base_url);
+            (endpoint, settings.local_api_key.clone(), local)
+        } else {
+            let key = provider.key(settings)?.to_owned();
+            (
+                provider.endpoint(settings, &model)?,
+                key,
+                Default::default(),
+            )
+        };
         Ok(Self {
             provider,
             endpoint,

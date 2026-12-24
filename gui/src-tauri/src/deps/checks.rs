@@ -169,6 +169,42 @@ pub(super) fn parse_host_port(base_url: &str) -> Option<(String, u16)> {
     Some((url.host_str()?.to_owned(), url.port_or_known_default()?))
 }
 
+/// Whether the server of the chosen local model answers, or that of a model one
+/// of the workflow's steps names.
+fn probe_local_models(
+    settings: &crate::settings::Settings,
+    config: Option<&crate::pipeline_config::PipelineConfig>,
+) -> (bool, String) {
+    use crate::connections::local_apps::{split, LocalApp, Status};
+    let own = split(&settings.local_model).0;
+    let typed_in = || probe_local_server(&settings.local_base_url, &settings.local_api_key);
+    let answers = |app: LocalApp| {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        match runtime.map(|runtime| runtime.block_on(app.status())) {
+            Ok(Status::Running(address)) => probe_local_server(&address, ""),
+            // Its key can only be the typed-in server's.
+            Ok(Status::NeedsKey(_)) => typed_in(),
+            _ => (false, app.label().to_owned()),
+        }
+    };
+    let first = own.map_or_else(typed_in, answers);
+    if first.0 {
+        return first;
+    }
+    // A step can name a model of its own. That app answering is enough to
+    // start; each call still checks the server it needs.
+    let steps = config.and_then(|config| serde_json::to_string(&config.steps).ok());
+    let steps = steps.unwrap_or_default();
+    LocalApp::ALL
+        .into_iter()
+        .filter(|app| Some(*app) != own && steps.contains(&format!("\"{}", app.qualified(""))))
+        .map(answers)
+        .find(|(found, _)| *found)
+        .unwrap_or(first)
+}
+
 /// Protocol-level probe for the local OpenAI-compatible server. A listener is
 /// ready only if `/v1/models` returns a bounded OpenAI-style model list.
 fn probe_local_server(base_url: &str, api_key: &str) -> (bool, String) {
@@ -454,8 +490,6 @@ fn check_all_for(
         crate::agent_runtime::claude::AuthMode::Subscription
     };
     let codex_api_mode = settings.model_transport("codex") == "api";
-    let local_base_url = settings.local_base_url.clone();
-    let local_api_key = settings.local_api_key.clone();
 
     let includes = |provider| {
         scope.includes(
@@ -516,12 +550,10 @@ fn check_all_for(
         // performs the full multi-GB integrity verification before execution.
         let paddle_full_h = s.spawn(crate::engines::paddle_full_parser_status);
 
-        // Local OpenAI-compatible server: TCP reachability of the configured
-        // base URL (fast, no HTTP parse — a listener there is a good signal).
-        let local_url = local_base_url.clone();
+        // The server that runs the chosen local model.
         let local_h = s.spawn(move || {
             if check_local {
-                probe_local_server(&local_url, &local_api_key)
+                probe_local_models(settings, config)
             } else {
                 (false, String::new())
             }
@@ -771,6 +803,7 @@ fn check_all_for(
         };
 
         let (local_reachable, local_desc) = local_h.join().unwrap_or((false, String::new()));
+        let local_app = crate::connections::local_apps::split(&settings.local_model).0;
         let local = DepStatus {
             name: "Local LLM server".into(),
             found: local_reachable,
@@ -783,6 +816,11 @@ fn check_all_for(
             required: required_providers.contains("local"),
             hint: if local_reachable {
                 "OpenAI-compatible server responding at the configured URL.".into()
+            } else if let Some(app) = local_app {
+                format!(
+                    "{} isn’t running. Start it in Settings → Models.",
+                    app.label()
+                )
             } else {
                 "No server at the configured URL. Install Ollama (ollama.com), run it, \
                  and download a model with `ollama pull`, or point Settings → Models \

@@ -80,7 +80,7 @@ pub(crate) fn body(
         Provider::OpenAi => {
             json!({"model":connection.model,"input":messages,"store":false})
         }
-        Provider::Local => json!({"model":connection.model,"messages":messages}),
+        Provider::Local => json!({"model":connection.sent_model(),"messages":messages}),
     };
     if let Some(effort) = &connection.effort {
         match connection.provider {
@@ -432,6 +432,8 @@ pub(crate) async fn exchange(
     if emit.is_none() {
         request = request.timeout(MODEL_SILENCE);
     }
+    let sent = std::time::Instant::now();
+    let mut first_words = None;
     let mut response = request.send().await.map_err(|error| {
         if error.is_timeout() {
             return MODEL_TIMED_OUT.to_string();
@@ -463,6 +465,7 @@ pub(crate) async fn exchange(
     })? {
         if streamed && status.is_success() {
             let mut show = |text: &str| {
+                first_words.get_or_insert_with(std::time::Instant::now);
                 if let Some(emit) = emit.as_mut() {
                     emit(text);
                 }
@@ -502,6 +505,19 @@ pub(crate) async fn exchange(
     if local {
         if let Some(error) = context_budget::dropped_text(&body["messages"], &reply["usage"]) {
             return Err(error);
+        }
+        use crate::local_models::speed;
+        let name = &connection.local.measured_as;
+        match first_words {
+            Some(first) if !reply["timings"].is_object() => speed::learn_from_stream(
+                name,
+                &reply["usage"],
+                (first - sent).as_secs_f64(),
+                first.elapsed().as_secs_f64(),
+            ),
+            _ => {
+                speed::learn(name, &reply);
+            }
         }
     }
     Ok(reply)

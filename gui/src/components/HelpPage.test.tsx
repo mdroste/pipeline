@@ -379,7 +379,7 @@ describe("HelpPage", () => {
       "ChatGPT plan",
       "Claude plan",
       "API key",
-      "Local server",
+      "Local models",
     ])
       fireEvent.click(screen.getByRole("button", { name }));
 

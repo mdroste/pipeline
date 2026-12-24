@@ -10,6 +10,7 @@ export function mockSettingsLoad(
 ) {
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "get_settings") return Promise.resolve({ settings, warnings });
+    if (cmd === "local_models_list") return Promise.resolve([]);
     if (cmd === "dashboard_connections" || cmd === "workbench_project_index")
       return Promise.resolve([]);
     if (cmd === "pangram_account")

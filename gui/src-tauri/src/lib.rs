@@ -19,6 +19,7 @@ pub mod file_stream;
 pub mod file_viewer;
 pub mod findings;
 mod http_client;
+pub mod local_models;
 mod main_window;
 mod model_calls;
 pub mod model_catalog;
@@ -514,6 +515,8 @@ pub fn run() {
             commands::settings::save_settings,
             commands::settings::discard_undecryptable_secret,
             commands::settings::get_model_catalog,
+            local_models::local_models_list,
+            local_models::local_models_start,
             commands::profiles::get_pipeline_config,
             commands::review_setup::get_run_setup,
             commands::review_setup::get_auto_review_catalog,
@@ -633,6 +636,7 @@ fn stop_runtimes() {
     commands::lifecycle::stop_all_runs();
     tauri::async_runtime::block_on(workbench::claude::shutdown());
     tauri::async_runtime::block_on(workbench::api::shutdown());
+    tauri::async_runtime::block_on(local_models::lm_studio::shutdown());
     tauri::async_runtime::block_on(workbench::research::jobs::shutdown());
     tauri::async_runtime::block_on(pipeline::codex_server::shutdown());
     tauri::async_runtime::block_on(workbench::runtime::stop_codex_runtime());

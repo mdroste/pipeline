@@ -4,6 +4,9 @@ import { makeSettings } from "../../test/settingsFixtures";
 import { LocalProviderSection } from "./ProviderSettings";
 
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(() => Promise.resolve([])),
+}));
 
 function show(local_context_tokens?: number) {
   const setSettings = vi.fn();
