@@ -41,6 +41,8 @@
     "test:clean": "node --test ../scripts/clean-build-artifacts.test.mjs",
     "prune": "node ../scripts/prune-cargo-target.mjs",
     "test:prune": "node --test ../scripts/prune-cargo-target.test.mjs",
+    "test:rust": "node ../scripts/run-rust-tests.mjs",
+    "test:turn": "python3 ../scripts/dev/test_turn.py",
     "preview": "vite preview",
     "tauri": "tauri",
     "prepare:release-resources": "node ../scripts/release/prepare-package-notices.mjs",

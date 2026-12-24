@@ -44,6 +44,8 @@ pub mod settings;
 mod single_instance;
 mod stata;
 pub mod storage;
+#[cfg(test)]
+mod test_home;
 pub mod updates;
 mod usage_allowance;
 pub mod workbench;

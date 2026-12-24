@@ -19,9 +19,11 @@ struct Transcript {
 fn cli_transcripts_preserve_output_channels_and_status() {
     let cases: Vec<Transcript> =
         serde_json::from_str(include_str!("fixtures/cli/transcripts.json")).unwrap();
+    let home = tempfile::tempdir().unwrap();
     for case in cases {
         let mut child = Command::new(env!("CARGO_BIN_EXE_pipeline-cli"))
             .args(&case.args)
+            .env("HOME", home.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

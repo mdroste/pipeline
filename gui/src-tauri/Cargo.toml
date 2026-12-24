@@ -118,6 +118,33 @@ debug = "line-tables-only"
 # this profile; dependencies still reuse ordinary Cargo build artifacts.
 incremental = false
 
+# The libraries that do most of the work in tests: the database, hashing,
+# compression, and reading text, JSON, XML and PDFs. Optimizing every library
+# is hardly faster to test and takes far longer to build in a new folder.
+[profile.dev.package]
+aho-corasick.opt-level = 2
+block-buffer.opt-level = 2
+crc32fast.opt-level = 2
+digest.opt-level = 2
+flate2.opt-level = 2
+html5ever.opt-level = 2
+libsqlite3-sys.opt-level = 2
+lopdf.opt-level = 2
+memchr.opt-level = 2
+miniz_oxide.opt-level = 2
+png.opt-level = 2
+quick-xml.opt-level = 2
+regex.opt-level = 2
+regex-automata.opt-level = 2
+regex-syntax.opt-level = 2
+rusqlite.opt-level = 2
+serde_json.opt-level = 2
+sha2.opt-level = 2
+simd-adler32.opt-level = 2
+tar.opt-level = 2
+zip.opt-level = 2
+zlib-rs.opt-level = 2
+
 [profile.release]
 strip = true
 panic = "unwind"

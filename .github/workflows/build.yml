@@ -60,6 +60,10 @@ jobs:
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run check
 
+      - name: Build queue tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: npm run test:turn
+
       - name: Frontend tests
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm test
@@ -86,6 +90,9 @@ jobs:
       # Windows library test programs need the app manifest to start; other
       # platforms ignore this.
       PIPELINE_LINK_TEST_MANIFEST: "1"
+      # Line tables take memory and time to compile. A failing test names its
+      # file and line without them.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     # Windows keeps its default shell (PowerShell) for the tests: Git Bash puts
     # its own tools, such as another pdftotext, ahead of the pinned ones.
     defaults:
@@ -104,12 +111,13 @@ jobs:
 
       # Only main saves: pull requests and tags restore main's cache, and a run
       # that fails early would otherwise save a partial build under the real key.
+      # Pipeline's own build stays out: a checkout gives every file a new time, so
+      # Cargo compiles it again anyway, and it would fill most of the cache space.
       - name: Restore Rust cache
         uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           workspaces: gui/src-tauri -> target
           shared-key: tests-${{ matrix.os }}
-          cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Node.js
@@ -146,29 +154,45 @@ jobs:
         working-directory: gui
         run: npm run prepare:release-resources
 
+      # Checking or compiling the library beside its larger test version takes
+      # 9 to 14 GB of memory, and GitHub's Mac runner has 7. So on macOS the first
+      # is finished before the step that needs both.
+      - name: Lint the library on its own
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'macOS' }}
+        run: cargo clippy --locked --lib --all-features -- -D warnings
+
       - name: Strict Rust lint
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
 
-      - name: Build Linux native test helper
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'Linux' }}
-        run: |
-          cargo build --locked --bin pipeline-gui
-          export PIPELINE_NATIVE_TEST_HELPER="$PWD/target/debug/pipeline-gui"
-          echo "PIPELINE_NATIVE_TEST_HELPER=$PIPELINE_NATIVE_TEST_HELPER" >> "$GITHUB_ENV"
+      - name: Compile the library tests on their own
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'macOS' }}
+        run: cargo test --locked --lib --no-run
 
-      - name: Rust all-target tests
+      # Cargo also builds the app itself here, for the tests that start it. The
+      # later steps use that program, because `cargo build` would compile the
+      # library again without the features only tests turn on.
+      - name: Compile the tests and the app
+        id: compiled
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: cargo test --locked --all-targets
+        run: cargo test --locked --all-targets --no-run
+
+      - name: Set the Linux native test helper
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' && runner.os == 'Linux' }}
+        run: echo "PIPELINE_NATIVE_TEST_HELPER=$PWD/target/debug/pipeline-gui" >> "$GITHUB_ENV"
+
+      # The same tests as `cargo test --locked --all-targets`, in several processes.
+      - name: Rust all-target tests
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        run: node ../../scripts/run-rust-tests.mjs
 
       - name: Native PDF export
         id: native-pdf
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         shell: bash
         env:
           PIPELINE_TEST_PDF_OUTPUT: ${{ runner.temp }}/native-pdf.pdf
         run: |
-          cargo build --locked --bin pipeline-gui
           test_pdf=(cargo test --locked --lib native_renderer_exports_a_readable_multipage_pdf -- --ignored --nocapture)
           case "$RUNNER_OS" in
             Windows)
@@ -198,10 +222,10 @@ jobs:
           retention-days: 7
 
       - name: Native command isolation and proxy
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' && runner.os != 'Windows' }}
         run: |
           cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1
 
       - name: Pinned engine downloads
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' && runner.os == 'Linux' }}
         run: cargo test --locked --lib engines::download -- --ignored

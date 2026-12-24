@@ -116,13 +116,17 @@ cd gui
 npm run check
 npm run test:release
 npm test
+npm run test:rust
 npm run build
 cd src-tauri
-cargo test --locked --all-targets
 cargo clippy --locked --all-targets --all-features -- -D warnings
 ```
 
-On Windows, set `PIPELINE_LINK_TEST_MANIFEST=1` before `cargo test` so the
+`npm run test:rust` runs the same tests as `cargo test --locked --all-targets`.
+It spreads them over several processes, so tests that share a lock inside the app
+don't hold each other up, and it finishes much sooner.
+
+On Windows, set `PIPELINE_LINK_TEST_MANIFEST=1` before either command so the
 library test program can start.
 
 `npm run check:source-size` fails when a large source file grows. Split the
@@ -133,10 +137,45 @@ that entry. Size limits per file
 type are in `scripts/source-size-policy.json`. To see the full report, run
 `node scripts/source-size-report.mjs` from the repository root.
 
+Rust tests can't reach your own Pipeline data: `src/test_home.rs` gives each test
+process an empty home folder before its first test. Don't work around it. Start
+the app itself, or its command line, with a scratch folder as described above.
+
 Add a regression test for each bug fix. Use made-up documents and test
 credentials. Changes to installers, signing, native dependencies, or release
 workflows also need the checks in [Releasing](../docs/releasing.md). If a check
 fails, find out why before you change it.
+
+## Share the computer between builds
+
+Compiling Pipeline and running its Rust tests keep a computer busy. When you
+work in several worktrees at once, or let coding agents build, put
+`scripts/dev/turn.py` before each build, lint, or test command on macOS or
+Linux:
+
+```bash
+scripts/dev/turn.py cargo check --lib --tests
+scripts/dev/turn.py cargo test --locked --lib workbench::project
+scripts/dev/turn.py npx vitest run src/lib/motion.test.ts
+cd gui && ../scripts/dev/turn.py npm run test:rust
+```
+
+All worktrees share one queue, first come, first served. Two builds run at once,
+and beside them one full test suite or two filtered runs. The command's output
+and exit code are its own. Give any other command a place with
+`--as build`, `--as test`, or `--as full`.
+
+To take timings, ask for a quiet computer for up to 15 minutes. The queue
+finishes what is running, then starts nothing else until your command ends:
+
+```bash
+scripts/dev/turn.py quiet 15 "Timing a large paper" -- ./time-it.sh
+```
+
+`scripts/dev/turn.py status` lists what is running and waiting. The queue only
+covers commands started through it. On a Mac it also runs tests with Git itself
+instead of Apple's slower launcher, so Git tests finish sooner. Run
+`npm run test:turn` from `gui/` after you change the script.
 
 ## Writing documentation
 

@@ -99,20 +99,29 @@ test("release checkouts leave no token in .git/config for install scripts to rea
 test("automatic CI gates production builds and all native targets", () => {
   const contents = readText(".github", "workflows", "build.yml");
   for (const required of ["push:", "pull_request:", "workflow_call:", "npm run build", "npm run test:release",
-    "cargo clippy --locked --all-targets --all-features -- -D warnings", "cargo test --locked --all-targets",
-    "cargo test --locked --lib engines::download -- --ignored", "macos-15", "windows-2022"])
+    "cargo clippy --locked --all-targets --all-features -- -D warnings", "cargo test --locked --all-targets --no-run",
+    "node ../../scripts/run-rust-tests.mjs", "cargo test --locked --lib engines::download -- --ignored", "macos-15", "windows-2022"])
     assert.ok(contents.includes(required), required);
 });
 
-test("Linux native tests build and retain their command helper", () => {
-  const workflow = yaml.load(readText(".github", "workflows", "build.yml"));
-  const steps = workflow.jobs.rust.steps;
-  const helper = steps.findIndex((step) => step.name === "Build Linux native test helper");
-  const run = steps[helper].run;
-  assert.ok(helper < steps.findIndex((step) => step.name === "Rust all-target tests"));
-  assert.ok(run.includes("cargo build --locked --bin pipeline-gui"));
-  assert.ok(run.includes('export PIPELINE_NATIVE_TEST_HELPER="$PWD/target/debug/pipeline-gui"'));
-  assert.ok(run.includes('echo "PIPELINE_NATIVE_TEST_HELPER=$PIPELINE_NATIVE_TEST_HELPER" >> "$GITHUB_ENV"'));
+test("native tests start the app compiled with them", () => {
+  const { steps } = yaml.load(readText(".github", "workflows", "build.yml")).jobs.rust;
+  const at = (name) => {
+    const index = steps.findIndex((step) => step.name === name);
+    assert.ok(index >= 0, name);
+    return index;
+  };
+  const compiled = at("Compile the tests and the app");
+  const helper = at("Set the Linux native test helper");
+  assert.equal(steps[compiled].id, "compiled");
+  assert.ok(steps[helper].run.includes('echo "PIPELINE_NATIVE_TEST_HELPER=$PWD/target/debug/pipeline-gui" >> "$GITHUB_ENV"'));
+  assert.ok(at("Compile the library tests on their own") < compiled);
+  assert.ok(at("Lint the library on its own") < at("Strict Rust lint"));
+  assert.ok(compiled < helper && helper < at("Rust all-target tests"));
+  // Without the tests' features, building the app alone compiles it all again.
+  for (const step of steps) assert.doesNotMatch(step.run ?? "", /cargo build/);
+  // Cargo builds the app for the tests in tests/, so there has to be one.
+  assert.ok(fs.readdirSync(path.join(ROOT, "gui", "src-tauri", "tests")).some((name) => name.endsWith(".rs")));
 });
 
 test("clean checkouts retain a Poppler resource for native test builds", () => {
