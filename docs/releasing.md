@@ -44,20 +44,24 @@ produce an AppImage.
 
 ## Prepare and build
 
-1. Choose a reviewed commit and a stable `X.Y.Z` version newer than every
-   earlier stable tag. Update the version in `gui/package.json`,
-   `gui/package-lock.json`, `gui/src-tauri/Cargo.toml`, and
-   `gui/src-tauri/Cargo.lock` together. Update the README version badge,
-   issue templates, release metadata, and current-version fixtures and browser
-   shims. Verify that About, Settings, the built app, and the CLI show that
-   version. Keep Tauri's version sourced from `gui/package.json` and the app
-   identifier `com.pipeline.report`. Preserve historical release notes,
-   compatibility statements, dependency versions, and deliberately different
-   versions in update tests. Resumed reviews reuse steps that an earlier version
-   finished. If this version builds prompts or reads responses so differently
-   that those results can't be used, raise `REVISION` in
+1. Choose a reviewed commit and set the next version:
+
+   ```bash
+   node scripts/set-version.mjs X.Y.Z
+   ```
+
+   It updates the package manifests, lockfiles, README badge, and bug report
+   form, and names the changelog's **Unreleased** section. It accepts only the
+   next patch, minor, or major version. The app, the CLI, and the test fixtures
+   read their version from those files. Verify that About, Settings, the built
+   app, and the CLI show it.
+
+   Keep Tauri's version sourced from `gui/package.json` and the app
+   identifier `com.pipeline.report`. Resumed reviews reuse steps that an earlier
+   version finished. If this version builds prompts or reads responses so
+   differently that those results can't be used, raise `REVISION` in
    `commands/run_contract.rs`.
-2. Update the [changelog](../CHANGELOG.md), the guides, and the notices. Run
+2. Finish the [changelog](../CHANGELOG.md), the guides, and the notices. Run
    every check in [Contributing](../.github/CONTRIBUTING.md). Run **Dependency
    advisories** on the release commit and review what it reports. A new advisory
    fails that workflow, but it doesn't stop a release.
