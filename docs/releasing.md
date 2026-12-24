@@ -118,15 +118,6 @@ dependencies or the toolchain, and twice a week. If a release changes either,
 wait for it to finish on `main` before you start **Release**. Otherwise, the
 release still works but compiles every dependency.
 
-If Homebrew fails while installing Poppler on an Intel Mac runner, run
-[Restore Intel Poppler](../.github/workflows/intel-poppler.yml) on `main`.
-It checks that the packaging inputs match the reviewed set, verifies the
-signed Intel update from Pipeline 1.7.1, and tests its PDF tools before
-saving them in the release cache. If the inputs differ, review the changes
-before using an older bundle. Once the tools are ready, rerun the failed
-jobs on the original **Release** run. The Intel job signs the tools again
-and checks them inside the new app.
-
 ## Packaged resources
 
 `npm run prepare:release-resources` fills `gui/src-tauri/resources/notices/`
@@ -146,13 +137,15 @@ instead.
 [bundle-poppler.sh](../scripts/release/bundle-poppler.sh) in the platform job:
 - It gets `pdftoppm`, `pdftotext`, the libraries they load, Poppler's data, and
   its license files.
-- macOS uses Homebrew's Poppler, moves its library paths into the app bundle,
-  and signs the binaries before Tauri builds and notarizes the DMG.
+- macOS reuses the tools from the published Pipeline release pinned for each
+  Mac in `scripts/release/poppler-lock.json`, after checking the download's hash
+  and its file inventory. The job signs the binaries again before Tauri builds
+  and notarizes the DMG. See [Updating tools](#updating-tools) for taking a
+  newer Poppler.
 - Linux uses the runner's Ubuntu packages and the shared libraries the AppImage
   needs.
-- Windows downloads the archive pinned in `scripts/release/poppler-lock.json`,
-  checks its hash, and copies only the DLL dependencies of the two PDF tools.
-  The normal and delay imports must match `poppler-windows-files.json`; unknown
+- Windows downloads the archive pinned in the same file, checks its hash, and
+  copies only the DLL dependencies of the two PDF tools. The normal and delay imports must match `poppler-windows-files.json`; unknown
   dependencies fail the build. Tools live in `poppler/Library/bin`, with language data
   at `poppler/share/poppler`, where this Windows build expects it. The PDF test
   corpus compares text, bounding boxes, and rendered pages before signing the
@@ -196,8 +189,7 @@ the `runtime` scope used by `write_install_integrity`. Run the ignored native
 and inventory together. Release builds do not compile this development path.
 
 `resources/poppler/BUNDLE_INVENTORY.json` records the Poppler version and the
-hash of every bundled file. The release cache reuses a bundled Poppler folder
-only when every hash matches. See the
+hash of every bundled file. See the
 [Tauri configuration](../gui/src-tauri/tauri.conf.json) for the exact inputs.
 
 The installer artwork in `gui/src-tauri/installer/` is committed, so builds don't
@@ -421,6 +413,19 @@ pinned to commit SHAs. Update a pin
 only after reviewing the upstream change, then rerun the release tests.
 Changes to Poppler packaging need a careful review of the bundling script and
 its pinned inputs.
+
+Poppler reads files from other people, so follow its security fixes. To take a
+newer one on a Mac:
+
+1. Remove that Mac's entry from `archives` in `scripts/release/poppler-lock.json`.
+   The next release then builds from Homebrew's current Poppler, moving its
+   library paths into the app bundle.
+2. After you publish that release, add the entry back with the release's
+   `.app.tar.gz`, its SHA-256, and Poppler's version and source.
+
+Homebrew has no Poppler build for Intel Macs, so there it compiles Poppler and
+its libraries. That can take longer than the 90 minutes the job allows. Don't
+delete a release that the lock names.
 
 ## Local unsigned macOS builds
 

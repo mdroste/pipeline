@@ -3,8 +3,6 @@ name: Release cache
 # A tag build can read only its own caches and the default branch's, so release
 # dependency caches must be saved here. Keep the toolchain, environment, shared
 # key, and Tauri build arguments matched to release.yml, or tag builds miss.
-# Poppler stays out: its cache key doesn't track the Homebrew or apt version, so
-# a cache kept alive here would stop new releases picking up Poppler updates.
 on:
   push:
     branches: [main]

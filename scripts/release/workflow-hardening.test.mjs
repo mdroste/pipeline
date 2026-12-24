@@ -38,22 +38,20 @@ test("all third-party GitHub Actions are pinned to immutable commit SHAs", () =>
   }
 });
 
-test("Intel Poppler recovery verifies the published bundle before saving only the PDF tools", () => {
-  const { on, permissions, jobs } = yaml.load(readText(".github", "workflows", "intel-poppler.yml"));
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
-  assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(jobs.restore.if, "github.ref == 'refs/heads/main'");
-  const steps = jobs.restore.steps;
-  const save = steps.at(-1);
-  assert.match(save.uses, /^actions\/cache\/save@/);
-  assert.equal(save.with.path, "gui/src-tauri/resources/poppler");
-  const commands = steps.slice(0, -1).map(step => step.run).join("\n");
-  assert.match(commands, /test "\$INPUT_HASH" = [a-f0-9]{64}/);
-  assert.match(commands, /shasum -a 256 -c -[\s\S]*verifyUpdateSignature\([\s\S]*tar -xzf/);
-  assert.match(commands, /poppler-inventory\.mjs --verify/);
-  assert.match(commands, /--expected-arch x86_64 .*--require-developer-id/);
-  assert.match(commands, /smoke-poppler\.mjs/);
-  assert.match(commands, /--verify[\s\S]*cmp - "\$root\/\.gitkeep"[\s\S]*poppler-inventory\.mjs macos-x64[\s\S]*--verify/);
+test("each Mac's Poppler comes from a published release pinned by checksum", () => {
+  const { archives } = JSON.parse(readText("scripts", "release", "poppler-lock.json")).macos;
+  const builds = { "macos-arm64": "AppleSilicon", "macos-x64": "Intel" };
+  assert.ok(Object.keys(archives).every((platform) => platform in builds));
+  for (const [platform, { version, url, sha256, source }] of Object.entries(archives)) {
+    const release = /^https:\/\/github\.com\/mdroste\/pipeline\/releases\/download\/v([\d.]+)\/Pipeline-([\d.]+)-macOS-(\w+)\.app\.tar\.gz$/.exec(url);
+    assert.ok(release, url);
+    assert.equal(release[1], release[2]);
+    assert.equal(release[3], builds[platform]);
+    assert.equal(source.url, `https://poppler.freedesktop.org/poppler-${version}.tar.xz`);
+    for (const checksum of [sha256, source.sha256]) assert.match(checksum, /^[0-9a-f]{64}$/);
+  }
+  // A cached copy would hide a change to the lock, the script, or apt.
+  assert.doesNotMatch(readText(".github", "workflows", "release.yml"), /actions\/cache/);
 });
 
 test("CI and release use the repository's exact toolchains", () => {

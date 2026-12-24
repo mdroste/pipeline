@@ -14,28 +14,44 @@ mkdir -p "$destination"
 
 case "$platform" in
   macos-arm64|macos-x64)
-    export HOMEBREW_NO_AUTO_UPDATE=1
-    brew list --versions poppler >/dev/null 2>&1 || brew install poppler
-    brew list --versions dylibbundler >/dev/null 2>&1 || brew install dylibbundler
-
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    poppler_prefix="$(brew --prefix poppler)"
-    cp "$poppler_prefix/bin/pdftoppm" "$poppler_prefix/bin/pdftotext" "$work/"
-    search_args=()
-    for lib_dir in "$(brew --prefix)"/opt/*/lib; do
-      [ -d "$lib_dir" ] && search_args+=(-s "$lib_dir")
-    done
-    (
-      cd "$work"
-      dylibbundler -od -b -x ./pdftoppm -x ./pdftotext \
-        -d ./lib -p '@executable_path/lib/' "${search_args[@]}" </dev/null
-    )
-    mkdir -p "$destination/lib" "$destination/share" "$destination/licenses/poppler"
-    cp "$work/pdftoppm" "$work/pdftotext" "$destination/"
-    cp "$work/lib/"*.dylib "$destination/lib/"
-    cp -RL "$poppler_prefix/share/poppler" "$destination/share/poppler"
-    cp "$poppler_prefix/COPYING" "$destination/licenses/poppler/"
+    # Homebrew no longer builds Poppler for Intel Macs, and compiling it there
+    # takes over an hour. So each Mac reuses the tools of a published Pipeline
+    # release, pinned in the lock. Without an entry there, they come from
+    # Homebrew, which is how a newer Poppler gets into a release.
+    archive_url="$(jq -r --arg platform "$platform" '.macos.archives[$platform].url // empty' "$lock")"
+    if [ -n "$archive_url" ]; then
+      archive="$work/Pipeline.app.tar.gz"
+      bundled="Pipeline.app/Contents/Resources/resources/poppler"
+      curl --fail --location --retry 3 --output "$archive" "$archive_url"
+      echo "$(jq -r --arg platform "$platform" '.macos.archives[$platform].sha256' "$lock")  $archive" \
+        | shasum -a 256 --check --strict -
+      tar -xzf "$archive" -C "$work" "$bundled"
+      node "$repo_root/scripts/release/poppler-inventory.mjs" --verify "$work/$bundled"
+      cp -R "$work/$bundled/." "$destination/"
+    else
+      export HOMEBREW_NO_AUTO_UPDATE=1
+      brew list --versions poppler >/dev/null 2>&1 || brew install poppler
+      brew list --versions dylibbundler >/dev/null 2>&1 || brew install dylibbundler
+
+      poppler_prefix="$(brew --prefix poppler)"
+      cp "$poppler_prefix/bin/pdftoppm" "$poppler_prefix/bin/pdftotext" "$work/"
+      search_args=()
+      for lib_dir in "$(brew --prefix)"/opt/*/lib; do
+        [ -d "$lib_dir" ] && search_args+=(-s "$lib_dir")
+      done
+      (
+        cd "$work"
+        dylibbundler -od -b -x ./pdftoppm -x ./pdftotext \
+          -d ./lib -p '@executable_path/lib/' "${search_args[@]}" </dev/null
+      )
+      mkdir -p "$destination/lib" "$destination/share" "$destination/licenses/poppler"
+      cp "$work/pdftoppm" "$work/pdftotext" "$destination/"
+      cp "$work/lib/"*.dylib "$destination/lib/"
+      cp -RL "$poppler_prefix/share/poppler" "$destination/share/poppler"
+      cp "$poppler_prefix/COPYING" "$destination/licenses/poppler/"
+    fi
     ;;
 
   linux)
