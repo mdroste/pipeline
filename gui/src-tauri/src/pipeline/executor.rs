@@ -2,7 +2,8 @@
 //!
 //! `schedule` owns dependency readiness for both preview and runtime. `run`
 //! owns mutable execution state; `parallel` and `sequential` dispatch through
-//! `step_call`, whose provider calls remain supervised by `pipeline::call`.
+//! `model_call`, which makes one `step_call`, whose provider calls remain
+//! supervised by `pipeline::call`. Every step reads the same `RunInputs`.
 //! Artifact selection, prompts, findings and checkpoint products have separate
 //! owners within this feature. None share writable Workspace runtime state.
 
@@ -14,6 +15,7 @@ mod checkpoints;
 mod contracts;
 mod evidence;
 mod findings;
+mod model_call;
 mod outputs;
 mod parallel;
 mod parallel_prepare;

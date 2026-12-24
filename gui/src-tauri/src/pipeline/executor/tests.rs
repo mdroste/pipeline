@@ -1,5 +1,6 @@
 use super::artifact_context::{normalized_path, resolve_artifact_context, ArtifactRuntime};
 use super::checkpoints::OutputBudget;
+use super::contracts::RunInputs;
 use super::findings::{
     check_finding_lineage, check_validation_dispositions, finding_ids, finding_lineage,
     preserved_finding_ids,
@@ -39,6 +40,39 @@ impl crate::emit::Events for RecordingEvents {
         self.0.lock().unwrap().push((event.to_string(), payload));
         Ok(())
     }
+}
+
+/// What steps with these settings work from when the run has only a source.
+pub(super) fn run_inputs(
+    app: &crate::emit::EventBus,
+    settings: &crate::settings::Settings,
+    source_path: &str,
+    write_dir: Option<&str>,
+) -> Arc<RunInputs> {
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.parallel_context_template = "{step_prompt}".into();
+    config.context_cache.enabled = false;
+    let none = Default::default();
+    Arc::new(RunInputs::new(&ExecutionRequest {
+        app,
+        config: &config,
+        variables: &none,
+        extra_inputs: &none,
+        extra_input_sources: &none,
+        preloaded: &Default::default(),
+        write_dir,
+        settings,
+        author_note: None,
+        sources: ExecutionSources {
+            orientation_path: "",
+            orientation_value: &serde_json::Value::Null,
+            paper_text_path: "",
+            document_bundle_path: "",
+            source_path,
+            paper_type: "mixed",
+            survey_hint: "",
+        },
+    }))
 }
 
 fn make_step(id: &str, phase: Phase) -> StepConfig {

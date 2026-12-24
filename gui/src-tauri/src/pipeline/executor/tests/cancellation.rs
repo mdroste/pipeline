@@ -41,44 +41,25 @@ async fn stopping_a_review_stops_its_parallel_wave_and_keeps_its_usage() {
         local_base_url: url,
         local_model: "fixture".into(),
         max_retries: 1,
+        // The second unit waits for a permit and must never start.
+        max_workers: 1,
         ..Default::default()
     };
-    // One worker: the second unit waits for a permit and must never start.
-    let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
-    let output_budget = Arc::new(OutputBudget::default());
-    let shared_context_pool = crate::pipeline::context_cache::PreparedContextPool::default();
     let artifacts = tempfile::tempdir().unwrap();
     let scopes = Arc::new(UnitScopes::default());
     let bus: crate::emit::EventBus = scopes.clone();
     let steps = [&fan];
+    let inputs = run_inputs(
+        &bus,
+        &settings,
+        folder.path().to_str().unwrap(),
+        Some(artifacts.path().to_str().unwrap()),
+    );
     let run = crate::run_scope::ActiveScope::begin("parallel-wave-stop-test");
-    let no_values = std::collections::HashMap::new();
 
     let wave = crate::run_scope::scoped(
         run.scope().clone(),
-        run_parallel_wave(
-            &bus,
-            &steps,
-            &settings,
-            &semaphore,
-            "",
-            &serde_json::Value::Null,
-            "",
-            "",
-            folder.path().to_str().unwrap(),
-            "mixed",
-            "",
-            "{step_prompt}",
-            &no_values,
-            &no_values,
-            &no_values,
-            std::sync::Arc::default(),
-            Some(artifacts.path().to_str().unwrap()),
-            &output_budget,
-            false,
-            &shared_context_pool,
-            None,
-        ),
+        run_parallel_wave(&inputs, &steps, Arc::default()),
     );
     let stop = async {
         until_called(&calls, 1).await;
@@ -191,41 +172,17 @@ async fn cancelling_one_pass_leaves_the_rest_of_the_wave_running() {
         local_base_url: url,
         local_model: "fixture".into(),
         max_retries: 1,
+        max_workers: 2,
         ..Default::default()
     };
-    let semaphore = Arc::new(tokio::sync::Semaphore::new(2));
-    let output_budget = Arc::new(OutputBudget::default());
-    let shared_context_pool = crate::pipeline::context_cache::PreparedContextPool::default();
     let bus: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let steps = [&one, &two];
+    let inputs = run_inputs(&bus, &settings, folder.path().to_str().unwrap(), None);
     let run = crate::run_scope::ActiveScope::begin("parallel-pass-cancel-test");
-    let no_values = std::collections::HashMap::new();
 
     let wave = crate::run_scope::scoped(
         run.scope().clone(),
-        run_parallel_wave(
-            &bus,
-            &steps,
-            &settings,
-            &semaphore,
-            "",
-            &serde_json::Value::Null,
-            "",
-            "",
-            folder.path().to_str().unwrap(),
-            "mixed",
-            "",
-            "{step_prompt}",
-            &no_values,
-            &no_values,
-            &no_values,
-            std::sync::Arc::default(),
-            None,
-            &output_budget,
-            false,
-            &shared_context_pool,
-            None,
-        ),
+        run_parallel_wave(&inputs, &steps, Arc::default()),
     );
     let stop = async {
         until_called(&calls, 2).await;

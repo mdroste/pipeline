@@ -2,23 +2,22 @@
 use super::analyzer_step::{analyzer_result, AnalyzerInputs};
 use super::checkpoints::{
     checkpoint_failures, checkpoint_output, checkpoint_wave, reuse_outputs, set_aside_step_files,
-    OutputBudget,
 };
-use super::contracts::{ExecutionRequest, ExecutionSources};
+use super::contracts::{ExecutionRequest, ExecutionSources, RunInputs};
 use super::findings::collapse_findings_fan_out;
+use super::model_call::CallFailure;
 use super::outputs::{effective_output_schema, enforce_merge_output_schemas, note_kept_apart};
 use super::parallel::run_parallel_wave;
 use super::schedule::{
     base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, mark_steps_done,
     ready_indices, resolve_dependencies, skip_output,
 };
-use super::sequential::{run_sequential_step, SequentialArtifacts, SequentialFailure};
+use super::sequential::run_sequential_step;
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline::merge;
 use crate::pipeline_config::{Phase, StepConfig, StepKind};
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 
 /// Result of pipeline execution: successful outputs and any step failures.
 pub struct ExecutionResult {
@@ -199,10 +198,10 @@ fn run_id(write_dir: Option<&str>) -> &str {
 }
 
 pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionResult, String> {
+    let run = Arc::new(RunInputs::new(&request));
     let ExecutionRequest {
         app,
         config,
-        variables,
         extra_inputs,
         extra_input_sources,
         preloaded,
@@ -211,20 +210,14 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         author_note,
         sources:
             ExecutionSources {
-                orientation_path,
                 orientation_value,
                 paper_text_path,
                 document_bundle_path,
                 source_path,
-                paper_type,
-                survey_hint,
+                ..
             },
+        ..
     } = request;
-    let semaphore = Arc::new(Semaphore::new(settings.max_workers.max(1) as usize));
-    let output_budget = Arc::new(OutputBudget::default());
-    let shared_context_pool =
-        crate::pipeline::context_cache::PreparedContextPool::with_author_note(author_note);
-
     if let Some(plan) = orientation_value
         .pointer("/review_plan")
         .cloned()
@@ -284,19 +277,6 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
 
     let enabled: Vec<&StepConfig> = config.steps.iter().filter(|s| s.enabled).collect();
     let deps = resolve_dependencies(&enabled);
-
-    // Producer steps whose structured artifact renders back to a readable
-    // referee report when it enters downstream sequential context.
-    let specialist_steps: std::collections::HashSet<String> = config
-        .steps
-        .iter()
-        .filter(|step| {
-            step.output_schema
-                .as_ref()
-                .is_some_and(crate::auto_review::is_specialist_schema)
-        })
-        .map(|step| step.id.clone())
-        .collect();
 
     // Ids that have completed (including skipped) so dependents can start.
     // Ids that produced a complete successful result. Unlike `done`, this
@@ -427,7 +407,8 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 // Resume: a preloaded step reuses the parent run's output.
                 if let Some(cached) = preloaded.get(&step.id) {
                     let start = state.all_outputs.len();
-                    match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await?
+                    match reuse_outputs(app, write_dir, &run.output_budget, step, cached, start)
+                        .await?
                     {
                         Ok(completed) => {
                             Arc::make_mut(&mut state.all_outputs).extend(completed);
@@ -484,7 +465,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                         step,
                         &analyzer_inputs,
                         &state.all_outputs,
-                        &output_budget,
+                        &run.output_budget,
                     )
                     .await?
                     {
@@ -518,31 +499,9 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 if to_run.is_empty() {
                     return Ok(None);
                 }
-                run_parallel_wave(
-                    app,
-                    &to_run,
-                    settings,
-                    &semaphore,
-                    orientation_path,
-                    orientation_value,
-                    paper_text_path,
-                    document_bundle_path,
-                    source_path,
-                    paper_type,
-                    survey_hint,
-                    &config.parallel_context_template,
-                    variables,
-                    extra_inputs,
-                    extra_input_sources,
-                    prior_outputs,
-                    write_dir,
-                    &output_budget,
-                    config.context_cache.enabled,
-                    &shared_context_pool,
-                    author_note,
-                )
-                .await
-                .map(Some)
+                run_parallel_wave(&run, &to_run, prior_outputs)
+                    .await
+                    .map(Some)
             };
             let (analyzer_results, wave) = tokio::try_join!(analyzers, wave)?;
             for (step, result) in analyzer_results {
@@ -606,7 +565,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                         app,
                         wave_outputs.clone(),
                         &config.merge,
-                        &semaphore,
+                        &run.workers,
                         write_dir,
                         settings,
                         &output_schemas,
@@ -664,7 +623,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                                 if already_reserved.contains(output.raw_text.as_str()) {
                                     continue;
                                 }
-                                if let Err(error) = output_budget.reserve(output) {
+                                if let Err(error) = run.output_budget.reserve(output) {
                                     reserve_failure = Some(error);
                                     break;
                                 }
@@ -706,7 +665,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     &to_run,
                     &state.all_outputs,
                     wave_outputs,
-                    &output_budget,
+                    &run.output_budget,
                 );
                 record_coverage_notes(&mut wave_outputs, wave.coverage_notes);
                 let wave_outputs = checkpoint_wave(
@@ -781,7 +740,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         if let Some(cached) = preloaded.get(&step.id) {
             let start = state.all_outputs.len();
             state.done.insert(step.id.clone());
-            match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await? {
+            match reuse_outputs(app, write_dir, &run.output_budget, step, cached, start).await? {
                 Ok(completed) => {
                     Arc::make_mut(&mut state.all_outputs).extend(completed);
                     if !cached.is_empty() {
@@ -833,7 +792,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 step,
                 &analyzer_inputs,
                 &state.all_outputs,
-                &output_budget,
+                &run.output_budget,
             )
             .await?
             {
@@ -877,31 +836,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         // Staging copies files, so it runs on a blocking worker. A staging
         // failure fails this step like a provider error; only stopping the
         // Review ends the run.
-        let artifacts = SequentialArtifacts {
-            orientation_path: orientation_path.to_string(),
-            orientation_value: orientation_value.clone(),
-            paper_text_path: paper_text_path.to_string(),
-            document_bundle_path: document_bundle_path.to_string(),
-            source_path: source_path.to_string(),
-            extra_inputs: extra_inputs.clone(),
-            extra_input_sources: extra_input_sources.clone(),
-            outputs: state.all_outputs.clone(),
-            write_dir: write_dir.map(str::to_string),
-            context_cache_enabled: config.context_cache.enabled,
-            context_pool: shared_context_pool.clone(),
-        };
-        let outcome = run_sequential_step(
-            app,
-            step,
-            artifacts,
-            survey_hint,
-            variables,
-            write_dir,
-            settings,
-            &specialist_steps,
-            author_note,
-        )
-        .await;
+        let outcome = run_sequential_step(&run, step, state.all_outputs.clone()).await;
         if outcome
             .as_ref()
             .is_err_and(|failure| is_cancellation_error(&failure.error))
@@ -911,11 +846,11 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         }
         // A report over the run output limit fails this step like a provider
         // error; its files are set aside, as a rejected unit's are.
-        let outcome = match outcome.map(|output| (output_budget.reserve(&output), output)) {
+        let outcome = match outcome.map(|output| (run.output_budget.reserve(&output), output)) {
             Ok((Ok(()), output)) => Ok(output),
             Ok((Err(error), output)) => {
                 set_aside_step_files(app, write_dir, &step.id).await;
-                Err(SequentialFailure {
+                Err(CallFailure {
                     error,
                     calls: output.calls,
                 })
@@ -941,7 +876,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 ledger.record(std::slice::from_ref(&output), settings);
                 Arc::make_mut(&mut state.all_outputs).push(output);
             }
-            Err(SequentialFailure { error: e, calls }) => {
+            Err(CallFailure { error: e, calls }) => {
                 let _ = app.emit_event(
                     "pipeline:pass",
                     serde_json::json!({"name": step.id, "status": "error"}),
@@ -989,7 +924,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         checkpoint_failures(app, write_dir, &unstarted).await?;
         state.failed_steps.extend(unstarted);
     }
-    shared_context_pool.release().await;
+    run.context_pool.release().await;
     Ok(ExecutionResult {
         outputs: Arc::unwrap_or_clone(state.all_outputs),
         failed_steps: state.failed_steps,

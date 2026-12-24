@@ -262,39 +262,14 @@ fn zero_match_fan_out_returns_visible_skipped_output() {
         artifact: None,
     });
     let settings = crate::settings::Settings::default();
-    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
-    let output_budget = std::sync::Arc::new(OutputBudget::default());
-    let shared_context_pool = crate::pipeline::context_cache::PreparedContextPool::default();
     let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-    let steps = [&fan];
+    let run = run_inputs(&bus, &settings, temp.path().to_str().unwrap(), None);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     let wave = runtime
-        .block_on(run_parallel_wave(
-            &bus,
-            &steps,
-            &settings,
-            &semaphore,
-            "",
-            &serde_json::Value::Null,
-            "",
-            "",
-            temp.path().to_str().unwrap(),
-            "mixed",
-            "",
-            "{step_prompt}",
-            &Default::default(),
-            &Default::default(),
-            &Default::default(),
-            std::sync::Arc::default(),
-            None,
-            &output_budget,
-            false,
-            &shared_context_pool,
-            None,
-        ))
+        .block_on(run_parallel_wave(&run, &[&fan], Arc::default()))
         .unwrap();
     assert!(wave.failures.is_empty());
     assert!(wave.failed_calls.is_empty());
@@ -318,40 +293,20 @@ fn run_wave_recording(
     closed: bool,
 ) -> (WaveOutcome, Vec<serde_json::Value>) {
     let settings = crate::settings::Settings::default();
-    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
-    if closed {
-        semaphore.close();
-    }
-    let output_budget = std::sync::Arc::new(OutputBudget::default());
-    let shared_context_pool = crate::pipeline::context_cache::PreparedContextPool::default();
     let recorder = Arc::new(RecordingEvents::default());
     let bus: crate::emit::EventBus = recorder.clone();
+    let run = run_inputs(&bus, &settings, source.to_str().unwrap(), None);
+    if closed {
+        run.workers.close();
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     let result = runtime.block_on(run_parallel_wave(
-        &bus,
+        &run,
         steps,
-        &settings,
-        &semaphore,
-        "",
-        &serde_json::Value::Null,
-        "",
-        "",
-        source.to_str().unwrap(),
-        "mixed",
-        "",
-        "{step_prompt}",
-        &Default::default(),
-        &Default::default(),
-        &Default::default(),
-        std::sync::Arc::new(prior_outputs.to_vec()),
-        None,
-        &output_budget,
-        false,
-        &shared_context_pool,
-        None,
+        Arc::new(prior_outputs.to_vec()),
     ));
     let passes = recorder
         .0
