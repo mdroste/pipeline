@@ -24,14 +24,7 @@ test("every GitHub Actions workflow parses as YAML", () => {
 });
 
 test("all third-party GitHub Actions are pinned to immutable commit SHAs", () => {
-  for (const workflow of [
-    "build.yml",
-    "release.yml",
-    "release-cache.yml",
-    "intel-poppler.yml",
-    "paddle-parser-qualification.yml",
-    "advisories.yml",
-  ]) {
+  for (const workflow of fs.readdirSync(path.join(ROOT, ".github", "workflows"))) {
     const contents = readText(".github", "workflows", workflow);
     const actions = [...contents.matchAll(/\buses:\s+([^@\s]+)@([^\s#]+)/g)];
     assert.ok(actions.length > 0, `${workflow} must use at least one Action`);
@@ -246,6 +239,30 @@ test("new release tags reuse dependencies compiled on main under the same cache 
   assert.ok(warm.includes("if: github.ref == 'refs/heads/main'"));
   assert.ok(warm.includes("contents: read"));
   assert.doesNotMatch(warm, /secrets\.|^\s*environment:|contents: write|id-token|actions\/cache@|bundle-poppler|pull_request/m);
+});
+
+test("only one job may delete caches, and never for a pull request", () => {
+  for (const workflow of fs.readdirSync(path.join(ROOT, ".github", "workflows"))) {
+    if (workflow === "cache-cleanup.yml") continue;
+    assert.doesNotMatch(readText(".github", "workflows", workflow), /actions: write|write-all|workflow_run:|pull_request_target/, workflow);
+  }
+  const { on, permissions, jobs } = yaml.load(readText(".github", "workflows", "cache-cleanup.yml"));
+  // The names must match, or the cleanup never starts.
+  assert.deepEqual(on, { workflow_run: {
+    workflows: ["build.yml", "release-cache.yml"].map((file) => yaml.load(readText(".github", "workflows", file)).name),
+    types: ["completed"],
+    branches: ["main"],
+  } });
+  assert.deepEqual(permissions, {});
+  assert.deepEqual(Object.keys(jobs), ["prune"]);
+  assert.deepEqual(jobs.prune.permissions, { actions: "write", contents: "read" });
+  const allowed = JSON.parse(/fromJSON\('([^']+)'\), github\.event\.workflow_run\.event\)$/.exec(jobs.prune.if)[1]);
+  assert.deepEqual(allowed, ["push", "schedule", "workflow_dispatch"]);
+  // Nothing from the run that finished may be checked out or run here.
+  const [checkout, prune] = jobs.prune.steps;
+  assert.equal(jobs.prune.steps.length, 2);
+  assert.deepEqual(checkout.with, { "persist-credentials": false });
+  assert.equal(prune.run, "node scripts/prune-actions-caches.mjs --apply");
 });
 
 test("every release build signs the in-app update package", () => {
