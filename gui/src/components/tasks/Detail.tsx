@@ -22,6 +22,7 @@ import ScopePreview from "./ScopePreview";
 import Recovery from "./Recovery";
 import Results, { taskResults } from "./Results";
 import { TechnicalDetails } from "./TechnicalDetails";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const UNRESOLVED = ["unknown", "failed"];
 /** The backend returns events after a sequence in pages of this size. */
@@ -79,7 +80,7 @@ function InputForm({
         void taskClient
           .input(run.id, receipt.address, value, op.current)
           .then(onUpdated)
-          .catch((e) => onError(String(e)))
+          .catch((e) => onError(workbenchErrorMessage(e)))
           .finally(() => setBusy(false));
       }}
     >
@@ -159,7 +160,7 @@ export default function Detail({
         setMoreEvents(current.more);
       })
       .catch((e) => {
-        if (log.current === current) setError(String(e));
+        if (log.current === current) setError(workbenchErrorMessage(e));
       });
     return current.queue;
   }, []);
@@ -193,7 +194,7 @@ export default function Detail({
         ),
       );
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -205,7 +206,7 @@ export default function Detail({
     try {
       await action();
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -295,7 +296,7 @@ export default function Detail({
           <Button
             onClick={() => {
               void Promise.resolve(onConversation(run.scope.sessionId!)).catch(
-                (e) => setError(String(e)),
+                (e) => setError(workbenchErrorMessage(e)),
               );
             }}
           >
@@ -416,7 +417,7 @@ export default function Detail({
               void taskClient
                 .saveChain(run.chain)
                 .then(() => setSaved(true))
-                .catch((e) => setError(String(e)));
+                .catch((e) => setError(workbenchErrorMessage(e)));
             }}
           >
             {saved
@@ -428,7 +429,7 @@ export default function Detail({
             onClick={() => {
               void taskClient
                 .exportChain(run.chain)
-                .catch((e) => setError(String(e)));
+                .catch((e) => setError(workbenchErrorMessage(e)));
             }}
           >
             Export definition…

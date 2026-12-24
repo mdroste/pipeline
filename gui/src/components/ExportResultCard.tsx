@@ -8,6 +8,7 @@ import Spinner from "../ui/Spinner";
 import { reportExportClient } from "../lib/reportExportClient";
 import { notify } from "./DialogService";
 import { SHOW_IN_FOLDER } from "../lib/platform";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 export interface SavedExport {
   /** What was saved, such as "Saved draft review.pdf". */
@@ -63,9 +64,7 @@ export default function ExportResultCard({
           void reportExportClient
             .reveal({ path: saved.path })
             .catch((error: unknown) =>
-              notify(
-                `Couldn't show the file: ${error instanceof Error ? error.message : String(error)}`,
-              ),
+              notify(`Couldn't show the file: ${workbenchErrorMessage(error)}`),
             );
         }}
       >

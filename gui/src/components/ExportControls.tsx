@@ -37,6 +37,7 @@ import {
   parseNotes,
   readNotes,
 } from "./report-workspace/findingNotes";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 interface Props {
   runId?: string | null;
@@ -86,9 +87,6 @@ const packageName = (mode: ExportMode) =>
   mode === "forensic"
     ? "Complete archive"
     : `${mode[0].toUpperCase()}${mode.slice(1)} package`;
-
-const reason = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
@@ -153,7 +151,10 @@ export default function ExportControls({
           );
       },
       (cause: unknown) => {
-        if (live) notify(`Couldn't read your decisions: ${reason(cause)}`);
+        if (live)
+          notify(
+            `Couldn't read your decisions: ${workbenchErrorMessage(cause)}`,
+          );
       },
     );
     return () => {
@@ -180,7 +181,7 @@ export default function ExportControls({
         suggestedName: reportFileName(inputPath, "review", "md"),
       });
     } catch (e: unknown) {
-      notify(`Couldn't save the Markdown file: ${reason(e)}`);
+      notify(`Couldn't save the Markdown file: ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -202,7 +203,7 @@ export default function ExportControls({
         suggestedName: reportFileName(inputPath, "findings", "md"),
       });
     } catch (e: unknown) {
-      notify(`Couldn't export the findings: ${reason(e)}`);
+      notify(`Couldn't export the findings: ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -215,7 +216,7 @@ export default function ExportControls({
         provenanceMarkdown: provenanceMarkdown ?? null,
       });
     } catch (e: unknown) {
-      notify(`Couldn't open the print view: ${reason(e)}`);
+      notify(`Couldn't open the print view: ${workbenchErrorMessage(e)}`);
     }
   };
 
@@ -238,7 +239,7 @@ export default function ExportControls({
       );
       if (path) setSaved({ heading: `Saved ${fileName(path)}`, path });
     } catch (e: unknown) {
-      notify(`Couldn't save the PDF: ${reason(e)}`);
+      notify(`Couldn't save the PDF: ${workbenchErrorMessage(e)}`);
     } finally {
       setProgress(null);
     }
@@ -268,7 +269,7 @@ export default function ExportControls({
         details: ["Existing files were not replaced."],
       });
     } catch (e: unknown) {
-      notify(`Couldn't export the report files: ${reason(e)}`);
+      notify(`Couldn't export the report files: ${workbenchErrorMessage(e)}`);
     } finally {
       setProgress(null);
     }
@@ -323,7 +324,7 @@ export default function ExportControls({
       });
       setCustomOpen(false);
     } catch (e: unknown) {
-      notify(`Couldn't export the package: ${reason(e)}`);
+      notify(`Couldn't export the package: ${workbenchErrorMessage(e)}`);
     } finally {
       setProgress(null);
     }

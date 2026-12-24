@@ -9,6 +9,7 @@ import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import { SectionHeader, SettingsCard, Toggle } from "./controls";
 import ReportIssueLink from "../ReportIssueLink";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const REPOSITORY = "https://github.com/mdroste/pipeline";
 
@@ -33,7 +34,7 @@ export default function AppVersionSettings() {
           if (live) setVersion(value);
         },
         (error) => {
-          if (live) setVersionError(String(error));
+          if (live) setVersionError(workbenchErrorMessage(error));
         },
       )
       .finally(() => {

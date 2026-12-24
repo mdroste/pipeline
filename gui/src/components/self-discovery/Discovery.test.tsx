@@ -851,3 +851,23 @@ it("asks before Stop and stops only when confirmed", async () => {
     ),
   );
 });
+
+it("says why a discovery's conversation couldn't open", async () => {
+  render(
+    <Detail
+      run={run}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+      onConversation={() =>
+        Promise.reject({
+          code: "not_found",
+          message: "This conversation was deleted.",
+        })
+      }
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This conversation was deleted.",
+  );
+});

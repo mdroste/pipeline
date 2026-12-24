@@ -59,6 +59,7 @@ type Filters = typeof NO_FILTERS;
 const FILTER_TYPING_MS = 250;
 import "./research-missions/Missions.css";
 import "./self-discovery/discovery.css";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 export default function TasksPage({
   entryRequest = 0,
@@ -254,7 +255,7 @@ export default function TasksPage({
       // the list completes; a diagnostic read failure must not hide healthy work.
       const diagnostics = await taskClient.issues().then(
         (issues) => ({ issues, error: "" }),
-        (error) => ({ issues: [], error: String(error) }),
+        (error) => ({ issues: [], error: workbenchErrorMessage(error) }),
       );
       if (version !== refreshVersion.current) return;
       if (
@@ -288,7 +289,7 @@ export default function TasksPage({
         version === refreshVersion.current &&
         selectedId === selectedRef.current
       )
-        setRefreshError(String(e));
+        setRefreshError(workbenchErrorMessage(e));
     } finally {
       if (version === refreshVersion.current && !changingTab) setLoading(false);
     }
@@ -370,7 +371,7 @@ export default function TasksPage({
     void taskClient
       .background()
       .then(setBackground)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(workbenchErrorMessage(e)));
   }, []);
   // The sidebar marks the page and the open automation, and a relaunch
   // returns to the page.
@@ -442,7 +443,7 @@ export default function TasksPage({
       const detail = await automationClient.get(ref);
       if (selectedRef.current === ref) setSelected(detail);
     } catch (e) {
-      if (selectedRef.current === ref) setError(String(e));
+      if (selectedRef.current === ref) setError(workbenchErrorMessage(e));
     }
   };
   // The side pane renders at the top of its column (or below the list in the
@@ -477,7 +478,7 @@ export default function TasksPage({
     void taskClient
       .background(true)
       .then(setBackground)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(workbenchErrorMessage(e)));
   const clearFilters = () => {
     changeFilters(() => NO_FILTERS);
     setOffset(0);
@@ -575,7 +576,7 @@ export default function TasksPage({
                     void taskClient
                       .background(background !== true)
                       .then(setBackground)
-                      .catch((e) => setError(String(e)))
+                      .catch((e) => setError(workbenchErrorMessage(e)))
                   }
                 >
                   Keep running when the window closes
@@ -805,7 +806,7 @@ export default function TasksPage({
                       onOpen={(ref) => void openDetail(ref)}
                       onDelete={(run) =>
                         void remove(run, run.name).catch((e) =>
-                          setError(String(e)),
+                          setError(workbenchErrorMessage(e)),
                         )
                       }
                     />

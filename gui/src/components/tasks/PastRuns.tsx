@@ -5,6 +5,7 @@ import type { TaskSummary } from "../../lib/taskTypes";
 import { taskTime } from "../../lib/taskPresentation";
 import Button from "../../ui/Button";
 import { Status } from "./shared";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The backend returns runs in pages of this size. */
 const PAGE = 20;
@@ -32,7 +33,7 @@ export default function PastRuns({
         setMore(page.length === PAGE);
       })
       .catch((cause) => {
-        if (live) setError(String(cause));
+        if (live) setError(workbenchErrorMessage(cause));
       });
     return () => {
       live = false;
@@ -68,7 +69,7 @@ export default function PastRuns({
                 setRuns([...runs, ...page]);
                 setMore(page.length === PAGE);
               })
-              .catch((cause) => setError(String(cause)))
+              .catch((cause) => setError(workbenchErrorMessage(cause)))
           }
         >
           Show more

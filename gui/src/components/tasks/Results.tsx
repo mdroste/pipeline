@@ -11,6 +11,7 @@ import type { Step, TaskRun } from "../../lib/taskTypes";
 import type { WorkspaceDestination } from "../../lib/workspaceNavigation";
 import { flattenSteps } from "./language";
 import { outputParts } from "./Output";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface ResultItem {
   key: string;
@@ -160,7 +161,7 @@ export function taskResults(
           ? {
               open: () =>
                 void Promise.resolve(onConversation(session)).catch((e) =>
-                  onError(String(e)),
+                  onError(workbenchErrorMessage(e)),
                 ),
               openLabel: "Open reply",
             }
@@ -203,7 +204,7 @@ export function taskResults(
         save: () =>
           void taskClient
             .artifact(run.id, receipt.address, receipt.operation)
-            .catch((e) => onError(String(e))),
+            .catch((e) => onError(workbenchErrorMessage(e))),
         showIn: "files",
       });
     }

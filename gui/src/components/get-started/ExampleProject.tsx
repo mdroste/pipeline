@@ -40,6 +40,7 @@ import {
 import { EXAMPLE_EXTRACTED_TEXT } from "./exampleReviewPaper";
 import "./ReviewTour.css";
 import "./ProjectTour.css";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const noop = () => {};
 
@@ -112,7 +113,7 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
       try {
         await operation();
       } catch (cause) {
-        setError(String(cause));
+        setError(workbenchErrorMessage(cause));
       }
     },
     act: async (action) => {
@@ -125,7 +126,7 @@ export default function ExampleProject({ onClose }: { onClose: () => void }) {
         settings: { ...sample.home.settings.body, ...patch },
       });
     },
-    reportError: (cause) => setError(String(cause)),
+    reportError: (cause) => setError(workbenchErrorMessage(cause)),
     openAnnotation: noop,
     setTab: (tab) => {
       if (tab === "tasks") goTo(S.taskStatus);

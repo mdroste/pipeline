@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { missionClient } from "../../lib/missionClient";
 import { type TaskEvent } from "../../lib/taskTypes";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** Rows in one `mission_events` page, which the backend returns oldest first. */
 const PAGE = 100;
@@ -57,7 +58,7 @@ export default function useMissionActivity(
           setMore(state.more);
         })
         .catch((e) => {
-          if (version === state.version) onError(String(e));
+          if (version === state.version) onError(workbenchErrorMessage(e));
         })
         .finally(() => {
           if (version !== state.version) return;

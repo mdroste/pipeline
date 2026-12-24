@@ -12,6 +12,7 @@ import SchemaTreeView from "./SchemaTreeView";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const DIALECT_KEYWORDS: [string, string][] = [
   [
@@ -278,7 +279,7 @@ export default function SchemaEditorPanel({
       const schema = await workflowSchemaClient.findings();
       applyConfiguredSchema(schema);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      setError(workbenchErrorMessage(caught));
       onDraftValidityChange(false);
     }
   };
@@ -365,9 +366,7 @@ export default function SchemaEditorPanel({
       if (draftGeneration.current === generation) setProviderPreview(preview);
     } catch (caught) {
       if (draftGeneration.current === generation) {
-        setProviderPreviewError(
-          caught instanceof Error ? caught.message : String(caught),
-        );
+        setProviderPreviewError(workbenchErrorMessage(caught));
       }
     } finally {
       if (draftGeneration.current === generation) setPreviewingProvider(false);
@@ -396,9 +395,7 @@ export default function SchemaEditorPanel({
       if (draftGeneration.current === generation) setResolvedSchema(resolved);
     } catch (caught) {
       if (draftGeneration.current === generation) {
-        setResolutionError(
-          caught instanceof Error ? caught.message : String(caught),
-        );
+        setResolutionError(workbenchErrorMessage(caught));
       }
     } finally {
       if (draftGeneration.current === generation) setResolving(false);

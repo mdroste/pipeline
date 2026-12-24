@@ -8,6 +8,7 @@ import {
   type AnalyzerInfo,
 } from "../../lib/analyzers";
 import ReportIssueLink from "../ReportIssueLink";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface AnalyzerSelection {
   info: AnalyzerInfo;
@@ -55,8 +56,7 @@ export default function AnalyzerChoice({
         if (!stale) setAnalyzers(items.filter(({ id }) => !standsAlone(id)));
       })
       .catch((caught) => {
-        if (!stale)
-          setError(caught instanceof Error ? caught.message : String(caught));
+        if (!stale) setError(workbenchErrorMessage(caught));
       });
     return () => {
       stale = true;

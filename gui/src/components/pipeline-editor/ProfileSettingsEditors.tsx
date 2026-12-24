@@ -11,6 +11,7 @@ import type { InputSlot, VarSpec } from "../../lib/workflowTypes";
 import useDraftText from "../../hooks/useDraftText";
 import Dialog from "../../ui/Dialog";
 import Checkbox from "../../ui/Checkbox";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 function CalibrateSection({
   onAppend,
@@ -35,7 +36,7 @@ function CalibrateSection({
       setDraft(d);
       setText(d.addendum);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setLoading(false);
     }

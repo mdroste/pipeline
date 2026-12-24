@@ -10,6 +10,7 @@ import {
 } from "../lib/connections";
 import DefaultModelSettings from "./settings/DefaultModelSettings";
 import Button from "../ui/Button";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 export interface ComparisonModel {
   provider: string;
   model: string;
@@ -41,7 +42,7 @@ export default function ComparisonModelControl({
       })
       .catch((cause) => {
         if (live) {
-          setError(String(cause));
+          setError(workbenchErrorMessage(cause));
           setLoading(false);
         }
       });
@@ -72,7 +73,7 @@ export default function ComparisonModelControl({
           if (live) setCatalog(value);
         },
         (cause) => {
-          if (live) setError(String(cause));
+          if (live) setError(workbenchErrorMessage(cause));
         },
       )
       .finally(() => {

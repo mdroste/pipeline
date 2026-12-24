@@ -7,6 +7,7 @@ import {
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
 import { workStatus } from "../../lib/workStatus";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 function duration(seconds: number) {
   const value = Math.max(0, Math.floor(seconds));
@@ -56,7 +57,8 @@ export default function Activity({
           if (live) update.current(fresh);
         }
       } catch (e) {
-        if (live) setError(`Activity updates unavailable. ${String(e)}`);
+        if (live)
+          setError(`Activity updates unavailable. ${workbenchErrorMessage(e)}`);
       } finally {
         busy = false;
         // A hidden window stops polling; showing it again reads at once.

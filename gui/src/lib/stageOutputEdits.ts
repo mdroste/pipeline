@@ -1,5 +1,6 @@
 import { projectClient } from "./projectClient";
 import { studioClient, type EditorFile } from "./studioClient";
+import { workbenchErrorMessage } from "./workbenchError";
 
 export async function stageOutputEdits(
   ws: string,
@@ -51,7 +52,7 @@ export async function stageOutputEdits(
   } catch (error) {
     throw new Error(
       "The private copy is in Edits. No working files were changed. " +
-        (error instanceof Error ? error.message : String(error)),
+        workbenchErrorMessage(error),
     );
   }
   return copy.id;

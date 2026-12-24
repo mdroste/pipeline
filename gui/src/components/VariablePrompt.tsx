@@ -7,6 +7,7 @@ import Dialog from "../ui/Dialog";
 import Notice from "../ui/Notice";
 import Select from "../ui/Select";
 import ReportIssueLink from "./ReportIssueLink";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 interface Props {
   variables: VarSpec[];
@@ -94,7 +95,7 @@ export default function VariablePrompt({
       const path = await open({ multiple: false, directory: false });
       if (typeof path === "string") set(variable.key, path);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = workbenchErrorMessage(error);
       setPickerError(
         `Couldn't open the file picker for “${variable.label || variable.key}”: ${message}`,
       );

@@ -35,6 +35,7 @@ import { LOG_MAX } from "../../lib/runViews";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import type { PipelineReport, StepOutput } from "../../lib/reviewTypes";
 import { RUN_LOG_PATH, type LiveRunLog } from "./types";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** Lines drawn at once; more come in pages of the same size. */
 const LOG_PAGE = 600;
@@ -122,7 +123,8 @@ export default function RunLogPanel({
         });
       },
       (error) => {
-        if (current) setLoaded({ status: "error", message: String(error) });
+        if (current)
+          setLoaded({ status: "error", message: workbenchErrorMessage(error) });
       },
     );
     return () => {
@@ -247,7 +249,10 @@ export default function RunLogPanel({
     if (!runId) return;
     artifactClient.reveal(runId, RUN_LOG_PATH).then(
       () => setProblem(null),
-      (error) => setProblem(`Couldn't show the log file. ${String(error)}`),
+      (error) =>
+        setProblem(
+          `Couldn't show the log file. ${workbenchErrorMessage(error)}`,
+        ),
     );
   };
 

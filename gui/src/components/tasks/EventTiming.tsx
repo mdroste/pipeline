@@ -3,6 +3,7 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import type { EventMatch, EventOutcome, Trigger } from "../../lib/taskTypes";
 import { NumberField } from "./NumberField";
 import Select from "../../ui/Select";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
@@ -58,7 +59,7 @@ export function EventTiming({
           );
       })
       .catch((e) => {
-        if (current) setProfileError(String(e));
+        if (current) setProfileError(workbenchErrorMessage(e));
       });
     return () => {
       current = false;

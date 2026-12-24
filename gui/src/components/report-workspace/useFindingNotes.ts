@@ -12,14 +12,12 @@ import {
   type DecisionBase,
   type Verdict,
 } from "./findingNotes";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface NotesError {
   operation: "load" | "save" | "export";
   message: string;
 }
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
 
 /** `notes` with one entry replaced. An entry that says nothing goes, so a
  *  report nobody decided anything on is not kept from automatic cleanup. */
@@ -82,12 +80,18 @@ export default function useFindingNotes(runId: string | null) {
               : null,
           );
         } catch (failure) {
-          setError({ operation: "load", message: message(failure) });
+          setError({
+            operation: "load",
+            message: workbenchErrorMessage(failure),
+          });
         }
       })
       .catch((failure) => {
         if (loadVersionRef.current !== version) return;
-        setError({ operation: "load", message: message(failure) });
+        setError({
+          operation: "load",
+          message: workbenchErrorMessage(failure),
+        });
       });
     return () => {
       if (loadVersionRef.current === version) loadVersionRef.current++;
@@ -115,7 +119,10 @@ export default function useFindingNotes(runId: string | null) {
         })
         .catch((failure) => {
           if (runId === loadedRunRef.current)
-            setError({ operation: "save", message: message(failure) });
+            setError({
+              operation: "save",
+              message: workbenchErrorMessage(failure),
+            });
         });
     },
     [runId],

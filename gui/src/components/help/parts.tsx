@@ -5,6 +5,7 @@ import { open as openUrl } from "@tauri-apps/plugin-shell";
 import type { HelpSection } from "../../lib/router";
 import type { AppPage } from "../NavRail";
 import type { GetStartedView } from "../../lib/getStarted";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface HelpActions {
   /** Opens an app page; places are plain text without it. */
@@ -95,8 +96,7 @@ export function ExternalLink({
           event.preventDefault();
           setError("");
           void openUrl(url).catch((cause) => {
-            const detail =
-              cause instanceof Error ? cause.message : String(cause);
+            const detail = workbenchErrorMessage(cause);
             setError(
               `Couldn't open the link in your browser${detail ? `: ${detail}` : "."} You can copy the address from the link instead.`,
             );

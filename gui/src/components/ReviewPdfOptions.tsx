@@ -5,6 +5,7 @@ import Select from "../ui/Select";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 const METHODS: { id: string; label: string; description: string }[] = [
   {
@@ -67,7 +68,7 @@ export default function ReviewPdfOptions({
         if (active) setOptions(result);
       })
       .catch((cause) => {
-        if (active) setError(String(cause));
+        if (active) setError(workbenchErrorMessage(cause));
       });
     return () => {
       active = false;

@@ -10,6 +10,7 @@ import Skeleton from "../../ui/Skeleton";
 import { SectionHeader, SettingsCard, Toggle } from "./controls";
 import { ReviewSaveFeedback } from "./SaveState";
 import CommandLineSettings from "./CommandLineSettings";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The operating system as researchers name it, not its internal ID. */
 const PLATFORM_NAMES: Record<string, string> = {
@@ -46,7 +47,7 @@ export default function AdvancedSettings({
           if (live) setCapabilities(value);
         },
         (error) => {
-          if (live) setCapabilitiesError(String(error));
+          if (live) setCapabilitiesError(workbenchErrorMessage(error));
         },
       )
       .finally(() => {

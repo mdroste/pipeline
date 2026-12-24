@@ -54,11 +54,7 @@ function openFromDesktop(
   event.preventDefault();
   void openExternal(href).catch((error) => {
     console.error("Could not open external Markdown link:", error);
-    notify(
-      `Couldn't open the external link: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
+    notify(`Couldn't open the external link: ${workbenchErrorMessage(error)}`);
   });
 }
 
@@ -281,9 +277,9 @@ export default function SafeMarkdownLink({
               onSelect={() =>
                 void openExternal(externalHref).catch((error) =>
                   notify(
-                    `Couldn't open the external link: ${
-                      error instanceof Error ? error.message : String(error)
-                    }`,
+                    `Couldn't open the external link: ${workbenchErrorMessage(
+                      error,
+                    )}`,
                   ),
                 )
               }

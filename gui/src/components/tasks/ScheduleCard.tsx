@@ -9,6 +9,7 @@ import { confirmDialog } from "../DialogService";
 import PastRuns from "./PastRuns";
 import ScheduleEditor from "./ScheduleEditor";
 import { describeTrigger, scheduledTime } from "./schedulePresentation";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
  * show these items, in this order. */
@@ -102,7 +103,7 @@ export default function ScheduleCard({
       await action();
       onUpdated();
     } catch (e) {
-      onError(String(e));
+      onError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -154,7 +155,9 @@ export default function ScheduleCard({
       ? schedule.blockingRun
       : null;
   const openRun = (id: string) => {
-    void Promise.resolve(onOpenRun?.(id)).catch((e) => onError(String(e)));
+    void Promise.resolve(onOpenRun?.(id)).catch((e) =>
+      onError(workbenchErrorMessage(e)),
+    );
   };
   const openPrevious = held && onOpenRun ? () => openRun(held.id) : undefined;
   const last = schedule.lastRun;
