@@ -394,7 +394,7 @@ pub(super) fn codes(c: &VariableDefinition) -> Vec<(&str, usize)> {
 fn stata_118_reads_labels_formats_and_distinct_missing_codes() {
     let bytes = survey(118, false).modern();
     let s = scan(&bytes, Some(0)).unwrap();
-    assert_eq!(s.hash, crate::workbench::desk::hash(&bytes));
+    assert_eq!(s.hash, crate::sha256::hex(&bytes));
     let p = &s.profile;
     assert_eq!(p.rows, 4);
     let f = p.source_format.as_ref().unwrap();

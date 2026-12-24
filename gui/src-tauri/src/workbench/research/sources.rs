@@ -253,7 +253,7 @@ pub fn import_source(
             access_state = "unavailable".into();
         }
         if let Some(text) = text {
-            let text_hash = hash_bytes(text.as_bytes());
+            let text_hash = crate::sha256::hex(text.as_bytes());
             let path = store
                 .root_path()
                 .join("blobs")

@@ -353,7 +353,7 @@ pub fn import_candidate(
         research::import_source(store,research::ImportSourceRequest{workspace_id:ws.into(),title:c.title.clone(),citation_key:citation_key.clone(),identifiers:json!({"doi":c.doi,"authors":c.authors,"year":c.year,"metadata":c.metadata}),version_label:c.year.map(|y|y.to_string()),path:None,locator:c.url.clone(),access_state:"metadata".into(),acquired_via:"web".into(),operation_id:format!("{operation}-source")})?.source
     };
     if let Some(text) = c.abstract_text {
-        let hash = desk::hash(text.as_bytes());
+        let hash = crate::sha256::hex(text.as_bytes());
         let path = store.root_path().join("blobs").join(format!("{hash}.txt"));
         desk::write_blob_atomic(&path, text.as_bytes(), &hash).map_err(err)?;
         store.connection()?.execute("UPDATE source_versions SET text_reference=?2,content_hash=?3,access_state='abstract' WHERE id=?1 AND text_reference IS NULL",params![source.version_id,path.to_string_lossy(),hash]).map_err(err)?;
@@ -443,7 +443,7 @@ pub fn record_pdf(
             json!({"provider":"explicit_url","canonicalUrl":url,"retrievedAt":desk::now(),"state":"failed","access":"unavailable","error":e.message})
         }
         Ok(bytes) => {
-            let hash = desk::hash(&bytes);
+            let hash = crate::sha256::hex(&bytes);
             let path = store.root_path().join("blobs").join(format!("{hash}.pdf"));
             desk::write_blob_atomic(&path, &bytes, &hash).map_err(err)?;
             let imported = research::import_source(

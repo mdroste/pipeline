@@ -387,7 +387,7 @@ fn open_scoped_file_at(
     let found = classify(&path, &head);
     let textual = textual_format(found, !allow_edit);
     let hash_contents = (textual || found.kind == "pdf") && stat.size <= MAX_FILE;
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     let mut count = head.len() as u64;
     if hash_contents {
         digest.update(&head);
@@ -423,7 +423,7 @@ fn open_scoped_file_at(
         ));
     }
     let hash = if hash_contents {
-        format!("{:x}", digest.finalize())
+        digest.hex()
     } else {
         stat.stamp()
     };

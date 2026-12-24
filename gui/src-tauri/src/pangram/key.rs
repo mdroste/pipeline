@@ -2,7 +2,6 @@
 //! folder, never the research data folder, which can be synced or backed up.
 
 use crate::settings;
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::Read,
@@ -39,12 +38,12 @@ impl Store {
     fn at(folder: &Path, secret: [u8; 32]) -> Self {
         // Bind the ciphertext to this use, so another saved secret copied over
         // this file doesn't decrypt as a Pangram key.
-        let mut hash = Sha256::new();
+        let mut hash = crate::sha256::Hasher::new();
         hash.update(secret);
         hash.update(FILE.as_bytes());
         Self {
             path: folder.join(FILE),
-            secret: hash.finalize().into(),
+            secret: hash.digest(),
         }
     }
 

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::workbench::{
     project,
-    research::{hash_bytes, jobs, new_id},
+    research::{jobs, new_id},
     store::{Store, WorkbenchError, WorkbenchResult},
 };
 use base64::Engine as _;
@@ -480,7 +480,7 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
             continue;
         }
         remaining -= bytes.len() as u64;
-        let digest = hash_bytes(&bytes);
+        let digest = crate::sha256::hex(&bytes);
         if !p.previous.contains(&digest) {
             plots.push(base64::engine::general_purpose::STANDARD.encode(bytes));
         }

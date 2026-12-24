@@ -236,16 +236,14 @@ pub(super) fn read_workspace_source(
             .read_to_end(&mut bytes)
             .map_err(err)?;
         if stream_pdf && super::file_open::classify(&display_path, &bytes).kind == "pdf" {
-            let mut digest = Sha256::new();
+            let mut digest = crate::sha256::Hasher::new();
             digest.update(&bytes);
             let more = std::io::copy(
                 &mut Read::by_ref(&mut file).take(MAX_FILE + 1 - bytes.len() as u64),
                 &mut digest,
             )
             .map_err(err)?;
-            if more + bytes.len() as u64 != stat.size
-                || format!("{:x}", digest.finalize()) != expected
-            {
+            if more + bytes.len() as u64 != stat.size || digest.hex() != expected {
                 return Err(WorkbenchError::conflict(
                     "Captured file content no longer matches its revision",
                 ));

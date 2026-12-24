@@ -14,7 +14,6 @@
 use crate::models::{ExtractionResult, OrientationMap};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -224,8 +223,7 @@ fn source_kind(extraction: &ExtractionResult) -> String {
 }
 
 fn stable_suffix(value: &str) -> String {
-    let digest = Sha256::digest(value.as_bytes());
-    format!("{digest:x}")[..12].to_string()
+    crate::sha256::hex(value)[..12].to_string()
 }
 
 fn mime_type(path: &Path) -> &'static str {

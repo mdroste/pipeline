@@ -734,7 +734,7 @@ fn a_second_file_failure_can_resume_after_reopening_the_private_copy() {
         assert_eq!(checkpoint.proposed[path].hash, Some(hash(&saved)));
         assert_eq!(
             checkpoint.base[path].hash,
-            Some(hash(&fs::read(f.root.join(path)).unwrap()))
+            Some(hash(fs::read(f.root.join(path)).unwrap()))
         );
     }
     #[cfg(unix)]

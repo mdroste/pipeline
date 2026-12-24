@@ -134,7 +134,7 @@ fn five_papers_share_two_large_archived_inputs_and_resolve_their_own_evidence() 
         if name.starts_with("inputs/") || name.contains("/evidence/") {
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
-            digests.insert(name, crate::workbench::desk::hash(&bytes));
+            digests.insert(name, crate::sha256::hex(&bytes));
         }
     }
     assert_eq!(digests.len(), 2 + 5);

@@ -8,7 +8,6 @@ use base64::Engine as _;
 use rusqlite::{params, Connection, OptionalExtension as _, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest as _, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write as _};
@@ -115,11 +114,6 @@ fn json_object(label: &str, value: Value, maximum: usize) -> WorkbenchResult<(Va
         )));
     }
     Ok((value, encoded))
-}
-
-fn hash_bytes(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn append_change(

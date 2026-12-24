@@ -144,7 +144,7 @@ fn file_hashes_stream_and_match_the_whole_file_digest() {
     fs::write(&path, &bytes).unwrap();
     assert_eq!(
         bundle::file_sha256(&path).unwrap(),
-        format!("{:x}", Sha256::digest(&bytes))[..16].to_string()
+        crate::sha256::short(&bytes)
     );
 }
 

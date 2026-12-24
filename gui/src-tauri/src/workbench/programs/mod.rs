@@ -76,17 +76,17 @@ fn blob(store: &Store, ws: &str, bytes: &[u8], extension: &str) -> WorkbenchResu
             "Unsupported or oversized research artifact",
         ));
     }
-    let hash = desk::hash(bytes);
+    let hash = crate::sha256::hex(bytes);
     let id = format!(
         "asset_{}",
-        desk::hash(format!("{ws}:{extension}:{hash}").as_bytes())
+        crate::sha256::hex(format!("{ws}:{extension}:{hash}").as_bytes())
     );
     let path = store
         .root_path()
         .join("blobs")
         .join(format!("{hash}.{extension}"));
     if path.exists() {
-        if desk::hash(&fs::read(&path).map_err(err)?) != hash {
+        if crate::sha256::hex(&fs::read(&path).map_err(err)?) != hash {
             return Err(WorkbenchError::invalid(
                 "Retained artifact integrity failed",
             ));
@@ -136,7 +136,7 @@ fn artifact_bytes(store: &Store, ws: &str, id: &str, limit: usize) -> WorkbenchR
         .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(err)?;
-    if bytes.len() > limit || desk::hash(&bytes) != hash {
+    if bytes.len() > limit || crate::sha256::hex(&bytes) != hash {
         return Err(WorkbenchError::invalid(
             "Artifact is oversized or no longer matches its capture",
         ));

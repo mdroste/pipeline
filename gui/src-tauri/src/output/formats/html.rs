@@ -95,8 +95,7 @@ const FILTER_SCRIPT: &str = r#"
 
 fn csp_hash(source: &str) -> String {
     use base64::Engine as _;
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(source.as_bytes());
+    let digest = crate::sha256::digest(source.as_bytes());
     format!(
         "'sha256-{}'",
         base64::engine::general_purpose::STANDARD.encode(digest)

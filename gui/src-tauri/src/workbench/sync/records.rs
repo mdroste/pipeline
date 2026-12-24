@@ -598,7 +598,7 @@ fn sql_value(column: &str, value: &Value) -> WorkbenchResult<SqlValue> {
     Err(WorkbenchError::invalid("Invalid sync field."))
 }
 fn binding(connection: &Connection, session: &str) -> WorkbenchResult<String> {
-    let id = format!("sync_{}", super::protocol::digest(session.as_bytes()));
+    let id = format!("sync_{}", crate::sha256::hex(session.as_bytes()));
     let now = chrono::Utc::now().to_rfc3339();
     connection.execute("INSERT OR IGNORE INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at,retired_at,retirement_reason) SELECT ?1,?2,'sync-history',?1,COALESCE(MAX(incarnation),0)+1,?3,?3,'synced_history_only' FROM session_bindings WHERE session_id=?2",params![id,session,now]).map_err(err)?;
     Ok(id)

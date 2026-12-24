@@ -14,9 +14,7 @@ use super::archive::safe_archive_name;
 use super::now;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod authority;
@@ -45,23 +43,8 @@ pub use types::{
 fn err(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Project exchange failed", e)
 }
-fn hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 fn hash_file(path: &Path) -> WorkbenchResult<(String, u64)> {
-    let mut file = File::open(path).map_err(err)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 65536];
-    let mut total = 0u64;
-    loop {
-        let read = file.read(&mut buffer).map_err(err)?;
-        if read == 0 {
-            break;
-        }
-        total += read as u64;
-        hasher.update(&buffer[..read]);
-    }
-    Ok((format!("{:x}", hasher.finalize()), total))
+    crate::sha256::reader(File::open(path).map_err(err)?).map_err(err)
 }
 fn random_id(prefix: &str) -> WorkbenchResult<String> {
     let mut bytes = [0; 16];

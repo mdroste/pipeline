@@ -223,10 +223,8 @@ pub(super) fn bind_gpu_runtime(
     mut paths: PaddleEnginePaths,
     server: &GpuServer,
 ) -> PaddleEnginePaths {
-    paths.integrity_sha256 = format!(
-        "{:x}",
-        Sha256::digest(format!("{}:{}", paths.integrity_sha256, server.identity))
-    );
+    paths.integrity_sha256 =
+        crate::sha256::hex(format!("{}:{}", paths.integrity_sha256, server.identity));
     paths
 }
 

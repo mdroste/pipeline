@@ -1,6 +1,5 @@
 //! Run identities, storage root and the existing cross-process lock path.
 use super::records::InputIdentity;
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,14 +42,7 @@ pub fn input_identity(
         if selection_key.is_empty() {
             String::new()
         } else {
-            let digest = Sha256::digest(selection_key.as_bytes());
-            format!(
-                "lineage-{}",
-                digest[..8]
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-            )
+            format!("lineage-{}", crate::sha256::short(&selection_key))
         }
     });
     InputIdentity {

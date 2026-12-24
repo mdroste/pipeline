@@ -3,7 +3,6 @@
 //! read view; no model receives write access to the source or preview.
 use super::{Candidates, Verification};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::io::Read;
 
 pub(crate) struct Inputs {
@@ -46,7 +45,7 @@ impl Context {
         inputs: Inputs,
     ) -> Result<Self, String> {
         let source = read(&inputs.paper_path)?;
-        let hash = format!("{:x}", Sha256::digest(source.as_bytes()));
+        let hash = crate::sha256::hex(source.as_bytes());
         let brief: Value = serde_json::from_str(&read(&inputs.orientation_path)?)
             .map_err(|error| error.to_string())?;
         let referees: Vec<String> = serde_json::from_value(brief["referees"].clone())

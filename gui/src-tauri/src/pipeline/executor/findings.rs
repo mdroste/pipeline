@@ -32,8 +32,6 @@ pub(super) fn finding_ids(text: &str) -> Option<Vec<String>> {
 }
 
 pub(super) fn normalized_finding_hash(value: &serde_json::Value) -> Result<String, String> {
-    use sha2::{Digest as _, Sha256};
-
     fn sort(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::Object(object) => {
@@ -54,7 +52,7 @@ pub(super) fn normalized_finding_hash(value: &serde_json::Value) -> Result<Strin
     sort(&mut normalized);
     let bytes = serde_json::to_vec(&normalized)
         .map_err(|error| format!("could not hash finding: {error}"))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{}", crate::sha256::hex(bytes)))
 }
 
 /// The artifact `step` fans out over when its schema preserves the findings

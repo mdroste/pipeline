@@ -18,7 +18,6 @@
 //! structured report, and while it keeps checkpoints that recovery could use.
 use super::stored::{self, CompactionRecord, RebuildablePages, GZIP_SUFFIX};
 use super::{read_utf8_at_most, ArtifactEntry, RunManifest, MAX_MANIFEST_BYTES};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -511,7 +510,7 @@ fn verify_stream(
     mut consume: impl FnMut(&[u8]) -> std::io::Result<()>,
 ) -> std::io::Result<bool> {
     let mut reader = reader.take(entry.bytes.saturating_add(1));
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     let mut count = 0;
     let mut buffer = [0; 64 * 1024];
     loop {
@@ -528,7 +527,7 @@ fn verify_stream(
         digest.update(&buffer[..read]);
         consume(&buffer[..read])?;
     }
-    Ok(count == entry.bytes && format!("{:x}", digest.finalize())[..16] == entry.sha256)
+    Ok(count == entry.bytes && digest.hex()[..16] == entry.sha256)
 }
 
 /// The first stored copy of each distinct file seen so far.

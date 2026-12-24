@@ -131,7 +131,7 @@ async fn a_second_job_waits_while_undeclared_work_continues_and_declared_files_s
     .unwrap();
     assert_eq!(
         program_file_hash(&f.store, &f.ws, "input.txt").unwrap(),
-        Some(crate::workbench::desk::hash(b"data"))
+        Some(crate::sha256::hex(b"data"))
     );
 
     let opened = editor_file(&f.store, &f.ws, None, "input.txt").unwrap();

@@ -10,9 +10,7 @@ use super::omissions::{
 };
 use super::saved_files::{LeftOutFiles, SavedFiles};
 use super::transcripts::stage_transcripts;
-use super::{
-    about_you, conversation_files, copy_and_hash, now, project_copies, validate_absolute_file,
-};
+use super::{about_you, conversation_files, now, project_copies, validate_absolute_file};
 use crate::workbench::research::without_page_images;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
 use rusqlite::{backup::Backup, params, Connection};
@@ -540,8 +538,9 @@ pub fn export_archive_without(
             .map_err(|e| WorkbenchError::storage("Failed to add immutable blob", e))?;
         let source =
             crate::safety::open_regular_file(&file.source).map_err(WorkbenchError::invalid)?;
-        let (size, hash) = copy_and_hash(source.take(blob.size_bytes.saturating_add(1)), &mut zip)
-            .map_err(|e| WorkbenchError::storage("Failed to copy immutable blob", e))?;
+        let (hash, size) =
+            crate::sha256::copy(source.take(blob.size_bytes.saturating_add(1)), &mut zip)
+                .map_err(|e| WorkbenchError::storage("Failed to copy immutable blob", e))?;
         if size != blob.size_bytes {
             return Err(WorkbenchError::invalid(
                 "Immutable blob changed size during backup",

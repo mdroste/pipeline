@@ -21,11 +21,7 @@ pub fn id() -> String {
     bytes.iter().map(|v| format!("{v:02x}")).collect()
 }
 pub fn hash(value: &impl Serialize) -> Result<String> {
-    use sha2::{Digest, Sha256};
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(value).map_err(err)?)
-    ))
+    Ok(crate::sha256::hex(serde_json::to_vec(value).map_err(err)?))
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()

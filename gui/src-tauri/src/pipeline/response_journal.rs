@@ -5,7 +5,6 @@
 //! forge or overwrite them. A response is captured before envelope/schema
 //! validation, then atomically promoted to a status-bearing Markdown artifact.
 
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -85,7 +84,7 @@ fn safe_component(value: &str) -> String {
     } else {
         readable
     };
-    let digest = format!("{:x}", Sha256::digest(value.as_bytes()));
+    let digest = crate::sha256::hex(value.as_bytes());
     format!("{readable}--{}", &digest[..12])
 }
 

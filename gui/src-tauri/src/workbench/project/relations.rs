@@ -459,7 +459,9 @@ fn changed(
                 match root.read(path) {
                     Ok(bytes) => {
                         *read += bytes.len();
-                        if Some(desk::hash(&bytes)).as_deref() != file["contentHash"].as_str() {
+                        if Some(crate::sha256::hex(&bytes)).as_deref()
+                            != file["contentHash"].as_str()
+                        {
                             return Ok(Some((
                                 "input_changed".into(),
                                 format!("Declared input {path} changed since this execution"),

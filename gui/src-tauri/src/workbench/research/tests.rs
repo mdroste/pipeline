@@ -836,7 +836,7 @@ fn derived_availability_and_sections_do_not_change_the_fingerprint() {
     hashed.module_availability.clear();
     hashed.instruction_sections.clear();
     let bytes = serde_json::to_vec(&hashed).unwrap();
-    assert_eq!(hash_bytes(&bytes), effective.fingerprint);
+    assert_eq!(crate::sha256::hex(&bytes), effective.fingerprint);
     assert!(!String::from_utf8(bytes)
         .unwrap()
         .contains("moduleAvailability"));

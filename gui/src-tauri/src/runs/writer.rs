@@ -1,8 +1,8 @@
 //! Run writer and its finalization/Drop lifetime.
 use super::persistence;
 use super::{
-    detect_kind, inspect_file, new_run_id, read_utf8_at_most, runs_dir, short_sha256,
-    validate_run_id, write_manifest, ArtifactEntry, PageArtifactIndex, RunFinishMeta, RunManifest,
+    detect_kind, inspect_file, new_run_id, read_utf8_at_most, runs_dir, validate_run_id,
+    write_manifest, ArtifactEntry, PageArtifactIndex, RunFinishMeta, RunManifest,
     CURRENT_ARTIFACT_SCHEMA_VERSION, MAX_MANIFEST_ARTIFACTS, MAX_MANIFEST_BYTES,
     MAX_SOURCE_EVIDENCE_FILES, MAX_SOURCE_EVIDENCE_FILE_BYTES, MAX_SOURCE_EVIDENCE_TOTAL_BYTES,
 };
@@ -167,7 +167,7 @@ impl RunWriter {
             label: label.to_string(),
             kind: detect_kind(rel_path, &bytes[..bytes.len().min(512)]).to_string(),
             bytes: bytes.len() as u64,
-            sha256: short_sha256(bytes),
+            sha256: crate::sha256::short(bytes),
             group: group.to_string(),
         });
         Ok(())

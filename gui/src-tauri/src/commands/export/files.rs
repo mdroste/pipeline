@@ -23,7 +23,6 @@ pub(in crate::commands) fn copy_export_file(
     expected: Option<&crate::runs::ArtifactEntry>,
     remaining: &mut u64,
 ) -> Result<(), String> {
-    use sha2::{Digest, Sha256};
     use std::io::{Read, Write};
     let relative = safe_export_relative_path(relative)?;
     let (mut input, size): (Box<dyn Read>, u64) = match source_root.open_regular(&relative) {
@@ -75,7 +74,7 @@ pub(in crate::commands) fn copy_export_file(
                 crate::file_viewer::display_path(&target)
             )
         })?;
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     let mut bytes = 0;
     let mut buffer = [0u8; 65536];
     loop {
@@ -90,7 +89,7 @@ pub(in crate::commands) fn copy_export_file(
         digest.update(&buffer[..n]);
         output.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
     }
-    let hash = format!("{:x}", digest.finalize());
+    let hash = digest.hex();
     if bytes != size
         || expected.is_some_and(|entry| entry.sha256 != hash[..16] && entry.sha256 != hash)
     {

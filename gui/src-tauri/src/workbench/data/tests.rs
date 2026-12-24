@@ -137,7 +137,7 @@ fn large_stata_files_are_catalogued_without_keeping_a_copy() {
     let record = commit(&store, prepared).unwrap();
     let version: DatasetVersion = serde_json::from_value(record.body).unwrap();
     assert!(version.artifact_id.is_none());
-    assert_eq!(version.content_hash, crate::workbench::desk::hash(&bytes));
+    assert_eq!(version.content_hash, crate::sha256::hex(&bytes));
     assert_eq!(version.rows, 4 * times);
     assert_eq!(
         version.external_reference.as_deref(),
@@ -256,7 +256,7 @@ fn a_truncated_dataset_blob_is_repaired_by_the_next_import() {
     let path = temp.path().join("wages.csv");
     let text = "id,wage\n1,12.5\n2,14.25\n";
     std::fs::write(&path, text).unwrap();
-    let digest = crate::workbench::desk::hash(text.as_bytes());
+    let digest = crate::sha256::hex(text.as_bytes());
     let blob = store
         .root_path()
         .join("blobs")

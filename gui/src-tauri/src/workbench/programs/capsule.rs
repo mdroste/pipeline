@@ -273,13 +273,13 @@ fn assemble(store: &Store, r: &Export) -> WorkbenchResult<(Manifest, BTreeMap<St
 pub fn preview(store: &Store, r: &Export) -> WorkbenchResult<Value> {
     let (m, b) = assemble(store, r)?;
     Ok(
-        json!({"manifest":m,"includedBytes":b.values().map(Vec::len).sum::<usize>(),"fingerprint":desk::hash(&serde_json::to_vec(&m).map_err(err)?)}),
+        json!({"manifest":m,"includedBytes":b.values().map(Vec::len).sum::<usize>(),"fingerprint":crate::sha256::hex(&serde_json::to_vec(&m).map_err(err)?)}),
     )
 }
 pub fn export(store: &Store, r: Export, fingerprint: &str) -> WorkbenchResult<Value> {
     let (m, blobs) = assemble(store, &r)?;
     let encoded = serde_json::to_vec_pretty(&m).map_err(err)?;
-    let digest = desk::hash(&serde_json::to_vec(&m).map_err(err)?);
+    let digest = crate::sha256::hex(&serde_json::to_vec(&m).map_err(err)?);
     if digest != fingerprint {
         return Err(WorkbenchError::conflict(
             "Capsule selection changed since preview",
@@ -400,7 +400,7 @@ fn read(path: &str) -> WorkbenchResult<(Manifest, BTreeMap<String, Vec<u8>>)> {
                     .ok_or_else(|| {
                         WorkbenchError::invalid(format!("Missing included input: {}", input.path))
                     })?;
-                if desk::hash(bytes) != input.hash {
+                if crate::sha256::hex(bytes) != input.hash {
                     return Err(WorkbenchError::invalid("Capsule input hash mismatch"));
                 }
                 blobs.insert(input.hash.clone(), bytes.clone());
@@ -415,7 +415,7 @@ fn read(path: &str) -> WorkbenchResult<(Manifest, BTreeMap<String, Vec<u8>>)> {
 pub fn inspect(path: &str) -> WorkbenchResult<Value> {
     let (m, b) = read(path)?;
     Ok(
-        json!({"manifest":m,"fingerprint":desk::hash(&serde_json::to_vec(&m).map_err(err)?),"includedBytes":b.values().map(Vec::len).sum::<usize>(),"executable":false}),
+        json!({"manifest":m,"fingerprint":crate::sha256::hex(&serde_json::to_vec(&m).map_err(err)?),"includedBytes":b.values().map(Vec::len).sum::<usize>(),"executable":false}),
     )
 }
 pub fn import(
@@ -426,7 +426,7 @@ pub fn import(
     operation: &str,
 ) -> WorkbenchResult<DeskRecord> {
     let (m, bytes) = read(path)?;
-    if desk::hash(&serde_json::to_vec(&m).map_err(err)?) != fingerprint {
+    if crate::sha256::hex(&serde_json::to_vec(&m).map_err(err)?) != fingerprint {
         return Err(WorkbenchError::conflict("Capsule changed since inspection"));
     }
     let mut imported = BTreeMap::new();
@@ -455,7 +455,7 @@ pub struct Bind {
 }
 pub fn bind(store: &Store, r: Bind) -> WorkbenchResult<Value> {
     bounded(&r.operation_id, 150)?;
-    let request_hash = desk::hash(&serde_json::to_vec(&r).map_err(err)?);
+    let request_hash = crate::sha256::hex(&serde_json::to_vec(&r).map_err(err)?);
     if let Some(prior) = desk::operation_record(store, &r.workspace_id, &r.operation_id)? {
         if prior.kind != "capsule_import" || prior.body["requestHash"] != request_hash {
             return Err(WorkbenchError::conflict(
@@ -509,7 +509,7 @@ pub fn bind(store: &Store, r: Bind) -> WorkbenchResult<Value> {
             None
         };
         if let Some(bytes) = bytes {
-            if desk::hash(&bytes) != input.hash {
+            if crate::sha256::hex(&bytes) != input.hash {
                 return Err(WorkbenchError::invalid(format!(
                     "External input hash differs: {}",
                     input.path
@@ -523,7 +523,7 @@ pub fn bind(store: &Store, r: Bind) -> WorkbenchResult<Value> {
             json!({"status":"incomplete","missingInputs":missing,"uncheckedOutputs":p.outputs}),
         );
     }
-    let identity = desk::hash(format!("{}:{}", r.workspace_id, r.operation_id).as_bytes());
+    let identity = crate::sha256::hex(format!("{}:{}", r.workspace_id, r.operation_id).as_bytes());
     let dir = project::program_directory(store, &r.workspace_id, &identity)?;
     for (path, bytes, executable) in files {
         project::write_program_input_with_mode(&dir, &path, &bytes, executable)?;

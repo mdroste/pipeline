@@ -4,7 +4,7 @@ use super::conflicts::taken;
 use super::package::{extract, Extracted};
 use super::selection::{index, load_object, Index, Package};
 use super::types::{BlobEntry, ExchangeTarget, ImportPreview, ObjectDecision};
-use super::{err, fingerprint, hex};
+use super::{err, fingerprint};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection, OptionalExtension as _};
 use serde_json::Value;
@@ -177,7 +177,7 @@ fn derived_id(namespace: &str, id: &str) -> String {
     let prefix = id.split('_').next().unwrap_or("obj");
     format!(
         "{prefix}_x{}",
-        &hex(format!("{namespace}\0{id}").as_bytes())[..24]
+        &crate::sha256::hex(format!("{namespace}\0{id}").as_bytes())[..24]
     )
 }
 /// Resolve artifact references that travel by content hash rather than ID so
@@ -507,7 +507,7 @@ impl Plan {
             &self.observations,
         ))
         .map_err(err)?;
-        Ok(hex(&bytes))
+        Ok(crate::sha256::hex(&bytes))
     }
 }
 

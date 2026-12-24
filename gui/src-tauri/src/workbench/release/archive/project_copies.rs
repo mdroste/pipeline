@@ -316,7 +316,7 @@ pub(super) fn stage(store: &Store, db: &Connection, staging: &Path) -> Workbench
             );
             let target = staging.join(name);
             fs::create_dir_all(target.parent().unwrap()).map_err(err)?;
-            let (size_bytes, sha256) = super::copy_and_hash(
+            let (sha256, size_bytes) = crate::sha256::copy(
                 &mut source.take(MAX_ENTRY_BYTES + 1),
                 &mut File::create(&target).map_err(err)?,
             )

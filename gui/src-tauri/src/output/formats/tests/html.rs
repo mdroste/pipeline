@@ -76,10 +76,9 @@ fn is_self_contained_with_a_hash_pinned_content_security_policy() {
             .next()
             .unwrap();
         use base64::Engine as _;
-        use sha2::Digest as _;
         format!(
             "'sha256-{}'",
-            base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(content))
+            base64::engine::general_purpose::STANDARD.encode(crate::sha256::digest(content))
         )
     };
     assert!(policy.contains(&format!("style-src {}", hash("style"))));

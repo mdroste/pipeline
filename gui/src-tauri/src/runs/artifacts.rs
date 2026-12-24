@@ -152,7 +152,9 @@ fn open_copy_in(
         .file_name()
         .ok_or("Artifact has no file name")?;
     let run_root = root.join(run_id);
-    let mut copy = run_root.join(short_sha256(rel_path.as_bytes())).join(name);
+    let mut copy = run_root
+        .join(crate::sha256::short(rel_path.as_bytes()))
+        .join(name);
     match fs::symlink_metadata(&copy) {
         Ok(metadata) if metadata.is_file() && Some(metadata.len()) == expected_bytes => {
             return Ok(copy);
@@ -487,8 +489,7 @@ pub fn read_pdf_artifact_raw(run_id: &str, rel_path: &str) -> Result<Vec<u8>, St
 }
 
 fn verify_pdf_identity(bytes: &[u8], identity: &str) -> Result<(), String> {
-    use sha2::{Digest, Sha256};
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = crate::sha256::hex(bytes);
     let expected = match identity.len() {
         16 => &digest[..16],
         64 => &digest,

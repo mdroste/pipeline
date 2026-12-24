@@ -7,9 +7,7 @@
 //! must describe the bytes at the declared path.
 
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
-use sha2::{Digest as _, Sha256};
 use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 /// Total bytes of declared inputs copied into private storage for one run.
@@ -59,21 +57,8 @@ pub(in crate::workbench::research) fn hash_regular_file(
     if !metadata.is_file() {
         return Err(FileProblem::NotRegular);
     }
-    let mut file = crate::safety::open_regular_file(path).map_err(FileProblem::Unreadable)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut size = 0u64;
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(|error| FileProblem::Unreadable(error.to_string()))?;
-        if count == 0 {
-            break;
-        }
-        size += count as u64;
-        hasher.update(&buffer[..count]);
-    }
-    Ok((format!("{:x}", hasher.finalize()), size))
+    let file = crate::safety::open_regular_file(path).map_err(FileProblem::Unreadable)?;
+    crate::sha256::reader(file).map_err(|error| FileProblem::Unreadable(error.to_string()))
 }
 
 /// Hash a host-owned file through its resolved target (dotfile managers

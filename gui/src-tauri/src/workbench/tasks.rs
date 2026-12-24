@@ -79,7 +79,7 @@ pub(super) fn access(effective: &super::research::EffectiveHarness) -> String {
     // Keep the saved permissions hash for schedules that never used the
     // retired browser. Schedules that enabled it still require a refresh.
     value["capabilities"]["browser"] = json!(false);
-    super::desk::hash(value.to_string().as_bytes())
+    crate::sha256::hex(value.to_string().as_bytes())
 }
 /// What the project lets a conversation do that `access` doesn't cover: read its
 /// other folders and its datasets' contents, and change files when none is

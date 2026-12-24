@@ -48,7 +48,7 @@ fn profile_and_hash(
     } else {
         csv::profile(bytes, ext)?
     };
-    Ok((profile, desk::hash(bytes)))
+    Ok((profile, crate::sha256::hex(bytes)))
 }
 /// Read and profile a local file without touching the store.
 pub fn prepare_local(r: ImportDataset) -> WorkbenchResult<PreparedDataset> {
@@ -124,7 +124,10 @@ fn store_blob(
 ) -> WorkbenchResult<String> {
     // The media kind is part of the id, as it is of the unique key: the same
     // bytes imported as .csv and as .tsv are two artifacts.
-    let artifact = format!("data_{content_hash}_{ext}_{}", desk::hash(ws.as_bytes()));
+    let artifact = format!(
+        "data_{content_hash}_{ext}_{}",
+        crate::sha256::hex(ws.as_bytes())
+    );
     let destination = store
         .root_path()
         .join("blobs")
@@ -340,7 +343,7 @@ pub fn preview_rows(
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(err)?;
-    if bytes.len() as u64 > MAX_BYTES || desk::hash(&bytes) != v.content_hash {
+    if bytes.len() as u64 > MAX_BYTES || crate::sha256::hex(&bytes) != v.content_hash {
         return Err(WorkbenchError::invalid(
             "Dataset capture failed integrity verification",
         ));

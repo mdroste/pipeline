@@ -7,7 +7,6 @@ use super::{err, hash_file, instance_id, safe_archive_name, validate_path};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
 use rusqlite::params;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read as _, Write as _};
@@ -34,7 +33,7 @@ impl Extracted {
     pub(super) fn contents(&self) -> BTreeMap<&str, String> {
         self.objects
             .iter()
-            .map(|(k, v)| (k.as_str(), super::hex(v)))
+            .map(|(k, v)| (k.as_str(), crate::sha256::hex(v)))
             .collect()
     }
 
@@ -73,7 +72,7 @@ fn hash_entry(
 ) -> WorkbenchResult<(String, u64)> {
     let declared = entry.size();
     let mut limited = entry.take(declared + 1);
-    let mut hasher = Sha256::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut buffer = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
@@ -94,7 +93,7 @@ fn hash_entry(
             "Archive entry size does not match its header",
         ));
     }
-    Ok((format!("{:x}", hasher.finalize()), total))
+    Ok((hasher.hex(), total))
 }
 
 /// Reads and checks a package without writing any of it to disk.

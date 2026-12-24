@@ -2,6 +2,7 @@
 //! the real hosts through the production client so CI notices when a pinned
 //! artifact moves, disappears, or starts arriving differently.
 use super::*;
+use crate::sha256;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Serve one scripted raw response per connection, then return the request heads.
@@ -34,10 +35,6 @@ fn response(status: &str, headers: &str, body: &[u8]) -> Vec<u8> {
         body.len()
     );
     [head.as_bytes(), body].concat()
-}
-
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 struct Outcome {
@@ -98,7 +95,7 @@ async fn reports_the_size_on_connection_and_clears_when_finished() {
         &job,
         &[format!("{origin}/asset")],
         &directory.path().join("artifact"),
-        &digest(&body),
+        &sha256::hex(&body),
     )
     .await
     .unwrap();
@@ -129,7 +126,7 @@ async fn a_failed_download_also_clears_its_progress() {
         &job,
         &[format!("{origin}/asset")],
         &directory.path().join("artifact"),
-        &digest(b"x"),
+        &sha256::hex(b"x"),
     )
     .await;
 
@@ -157,7 +154,7 @@ async fn follows_a_redirect_to_another_origin() {
     let location = format!("Location: {cdn}/signed/asset?token=abc\r\n");
     let (host, _) = serve(vec![response("302 Found", &location, b"")]).await;
 
-    let outcome = fetch(&[format!("{host}/asset")], &digest(&body), 1024).await;
+    let outcome = fetch(&[format!("{host}/asset")], &sha256::hex(&body), 1024).await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(outcome.stored, Some(body));
@@ -179,7 +176,7 @@ async fn an_interrupted_transfer_resumes_where_it_stopped() {
     );
     let (origin, requests) = serve(vec![truncated, resumed]).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(&body), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(&body), 1024).await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(outcome.stored, Some(body));
@@ -198,7 +195,7 @@ async fn a_server_that_ignores_the_range_restarts_the_file() {
     .concat();
     let (origin, _) = serve(vec![truncated, response("200 OK", "", &body)]).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(&body), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(&body), 1024).await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(outcome.stored, Some(body));
@@ -219,7 +216,7 @@ async fn a_range_at_the_wrong_offset_is_never_appended() {
     );
     let (origin, requests) = serve(vec![truncated, misplaced, response("200 OK", "", &body)]).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(&body), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(&body), 1024).await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(outcome.stored, Some(body));
@@ -236,7 +233,7 @@ async fn server_errors_retry_against_the_same_source() {
     ])
     .await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(&body), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(&body), 1024).await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(requests.await.unwrap().len(), 3);
@@ -250,7 +247,7 @@ async fn a_missing_artifact_falls_through_to_the_next_source_without_retrying() 
 
     let outcome = fetch(
         &[format!("{primary}/asset"), format!("{mirror}/asset")],
-        &digest(&body),
+        &sha256::hex(&body),
         1024,
     )
     .await;
@@ -268,7 +265,7 @@ async fn wrong_bytes_from_one_source_do_not_taint_the_next() {
 
     let outcome = fetch(
         &[format!("{primary}/asset"), format!("{mirror}/asset")],
-        &digest(&body),
+        &sha256::hex(&body),
         1024,
     )
     .await;
@@ -281,7 +278,7 @@ async fn wrong_bytes_from_one_source_do_not_taint_the_next() {
 async fn a_checksum_mismatch_from_every_source_is_refused() {
     let (origin, _) = serve(vec![response("200 OK", "", b"tampered")]).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(b"genuine"), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(b"genuine"), 1024).await;
 
     let error = outcome.result.unwrap_err();
     assert!(error.contains("checksum mismatch"), "{error}");
@@ -306,7 +303,7 @@ async fn the_size_limit_applies_across_a_resumed_transfer() {
     );
     let (origin, _) = serve(vec![truncated, resumed]).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(&body), 40).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(&body), 40).await;
 
     let error = outcome.result.unwrap_err();
     assert!(error.contains("download safety limit"), "{error}");
@@ -319,7 +316,7 @@ async fn redirect_loops_are_bounded_and_name_the_source() {
         .collect();
     let (origin, requests) = serve(loops).await;
 
-    let outcome = fetch(&[format!("{origin}/asset")], &digest(b"x"), 1024).await;
+    let outcome = fetch(&[format!("{origin}/asset")], &sha256::hex(b"x"), 1024).await;
 
     let error = outcome.result.unwrap_err();
     assert!(error.contains(source_host(&origin)), "{error}");
@@ -447,7 +444,12 @@ async fn a_download_paused_in_an_earlier_attempt_resumes_from_its_bytes() {
     );
     let (origin, requests) = serve(vec![resumed]).await;
 
-    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), &body[..8]).await;
+    let outcome = fetch_resuming(
+        &[format!("{origin}/asset")],
+        &sha256::hex(&body),
+        &body[..8],
+    )
+    .await;
 
     assert_eq!(outcome.result, Ok(body.len() as u64));
     assert_eq!(outcome.stored, Some(body));
@@ -464,7 +466,12 @@ async fn a_resumed_download_that_fails_its_checksum_keeps_nothing() {
     );
     let (origin, _) = serve(vec![resumed]).await;
 
-    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), b"XXXXXXXX").await;
+    let outcome = fetch_resuming(
+        &[format!("{origin}/asset")],
+        &sha256::hex(&body),
+        b"XXXXXXXX",
+    )
+    .await;
 
     assert!(outcome.result.unwrap_err().contains("checksum mismatch"));
     assert_eq!(outcome.stored, Some(Vec::new()));
@@ -478,7 +485,12 @@ async fn an_unreachable_last_source_leaves_the_partial_bytes_for_later() {
         .collect();
     let (origin, _) = serve(unavailable).await;
 
-    let outcome = fetch_resuming(&[format!("{origin}/asset")], &digest(&body), &body[..8]).await;
+    let outcome = fetch_resuming(
+        &[format!("{origin}/asset")],
+        &sha256::hex(&body),
+        &body[..8],
+    )
+    .await;
 
     assert!(outcome.result.is_err());
     assert_eq!(outcome.stored, Some(body[..8].to_vec()));

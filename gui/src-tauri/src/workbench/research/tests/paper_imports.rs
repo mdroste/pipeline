@@ -241,7 +241,7 @@ fn a_truncated_text_blob_is_repaired_by_the_next_import() {
         .store
         .root_path()
         .join("blobs")
-        .join(format!("{}.txt", hash_bytes(full.as_bytes())));
+        .join(format!("{}.txt", crate::sha256::hex(full.as_bytes())));
     fs::write(&blob, &full.as_bytes()[..11]).unwrap();
     let revision = import(&fixture, None, "Paper", &path, "repair")
         .revision

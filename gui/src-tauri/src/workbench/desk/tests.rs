@@ -788,7 +788,7 @@ fn punctuation_only_query_tokens_do_not_empty_the_search() {
 fn blob_writer_keeps_good_files_repairs_bad_ones_and_refuses_wrong_bytes() {
     let temp = tempfile::tempdir().unwrap();
     let bytes = b"Exact immutable text.";
-    let digest = hash(bytes);
+    let digest = crate::sha256::hex(bytes);
     let path = temp.path().join(format!("{digest}.txt"));
     write_blob_atomic(&path, bytes, &digest).unwrap();
     assert_eq!(fs::read(&path).unwrap(), bytes);

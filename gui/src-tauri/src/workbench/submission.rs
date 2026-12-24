@@ -118,8 +118,7 @@ pub(crate) fn try_session_lease(
     session: &str,
 ) -> super::store::WorkbenchResult<LeaseAttempt> {
     use super::store::WorkbenchError;
-    use sha2::{Digest, Sha256};
-    let key = format!("{:x}", Sha256::digest(session.as_bytes()));
+    let key = crate::sha256::hex(session.as_bytes());
     let path = store.root_path().join(format!(".turn-{key}.lock"));
     let file = std::fs::OpenOptions::new()
         .create(true)

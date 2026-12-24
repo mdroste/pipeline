@@ -10,7 +10,6 @@
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::Url;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 /// The name people see when they approve the connection.
@@ -301,7 +300,7 @@ impl Endpoints {
     ) -> Result<String, String> {
         let mut url =
             Url::parse(&self.authorization_endpoint).map_err(|_| Failure::Invalid.to_string())?;
-        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(attempt.verifier.as_bytes()));
+        let challenge = URL_SAFE_NO_PAD.encode(crate::sha256::digest(attempt.verifier.as_bytes()));
         {
             let mut query = url.query_pairs_mut();
             query

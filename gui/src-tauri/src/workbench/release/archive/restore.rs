@@ -22,10 +22,8 @@ use crate::workbench::store::{
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{params, Connection};
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -89,18 +87,9 @@ fn install_blob(
         .parent()
         .ok_or_else(|| WorkbenchError::invalid("Archive blob path is outside blobs"))?;
     let mut temporary = tempfile::NamedTempFile::new_in(folder).map_err(failed)?;
-    let mut source = File::open(staged).map_err(failed)?;
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0u8; 64 * 1024];
-    loop {
-        let read = source.read(&mut buffer).map_err(failed)?;
-        if read == 0 {
-            break;
-        }
-        digest.update(&buffer[..read]);
-        temporary.write_all(&buffer[..read]).map_err(failed)?;
-    }
-    if format!("{:x}", digest.finalize()) != blob.sha256 {
+    let source = File::open(staged).map_err(failed)?;
+    let (hash, _) = crate::sha256::copy(source, &mut temporary).map_err(failed)?;
+    if hash != blob.sha256 {
         return Err(WorkbenchError::invalid(format!(
             "Backup file {} does not match its recorded hash",
             blob.archive_path

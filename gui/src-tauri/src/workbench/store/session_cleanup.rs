@@ -36,10 +36,7 @@ impl Store {
         let profile = crate::storage::local_root()
             .map(|root| {
                 root.join("native/conversation-browser/profiles")
-                    .join(format!(
-                        "{:x}",
-                        <sha2::Sha256 as sha2::Digest>::digest(session)
-                    ))
+                    .join(crate::sha256::hex(session))
             })
             .map_err(|e| {
                 WorkbenchError::storage("Cannot locate conversation browser profile", e)

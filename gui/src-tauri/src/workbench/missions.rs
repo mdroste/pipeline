@@ -54,7 +54,7 @@ pub fn authority(store: &Store, session: &str) -> WorkbenchResult<String> {
         "runtime":s.overrides.get("runtime"),"selected":selected_identity(store,session)?});
     Ok(format!(
         "{AUTHORITY_FORMAT}{}",
-        desk::hash(v.to_string().as_bytes())
+        crate::sha256::hex(v.to_string().as_bytes())
     ))
 }
 
@@ -66,7 +66,7 @@ fn authority_v2(store: &Store, session: &str) -> WorkbenchResult<String> {
         "runtime":s.overrides.get("runtime"),"selected":selected_identity(store,session)?});
     Ok(format!(
         "{AUTHORITY_V2_FORMAT}{}",
-        desk::hash(v.to_string().as_bytes())
+        crate::sha256::hex(v.to_string().as_bytes())
     ))
 }
 
@@ -76,7 +76,7 @@ fn authority_v2(store: &Store, session: &str) -> WorkbenchResult<String> {
 pub fn source_authority(store: &Store, session: &str) -> WorkbenchResult<String> {
     Ok(format!(
         "{SOURCE_AUTHORITY_FORMAT}{}",
-        desk::hash(selected_identity(store, session)?.to_string().as_bytes())
+        crate::sha256::hex(selected_identity(store, session)?.to_string().as_bytes())
     ))
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn legacy_authority(store: &Store, session: &str) -> WorkbenchResult<
         "budget":h.context_budget_bytes,"globalConfig":research::load_config(store,None)?.body,
         "workspaceConfig":research::load_config(store,s.workspace_id.as_deref())?.body,
         "dataPolicy":s.workspace_id.as_deref().map(|ws|super::data::policy(store,ws)).transpose()?});
-    Ok(desk::hash(v.to_string().as_bytes()))
+    Ok(crate::sha256::hex(v.to_string().as_bytes()))
 }
 
 fn authority_unchanged(store: &Store, session: &str, saved: &str) -> WorkbenchResult<bool> {

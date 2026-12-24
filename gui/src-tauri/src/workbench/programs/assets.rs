@@ -105,7 +105,7 @@ pub fn resolve(store: &Store, ws: &str, spec: &AssetSpec) -> WorkbenchResult<Vec
                 .and_then(|series| serde_json::from_value::<project::ImpulseResponse>(series).ok());
             let stored: project::ImpulseResponse =
                 serde_json::from_value(value["series"].clone()).map_err(err)?;
-            if desk::hash(&bytes) != value["artifactHash"].as_str().unwrap_or("")
+            if crate::sha256::hex(&bytes) != value["artifactHash"].as_str().unwrap_or("")
                 || retained.as_ref() != Some(&stored)
             {
                 return Err(WorkbenchError::invalid(
@@ -363,7 +363,7 @@ pub fn figure_plan(store: &Store, r: FigureRequest) -> WorkbenchResult<DeskRecor
         }
         value
     };
-    let request_hash = desk::hash(
+    let request_hash = crate::sha256::hex(
         version(json!({"spec":r.spec,"profileId":r.python_profile_id}))
             .to_string()
             .as_bytes(),
@@ -409,7 +409,7 @@ pub fn figure_plan(store: &Store, r: FigureRequest) -> WorkbenchResult<DeskRecor
     } else {
         profile.argv[0].clone()
     };
-    let identity = desk::hash(format!("{}:{}", r.workspace_id, r.operation_id).as_bytes());
+    let identity = crate::sha256::hex(format!("{}:{}", r.workspace_id, r.operation_id).as_bytes());
     let dir = project::program_directory(store, &r.workspace_id, &identity)?;
     let mut spec = serde_json::to_value(&r.spec).map_err(err)?;
     spec["entries"] = json!(entries);
@@ -551,7 +551,7 @@ pub fn stage(
         ));
     }
     let bytes = artifact_bytes(store, ws, artifact_id, 8 * 1024 * 1024)?;
-    let hash = desk::hash(&bytes);
+    let hash = crate::sha256::hex(&bytes);
     let mut files = BTreeMap::from([(path.to_owned(), (expected.map(str::to_owned), bytes))]);
     for attachment in r.body["attachments"].as_array().into_iter().flatten() {
         let a: Artifact = serde_json::from_value(attachment["artifact"].clone()).map_err(err)?;
@@ -580,7 +580,7 @@ pub fn stage(
     )?;
     let operation = format!(
         "inclusion-{}",
-        desk::hash(format!("{}:{checkpoint}:{path}:{hash}", r.id).as_bytes())
+        crate::sha256::hex(format!("{}:{checkpoint}:{path}:{hash}", r.id).as_bytes())
     );
     desk::insert(
         store,

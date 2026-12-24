@@ -1,12 +1,11 @@
 use super::*;
 
 fn fingerprint_discovery_value(domain: &[u8], value: &str) -> String {
-    use sha2::{Digest as _, Sha256};
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     digest.update(domain);
     digest.update(b"\0");
     digest.update(value.as_bytes());
-    format!("{:x}", digest.finalize())
+    digest.hex()
 }
 
 fn normalized_discovery_endpoint(provider: &str, transport: &str, settings: &Settings) -> String {

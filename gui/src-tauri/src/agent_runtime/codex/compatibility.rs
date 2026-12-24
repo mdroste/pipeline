@@ -103,13 +103,6 @@ pub fn detected_version(reported: &str) -> Result<DetectedCodexVersion, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest as _, Sha256};
-
-    fn sha256(bytes: &[u8]) -> String {
-        let mut digest = Sha256::new();
-        digest.update(bytes);
-        format!("{:x}", digest.finalize())
-    }
 
     #[test]
     fn accepts_the_minimum_and_newer_builds() {
@@ -171,7 +164,7 @@ mod tests {
         let stable = include_bytes!("../../../codex-protocol/0.147.0/stable.schemas.json");
         let experimental =
             include_bytes!("../../../codex-protocol/0.147.0/experimental.schemas.json");
-        assert_eq!(sha256(stable), STABLE_SCHEMA_SHA256);
-        assert_eq!(sha256(experimental), EXPERIMENTAL_SCHEMA_SHA256);
+        assert_eq!(crate::sha256::hex(stable), STABLE_SCHEMA_SHA256);
+        assert_eq!(crate::sha256::hex(experimental), EXPERIMENTAL_SCHEMA_SHA256);
     }
 }

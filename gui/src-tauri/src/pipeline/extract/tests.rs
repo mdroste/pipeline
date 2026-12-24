@@ -1025,7 +1025,7 @@ async fn markdown_document_extraction_preserves_bytes_and_bundle() {
     .await
     .unwrap();
     assert_eq!(extracted.text, text);
-    assert_eq!(extracted.paper_hash, content_hash(text.as_bytes()));
+    assert_eq!(extracted.paper_hash, crate::sha256::short(text.as_bytes()));
     let bundle = crate::document_bundle::build(&extracted, temp.path()).unwrap();
     assert_eq!(bundle.bundle.source_kind, "text");
     assert!(!bundle.bundle.nodes.is_empty());

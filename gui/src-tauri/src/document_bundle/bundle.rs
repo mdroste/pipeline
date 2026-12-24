@@ -1,25 +1,15 @@
 use super::*;
 
-/// Hash of the file itself, in the paper-hash style, read in 64 KiB chunks.
+/// Hash of the file itself, in the paper-hash style.
 pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
-    let mut file = crate::safety::open_regular_file(path)?;
-    let mut hasher = Sha256::new();
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        let count = match file.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(error) => {
-                return Err(format!(
-                    "Failed to read {}: {error}",
-                    crate::file_viewer::display_path(path)
-                ))
-            }
-        };
-        hasher.update(&chunk[..count]);
-    }
-    Ok(format!("{:x}", hasher.finalize())[..16].to_string())
+    let file = crate::safety::open_regular_file(path)?;
+    let (hash, _) = crate::sha256::reader(file).map_err(|error| {
+        format!(
+            "Failed to read {}: {error}",
+            crate::file_viewer::display_path(path)
+        )
+    })?;
+    Ok(hash[..16].to_string())
 }
 
 pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuild, String> {

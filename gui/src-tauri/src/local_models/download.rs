@@ -5,7 +5,6 @@
 //! `.partial` file beside the destination, which later attempts continue. A
 //! finished file that doesn't match is deleted, never used.
 
-use sha2::{Digest as _, Sha256};
 use std::io::{Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -125,7 +124,7 @@ pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
             }
         }
     }
-    let found = format!("{:x}", hash.finalize());
+    let found = hash.hex();
     if have != file.bytes || !found.eq_ignore_ascii_case(file.sha256) {
         let _ = std::fs::remove_file(&part);
         return Err("The downloaded file didn’t match its published checksum, so Pipeline deleted it. Try again.".into());
@@ -135,10 +134,10 @@ pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
 }
 
 /// Hashes what an earlier attempt left, so the digest covers what is stored.
-async fn resume(part: &Path, most: u64) -> Result<(Sha256, u64), String> {
+async fn resume(part: &Path, most: u64) -> Result<(crate::sha256::Hasher, u64), String> {
     let part = part.to_path_buf();
     crate::run_scope::blocking(move || {
-        let mut hash = Sha256::new();
+        let mut hash = crate::sha256::Hasher::new();
         let Ok(mut file) = crate::safety::open_regular_file(&part) else {
             return Ok((hash, 0));
         };
@@ -164,7 +163,7 @@ async fn attempt(
     client: &reqwest::Client,
     file: &File<'_>,
     part: &Path,
-    hash: &mut Sha256,
+    hash: &mut crate::sha256::Hasher,
     have: &mut u64,
     handle: &Handle,
 ) -> Result<(), Failure> {
@@ -196,7 +195,7 @@ async fn attempt(
         .map_err(|error| Failure::Final(format!("Couldn’t save the download: {error}")))?;
     if status.as_u16() == 200 && *have > 0 {
         // This server starts over instead of continuing.
-        *hash = Sha256::new();
+        *hash = crate::sha256::Hasher::new();
         *have = 0;
         out.set_len(0)
             .map_err(|error| Failure::Final(error.to_string()))?;
@@ -264,10 +263,6 @@ pub(crate) mod tests {
         (url, asked)
     }
 
-    fn sha(bytes: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(bytes))
-    }
-
     #[tokio::test]
     async fn a_lost_connection_continues_where_it_stopped() {
         let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
@@ -279,7 +274,7 @@ pub(crate) mod tests {
             url: &url,
             token: "",
             bytes: body.len() as u64,
-            sha256: &sha(&body),
+            sha256: &crate::sha256::hex(&body),
             to: &to,
         };
         fetch(&file, &handle).await.unwrap();
@@ -298,7 +293,7 @@ pub(crate) mod tests {
             url: &url,
             token: "",
             bytes: 14,
-            sha256: &sha(b"the real model"),
+            sha256: &crate::sha256::hex(b"the real model"),
             to: &to,
         };
         let wrong = fetch(&file, &Handle::default()).await.unwrap_err();
@@ -317,7 +312,7 @@ pub(crate) mod tests {
             url: &url,
             token: "secret",
             bytes: body.len() as u64,
-            sha256: &sha(&body),
+            sha256: &crate::sha256::hex(&body),
             to: &to,
         };
         let stopped = Handle::default();

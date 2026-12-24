@@ -86,8 +86,7 @@ fn an_mlx_folder_needs_a_chat_template() {
 /// Puts a model in an Ollama folder as `ollama pull` does.
 fn pull(root: &Path, name: &str, about: Value, layers: &[(&str, Vec<u8>)]) {
     let keep = |bytes: &[u8]| {
-        use sha2::{Digest as _, Sha256};
-        let number = format!("{:x}", Sha256::digest(bytes));
+        let number = crate::sha256::hex(bytes);
         write(root.join(format!("blobs/sha256-{number}")), bytes);
         json!({"digest": format!("sha256:{number}"), "size": bytes.len()})
     };

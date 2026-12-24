@@ -106,8 +106,7 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
     // Temporary-command cleanup can move files inside jobs/. These leases
     // have to keep their inode outside any disposable storage category.
     for id in &ids {
-        use sha2::{Digest, Sha256};
-        let key = format!("{:x}", Sha256::digest(id.as_bytes()));
+        let key = crate::sha256::hex(id.as_bytes());
         assert!(root
             .join("store")
             .join(format!(".turn-{key}.lock"))

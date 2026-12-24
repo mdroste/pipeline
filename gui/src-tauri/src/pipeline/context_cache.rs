@@ -5,7 +5,6 @@
 //! need to warm a prompt prefix or create a base CLI session exactly once per
 //! compatible model/configuration.
 
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -124,7 +123,7 @@ impl PreparedContext {
             "\n\nA task-specific instruction follows separately. Answer that task using this shared context.",
         )?;
 
-        let digest = format!("{:x}", Sha256::digest(content.as_bytes()));
+        let digest = crate::sha256::hex(content.as_bytes());
         let workspace = tempfile::Builder::new()
             .prefix("pipeline_shared_context_")
             .tempdir()
@@ -182,7 +181,7 @@ impl PreparedContext {
         provider: &str,
         parts: impl IntoIterator<Item = &'a str>,
     ) -> String {
-        let mut digest = Sha256::new();
+        let mut digest = crate::sha256::Hasher::new();
         digest.update(self.key.as_bytes());
         digest.update([0]);
         digest.update(provider.as_bytes());
@@ -190,7 +189,7 @@ impl PreparedContext {
             digest.update([0]);
             digest.update(part.as_bytes());
         }
-        let digest = format!("{:x}", digest.finalize());
+        let digest = digest.hex();
         format!("{provider}:{}", &digest[..32])
     }
 
@@ -244,7 +243,7 @@ impl PreparedContextPool {
         let survey = serde_json::to_string(orientation).map_err(|error| error.to_string())?;
         let key = (
             source.map(str::to_string),
-            format!("{:x}", Sha256::digest(survey.as_bytes())),
+            crate::sha256::hex(survey.as_bytes()),
         );
         let slot = self
             .inputs

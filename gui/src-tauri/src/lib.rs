@@ -41,6 +41,7 @@ pub mod runs;
 pub mod safety;
 mod scholarly;
 pub mod settings;
+mod sha256;
 mod single_instance;
 mod stata;
 pub mod storage;

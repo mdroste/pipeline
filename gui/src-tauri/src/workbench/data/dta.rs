@@ -12,7 +12,6 @@ pub(super) mod live;
 use super::profile::{cell_text, Profile, Window, MAX_COLUMNS, PREVIEW_COLUMNS};
 use super::{MissingCell, SourceFormat, ValueLabel, ValueLabelSet, VariableDefinition};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 
@@ -664,7 +663,7 @@ pub(super) struct Scan<H = String> {
 pub(super) fn scan<R: Read>(reader: R, len: u64, start: Option<usize>) -> WorkbenchResult<Scan> {
     struct HashReader<R> {
         inner: R,
-        digest: Sha256,
+        digest: crate::sha256::Hasher,
     }
     impl<R: Read> Read for HashReader<R> {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -675,7 +674,7 @@ pub(super) fn scan<R: Read>(reader: R, len: u64, start: Option<usize>) -> Workbe
     }
     let mut reader = HashReader {
         inner: reader,
-        digest: Sha256::new(),
+        digest: crate::sha256::Hasher::new(),
     };
     let Scan {
         profile, window, ..
@@ -683,7 +682,7 @@ pub(super) fn scan<R: Read>(reader: R, len: u64, start: Option<usize>) -> Workbe
     Ok(Scan {
         profile,
         window,
-        hash: format!("{:x}", reader.digest.finalize()),
+        hash: reader.digest.hex(),
     })
 }
 

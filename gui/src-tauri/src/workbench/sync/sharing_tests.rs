@@ -698,7 +698,7 @@ fn incoming_documents_are_copied_before_the_pass() {
     assert!(incoming.copying());
     let incoming = copy_files(&b.store, incoming).unwrap();
     assert!(!incoming.copying());
-    let hash = protocol::digest(b"document");
+    let hash = crate::sha256::hex(b"document");
     assert!(b
         .store
         .root_path()

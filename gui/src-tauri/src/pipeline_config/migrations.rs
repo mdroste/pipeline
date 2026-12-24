@@ -25,7 +25,7 @@ pub(super) use retirement::migrate_renamed_builtin_ids;
 #[cfg(test)]
 pub(super) use catalog::CATALOG_MIGRATION_MARKERS;
 #[cfg(test)]
-pub(super) use prompts::{migrate_review_quality_prompt_defaults, prompt_digest};
+pub(super) use prompts::migrate_review_quality_prompt_defaults;
 #[cfg(test)]
 pub(super) use retirement::archive_retired_profile;
 #[cfg(test)]

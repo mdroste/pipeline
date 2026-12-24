@@ -462,7 +462,9 @@ fn exported_files_are_remembered_and_restored_to_dropbox_when_removed() {
     a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','txt',10,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
     a.run();
     assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 1);
-    let remote = root(&a).join("blobs").join(protocol::digest(b"remembered"));
+    let remote = root(&a)
+        .join("blobs")
+        .join(crate::sha256::hex(b"remembered"));
     fs::remove_file(&remote).unwrap();
     a.run();
     assert_eq!(fs::read(&remote).unwrap(), b"remembered");

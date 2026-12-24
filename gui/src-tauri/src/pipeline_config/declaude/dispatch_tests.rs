@@ -3,7 +3,6 @@
 //! it still run. No remote model, credentials, or user data are used.
 use super::*;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 
 const SOURCE: &str = "Importantly, output may rise by \\(x\\).";
@@ -31,7 +30,7 @@ fn provider() -> (String, Arc<Mutex<Vec<String>>>) {
     std::thread::spawn(move || {
         let mut proposal_attempt = 0;
         let mut verification_attempt = 0;
-        let hash = format!("{:x}", Sha256::digest(SOURCE.as_bytes()));
+        let hash = crate::sha256::hex(SOURCE.as_bytes());
         for stream in listener.incoming() {
             let mut reader = std::io::BufReader::new(stream.unwrap());
             let mut first = String::new();

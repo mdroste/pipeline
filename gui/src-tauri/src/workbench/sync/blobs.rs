@@ -14,10 +14,9 @@ use crate::workbench::store::is_left_out_reference;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -81,10 +80,6 @@ struct ManifestFile {
     size: u64,
 }
 
-fn hex(hasher: Sha256) -> String {
-    format!("{:x}", hasher.finalize())
-}
-
 fn modified_ns(metadata: &fs::Metadata) -> i64 {
     metadata
         .modified()
@@ -139,7 +134,7 @@ fn remembered(
 fn copy_hashing(
     source: &Path,
     limit: u64,
-    mut sink: Option<&mut fs::File>,
+    sink: Option<&mut fs::File>,
 ) -> WorkbenchResult<(String, u64)> {
     let metadata = fs::symlink_metadata(source).map_err(err)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() {
@@ -151,27 +146,18 @@ fn copy_hashing(
             limit / (1024 * 1024)
         )));
     }
-    let mut file = crate::safety::open_regular_file(source)
+    let file = crate::safety::open_regular_file(source)
         .map_err(err)?
         .take(limit + 1);
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 64 * 1024];
-    let mut size = 0u64;
-    loop {
-        let read = file.read(&mut buffer).map_err(err)?;
-        if read == 0 {
-            break;
-        }
-        size += read as u64;
-        hasher.update(&buffer[..read]);
-        if let Some(sink) = sink.as_deref_mut() {
-            sink.write_all(&buffer[..read]).map_err(err)?;
-        }
+    let (hash, size) = match sink {
+        Some(sink) => crate::sha256::copy(file, sink),
+        None => crate::sha256::reader(file),
     }
+    .map_err(err)?;
     if size > limit {
         return Err(WorkbenchError::invalid("it grew beyond the sync limit"));
     }
-    Ok((hex(hasher), size))
+    Ok((hash, size))
 }
 
 /// Whether `path` already holds the content named by `hash`.
@@ -496,7 +482,7 @@ impl Exporter {
         }
         files.sort_by(|left, right| left.path.cmp(&right.path));
         let bytes = serde_json::to_vec(&Manifest { files }).map_err(err)?;
-        let hash = super::protocol::digest(&bytes);
+        let hash = crate::sha256::hex(&bytes);
         if !self.present.contains(&hash) {
             publish(&self.remote.join(&hash), &bytes)?;
             self.present.insert(hash.clone());
@@ -628,7 +614,7 @@ fn import_tree(
     }
     let bytes = read_bounded(&root.join("blobs").join(hash), MAX_MANIFEST_BYTES)
         .map_err(|_| WorkbenchError::invalid("Waiting for a source folder from Dropbox."))?;
-    if super::protocol::digest(&bytes) != hash {
+    if crate::sha256::hex(&bytes) != hash {
         return Err(WorkbenchError::invalid(
             "A synced source folder failed its checksum. The existing document was kept.",
         ));

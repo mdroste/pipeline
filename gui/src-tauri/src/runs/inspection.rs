@@ -1,5 +1,4 @@
 //! Bounded file inspection, classification and presentation labels.
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
 
@@ -96,16 +95,11 @@ pub fn detect_kind(rel_path: &str, head: &[u8]) -> &'static str {
     }
 }
 
-pub(super) fn short_sha256(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    format!("{:x}", digest)[..16].to_string()
-}
-
 pub(super) fn inspect_file(path: &Path) -> Result<(Vec<u8>, u64, String), String> {
     use std::io::Read as _;
     let file = crate::safety::open_regular_file(path)?;
     let mut reader = std::io::BufReader::new(file);
-    let mut hasher = Sha256::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut head = Vec::with_capacity(512);
     let mut total = 0u64;
     let mut chunk = [0u8; 64 * 1024];
@@ -123,11 +117,7 @@ pub(super) fn inspect_file(path: &Path) -> Result<(Vec<u8>, u64, String), String
         total += count as u64;
         hasher.update(&chunk[..count]);
     }
-    Ok((
-        head,
-        total,
-        format!("{:x}", hasher.finalize())[..16].to_string(),
-    ))
+    Ok((head, total, hasher.hex()[..16].to_string()))
 }
 
 pub(super) fn read_at_most(path: &Path, limit: usize) -> Result<(Vec<u8>, bool), String> {

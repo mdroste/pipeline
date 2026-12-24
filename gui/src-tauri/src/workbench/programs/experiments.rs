@@ -570,7 +570,7 @@ pub fn tick(store: &Store, ws: &str, id: &str) -> WorkbenchResult<()> {
     }
     let child = plan.specifications[index].plan_id.as_ref().unwrap();
     let (_, p): (_, ExecutionPlan) = load(store, ws, child, "execution_plan")?;
-    let operation = format!("grid-{}-{index}", &desk::hash(id.as_bytes())[..24]);
+    let operation = format!("grid-{}-{index}", &crate::sha256::hex(id.as_bytes())[..24]);
     let request = research::RunExecutionRequest {
         plan_id: Some(child.clone()),
         profile_id: p.profile.id,

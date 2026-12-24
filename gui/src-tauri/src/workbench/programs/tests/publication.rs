@@ -308,7 +308,7 @@ fn checked_artifacts_and_task_staging_refuse_cross_project_and_external_changes(
         id,
         checkpoint,
         "paper.md",
-        Some(&desk::hash(b"original")),
+        Some(&crate::sha256::hex(b"original")),
     )
     .unwrap();
     assert_eq!(

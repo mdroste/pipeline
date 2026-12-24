@@ -208,10 +208,10 @@ fn disable_unreadable(
     if n != 1 {
         return Ok(false);
     }
-    let dedup = desk::hash(format!("{}:{revision}:unreadable", record.id).as_bytes());
+    let dedup = crate::sha256::hex(format!("{}:{revision}:unreadable", record.id).as_bytes());
     let aid = format!(
         "attention_{}",
-        desk::hash(format!("{}:{dedup}", record.id).as_bytes())
+        crate::sha256::hex(format!("{}:{dedup}", record.id).as_bytes())
     );
     let inserted = tx.execute("INSERT OR IGNORE INTO research_attention(id,workspace_id,check_id,fingerprint,body_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![aid,record.workspace_id,record.id,dedup,json!({"title":record.title,"checkKind":"unreadable","outcome":body,"interpretation":"This scheduled check no longer runs. Create it again if it is still needed."}).to_string(),desk::now()]).map_err(err)?;
     tx.commit().map_err(err)?;
@@ -237,7 +237,7 @@ pub fn record_outcome(
     }
     let (body, fingerprint, next_failures) = match result {
         Ok(value) => {
-            let hash = desk::hash(value.to_string().as_bytes());
+            let hash = crate::sha256::hex(value.to_string().as_bytes());
             (json!({"status":"checked","value":value}), Some(hash), 0)
         }
         Err(error) => (
@@ -252,10 +252,10 @@ pub fn record_outcome(
     let failure_notice = next_failures == 3;
     let mut notify = false;
     if changed || failure_notice {
-        let dedup = desk::hash(format!("{id}:{revision}").as_bytes());
+        let dedup = crate::sha256::hex(format!("{id}:{revision}").as_bytes());
         let aid = format!(
             "attention_{}",
-            desk::hash(format!("{id}:{dedup}").as_bytes())
+            crate::sha256::hex(format!("{id}:{dedup}").as_bytes())
         );
         let n=tx.execute("INSERT OR IGNORE INTO research_attention(id,workspace_id,check_id,fingerprint,body_json,created_at) VALUES(?1,?2,?3,?4,?5,?6)",params![aid,ws,id,dedup,json!({"title":record.title,"checkKind":m.kind,"outcome":body,"interpretation":"A tracked state changed. Inspect the evidence before drawing a research conclusion."}).to_string(),desk::now()]).map_err(err)?;
         notify = n == 1 && m.notify;

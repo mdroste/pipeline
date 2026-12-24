@@ -160,12 +160,9 @@ fn gpu_paths_pinned_at(
     .ok()?;
     // Bind the pinned engine version; managed runtime integrity is bound by
     // the resolver as well, before any extraction can execute it.
-    let integrity_sha256 = format!(
-        "{:x}",
-        Sha256::digest(format!(
-            "{models_integrity}:{LLAMA_CPP_VERSION}:{GPU_BACKEND}"
-        ))
-    );
+    let integrity_sha256 = crate::sha256::hex(format!(
+        "{models_integrity}:{LLAMA_CPP_VERSION}:{GPU_BACKEND}"
+    ));
     Some(PaddleEnginePaths {
         server: server.to_path_buf(),
         model: root.join("models").join(pins.model_file),
@@ -544,10 +541,6 @@ pub(super) async fn uninstall_gpu_recognition(app: &crate::emit::EventBus) -> Re
 mod tests {
     use super::*;
 
-    fn sha256(text: &str) -> String {
-        format!("{:x}", Sha256::digest(text.as_bytes()))
-    }
-
     fn committed_component(root: &Path) -> String {
         let models = root.join("models");
         std::fs::create_dir_all(&models).unwrap();
@@ -623,8 +616,8 @@ mod tests {
             root.path(),
             &server,
             CURRENT,
-            &sha256("model"),
-            &sha256("projector"),
+            &crate::sha256::hex("model"),
+            &crate::sha256::hex("projector"),
         )
         .unwrap();
         assert!(resolved.gpu);
@@ -643,8 +636,8 @@ mod tests {
             root.path(),
             &server,
             CURRENT,
-            &sha256("model"),
-            &sha256("projector")
+            &crate::sha256::hex("model"),
+            &crate::sha256::hex("projector")
         )
         .is_none());
         let error = resolve_gpu_recognition_at(root.path(), Some(&server)).unwrap_err();
