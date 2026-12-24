@@ -5,7 +5,6 @@ pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
 }
 
 fn recognition_paths_at(root: &Path, pins: ParserRelease) -> Option<PaddleEnginePaths> {
-    let artifact = llama_artifact().ok()?;
     let server = find_file_named(root, &exe("llama-server"))?;
     let model = root.join("models").join(pins.model_file);
     let mmproj = root.join("models").join(pins.projector_file);
@@ -15,6 +14,7 @@ fn recognition_paths_at(root: &Path, pins: ParserRelease) -> Option<PaddleEngine
     }
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&manifest_path).ok()?).ok()?;
+    let (_, artifact) = installed_llama(&manifest)?;
     if manifest.get("engine").and_then(serde_json::Value::as_str) != Some("paddleocr-vl")
         || manifest
             .get("model_version")
@@ -29,17 +29,9 @@ fn recognition_paths_at(root: &Path, pins: ParserRelease) -> Option<PaddleEngine
             .and_then(serde_json::Value::as_str)
             != Some(pins.revision)
         || manifest
-            .get("llama_cpp_version")
-            .and_then(serde_json::Value::as_str)
-            != Some(LLAMA_CPP_VERSION)
-        || manifest
             .get("runtime_archive")
             .and_then(serde_json::Value::as_str)
             != Some(artifact.filename)
-        || manifest
-            .get("runtime_sha256")
-            .and_then(serde_json::Value::as_str)
-            != Some(artifact.sha256)
         || manifest
             .get("model_sha256")
             .and_then(serde_json::Value::as_str)
@@ -105,9 +97,24 @@ pub(super) fn bounded_regular_file(path: &Path, max_bytes: u64) -> bool {
 }
 
 pub(super) fn paddle_install_committed(root: &Path, pins: ParserRelease) -> bool {
-    let Ok(artifact) = llama_artifact() else {
-        return false;
-    };
+    committed_llama_build(root, pins).is_some()
+}
+
+/// Whether this parser reads pages with a llama.cpp build from an earlier
+/// release. It works as it is; the researcher chooses when to update it. The
+/// 1.6 parser has its own update, and Windows installs that still use managed
+/// llama.cpp keep it, because new ones read pages another way.
+pub(super) fn recognition_update_available_at(native_root: &Path) -> bool {
+    new_install_recognition_backend() == RecognitionBackend::ManagedLlama
+        && active_release(&native_root.join("paddleocr-parser")).release == CURRENT.release
+        && recognition_build_outdated(&native_root.join(CURRENT.recognition_root))
+}
+
+pub(super) fn recognition_build_outdated(root: &Path) -> bool {
+    committed_llama_build(root, CURRENT).is_some_and(|build| build.version != LLAMA_CPP_VERSION)
+}
+
+fn committed_llama_build(root: &Path, pins: ParserRelease) -> Option<&'static LlamaBuild> {
     let manifest_path = root.join("install.json");
     if !bounded_regular_file(&manifest_path, 2 * 1024 * 1024)
         || !bounded_regular_file(
@@ -120,12 +127,12 @@ pub(super) fn paddle_install_committed(root: &Path, pins: ParserRelease) -> bool
         )
         || find_file_named(root, &exe("llama-server")).is_none()
     {
-        return false;
+        return None;
     }
     std::fs::read(&manifest_path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .is_some_and(|manifest| {
+        .filter(|manifest| {
             manifest.get("engine").and_then(serde_json::Value::as_str) == Some("paddleocr-vl")
                 && manifest
                     .get("model_version")
@@ -136,14 +143,6 @@ pub(super) fn paddle_install_committed(root: &Path, pins: ParserRelease) -> bool
                     .and_then(serde_json::Value::as_str)
                     == Some(pins.revision)
                 && manifest
-                    .get("llama_cpp_version")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(LLAMA_CPP_VERSION)
-                && manifest
-                    .get("runtime_sha256")
-                    .and_then(serde_json::Value::as_str)
-                    == Some(artifact.sha256)
-                && manifest
                     .get("model_sha256")
                     .and_then(serde_json::Value::as_str)
                     == Some(pins.model_hash)
@@ -152,6 +151,8 @@ pub(super) fn paddle_install_committed(root: &Path, pins: ParserRelease) -> bool
                     .and_then(serde_json::Value::as_str)
                     == Some(pins.projector_hash)
         })
+        .and_then(|manifest| installed_llama(&manifest))
+        .map(|(build, _)| build)
 }
 
 pub(super) fn paddle_full_parser_status_at(native_root: &Path) -> Option<PaddleFullParserStatus> {

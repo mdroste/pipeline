@@ -171,7 +171,9 @@ from outside the app directory on each platform.
 On Windows, [bundle-llama-vulkan.sh](../scripts/release/bundle-llama-vulkan.sh)
 fills `gui/src-tauri/resources/llama-vulkan/` from the archive pinned in
 `scripts/release/llama-vulkan-lock.json`. The release job signs these files with
-Poppler. Keep its version equal to `LLAMA_CPP_VERSION` in `engines.rs`.
+Poppler. Keep its version equal to `LLAMA_CPP_VERSION` in `engines.rs`. When
+raising it, keep the version it replaces in `engines/llama_build.rs`, so installed
+parsers keep working until people update them.
 The desktop installer excludes this directory. The Windows job uses
 [package-gpu-runtime.ps1](../scripts/release/package-gpu-runtime.ps1) to create
 `Pipeline-<version>-GPU-Windows-x64.zip` and a JSON manifest with the archive

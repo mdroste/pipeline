@@ -10,6 +10,13 @@ mod development;
 pub(super) const GPU_RUNTIME_DIR: &str = "llama-vulkan";
 pub(super) const GPU_RUNTIME_STAGE: &str = ".llama-vulkan-staging-";
 pub(super) const GPU_RUNTIME_BACKUP: &str = ".llama-vulkan-backup";
+/// The llama.cpp build a signed runtime must hold. The tests' signed manifests
+/// name a fixed build, so an update needs no new signatures.
+const RUNTIME_VERSION: &str = if cfg!(test) {
+    "b9637"
+} else {
+    LLAMA_CPP_VERSION
+};
 const METADATA_LIMIT: usize = 64 * 1024;
 const SIGNATURE_LIMIT: usize = 16 * 1024;
 const SERVER: &str = "runtime/llama-server.exe";
@@ -57,7 +64,7 @@ fn verify_manifest(
     release: Option<&str>,
 ) -> Result<RuntimeManifest, String> {
     let manifest = verify_signed_manifest(bytes, signature, key, release)?;
-    if manifest.runtime_version != LLAMA_CPP_VERSION {
+    if manifest.runtime_version != RUNTIME_VERSION {
         return Err("Graphics runtime manifest has the wrong release identity".into());
     }
     Ok(manifest)
@@ -141,7 +148,7 @@ fn read_manifest_with(
 /// extraction uses the processor instead of failing.
 fn runtime_outdated_with_key(root: &Path, key: &str) -> bool {
     read_manifest_with(root, key, false)
-        .is_ok_and(|manifest| manifest.runtime_version != LLAMA_CPP_VERSION)
+        .is_ok_and(|manifest| manifest.runtime_version != RUNTIME_VERSION)
 }
 
 pub(super) fn gpu_runtime_outdated() -> bool {

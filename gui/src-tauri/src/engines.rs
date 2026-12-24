@@ -22,7 +22,8 @@ use std::sync::{Mutex, OnceLock};
 
 // ── Pinned PaddleOCR-VL native stack ───────────────────────────────
 
-const LLAMA_CPP_VERSION: &str = "b9637";
+/// The llama.cpp build that new installs and updates get.
+const LLAMA_CPP_VERSION: &str = "b13368";
 const PADDLE_MODEL_REVISION: &str = "160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2";
 const PADDLE_MODEL_FILE: &str = "PaddleOCR-VL-1.8-GGUF.gguf";
 const PADDLE_MMPROJ_FILE: &str = "PaddleOCR-VL-1.8-GGUF-mmproj.gguf";
@@ -142,76 +143,6 @@ const UV_ARTIFACTS: &[UvArtifact] = &[
         sha256: "befa1a59c91e96eb601b0fd9a97c03dd666f17baba644b2b4db9c59a767e387e",
     },
 ];
-
-struct LlamaArtifact {
-    os: &'static str,
-    arch: &'static str,
-    filename: &'static str,
-    sha256: &'static str,
-}
-
-// SHA-256 digests are published on the official llama.cpp b9637 release.
-const LLAMA_ARTIFACTS: &[LlamaArtifact] = &[
-    LlamaArtifact {
-        os: "macos",
-        arch: "aarch64",
-        filename: "llama-b9637-bin-macos-arm64.tar.gz",
-        sha256: "72a93f3e68c31de3e438d462669aad1fcdb423b995e9c41033cc7d27a9a3ac69",
-    },
-    LlamaArtifact {
-        os: "macos",
-        arch: "x86_64",
-        filename: "llama-b9637-bin-macos-x64.tar.gz",
-        sha256: "71743f8db0958e7c266cceb7add7b16aa418a964667e471094aa6ae65b9c8298",
-    },
-    LlamaArtifact {
-        os: "linux",
-        arch: "x86_64",
-        filename: "llama-b9637-bin-ubuntu-x64.tar.gz",
-        sha256: "a50ee14f021a9d8e92e30f622f7e3be1318ee1125bb9a9ba8d2025388df48743",
-    },
-    LlamaArtifact {
-        os: "linux",
-        arch: "aarch64",
-        filename: "llama-b9637-bin-ubuntu-arm64.tar.gz",
-        sha256: "211d9e9ee738698beb7ca271be82661ae2b5da3fbb489cf7d9e4e6ed601be106",
-    },
-    LlamaArtifact {
-        os: "windows",
-        arch: "x86_64",
-        filename: "llama-b9637-bin-win-cpu-x64.zip",
-        sha256: "f7783c2b8c007f95e710ac40f26a24861a80b603b0b739fc54d7c926a4716c1e",
-    },
-    LlamaArtifact {
-        os: "windows",
-        arch: "aarch64",
-        filename: "llama-b9637-bin-win-cpu-arm64.zip",
-        sha256: "db1d3f4c13c08b693f539e100bf6d3a435148b0ffc186b044fdd65d490cc6df7",
-    },
-];
-
-fn llama_artifact_for(os: &str, arch: &str) -> Option<&'static LlamaArtifact> {
-    LLAMA_ARTIFACTS
-        .iter()
-        .find(|artifact| artifact.os == os && artifact.arch == arch)
-}
-
-fn llama_artifact() -> Result<&'static LlamaArtifact, String> {
-    llama_artifact_for(std::env::consts::OS, std::env::consts::ARCH).ok_or_else(|| {
-        format!(
-            "No managed PaddleOCR-VL runtime for {}/{}",
-            std::env::consts::OS,
-            std::env::consts::ARCH
-        )
-    })
-}
-
-fn llama_download_url(artifact: &LlamaArtifact) -> String {
-    format!(
-        "https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_CPP_VERSION}/{}",
-        artifact.filename
-    )
-}
 
 fn paddle_model_url(filename: &str) -> String {
     format!(
@@ -351,6 +282,11 @@ const PADDLE_PARSER_ADDON_INSTALLED_MB: u64 = 1500;
 const PADDLE_BASE_STAGING_HEADROOM_MB: u64 = 600;
 const PADDLE_PARSER_STAGING_HEADROOM_MB: u64 = 700;
 const PADDLE_SIDECAR_REFRESH_HEADROOM_MB: u64 = 16;
+/// Room for the llama.cpp archive and the new build beside the old one. The
+/// model files are linked, not copied.
+const PADDLE_RUNTIME_UPDATE_HEADROOM_MB: u64 = 200;
+/// Rough download of a llama.cpp update alone, for the UI.
+const PADDLE_RUNTIME_UPDATE_DOWNLOAD_MB: u64 = 20;
 const GPU_RECOGNITION_INSTALLED_MB: u64 = 2100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -360,6 +296,7 @@ enum InstallSpacePlan {
     ParserAddOn,
     ParserRepairOrUpgrade,
     ParserSidecarRefresh,
+    RecognitionRuntimeUpdate,
     GpuRecognition,
 }
 
@@ -371,6 +308,7 @@ impl InstallSpacePlan {
             Self::ParserAddOn => "full-parser add-on",
             Self::ParserRepairOrUpgrade => "full-parser repair or upgrade",
             Self::ParserSidecarRefresh => "full-parser sidecar refresh",
+            Self::RecognitionRuntimeUpdate => "full-parser update",
             Self::GpuRecognition => "graphics card recognition",
         }
     }
@@ -550,6 +488,7 @@ mod gpu_setup;
 mod installer_io;
 mod integrity;
 mod layout_model;
+mod llama_build;
 mod native_paths;
 mod native_recognition;
 mod operations;
@@ -574,6 +513,7 @@ use gpu_runtime::*;
 use gpu_setup::*;
 use integrity::*;
 use layout_model::*;
+use llama_build::*;
 use native_paths::ensure_native_path;
 use native_recognition::*;
 use paddle_install::*;

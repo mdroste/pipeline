@@ -341,14 +341,18 @@ export default function EnginesPanel({
                       onClick={() =>
                         install(
                           engine.id,
-                          engine.update_version ? undefined : engine.label,
+                          engine.update_version || engine.runtime_update
+                            ? undefined
+                            : engine.label,
                         )
                       }
                       disabled={actionBlocked || !available}
                     >
                       {engine.update_version
                         ? `Update to ${engine.update_version}`
-                        : "Repair"}
+                        : engine.runtime_update
+                          ? `Update (~${engine.est_download_mb} MB)`
+                          : "Repair"}
                     </Button>
                     {allowUninstall && (
                       <Button

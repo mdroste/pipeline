@@ -209,9 +209,15 @@ pub(super) async fn install_paddle_full_parser(
     let backend = new_install_recognition_backend();
 
     // With managed llama.cpp the parser is an add-on to the native Q8 stack.
-    // Installing it is one user action even on a fresh machine.
+    // Installing it is one user action even on a fresh machine. A build from an
+    // earlier release is replaced here too; its verified models are reused, and
+    // it stays in place if the new one can't be installed.
+    let base_root = paddle_root()?;
     if backend == RecognitionBackend::ManagedLlama
-        && off_async_worker(|| paddle_engine_paths().is_err()).await?
+        && off_async_worker(move || {
+            recognition_build_outdated(&base_root) || paddle_engine_paths().is_err()
+        })
+        .await?
     {
         let base = engine("paddleocr-vl")?;
         log(

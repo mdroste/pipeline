@@ -66,12 +66,22 @@ pub async fn install_engine(app: &crate::emit::EventBus, engine_id: &str) -> Res
     let parser_target_present = paddle_parser_version_root()
         .ok()
         .is_some_and(|target| target.exists());
-    let (space_plan, required_mb) = install_space_requirement(
-        engine_id,
-        base_installed,
-        parser_target_present,
-        lightweight_parser_refresh,
-    )?;
+    let runtime_update = lightweight_parser_refresh
+        && base_installed
+        && recognition_update_available_at(&home.join("native"));
+    let (space_plan, required_mb) = if runtime_update {
+        (
+            InstallSpacePlan::RecognitionRuntimeUpdate,
+            PADDLE_RUNTIME_UPDATE_HEADROOM_MB,
+        )
+    } else {
+        install_space_requirement(
+            engine_id,
+            base_installed,
+            parser_target_present,
+            lightweight_parser_refresh,
+        )?
+    };
     if let Ok(free) = crate::disk_space::available_space(&home) {
         if let Err(error) = check_install_space(free, space_plan, required_mb) {
             emit_phase(app, engine_id, "runtime", "failed");

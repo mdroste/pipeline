@@ -10,9 +10,12 @@ fn checksums_are_well_formed() {
         assert_eq!(checksum.len(), 64);
         assert!(checksum.chars().all(|c| c.is_ascii_hexdigit()));
     }
-    for artifact in LLAMA_ARTIFACTS {
-        assert_eq!(artifact.sha256.len(), 64, "{}", artifact.filename);
-        assert!(artifact.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+    for build in LLAMA_BUILDS {
+        for artifact in build.artifacts {
+            assert_eq!(artifact.sha256.len(), 64, "{}", artifact.filename);
+            assert!(artifact.sha256.chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(artifact.filename.contains(build.version));
+        }
     }
     for artifact in UV_ARTIFACTS {
         assert_eq!(artifact.sha256.len(), 64, "{}", artifact.target);
@@ -405,7 +408,6 @@ fn managed_engine_cleanup_unlinks_staging_symlinks_without_following_them() {
 fn llama_artifacts_cover_desktop_release_platforms() {
     for (os, arch) in [
         ("macos", "aarch64"),
-        ("macos", "x86_64"),
         ("linux", "aarch64"),
         ("linux", "x86_64"),
         ("windows", "aarch64"),
@@ -417,6 +419,10 @@ fn llama_artifacts_cover_desktop_release_platforms() {
         );
     }
     assert!(llama_artifact_for("linux", "riscv64").is_none());
+    // llama.cpp stopped publishing Intel Mac builds, and the parser never
+    // supported those computers.
+    assert!(llama_artifact_for("macos", "x86_64").is_none());
+    assert!(full_parser_support_for("macos", "x86_64").is_err());
 }
 
 #[test]

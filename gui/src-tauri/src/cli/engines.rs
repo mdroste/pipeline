@@ -22,7 +22,7 @@ pub(super) async fn cmd_engines(args: EnginesArgs) -> i32 {
                 }
                 eprintln!(
                     "{} {} (about {} MB download, {} MB installed)",
-                    if status.update_version.is_some() {
+                    if status.update_version.is_some() || status.runtime_update {
                         "Updating"
                     } else if status.installed {
                         "Repairing"
@@ -98,6 +98,9 @@ async fn cmd_engine_status(json: bool) -> i32 {
         emit_stdout(&format!("  id: {}", status.id));
         if !status.version.is_empty() {
             emit_stdout(&format!("  version: {}", status.version));
+        }
+        if status.runtime_update {
+            emit_stdout("  update: available; run `pipeline-cli engines install paddle`");
         }
         if !status.entry_path.is_empty() {
             emit_stdout(&format!("  entry: {}", status.entry_path));

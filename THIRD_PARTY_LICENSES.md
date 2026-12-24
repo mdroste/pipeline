@@ -98,7 +98,7 @@ them when you uninstall the parser.
 | --- | --- | --- |
 | PaddleOCR-VL 1.8 GGUF model and vision projector | Model revision `160d75aebaf1c56c6bd3b8b195e14d2a2b9b52a2` | Apache-2.0 |
 | PaddleOCR-VL 1.8 model, on new Windows installs | Model revision `104b2c073daf3dd0fa96d2f1eca46c5002f0e6f5` | Apache-2.0 |
-| `llama.cpp` runtime, including optional signed Vulkan support on Windows | b9637 | MIT |
+| `llama.cpp` runtime, including optional signed Vulkan support on Windows | 1.2.0 (b13368) | MIT |
 | uv | 0.11.26 | MIT or Apache-2.0 |
 | CPython | 3.12.13 | Python Software Foundation License |
 | `paddleocr` and `paddlepaddle`, with their locked dependencies | 3.8.0 and 3.2.1 | Apache-2.0 |

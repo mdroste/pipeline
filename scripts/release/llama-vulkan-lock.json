@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "version": "b9637",
+  "version": "b13368",
   "license": "MIT",
-  "developmentIntegritySha256": "351bef66be9928343082b97b44b9113cf6ef84b167da0e45a3ccaee8f02e08e3",
+  "developmentIntegritySha256": "efcbf2f8ce0457a90e8939e8a37a84ad139ede2c302ca95de13e60ae3ce24d8b",
   "archive": {
-    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b9637/llama-b9637-bin-win-vulkan-x64.zip",
-    "sha256": "a353945604cffdac3d0d6da6392de78ca565a531a6f2ff3521f44b9b7c6e553f"
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-vulkan-x64.zip",
+    "sha256": "77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07"
   },
   "licenseText": {
-    "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b9637/LICENSE",
+    "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b13368/LICENSE",
     "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
   }
 }

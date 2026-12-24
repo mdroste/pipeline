@@ -31,6 +31,9 @@ pub struct EngineStatus {
     pub installed: bool,
     pub version: String,
     pub update_version: Option<String>,
+    /// The installed parser works, and a newer page reader can replace the one
+    /// it has. `est_download_mb` is then the size of that update alone.
+    pub runtime_update: bool,
     pub entry_path: String,
     /// Reserved for status-compatible system engine reporting. Native managed
     /// engines leave this empty.
@@ -447,6 +450,10 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                     !parser_install_committed(&root)
                         && path_present(&root.join("versions").join(LEGACY.release))
                 })));
+            let runtime_update = parser
+                && entry.is_some()
+                && pipeline_home()
+                    .is_ok_and(|home| recognition_update_available_at(&home.join("native")));
             let label = if legacy {
                 "Full Parser 1.6 (older version)"
             } else {
@@ -463,6 +470,7 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                 id: spec.id.to_string(),
                 label: label.to_string(),
                 update_version: legacy.then(|| "1.8.0".into()),
+                runtime_update,
                 description: description.to_string(),
                 installed: entry.is_some(),
                 version,
@@ -470,7 +478,11 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                     .map(|p| p.to_string_lossy().to_string())
                     .unwrap_or_default(),
                 system_path: String::new(),
-                est_download_mb: spec.est_download_mb,
+                est_download_mb: if runtime_update {
+                    PADDLE_RUNTIME_UPDATE_DOWNLOAD_MB
+                } else {
+                    spec.est_download_mb
+                },
                 est_disk_mb: spec.est_disk_mb,
                 managed_stack_mb: stack_mb,
                 installing: installing

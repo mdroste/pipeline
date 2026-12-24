@@ -236,6 +236,10 @@ layout.
 If you have 1.6, you can keep using it, choose **Remove**, or select **Update to 1.8.0**.
 Pipeline keeps 1.6 until it verifies the new installation.
 
+On a Mac or Linux, **Update** appears when a newer page reader is available. The
+parser keeps working until you choose it. The update is about 20 MB and keeps
+your model files. Pipeline reads a PDF again the next time you review it.
+
 On supported 64-bit Windows systems, Pipeline
 automatically downloads graphics card support and its recognition model after
 the parser is installed. This can add up to 2 GB to the download. Existing

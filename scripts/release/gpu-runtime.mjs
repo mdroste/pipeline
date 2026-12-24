@@ -47,12 +47,13 @@ export function gpuRuntimeManifest(version, runtimeVersion, archive, integrity) 
     integrity_sha256: sha256(integrity), server_sha256: server.sha256 };
 }
 
-export function verifyGpuRuntime(archive, manifestBytes, signature, version, key = updaterPublicKey()) {
+const pinnedRuntimeVersion = () => JSON.parse(fs.readFileSync(path.join(root, "scripts/release/llama-vulkan-lock.json"), "utf8")).version;
+
+export function verifyGpuRuntime(archive, manifestBytes, signature, version, key = updaterPublicKey(), runtimeVersion = pinnedRuntimeVersion()) {
   verifyUpdateSignature(manifestBytes, signature, key, version);
   const manifest = JSON.parse(manifestBytes);
-  const pinned = JSON.parse(fs.readFileSync(path.join(root, "scripts/release/llama-vulkan-lock.json"), "utf8"));
   if (manifest.schema_version !== 1 || manifest.engine !== "llama-vulkan" || manifest.platform !== "windows-x86_64"
-      || manifest.app_version !== version || manifest.runtime_version !== pinned.version
+      || manifest.app_version !== version || manifest.runtime_version !== runtimeVersion
       || manifest.archive !== gpuRuntimeName(version) || manifest.archive_bytes !== archive.length
       || manifest.archive_sha256 !== sha256(archive)
       || !/^[a-f0-9]{64}$/.test(manifest.integrity_sha256) || !/^[a-f0-9]{64}$/.test(manifest.server_sha256))
@@ -65,7 +66,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (mode === "prepare") prepareGpuRuntime(a, b);
   else if (mode === "manifest") {
     const version = JSON.parse(fs.readFileSync(path.join(root, "gui/package.json"), "utf8")).version;
-    const runtime = JSON.parse(fs.readFileSync(path.join(root, "scripts/release/llama-vulkan-lock.json"), "utf8")).version;
+    const runtime = pinnedRuntimeVersion();
     fs.writeFileSync(c, `${JSON.stringify(gpuRuntimeManifest(version, runtime, fs.readFileSync(a), fs.readFileSync(b)), null, 2)}\n`);
   } else if (mode === "verify") {
     const version = JSON.parse(fs.readFileSync(path.join(root, "gui/package.json"), "utf8")).version;

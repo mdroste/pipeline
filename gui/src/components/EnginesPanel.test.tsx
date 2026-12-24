@@ -112,6 +112,29 @@ describe("EnginesPanel", () => {
     expect(screen.getByRole("button", { name: "Repair" })).toBeVisible();
   });
 
+  it("offers a small page reader update and keeps the parser installed", async () => {
+    let status = engine({
+      installed: true,
+      runtime_update: true,
+      est_download_mb: 20,
+    });
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "list_engines") return [status];
+      if (cmd === "install_engine") status = engine({ installed: true });
+    });
+    render(<EnginesPanel />);
+    expect(await screen.findByText("Installed")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Repair" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Update (~20 MB)" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("install_engine", {
+      engineId: status.id,
+    });
+    expect(await screen.findByRole("button", { name: "Repair" })).toBeVisible();
+  });
+
   it("keeps the legacy parser removable after a failed update", async () => {
     const legacy = engine({
       installed: true,

@@ -5,6 +5,11 @@ public release was not tracked as a stable release series.
 
 ## Unreleased
 
+- Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares
+  page images the way the model expects and no longer fails a page over one
+  unreadable character. On a Mac or Linux, an installed parser keeps working until
+  you choose **Update** in **Settings → Reviews → PDF extraction**. The update is
+  about 20 MB and keeps your model files.
 - Show what the assistant may really do under the message box. New conversations
   could say **Work freely** or **Ask before changes** while the assistant could
   only read, until you opened **Access**.

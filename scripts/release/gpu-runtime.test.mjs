@@ -31,9 +31,14 @@ test("runtime staging retains all backend files and binds exact installed bytes"
 test("the release verifier and Rust fixtures accept the same signed manifest", () => {
   const fixture = JSON.parse(fs.readFileSync(new URL("../../gui/src-tauri/src/engines/fixtures/gpu-runtime.json", import.meta.url)));
   const { manifest, signature } = fixture.windows;
-  verifyGpuRuntime(Buffer.from("zip"), Buffer.from(manifest), signature, "1.5.3", fixture.public_key);
-  assert.throws(() => verifyGpuRuntime(Buffer.from("tampered"), Buffer.from(manifest), signature, "1.5.3", fixture.public_key), /signed release manifest/);
-  assert.throws(() => verifyGpuRuntime(Buffer.from("zip"), Buffer.from(manifest), signature, "9.9.9", fixture.public_key), /version/);
-  assert.throws(() => verifyGpuRuntime(Buffer.from("zip"), Buffer.from("{}"), signature, "1.5.3", fixture.public_key), /signature/);
+  // The signed fixture names a fixed llama.cpp build, so raising the pinned one
+  // needs no new signatures.
+  const verify = (archive, bytes, version) =>
+    verifyGpuRuntime(Buffer.from(archive), Buffer.from(bytes), signature, version, fixture.public_key, "b9637");
+  verify("zip", manifest, "1.5.3");
+  assert.throws(() => verifyGpuRuntime(Buffer.from("zip"), Buffer.from(manifest), signature, "1.5.3", fixture.public_key, "b1"), /signed release manifest/);
+  assert.throws(() => verify("tampered", manifest, "1.5.3"), /signed release manifest/);
+  assert.throws(() => verify("zip", manifest, "9.9.9"), /version/);
+  assert.throws(() => verify("zip", "{}", "1.5.3"), /signature/);
   assert.equal(gpuRuntimeAssets("1.5.3").length, 3);
 });

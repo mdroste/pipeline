@@ -21,6 +21,8 @@ export interface EngineStatus {
   installed: boolean;
   version: string;
   update_version?: string | null;
+  /** The parser works, and a newer page reader can replace its current one. */
+  runtime_update?: boolean;
   entry_path: string;
   system_path: string;
   est_download_mb: number;
