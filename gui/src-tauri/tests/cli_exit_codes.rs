@@ -125,7 +125,9 @@ fn paper_review_stops_after_orientation_for_a_restaurant_menu() {
                         "message": {"role": "assistant", "content": rejection.to_string()},
                         "finish_reason": "stop"
                     }],
-                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                    // About four characters a token: an answer from a server
+                    // that read less than it was sent is refused.
+                    "usage": {"prompt_tokens": length / 4, "completion_tokens": 1}
                 })
             }
             .to_string();
