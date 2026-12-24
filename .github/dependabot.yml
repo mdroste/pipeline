@@ -1,48 +1,59 @@
 version: 2
 
-# One grouped pull request per ecosystem, once a month. Opening or updating one
-# runs the Tests workflow, so this cadence limits how often Dependabot uses
-# paid runners.
+# Once a month, each ecosystem gets one pull request with its patch and minor
+# updates, and one for each major update, so a major that needs work never holds
+# up the rest. For Rust crates below 1.0, Dependabot counts a new minor version
+# as major, as Cargo does.
 #
-# Caveat: Dependabot security updates are OFF for this repository, so these
-# scheduled version bumps are the only automatic route for a vulnerability fix
-# and a monthly cadence delays one by up to a month. Turning on "Dependabot
-# security updates" (Settings -> Code security) opens advisory-driven PRs
-# immediately, independent of the schedule below, and is the reason this cadence
-# is safe to slow down.
+# Updates go to development, where they are tested before a release. Security
+# updates don't follow this file, because GitHub ignores it for them once
+# `target-branch` is set: each arrives by itself, on main, when it is published.
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: development
     schedule:
       interval: monthly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "ci"
     groups:
       actions:
-        patterns:
-          - "*"
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /gui
+    target-branch: development
     schedule:
       interval: monthly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(npm)"
+    ignore:
+      # Tailwind 4 is a migration of its own: the configuration moves into CSS,
+      # and every `@apply` rule has to be checked by eye. Version 3 works.
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
-        patterns:
-          - "*"
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: cargo
     directory: /gui/src-tauri
+    target-branch: development
     schedule:
       interval: monthly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(cargo)"
+    ignore:
+      # The app passes `windows` types to webview2-com and Tauri, so it has to
+      # use the version they do. Raise it together with them.
+      - dependency-name: windows
+        update-types: ["version-update:semver-major"]
     groups:
       rust:
-        patterns:
-          - "*"
+        patterns: ["*"]
+        update-types: [minor, patch]

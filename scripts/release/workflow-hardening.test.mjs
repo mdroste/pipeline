@@ -397,8 +397,14 @@ test("real parser qualification and Dependabot remain manual and infrequent", ()
   assert.ok(parser.includes("runs-on: ubuntu-22.04"));
   assert.doesNotMatch(parser, /^\s*schedule:\s*$/m);
 
-  const dependabot = readText(".github", "dependabot.yml");
-  assert.equal([...dependabot.matchAll(/interval:\s+monthly/g)].length, 3);
+  const { updates } = yaml.load(readText(".github", "dependabot.yml"));
+  assert.deepEqual(updates.map((update) => update["package-ecosystem"]), ["github-actions", "npm", "cargo"]);
+  for (const update of updates) {
+    assert.equal(update.schedule.interval, "monthly");
+    assert.equal(update["target-branch"], "development");
+    // A major update that needs work must not hold up the small ones.
+    for (const group of Object.values(update.groups)) assert.deepEqual(group["update-types"], ["minor", "patch"]);
+  }
 });
 
 test("current public version references match the application metadata", () => {
