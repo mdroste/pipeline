@@ -226,7 +226,6 @@ pub(super) async fn run_parallel_wave(
                 format!("{} [{}]", label, unit.display)
             };
             let run_artifact_dir = write_dir.map(str::to_string);
-            let report_rel = "report.md".to_string();
 
             let app_handle = app.clone();
             let step_key_emit = step_key.clone();
@@ -328,7 +327,6 @@ pub(super) async fn run_parallel_wave(
                         shared_context,
                         task_write_dir,
                         tools,
-                        report_nonce,
                         prompt,
                     },
                 ) = prepared;
@@ -398,8 +396,6 @@ pub(super) async fn run_parallel_wave(
                     read_dirs: &task_read_dirs,
                     run_artifact_dir: run_artifact_dir.as_deref(),
                     write_dir: task_write_dir.as_deref(),
-                    report_rel: &report_rel,
-                    report_nonce: &report_nonce,
                     output_schema: output_schema.as_ref(),
                     review_comments: None,
                     preserved_finding_ids: unit_lineage_ids.clone(),

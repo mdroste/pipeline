@@ -11,7 +11,6 @@ use super::prompts::{
 };
 use super::units::Unit;
 use crate::models::StepOutput;
-use crate::output::new_report_nonce;
 use crate::pipeline::context_cache::{PreparedContext, PreparedContextPool};
 use crate::pipeline_config::StepConfig;
 use std::{collections::HashMap, sync::Arc};
@@ -76,7 +75,6 @@ pub(super) struct PreparedUnit {
     pub shared_context: Option<Arc<PreparedContext>>,
     pub task_write_dir: Option<String>,
     pub tools: Vec<String>,
-    pub report_nonce: String,
     pub prompt: String,
 }
 
@@ -158,12 +156,7 @@ impl WaveInputs {
             resolved.has_visuals,
             task_write_dir.as_deref(),
         );
-        let report_nonce = new_report_nonce()?;
-        let output_format = output_format_block(
-            task_write_dir.as_deref(),
-            &report_nonce,
-            output_schema.as_ref(),
-        );
+        let output_format = output_format_block(task_write_dir.as_deref(), output_schema.as_ref());
         let mut prompt = build_parallel_prompt_with_context(
             step,
             if resolved.includes_survey {
@@ -214,7 +207,6 @@ impl WaveInputs {
             shared_context,
             task_write_dir,
             tools,
-            report_nonce,
             prompt,
         })
     }

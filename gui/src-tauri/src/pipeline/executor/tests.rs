@@ -17,7 +17,7 @@ use super::schedule::{
     base_id, dependency_policy_failure, dependents_of, execution_plan, input_processing_label,
     mark_steps_done, ready_indices, resolve_dependencies,
 };
-use super::step_call::{ingest_report_file_blocking, StepCallResult};
+use super::step_call::StepCallResult;
 use super::units::build_units;
 use super::*;
 use crate::models::StepOutput;

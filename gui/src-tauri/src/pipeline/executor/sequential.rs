@@ -18,7 +18,6 @@ use super::step_call::{execute_metered_step_call, is_cancellation_error, StepCal
 use super::{ranking, review_groups, validation};
 use crate::findings::review;
 use crate::models::{StepCallRecord, StepOutput};
-use crate::output::new_report_nonce;
 use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
 use crate::pipeline_config::StepConfig;
 use std::sync::Arc;
@@ -413,8 +412,6 @@ async fn run_sequential_call(
         artifacts.has_visuals,
         task_write_dir.as_deref(),
     );
-    let report_rel = "report.md";
-    let report_nonce = new_report_nonce()?;
     let mut prompt = base_prompt;
     if review::stage(step) == Some(review::CHECK) {
         crate::safety::push_str_limited(&mut prompt,
@@ -479,7 +476,7 @@ async fn run_sequential_call(
     prompt = append_evidence_retrieval_guidance(prompt, &tools)?;
     crate::safety::push_str_limited(
         &mut prompt,
-        &output_format_block(task_write_dir.as_deref(), &report_nonce, output_schema),
+        &output_format_block(task_write_dir.as_deref(), output_schema),
         crate::safety::MAX_EXPANDED_PROMPT_BYTES,
         "Sequential prompt",
     )?;
@@ -551,8 +548,6 @@ async fn run_sequential_call(
         read_dirs: &artifacts.read_dirs,
         run_artifact_dir: write_dir,
         write_dir: task_write_dir.as_deref(),
-        report_rel,
-        report_nonce: &report_nonce,
         output_schema,
         preserved_finding_ids: preserved_finding_ids.clone(),
         review_comments,

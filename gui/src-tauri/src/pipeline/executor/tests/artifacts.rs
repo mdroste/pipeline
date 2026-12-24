@@ -363,30 +363,6 @@ fn parallel_artifact_resolution_rejects_step_outputs() {
 }
 
 #[test]
-fn ingest_report_file_reads_and_removes() {
-    let dir = tempfile::tempdir().unwrap();
-    let wd = dir.path().to_string_lossy().to_string();
-
-    // Absent file → None.
-    assert!(ingest_report_file_blocking(Some(&wd), "steps/a.md").is_none());
-    // Disabled write dir → None.
-    assert!(ingest_report_file_blocking(None, "steps/a.md").is_none());
-
-    // Present file → content, and the file is consumed.
-    std::fs::create_dir_all(dir.path().join("steps")).unwrap();
-    std::fs::write(dir.path().join("steps/a.md"), "# Report\nbody\n").unwrap();
-    assert_eq!(
-        ingest_report_file_blocking(Some(&wd), "steps/a.md").unwrap(),
-        "# Report\nbody"
-    );
-    assert!(!dir.path().join("steps/a.md").exists());
-
-    // Empty file → None (falls back to stdout).
-    std::fs::write(dir.path().join("steps/b.md"), "  \n").unwrap();
-    assert!(ingest_report_file_blocking(Some(&wd), "steps/b.md").is_none());
-}
-
-#[test]
 fn every_unit_shares_one_document_index() {
     use crate::document_bundle::{DocumentBundle, DocumentExtraction};
     let temp = tempfile::tempdir().unwrap();
