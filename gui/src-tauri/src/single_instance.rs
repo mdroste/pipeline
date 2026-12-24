@@ -43,10 +43,10 @@ struct Held {
     closing: Arc<AtomicBool>,
 }
 
-/// Whether this build shares one window. Development builds and the end-to-end
-/// tests run beside the installed app.
+/// Whether this build shares one window. Development builds run beside the
+/// installed app.
 const fn applies() -> bool {
-    !cfg!(any(target_os = "macos", debug_assertions, feature = "e2e"))
+    !cfg!(any(target_os = "macos", debug_assertions))
 }
 
 /// Takes the place of the running copy. `Err` means another copy has shown its

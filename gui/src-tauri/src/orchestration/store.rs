@@ -57,10 +57,6 @@ pub struct Store {
 }
 impl Store {
     pub fn default_root() -> Result<PathBuf> {
-        #[cfg(feature = "e2e")]
-        if let Some(root) = std::env::var_os("PIPELINE_E2E_TASK_ROOT") {
-            return Ok(PathBuf::from(root));
-        }
         Ok(crate::storage::data_root()?.join("orchestration"))
     }
     pub fn open(root: &Path) -> Result<Self> {

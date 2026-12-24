@@ -191,20 +191,6 @@ async fn execute_inner(
             super::contract::Kind::of(&ready.step.action),
         )
     };
-    #[cfg(all(feature = "e2e", debug_assertions))]
-    if matches!(ready.step.action, Action::Workspace { .. }) {
-        if let Some(result) =
-            crate::orchestration::discovery::qualification::scripted(&store, &run)?
-        {
-            atomic_json(&journal, &result)?;
-            return Ok(result);
-        }
-        if let Some(result) = crate::orchestration::missions::qualification::scripted(&store, &run)?
-        {
-            atomic_json(&journal, &result)?;
-            return Ok(result);
-        }
-    }
     let result = match &ready.step.action {
         Action::PaperSearch { query, days } => {
             mark()?;

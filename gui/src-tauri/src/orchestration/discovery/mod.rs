@@ -17,8 +17,8 @@ mod engine;
 mod export;
 pub mod model;
 mod prompts;
-#[cfg(any(test, all(feature = "e2e", debug_assertions)))]
-pub(crate) mod qualification;
+#[cfg(test)]
+mod qualification;
 pub(crate) mod storage;
 #[cfg(test)]
 mod tests;

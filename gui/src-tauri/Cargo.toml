@@ -13,9 +13,6 @@ default-run = "pipeline-gui"
 [features]
 # Small compatibility command in desktop releases; no duplicate execution engine.
 cli-launcher = []
-# Compiles an embedded WebDriver server into test binaries for `npm run test:e2e`,
-# which runs by hand. Official release artifacts do not enable this feature.
-e2e = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 
 [lib]
 name = "pipeline_gui_lib"
@@ -44,8 +41,6 @@ tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
-tauri-plugin-wdio = { version = "1", optional = true }
-tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 ammonia = "4.2.5"
 html5ever = "0.40.1"
 encoding_rs = "0.8"
