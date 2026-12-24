@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-// The project header's one job: the open section's name, then that section's
-// own views as tabs, in a fixed order, so nothing hides behind a menu. The
-// sidebar chooses the section; these tabs only choose a view inside it. Inside
-// a desk this sits in its top bar, after the project switcher; elsewhere the
-// tabs are a row of their own.
+// The project header's one job: the open section's views as tabs, in a fixed
+// order, so nothing hides behind a menu. The sidebar and title bar name the
+// section, so only a section with one view shows its name here. Inside a desk
+// this sits in its top bar, after the project switcher; elsewhere the tabs are
+// a row of their own.
 import { createPortal } from "react-dom";
 import {
   sectionLabel,
@@ -90,10 +90,7 @@ export default function ProjectSubnav({
   );
   if (!desk?.slot) return nav || null;
   return createPortal(
-    <>
-      <span className="workspace-desk-section">{section}</span>
-      {nav}
-    </>,
+    nav || <span className="workspace-desk-section">{section}</span>,
     desk.slot,
   );
 }

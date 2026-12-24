@@ -102,7 +102,8 @@ it("restores edited structures, names, quick fields, and timing per template", a
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "My revised paper" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Weekly" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Weekly" }));
   const limit = screen.getByLabelText("Maximum assistant steps");
   fireEvent.change(limit, { target: { value: "80" } });
   fireEvent.blur(limit);
@@ -116,10 +117,8 @@ it("restores edited structures, names, quick fields, and timing per template", a
     "My revised paper",
   );
   expect(screen.getByLabelText("Maximum assistant steps")).toHaveValue(80);
-  expect(screen.getByRole("combobox", { name: "Start rule" })).toHaveAttribute(
-    "data-value",
-    "calendar",
-  );
+  expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
   expect(screen.getByLabelText("Automation definition").textContent).toContain(
     "My idea",
   );
@@ -402,20 +401,39 @@ it("applies calendar presets and converts interval units", async () => {
     );
   }
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Weekdays" }));
+  // The presets belong to Repeat, which starts from weekdays.
+  expect(screen.getByRole("radio", { name: "Now" })).toBeChecked();
+  expect(screen.queryByRole("radio", { name: "Weekdays" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Repeat" }));
   expect(changed).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "calendar", weekdays: [0, 1, 2, 3, 4] }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Daily" }));
+  expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+  fireEvent.change(screen.getByLabelText("Time of day"), {
+    target: { value: "14:30" },
+  });
+  fireEvent.click(screen.getByRole("radio", { name: "Daily" }));
   expect(changed).toHaveBeenLastCalledWith(
-    expect.objectContaining({ weekdays: [0, 1, 2, 3, 4, 5, 6] }),
+    expect.objectContaining({
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      hour: 14,
+      minute: 30,
+    }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Hourly" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Hourly" }));
   expect(screen.getByLabelText("Interval amount")).toHaveValue(1);
   await choose(screen.getByRole("combobox", { name: "Interval unit" }), "days");
   expect(changed).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "interval", seconds: 86400 }),
   );
+  // Still repeating, but no longer hourly.
+  expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Hourly" })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Once" }));
+  expect(changed).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "once" }),
+  );
+  expect(screen.queryByRole("radio", { name: "Hourly" })).toBeNull();
 });
 
 it("explains a blocked preview and reveals and focuses the invalid field", async () => {

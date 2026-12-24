@@ -43,21 +43,16 @@ function Harness({
   );
 }
 
-it("offers starting when something happens in the conversation's project", async () => {
+it("offers starting after an event in the conversation's project", async () => {
   const changes = vi.fn();
   render(<Harness changes={changes} />);
-  await choose(
-    screen.getByRole("combobox", { name: "Start rule" }),
-    "When something happens",
-  );
+  fireEvent.click(screen.getByRole("radio", { name: "After an event" }));
   expect(changes).toHaveBeenLastCalledWith({
     kind: "event",
     on: { event: "build", outcome: "any" },
     settleSeconds: 60,
   });
-  expect(
-    screen.getByRole("combobox", { name: "Start rule" }),
-  ).toHaveTextContent("When something happens");
+  expect(screen.getByRole("radio", { name: "After an event" })).toBeChecked();
   expect(
     screen.getByText(/A build you stop doesn’t count/),
   ).toBeInTheDocument();

@@ -280,8 +280,6 @@ export default function Builder({
         title="Discover research projects"
         headingRef={heading}
         onChangeType={onChooseType}
-        onClose={onClose}
-        closeLabel="Close discovery builder"
       />
       <DraftStatus
         shown={edited}

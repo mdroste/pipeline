@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button, Select, TextField } from "../../ui";
 export default function CollectionToolbar({
   label,
@@ -8,6 +9,7 @@ export default function CollectionToolbar({
   filters,
   count,
   more,
+  action,
   onAdd,
 }: {
   label: string;
@@ -18,6 +20,8 @@ export default function CollectionToolbar({
   filters: Array<{ value: string; label: string }>;
   count: number;
   more?: boolean;
+  /** A quieter action for the whole list, before Add. */
+  action?: ReactNode;
   onAdd: () => void;
 }) {
   return (
@@ -45,6 +49,7 @@ export default function CollectionToolbar({
         {count}
         {more ? "+" : ""} {count === 1 ? "item" : "items"}
       </span>
+      {action}
       <Button onClick={onAdd}>
         Add {label === "Notes" ? "note" : "action item"}
       </Button>

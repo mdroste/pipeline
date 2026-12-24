@@ -127,7 +127,13 @@ it("shows missions without starting a model or loading research configuration", 
     }),
   );
   expect(new Set(mocks.invoke.mock.calls.map(([name]) => name))).toEqual(
-    new Set(["automation_list", "task_background", "task_storage_issues"]),
+    new Set([
+      "automation_list",
+      "task_background",
+      "task_storage_issues",
+      // The names in the project filter.
+      "workbench_list_workspaces",
+    ]),
   );
 });
 it("previews whether the action limit reaches a challenged result with the selected Review", async () => {
@@ -857,9 +863,7 @@ it("uses the full research view for setup and recovers the draft after returning
   fireEvent.change(screen.getByLabelText("Automation name"), {
     target: { value: "Retained draft" },
   });
-  await user.click(
-    screen.getByRole("button", { name: "Close investigation builder" }),
-  );
+  await user.click(screen.getByRole("button", { name: "All automations" }));
   await user.click(
     await screen.findByRole("button", { name: "New automation" }),
   );

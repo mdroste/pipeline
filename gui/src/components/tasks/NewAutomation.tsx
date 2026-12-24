@@ -13,9 +13,7 @@ import {
 import type { TaskRun } from "../../lib/taskTypes";
 import type { Mission } from "../../lib/missionClient";
 import type { DiscoveryRun } from "../../lib/discoveryClient";
-import IconButton from "../../ui/IconButton";
 import Spinner from "../../ui/Spinner";
-import { Icon } from "../../ui/icons";
 import Builder, { type TemplateKind } from "./Builder";
 import "../research-missions/Missions.css";
 import "../self-discovery/discovery.css";
@@ -88,7 +86,7 @@ export default function NewAutomation({
   const describe = useId();
   const [kind, setKind] = useState<Kind | null>(skipChooser ? "review" : null);
   const dirty = useRef(false);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const chooser = useRef<HTMLElement>(null);
   const changeDirty = useCallback(
     (value: boolean) => {
       dirty.current = value;
@@ -98,8 +96,8 @@ export default function NewAutomation({
   );
   useEffect(() => {
     if (kind === null) {
-      heading.current?.focus({ preventScroll: true });
-      heading.current?.scrollIntoView?.({ block: "nearest" });
+      chooser.current?.focus({ preventScroll: true });
+      chooser.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [kind]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
@@ -110,18 +108,12 @@ export default function NewAutomation({
   return (
     <div className="automation-setup">
       {kind === null ? (
-        <section className="automation-chooser" aria-label="New automation">
-          <div className="task-section-heading">
-            <div>
-              <h2 ref={heading} tabIndex={-1}>
-                Choose a starting point
-              </h2>
-              <p className="task-muted">What would you like Pipeline to do?</p>
-            </div>
-            <IconButton onClick={onClose} label="Close new automation">
-              <Icon name="close" />
-            </IconButton>
-          </div>
+        <section
+          ref={chooser}
+          tabIndex={-1}
+          className="automation-chooser"
+          aria-label="New automation"
+        >
           <div className="automation-type-grid">
             {options.map((option) => (
               <button

@@ -114,20 +114,9 @@ export const destinationsInSection = (destination: WorkspaceDestination) =>
       workspaceDestinations[destination].section,
   );
 
-/** One line on what a view is for, shown at the top of its page. Views that
- * fill the pane with their own work, such as Files, have none. */
+/** One line on what a view is for, shown at the top of its page. Only for a
+ * view whose name doesn't say it; a line that repeats the tab is noise. */
 export const destinationHints: Partial<Record<WorkspaceDestination, string>> = {
-  "project-settings":
-    "The project's assistants, documents, folder, and version control.",
-  execution: "The local commands Pipeline may run for this project.",
-  reviews: "Reviews of this project's documents and their findings.",
-  responses: "Replies to referees and editors, comment by comment.",
-  edits: "Proposed changes to accept or decline.",
-  review: "Send a chosen version out for review.",
-  exchange: "Package this project to share with someone else.",
-  tasks: "What still needs doing in this project.",
-  memory: "Notes the assistant can use in this project.",
-  conversations: "This project's conversations with the assistant.",
   journal:
     "What happened in this project, day by day, read from Git and Pipeline's records.",
 };

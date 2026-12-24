@@ -321,7 +321,7 @@ describe("PipelinePage", () => {
 
     await user.click(orientation);
     expect(
-      screen.getByRole("heading", { name: "Document bundle preparation" }),
+      screen.getByRole("heading", { name: "Prepare the document" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Prepare the document overview/),

@@ -240,14 +240,12 @@
     line-height: 1rem;
     white-space: nowrap;
   }
-  /* The one small uppercase label above a group of rows or fields. */
+  /* The one small label above a group of rows or fields, in sentence case. */
   .ui-section-label {
     color: var(--ui-muted);
     font-size: var(--ui-text-meta);
     font-weight: var(--ui-weight-semibold);
     line-height: 1rem;
-    letter-spacing: var(--ui-tracking-label);
-    text-transform: uppercase;
   }
   .ui-segmented {
     display: inline-flex;

@@ -461,7 +461,7 @@ function StartEdit({ api }: { api: SurfaceApi }) {
                 })
               }
             >
-              Copy {paths.length} file{paths.length === 1 ? "" : "s"} and start
+              Start
             </Button>
           </div>
           {backend === "git" && (

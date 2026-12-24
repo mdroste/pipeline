@@ -18,7 +18,7 @@ export function stageOptions(config: PipelineConfig): SelectOption[] {
     },
     {
       value: "orientation",
-      label: "Document bundle preparation",
+      label: "Prepare the document",
       description: "Review setup",
     },
   ];

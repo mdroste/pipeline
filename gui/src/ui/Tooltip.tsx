@@ -19,9 +19,19 @@ import {
 type AnyProps = Record<string, unknown> & { ref?: Ref<HTMLElement> };
 const HOVER_DELAY_MS = 350;
 
+/** Whether the control's own menu, list or dialog is showing. */
+const popupOpen = (control: HTMLElement | null) =>
+  Boolean(
+    control?.matches(
+      '[aria-haspopup][aria-expanded="true"]:not([aria-haspopup="false"])',
+    ),
+  );
+
 /**
  * A themed replacement for the browser's `title` tooltip. It appears after a
- * short hover, or at once on keyboard focus, and describes its one child.
+ * short hover, or at once on keyboard focus, and describes its one child. It
+ * stays away while the child's own menu or panel is open, so it never covers
+ * what the child just opened.
  */
 export default function Tooltip({
   label,
@@ -47,10 +57,18 @@ export default function Tooltip({
     cancel();
     setOpen(false);
   };
+  const show = () => {
+    if (!popupOpen(anchor.current)) setOpen(true);
+  };
   useEffect(() => cancel, []);
-  // A control that becomes disabled stops reporting the pointer leaving.
-  useEffect(() => {
-    if (open && anchor.current?.matches(":disabled")) hide();
+  // A control that becomes disabled stops reporting the pointer leaving, and
+  // one can open its menu from the keyboard while its tooltip shows.
+  useLayoutEffect(() => {
+    if (
+      open &&
+      (anchor.current?.matches(":disabled") || popupOpen(anchor.current))
+    )
+      hide();
   });
   useEffect(() => {
     if (!open) return;
@@ -107,7 +125,7 @@ export default function Tooltip({
         onMouseEnter: (event: unknown) => {
           call("onMouseEnter", event);
           cancel();
-          timer.current = setTimeout(() => setOpen(true), HOVER_DELAY_MS);
+          timer.current = setTimeout(show, HOVER_DELAY_MS);
         },
         onMouseLeave: (event: unknown) => {
           call("onMouseLeave", event);
@@ -121,7 +139,7 @@ export default function Tooltip({
           } catch {
             /* Older engines: treat focus as keyboard focus. */
           }
-          if (visible) setOpen(true);
+          if (visible) show();
         },
         onBlur: (event: unknown) => {
           call("onBlur", event);

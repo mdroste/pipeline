@@ -506,7 +506,6 @@ export default function Builder({
         title={title}
         headingRef={heading}
         onChangeType={onChooseType}
-        onClose={onClose}
       />
       {!onChooseType && (
         <details className="task-disclosure">
@@ -747,7 +746,7 @@ export default function Builder({
                 label: item.chain.name,
               }))}
             />
-            <div>
+            <div className="self-end">
               <Button
                 size="sm"
                 disabled={busy || !name.trim() || !chain.steps.length}

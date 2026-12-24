@@ -284,8 +284,6 @@ export default function MissionBuilder({
         title="Investigate a question"
         headingRef={heading}
         onChangeType={onChooseType}
-        onClose={onClose}
-        closeLabel="Close investigation builder"
       />
       <DraftStatus
         shown={edited}

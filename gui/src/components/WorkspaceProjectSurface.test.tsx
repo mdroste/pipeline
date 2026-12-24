@@ -167,13 +167,9 @@ it("starts an edit from a task and copies only the explicitly selected files", a
     "data-value",
     "task",
   );
-  expect(
-    screen.getByRole("button", { name: "Copy 0 files and start" }),
-  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Copy 1 file and start" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
   await waitFor(() =>
     expect(mocks.mutate).toHaveBeenCalledWith("workspace", {
       action: "checkpoint",

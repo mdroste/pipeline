@@ -243,13 +243,6 @@ export default function ProjectActionItems(props: SurfaceApi) {
   const menu = useContextMenu<Task>();
   return (
     <section className="space-y-3">
-      {!embeddedDialogs && filter === "open" && (
-        <div className="flex justify-end">
-          <AddToDashboard
-            item={{ kind: "actions", scope: workspaceId, query: query.trim() }}
-          />
-        </div>
-      )}
       <CollectionToolbar
         label="Action items"
         query={query}
@@ -262,6 +255,18 @@ export default function ProjectActionItems(props: SurfaceApi) {
         }}
         count={listed.length}
         more={Boolean(cursor)}
+        action={
+          !embeddedDialogs &&
+          filter === "open" && (
+            <AddToDashboard
+              item={{
+                kind: "actions",
+                scope: workspaceId,
+                query: query.trim(),
+              }}
+            />
+          )
+        }
         onAdd={() => setCreating(!creating)}
         filters={[
           { value: "open", label: "Open" },

@@ -375,12 +375,11 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   });
-  fireEvent.click(screen.getByRole("combobox", { name: "Start rule" }));
-  expect(screen.queryByRole("option", { name: "Now" })).toBeNull();
-  expect(screen.queryByRole("option", { name: "Later" })).toBeNull();
-  expect(
-    screen.getByRole("option", { name: "On a schedule" }),
-  ).toBeInTheDocument();
+  expect(screen.queryByRole("radio", { name: "Now" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: "Once" })).toBeNull();
+  expect(screen.getByRole("radio", { name: "Repeat" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "After an event" })).toBeEnabled();
 });
 
 it("runs now unless an earlier run holds it back", async () => {

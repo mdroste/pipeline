@@ -1,6 +1,6 @@
 /**
  * The one setup layout for every automation type. Setup is a heading with
- * the type, Change type and Close; Where, What, When and Limits as labelled
+ * the type and Change type (the page's path leads out); Where, What, When and Limits as labelled
  * sections; and a sticky footer with the draft status and "Review automation
  * →". Review is a second screen that lists what will run, with "Edit setup"
  * and "Start automation". Each type keeps its own fields, validation,
@@ -9,9 +9,7 @@
  */
 import type { ReactNode, Ref } from "react";
 import Button from "../../ui/Button";
-import IconButton from "../../ui/IconButton";
 import Notice from "../../ui/Notice";
-import { Icon } from "../../ui/icons";
 import ReportIssueLink from "../ReportIssueLink";
 import "./BuilderShell.css";
 
@@ -26,31 +24,22 @@ export function BuilderHeading({
   title,
   headingRef,
   onChangeType,
-  onClose,
-  closeLabel = "Close new automation",
 }: {
   /** The automation type, such as "Review and revise". */
   title: string;
   headingRef?: Ref<HTMLHeadingElement>;
   onChangeType?: () => void;
-  onClose: () => void;
-  closeLabel?: string;
 }) {
   return (
     <div className="automation-shell-heading">
       <h2 ref={headingRef} tabIndex={-1}>
         {title}
       </h2>
-      <div className="automation-heading-actions">
-        {onChangeType && (
-          <Button size="sm" onClick={onChangeType}>
-            Change type
-          </Button>
-        )}
-        <IconButton label={closeLabel} onClick={onClose}>
-          <Icon name="close" className="h-4 w-4" />
-        </IconButton>
-      </div>
+      {onChangeType && (
+        <Button size="sm" onClick={onChangeType}>
+          Change type
+        </Button>
+      )}
     </div>
   );
 }

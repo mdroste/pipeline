@@ -503,10 +503,9 @@ function AutomationsBody() {
 
       <h2>When it runs</h2>
       <p>
-        Choose <Label>Now</Label>, <Label>Later</Label>,{" "}
-        <Label>At an interval</Label>, <Label>On a schedule</Label>, or{" "}
-        <Label>When something happens</Label>, such as a build, a file change,
-        or new commits in the project.
+        Choose <Label>Now</Label>, <Label>Once</Label>, <Label>Repeat</Label>,
+        or <Label>After an event</Label>, such as a build, a file change, or new
+        commits in the project.
       </p>
       <p>
         Automations run while Pipeline is open and the computer is awake. To let

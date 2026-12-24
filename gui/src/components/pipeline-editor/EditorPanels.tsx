@@ -161,7 +161,7 @@ export function PipelineSettingsEditorPanel({
               Parallel step context template
             </label>
             <div className="flex items-center gap-3">
-              <Tooltip label="Include the document bundle preparation, step instructions, and file path.">
+              <Tooltip label="Include the document overview, step instructions, and file path.">
                 <Button
                   size="sm"
                   variant="quiet"

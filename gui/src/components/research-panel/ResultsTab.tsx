@@ -160,7 +160,7 @@ export default function ResultsTab({
     <div className="space-y-4">
       <section hidden={resultsView === "runs"} className="space-y-2">
         <h3 className="ui-section-label">
-          {editing ? `Edit ${editing.name}` : "New execution profile"}
+          {editing ? `Edit ${editing.name}` : "New command"}
         </h3>
         <TextField
           label="Profile name"

@@ -12,7 +12,9 @@ import {
   useState,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { appEvents } from "../lib/appEvents";
 import { taskClient } from "../lib/taskClient";
+import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { type Schedule, type TaskRun } from "../lib/taskTypes";
 import {
   AUTOMATION_STATUS_GROUPS,
@@ -49,9 +51,10 @@ import ClaudeSignInWarning from "./ClaudeSignInWarning";
 import type { DepsReport } from "../lib/settingsTypes";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
 const DiscoveryDetail = lazy(() => import("./self-discovery/Detail"));
+/** `project` holds a project's ID. */
 const NO_FILTERS = { query: "", project: "", kind: "", state: "" };
 type Filters = typeof NO_FILTERS;
-/** Find and Project wait for a pause in typing before they query the list. */
+/** Find waits for a pause in typing before it queries the list. */
 const FILTER_TYPING_MS = 250;
 import "./research-missions/Missions.css";
 import "./self-discovery/discovery.css";
@@ -88,7 +91,7 @@ export default function TasksPage({
   const { route } = useRouteSnapshot();
   const investigationId = route.page === "tasks" ? route.investigationId : null;
   // `kind` holds a type and `state` a status group; Dashboard saves the same
-  // record when the list is added to it.
+  // record when the list is added to it, with the project as its scope.
   const [filters, setFilters] = useState(NO_FILTERS);
   // The filters the list was asked for. Typed text reaches them after a pause;
   // every other change applies at once and takes pending text with it.
@@ -105,14 +108,32 @@ export default function TasksPage({
       typing.current = setTimeout(() => setQueried(next), FILTER_TYPING_MS);
     else setQueried(next);
   };
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void workspaceClient
+        .listWorkspaces(false)
+        .then(({ workspaces }) => {
+          if (live)
+            setProjects(
+              [...workspaces].sort((a, b) => a.name.localeCompare(b.name)),
+            );
+        })
+        // The list still works without a project to filter by.
+        .catch(() => {});
+    read();
+    const stop = appEvents.on("projects-changed", read);
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
   const backgroundTrigger = useRef<HTMLButtonElement>(null);
   const filtered = Object.values(filters).some(Boolean);
   const queriedFiltered = Object.values(queried).some(Boolean);
   const updateFilter = (key: keyof Filters, value: string) => {
-    changeFilters(
-      (old) => ({ ...old, [key]: value }),
-      key === "query" || key === "project",
-    );
+    changeFilters((old) => ({ ...old, [key]: value }), key === "query");
     setOffset(0);
   };
   const [view, setView] = useState<AutomationView>(initialView ?? "active");
@@ -204,7 +225,12 @@ export default function TasksPage({
           : automationClient.list(
               view,
               offset,
-              queriedFiltered ? automationListQuery(view, queried) : undefined,
+              queriedFiltered
+                ? {
+                    ...automationListQuery(view, { ...queried, project: "" }),
+                    workspaceId: queried.project,
+                  }
+                : undefined,
             ),
         view === "scheduled" ? taskClient.schedules() : Promise.resolve([]),
         // Task cleanup can remove a run a saved route still names, and any
@@ -438,9 +464,7 @@ export default function TasksPage({
   const visibleSchedules = schedules.filter(
     (s) =>
       s.name.toLowerCase().includes(filters.query.toLowerCase()) &&
-      (s.scope.projectName ?? "")
-        .toLowerCase()
-        .includes(filters.project.toLowerCase()) &&
+      (!filters.project || s.scope.workspaceId === filters.project) &&
       (!filters.state || filters.state === (s.enabled ? "enabled" : "paused")),
   );
   const enableBackground = () =>
@@ -474,7 +498,7 @@ export default function TasksPage({
   ) : view === "scheduled" ? (
     <EmptyState
       title="No schedules yet."
-      description="Choose a repeating time under When as you set up an automation."
+      description="Choose Repeat under When as you set up an automation."
     />
   ) : view === "history" ? (
     <EmptyState title="No finished automations yet." />
@@ -556,8 +580,8 @@ export default function TasksPage({
                       void addToDashboard({
                         kind:
                           filters.kind === "discovery" ? "discovery" : "runs",
-                        scope: "all",
-                        runFilter: { view, ...filters },
+                        scope: filters.project || "all",
+                        runFilter: { view, ...filters, project: "" },
                       })
                     }
                   >
@@ -603,12 +627,14 @@ export default function TasksPage({
               value={filters.query}
               onChange={(e) => updateFilter("query", e.target.value)}
             />
-            <input
-              className="ui-input"
-              aria-label="Filter by project"
-              placeholder="Project…"
+            <Select
+              label="Project"
               value={filters.project}
-              onChange={(e) => updateFilter("project", e.target.value)}
+              onChange={(project) => updateFilter("project", project)}
+              options={[
+                { value: "", label: "All projects" },
+                ...projects.map(({ id, name }) => ({ value: id, label: name })),
+              ]}
             />
             {view !== "scheduled" && (
               <Select

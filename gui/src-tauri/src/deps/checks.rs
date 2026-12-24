@@ -734,11 +734,9 @@ fn check_all_for(
                 "Managed PaddleOCR layout client, recognition runtime, and models are installed."
                     .into()
             } else if pdf_requirements.paddle_full {
-                "Install or repair it from Settings → PDF extraction, or run `pipeline-cli engines install paddle` from a source build."
-                    .into()
+                "Install or repair it from Settings → PDF extraction.".into()
             } else {
-                "Install the Full Parser from Settings → PDF extraction, or run `pipeline-cli engines install paddle` from a source build."
-                    .into()
+                "Install the Full Parser from Settings → PDF extraction.".into()
             },
             help_url: None,
             authenticated: None,

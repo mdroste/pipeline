@@ -247,7 +247,7 @@ function OrientationEditor({
       <div className="p-4 border-b border-line space-y-3">
         <div>
           <h3 className="text-sm font-semibold text-ink mb-1">
-            Document bundle preparation
+            Prepare the document
           </h3>
           <p className="text-xs text-ink-muted leading-relaxed">
             {autoReview ? (

@@ -10,18 +10,13 @@
   min-width: 0;
   container-type: inline-size;
 }
-.tasks-page .automation-chooser h2 {
-  margin: 0;
-  font-size: var(--ui-text-display);
-}
-.automation-chooser h2:focus {
+.automation-chooser:focus {
   outline: none;
 }
 .automation-type-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--ui-space-3);
-  margin: var(--ui-space-4) 0;
 }
 .automation-type-card {
   border: 1px solid var(--ui-border);

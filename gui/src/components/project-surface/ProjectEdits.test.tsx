@@ -343,25 +343,18 @@ describe("accepting selected changes", () => {
     } as unknown as SurfaceApi;
     render(<ProjectEdits {...api} onConversation={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
-    expect(
-      screen.getByRole("button", { name: "Copy 200 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("200 selected")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
     fireEvent.click(
       screen.getByRole("button", { name: "Select all 250 matches" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Copy 250 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("250 selected")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Filter files"), {
       target: { value: "file-249" },
     });
-    expect(
-      screen.getByRole("button", { name: "Copy 250 files and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("250 selected")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
-    expect(
-      screen.getByRole("button", { name: "Copy 1 file and start" }),
-    ).toBeVisible();
+    expect(screen.getByText("1 selected")).toBeVisible();
   });
   it("opens an existing proposal before the creation form", () => {
     render(<ProjectEdits {...surface(home())} />);

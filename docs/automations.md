@@ -123,14 +123,21 @@ have the step revise the file in the conversation's folder instead.
 
 ## Set a schedule
 
-Under **When**, choose **Now**, **Later** for a single date and time, **At an
-interval** to repeat every so many minutes, or **On a schedule** for a time of
-day on chosen weekdays and time zone. The form says how it repeats, such as
+Under **When**, choose **Now**, **Once** for a single date and time, or
+**Repeat**. For a repeating automation, start from the closest of these and
+change its details:
+
+- **Hourly** repeats every hour. Change the number or the unit to repeat every
+  so many minutes, hours, or days, and set the first run.
+- **Daily**, **Weekdays**, and **Weekly** run at a time of day in the time zone
+  you choose. Click the days to add or remove them.
+
+The form says how it repeats, such as
 **Every weekday at 9:00 AM (America/New_York)**, and shows the next three run
 times. Each schedule in **Schedules** shows the same sentence and its
-project. **When something happens** starts the automation after a build, a run,
+project. **After an event** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
-[Start when something happens](#start-when-something-happens).
+[Start after an event](#start-after-an-event).
 
 In **Schedules**, each schedule has these choices. Right-click it for the same
 ones:
@@ -164,9 +171,9 @@ to **History** as **Failed**.
   settings** in **Schedules** to accept the change, then **Stop** that
   run so the next one can start. A changed connection needs a new schedule.
 
-### Start when something happens
+### Start after an event
 
-**When something happens** watches the project of the conversation you
+**After an event** watches the project of the conversation you
 chose. Choose what to wait for:
 
 - **After a build**: a manuscript build in the project finishes. Choose

@@ -201,7 +201,7 @@ it("edits a saved profile in place and keeps what the form does not show", async
     timeoutSeconds: 7200,
     expectedRevision: 4,
   });
-  await screen.findByText("New execution profile");
+  await screen.findByText("New command");
 });
 
 it("names every field of the profile form", () => {

@@ -172,7 +172,7 @@ function ArtifactContextEditor({
     <div className="space-y-2.5">
       <div>
         <div className="flex items-center justify-between gap-2">
-          <label className="text-ui-label font-semibold uppercase tracking-ui-label text-ink-muted">
+          <label className="text-ui-label font-semibold text-ink-muted">
             What this step can read
           </label>
           <span

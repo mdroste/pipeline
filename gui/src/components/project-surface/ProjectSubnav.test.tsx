@@ -65,7 +65,7 @@ it("draws views that are not destinations, as Changes does", () => {
   expect(show).toHaveBeenCalledTimes(1);
 });
 
-it("sits in the desk's top bar after the section's name", () => {
+it("sits in the desk's top bar without repeating the section's name", () => {
   const slot = document.createElement("div");
   document.body.append(slot);
   const { container, rerender } = render(
@@ -74,8 +74,11 @@ it("sits in the desk's top bar after the section's name", () => {
     </DeskToolbarContext.Provider>,
   );
   expect(container).toBeEmptyDOMElement();
-  // The section's name leads, so its first tab doesn't repeat it.
-  expect(slot.firstElementChild).toHaveTextContent("Overview");
+  // The sidebar and title bar name the section; screen readers hear it too.
+  expect(slot).not.toHaveTextContent("Overview");
+  expect(
+    within(slot).getByRole("navigation", { name: "Overview views" }),
+  ).toBeInTheDocument();
   const tabs = within(slot).getAllByRole("button");
   expect(tabs.map((tab) => tab.textContent)).toEqual([
     "Summary",

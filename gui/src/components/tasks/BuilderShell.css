@@ -74,7 +74,8 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
   gap: var(--ui-space-3);
-  align-items: end;
+  /* Fields line up at the top, so help under one doesn't lift its input. */
+  align-items: start;
 }
 .automation-advanced {
   padding-block: var(--ui-space-3);

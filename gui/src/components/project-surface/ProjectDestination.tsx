@@ -1,8 +1,5 @@
 import { lazy, Suspense, useMemo, useState, useEffect } from "react";
-import {
-  destinationHints,
-  workspaceDestinations,
-} from "../../lib/workspaceNavigation";
+import { workspaceDestinations } from "../../lib/workspaceNavigation";
 import useRouteSnapshot from "../../hooks/useRouteSnapshot";
 import { flushDrafts } from "../../lib/flushDrafts";
 import { projectClient } from "../../lib/projectClient";
@@ -915,7 +912,6 @@ export default function ProjectDestination({
             >
               <ResearchPanel
                 embedded
-                hint={destinationHints[view]}
                 active={!object && tab === view}
                 title={workspaceDestinations[view].label}
                 workspace={workspace}

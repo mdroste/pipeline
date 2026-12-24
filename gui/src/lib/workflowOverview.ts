@@ -104,9 +104,9 @@ export function preparationKind(inputMode?: string): PreparationKind {
 /** Title of the combined extract + orient stage. A folder is never called a
  *  document bundle, matching the backend's input_processing_label. */
 export function preparationTitle(kind: PreparationKind): string {
-  if (kind === "source_tree") return "Prepare source-tree inventory";
+  if (kind === "source_tree") return "Prepare the source files";
   if (kind === "context") return "Prepare review context";
-  return "Document bundle preparation";
+  return "Prepare the document";
 }
 
 export function agentName(agent: string): string {

@@ -82,6 +82,14 @@ public release was not tracked as a stable release series.
 - Say in the report when a local model never opened the document it was given.
 - Find a local model by its name without `:latest`, and work with servers that
   leave out parts of a tool call.
+- Choose when an automation starts from one row: **Now**, **Once**, **Repeat**, or
+  **After an event**. The hourly, daily, weekday, and weekly choices are under
+  **Repeat**. The list of automations now filters by a project you pick, instead of
+  text you type.
+- Give a project's page more room. The section's name no longer repeats beside its
+  tabs, and lines that restated a tab are gone.
+- Keep a button's tooltip off the menu it opens, and drop the empty band under the
+  messages you send.
 
 ## 1.8.4 — 2026-12-22
 

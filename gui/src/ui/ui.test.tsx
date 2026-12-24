@@ -421,6 +421,34 @@ describe("Tooltip and IconButton", () => {
     fireEvent.click(button);
     expect(click).toHaveBeenCalledOnce();
   });
+  it("stays away while the button's own menu is open", () => {
+    vi.useFakeTimers();
+    const trigger = (open: boolean, popup: "menu" | undefined) => (
+      <IconButton label="More" aria-haspopup={popup} aria-expanded={open}>
+        …
+      </IconButton>
+    );
+    const { rerender } = render(trigger(false, "menu"));
+    const button = screen.getByRole("button", { name: "More" });
+    fireEvent.mouseEnter(button);
+    act(() => void vi.advanceTimersByTime(400));
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    // Opened from the keyboard, with no press to hide the tooltip.
+    rerender(trigger(true, "menu"));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    // Neither the pointer nor returning focus brings it back over the menu.
+    fireEvent.mouseEnter(button);
+    fireEvent.focus(button);
+    act(() => void vi.advanceTimersByTime(400));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    rerender(trigger(false, "menu"));
+    fireEvent.mouseEnter(button);
+    act(() => void vi.advanceTimersByTime(400));
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    // A button that only folds part of the page keeps its tooltip.
+    rerender(trigger(true, undefined));
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+  });
   it("keeps the child's own handlers and ref", () => {
     const enter = vi.fn();
     const ref = { current: null as HTMLButtonElement | null };

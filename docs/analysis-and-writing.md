@@ -420,7 +420,7 @@ unfinished and can abort it.
 **Project settings**, then the **Commands** tab. A manuscript build
 sets up its own command, so you need this page only for other programs.
 
-1. Under **New execution profile**, name the command and choose its kind.
+1. Under **New command**, name the command and choose its kind.
 2. Enter the arguments as a JSON list, then the input files and expected
    outputs. Give scripts as paths inside the project folder.
 3. Set **Time limit (seconds)**. Pipeline stops a command that runs longer.

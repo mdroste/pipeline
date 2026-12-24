@@ -237,13 +237,7 @@ describe("HelpPage", () => {
     expect(
       screen.getByText("Edits the assistant proposed, and version control"),
     ).toBeInTheDocument();
-    for (const timing of [
-      "Now",
-      "Later",
-      "At an interval",
-      "On a schedule",
-      "When something happens",
-    ])
+    for (const timing of ["Now", "Once", "Repeat", "After an event"])
       expect(screen.getByText(timing)).toBeInTheDocument();
   });
 

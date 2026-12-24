@@ -140,7 +140,7 @@ describe("WaveDiagram", () => {
       />,
     );
     const stages = screen.getAllByRole("listitem");
-    expect(stages[0]).toHaveTextContent("1Document bundle preparation");
+    expect(stages[0]).toHaveTextContent("1Prepare the document");
     expect(stages[0]).toContainElement(
       screen.getByRole("button", { name: "Extract" }),
     );
@@ -157,7 +157,7 @@ describe("WaveDiagram", () => {
     expect(stages[3]).toHaveTextContent("3Report");
   });
 
-  it("names folder preparation as a source-tree inventory", () => {
+  it("names folder preparation after the source files", () => {
     render(
       <WaveDiagram
         steps={[step({ id: "technical", label: "Technical" })]}
@@ -167,12 +167,8 @@ describe("WaveDiagram", () => {
         onSelect={() => {}}
       />,
     );
-    expect(
-      screen.getByText("Prepare source-tree inventory"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Document bundle preparation"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Prepare the source files")).toBeInTheDocument();
+    expect(screen.queryByText("Prepare the document")).not.toBeInTheDocument();
   });
 
   it("shows the caller's hint under the rail", () => {

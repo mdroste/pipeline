@@ -28,7 +28,6 @@ export default function WorkspaceResearchPanel({
   onMove,
   workspace: projectWorkspace,
   embedded = false,
-  hint,
   initialTab = "setup",
   allowedTabs,
   title = "Research",
@@ -48,8 +47,6 @@ export default function WorkspaceResearchPanel({
   snapshot: ConversationSnapshot | null;
   workspace?: Workspace | null;
   embedded?: boolean;
-  /** One line under the project subnav, in place of the sidebar header. */
-  hint?: string;
   initialTab?: ResearchTab;
   allowedTabs?: ResearchTab[];
   title?: string;
@@ -145,9 +142,7 @@ export default function WorkspaceResearchPanel({
       onResize={setWidth}
       resizeLabel="Resize assistant settings"
     >
-      {embedded ? (
-        hint && <p className="project-page-hint">{hint}</p>
-      ) : (
+      {!embedded && (
         <SidebarHeader
           title={title}
           actions={
