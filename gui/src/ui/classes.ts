@@ -8,5 +8,4 @@ export const linkButton = "ui-button ui-button--link";
 export const quietButton = "ui-button ui-button--quiet";
 export const input = "ui-input w-full";
 export const fieldError = "ui-field-error";
-export const card = "rounded-ui-lg border border-line bg-surface p-5";
 export const muted = "text-ui-meta text-ink-muted";

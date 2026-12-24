@@ -17,13 +17,14 @@ tools.
 
 | Platform | Source of the bundled tools |
 | --- | --- |
-| macOS | The Homebrew Poppler installed on the build machine |
+| macOS | Homebrew's Poppler, from the published Pipeline release pinned in `scripts/release/poppler-lock.json` |
 | Linux | The Ubuntu Poppler packages installed on the build machine |
 | Windows | The archive pinned by URL and SHA-256 in `scripts/release/poppler-lock.json`, including its libraries |
 
-The macOS and Linux builds aren't pinned to an exact Homebrew formula or
-Ubuntu package snapshot. `resources/poppler/BUNDLE_INVENTORY.json` in each
-build records the Poppler version and the SHA-256 of every bundled file.
+The lock also gives the Poppler source for each Mac and for Windows. The Linux
+build isn't pinned to an Ubuntu package snapshot.
+`resources/poppler/BUNDLE_INVENTORY.json` in each build records the Poppler
+version and the SHA-256 of every bundled file.
 
 Source code for Poppler and its distributions is available from:
 

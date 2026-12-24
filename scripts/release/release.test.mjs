@@ -21,3 +21,5 @@ import "./cli-poppler.test.mjs";
 import "../source-size-report.test.mjs";
 import "../check-doc-style.test.mjs";
 import "../command-surface.test.mjs";
+import "../prune-actions-caches.test.mjs";
+import "../set-version.test.mjs";

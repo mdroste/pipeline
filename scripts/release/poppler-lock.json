@@ -1,14 +1,28 @@
 {
   "schemaVersion": 1,
   "macos": {
-    "version": "26.07.0",
     "deploymentTarget": "15.0",
-    "homebrewCoreCommit": "7777a34439b22630233caa93268c175864ee66ec",
     "license": "GPL-2.0-only OR GPL-3.0-only",
-    "binaryProvider": "Homebrew",
-    "source": {
-      "url": "https://poppler.freedesktop.org/poppler-26.07.0.tar.xz",
-      "sha256": "304832f48f8a47fdca90c6b6d1f684e68f37c10c9a0726f345f4ca9df4ca01e2"
+    "binaryProvider": "Homebrew, as bundled in a published Pipeline release",
+    "archives": {
+      "macos-arm64": {
+        "version": "26.12.0",
+        "url": "https://github.com/mdroste/pipeline/releases/download/v1.8.5/Pipeline-1.8.5-macOS-AppleSilicon.app.tar.gz",
+        "sha256": "2c3f819730b6b40e48dd1638ba753e0b9d2f0bf3658348c26ce7d02dcd4649f7",
+        "source": {
+          "url": "https://poppler.freedesktop.org/poppler-26.12.0.tar.xz",
+          "sha256": "1c15f3b4ce790e30bc3c4d32d98efb068a4d48701820ea377d257ced083be024"
+        }
+      },
+      "macos-x64": {
+        "version": "26.08.0",
+        "url": "https://github.com/mdroste/pipeline/releases/download/v1.7.1/Pipeline-1.7.1-macOS-Intel.app.tar.gz",
+        "sha256": "95ca563327e53e7b5f880f2ac26ff0e5640c674487dba7bfc171732cbc0fda8d",
+        "source": {
+          "url": "https://poppler.freedesktop.org/poppler-26.08.0.tar.xz",
+          "sha256": "dc906e68cea698109706ac6aa3d2c9d4512fcfcac42d90b8afcda486d1b9abd0"
+        }
+      }
     }
   },
   "linux": {

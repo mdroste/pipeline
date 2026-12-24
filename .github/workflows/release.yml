@@ -41,7 +41,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Validate complete version history
@@ -95,14 +95,14 @@ jobs:
 
       # release-cache.yml saves this on main, the only cache a new tag can read.
       - name: Restore Rust build cache
-        uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: gui/src-tauri -> target
           shared-key: release-${{ matrix.id }}
           save-if: false
 
       - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -121,24 +121,10 @@ jobs:
         working-directory: gui
         run: npm ci --no-audit --no-fund
 
-      - name: Restore bundled Poppler
-        id: poppler-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: gui/src-tauri/resources/poppler
-          key: poppler-inventory-v3-${{ matrix.id }}-${{ hashFiles('scripts/release/bundle-poppler.sh', 'scripts/release/poppler-lock.json', 'scripts/release/poppler-inventory.mjs', 'scripts/release/poppler-windows*', 'scripts/release/qualify-poppler.mjs', 'scripts/release/fixtures/poppler/**') }}
-
-      - name: Bundle Poppler when not cached
-        if: steps.poppler-cache.outputs.cache-hit != 'true'
+      # On Windows, this also checks the tools against the PDF test corpus.
+      - name: Bundle Poppler
         shell: bash
         run: bash scripts/release/bundle-poppler.sh "${{ matrix.id }}"
-
-      - name: Verify bundled Poppler inventory (including cache hits)
-        run: node scripts/release/poppler-inventory.mjs --verify
-
-      - name: Check Windows PDF corpus (including cache hits)
-        if: matrix.id == 'windows'
-        run: node scripts/release/qualify-poppler.mjs gui/src-tauri/resources/poppler gui/src-tauri/resources/poppler
 
       - name: Bundle llama.cpp Vulkan build
         if: matrix.id == 'windows'
@@ -147,7 +133,7 @@ jobs:
 
       - name: Import Apple signing certificate
         if: startsWith(matrix.id, 'macos-')
-        uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -366,7 +352,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Publish the update manifest to the draft
