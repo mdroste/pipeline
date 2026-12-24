@@ -165,9 +165,6 @@ pub(in crate::commands) async fn execute_review(
         String::new()
     };
 
-    if is_cancelled() {
-        return Err("Pipeline cancelled".into());
-    }
     let mut contract = ExecutionContract::build(
         &execution_config,
         settings,
@@ -194,6 +191,11 @@ pub(in crate::commands) async fn execute_review(
         &mut writer,
         preloaded.keys().map(|id| (id.clone(), parent_id.clone())),
     )?;
+    // Checked once the plan's record is saved, so a Resume of a Review that
+    // stopped here does not plan again.
+    if is_cancelled() {
+        return Err("Pipeline cancelled".into());
+    }
 
     // {paper_type} resolves only for paper-shaped surveys; empty otherwise.
     let paper_type = crate::models::paper_view(&orientation)
@@ -407,5 +409,81 @@ mod revision_diff_tests {
             .last()
             .unwrap()
             .contains("2 model calls"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The plan may have cost several model calls. Its record is what lets a
+    // Resume use it again.
+    #[tokio::test]
+    async fn a_stop_before_the_first_step_keeps_the_record_of_the_plan() {
+        let root = tempfile::tempdir().unwrap();
+        let inputs = tempfile::tempdir().unwrap();
+        let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+        let settings = crate::settings::Settings::default();
+        let config = pipeline_config::workflow_template().unwrap().config;
+        let recipe =
+            OrientationRecipe::new(&config, &settings, "document", "Text", None, None, &[], &[])
+                .unwrap();
+        let writer = RunWriter::create_in(root.path(), "stopped-before-steps").unwrap();
+        let folder = writer.dir().to_owned();
+        let variables = HashMap::new();
+        let review = PlannedReview {
+            app: &app,
+            started: std::time::Instant::now(),
+            usage_before_planning: Default::default(),
+            settings: &settings,
+            config: &config,
+            recipe: &recipe,
+            author_note: None,
+            style_examples: None,
+            artifact_write_dir: folder.join("artifacts").to_string_lossy().into_owned(),
+            writer,
+            run_input_dir: inputs.path(),
+            extraction: ExtractionResult {
+                text: "Text".into(),
+                method: "test".into(),
+                source_path: "paper.md".into(),
+                paper_hash: "test".into(),
+                quality_notes: Vec::new(),
+            },
+            document: PlannedDocument {
+                bundle: None,
+                bundle_json: None,
+                text: "Text".into(),
+            },
+            orientation: serde_json::json!({}),
+            orientation_sampling: orient::orientation_sample("Text"),
+            orientation_notes: Vec::new(),
+            source_path: String::new(),
+            variables: &variables,
+            named_texts: HashMap::new(),
+            named_sources: HashMap::new(),
+            stage_usage: Vec::new(),
+            completion: RunCompletion {
+                author_note: None,
+                input_path: "paper.md".into(),
+                input_mode: "document".into(),
+                input_interpretation: "document".into(),
+                input_identity: Default::default(),
+                profile_name: "Fixture".into(),
+                workflow_source: String::new(),
+                workflow_fingerprint: String::new(),
+                specialist_catalog_revision: String::new(),
+                variables: HashMap::new(),
+                extra_inputs: HashMap::new(),
+                extra_input_sources: HashMap::new(),
+                parent_run_id: None,
+            },
+            origin: Origin::New { compare: false },
+        };
+        let run = crate::run_scope::ActiveScope::begin("stopped-before-steps");
+        run.scope().cancel();
+        let stopped = crate::run_scope::scoped(run.scope().clone(), execute_review(review)).await;
+        assert_eq!(stopped.unwrap_err(), "Pipeline cancelled");
+        assert!(ExecutionContract::load(&folder).is_some());
     }
 }
