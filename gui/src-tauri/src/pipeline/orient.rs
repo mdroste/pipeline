@@ -12,7 +12,6 @@ pub(crate) use preparation::{
 
 mod sampling;
 
-use index::ManuscriptIndex;
 pub(crate) use index::{
     FOLLOW_UP_BYTES, PATH as ORIENTATION_INDEX_PATH, PROMPT_BYTES as INDEX_PROMPT_BYTES,
 };
@@ -62,7 +61,7 @@ fn effective_stock_survey_name(profile_prompt: &str, input_mode: &str) -> Option
 /// or byte-equal to the compiled-in paper or generic survey template) adapts
 /// to the input: folder inputs get the folder survey, which explores the tree
 /// with the Read tool instead of surveying the file inventory text. Returns
-/// `None` to mean "use the default paper template" (build_orientation_map
+/// `None` to mean "use the default paper template" (build_survey
 /// resolves it), matching the previous behavior for document inputs.
 pub fn resolve_survey_template(profile_prompt: &str, input_mode: &str) -> Option<String> {
     let trimmed = profile_prompt.trim();
@@ -108,62 +107,19 @@ pub fn resolve_survey_schema(
     effective_name.and_then(crate::orientation_contract::schema_for_prompt_name)
 }
 
-/// Build the survey (orientation map) by calling the LLM and validating that the
-/// output is a JSON object, retrying up to MAX_RETRIES times on parse or schema
-/// failure.
-///
-/// The result is returned as raw JSON — profiles may use any survey shape, so
-/// no Rust struct is imposed here. A profile may supply an optional lightweight
-/// JSON schema; paper-review results are interpreted via `models::paper_view`.
-///
-/// `prompt_template` is the survey prompt to use; `{input_text}` (and the legacy
-/// alias `{paper_text}`) is substituted with the (possibly truncated) extracted
-/// input text. Pass `None` to use the default template loaded from
-/// prompts/orientation.md (or the user override at ~/.pipeline/prompts/orientation.md).
-pub async fn build_orientation_map(
-    app: &crate::emit::EventBus,
-    extraction: &ExtractionResult,
-    prompt_template: Option<&str>,
-    output_schema: Option<&serde_json::Value>,
-    source_read_root: Option<&str>,
-    author_note: Option<&str>,
-) -> Result<serde_json::Value, String> {
-    if output_schema
-        .and_then(document_type::expected_document)
-        .is_some()
-    {
-        return build_paper_orientation(
-            app,
-            extraction,
-            None,
-            prompt_template,
-            output_schema,
-            source_read_root,
-            author_note,
-            None,
-            &[],
-        )
-        .await
-        .map(|result| result.orientation);
-    }
-    build_indexed_orientation_map(
-        app,
-        extraction,
-        prompt_template,
-        output_schema,
-        source_read_root,
-        author_note,
-        None,
-    )
-    .await
-}
-
 pub(crate) fn uses_manuscript_index(schema: Option<&serde_json::Value>) -> bool {
     schema.and_then(document_type::expected_document).is_some()
 }
 
-/// Run Paper Review orientation against an immutable extraction and its local
-/// structure, returning the saved index alongside the downstream map.
+/// Build the document overview by calling a model. An automatic review also
+/// chooses its reviewers here (`planning`), and returns the saved index and
+/// inventories with the map; any other workflow gets the survey its prompt and
+/// schema ask for.
+///
+/// `prompt_template` is the survey prompt; `{input_text}` (and the legacy alias
+/// `{paper_text}`) is substituted with the (possibly truncated) extracted text.
+/// `None` uses prompts/orientation.md, or the user's copy of it under
+/// ~/.pipeline/prompts/.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_paper_orientation(
     app: &crate::emit::EventBus,
@@ -176,9 +132,7 @@ pub async fn build_paper_orientation(
     artifact_root: Option<&std::path::Path>,
     supporting_inputs: &[SupportingInput],
 ) -> Result<PreparedReview, String> {
-    if let Some(schema) =
-        output_schema.filter(|schema| document_type::expected_document(schema).is_some())
-    {
+    if let Some(schema) = output_schema.filter(|schema| uses_manuscript_index(Some(schema))) {
         return planning::build(
             app,
             extraction,
@@ -192,38 +146,37 @@ pub async fn build_paper_orientation(
         )
         .await;
     }
-    let mut index = uses_manuscript_index(output_schema)
-        .then(|| ManuscriptIndex::new(&extraction.text, bundle, artifact_root))
-        .flatten();
-    let mut map = build_indexed_orientation_map(
+    let mut map = build_survey(
         app,
         extraction,
         prompt_template,
         output_schema,
         source_read_root,
         author_note,
-        index.as_mut(),
     )
     .await?;
     crate::pipeline::editorial::attach_scan(output_schema, &extraction.text, &mut map)?;
     Ok(PreparedReview {
         orientation: map,
-        index: index.map(|index| index.serialize()).transpose()?,
+        index: None,
         preparation: None,
         registry: None,
     })
 }
 
-async fn build_indexed_orientation_map(
+/// Asks for a survey that is one JSON object, retrying up to MAX_RETRIES times
+/// on a failed call or a reply that breaks its schema. The result stays raw
+/// JSON: a workflow may use any survey shape, so no Rust struct is imposed
+/// here, and paper surveys are interpreted via `models::paper_view`.
+async fn build_survey(
     app: &crate::emit::EventBus,
     extraction: &ExtractionResult,
     prompt_template: Option<&str>,
     output_schema: Option<&serde_json::Value>,
     source_read_root: Option<&str>,
     author_note: Option<&str>,
-    mut manuscript: Option<&mut ManuscriptIndex<'_>>,
 ) -> Result<serde_json::Value, String> {
-    let mut terminal_schema = output_schema
+    let terminal_schema = output_schema
         .map(|schema| {
             crate::auto_review::validate_schema_settings(schema)
                 .map_err(|error| format!("Invalid orientation schema setting: {error}"))?;
@@ -237,23 +190,6 @@ async fn build_indexed_orientation_map(
         })
         .transpose()?
         .unwrap_or_else(|| serde_json::json!({"type": "object"}));
-    if manuscript.is_some() {
-        ManuscriptIndex::extend_schema(&mut terminal_schema);
-    }
-    let expected_document = document_type::expected_document(&terminal_schema);
-    let response_schema = match expected_document {
-        Some(_) => document_type::response_schema(terminal_schema.clone()),
-        None => terminal_schema.clone(),
-    };
-    let follow_up_schema = manuscript
-        .is_some()
-        .then(|| index::follow_up_schema(&terminal_schema));
-    if let Some(follow_up) = &follow_up_schema {
-        for schema in [&response_schema, follow_up] {
-            crate::pipeline::structured::provider_schema(schema)
-                .map_err(|error| format!("Invalid indexed orientation schema: {error}"))?;
-        }
-    }
     let sample = orientation_sample(&extraction.text);
     let paper_text = sample.text.as_str();
 
@@ -265,14 +201,7 @@ async fn build_indexed_orientation_map(
         note_limit.saturating_sub(usize::from(sample.truncated)),
     );
     if sample.truncated && note_limit > 0 {
-        quality_notes.push(
-            if manuscript.is_some() {
-                INDEXED_ORIENTATION_NOTICE
-            } else {
-                ORIENTATION_EXCERPTS_NOTICE
-            }
-            .to_string(),
-        );
+        quality_notes.push(ORIENTATION_EXCERPTS_NOTICE.to_string());
     }
 
     // Resolve the template from caller, then user prompts dir, then compiled default.
@@ -285,42 +214,8 @@ async fn build_indexed_orientation_map(
             template_owned.as_str()
         }
     };
-    // Auto Review profiles store a compact template. Expand its catalog
-    // placeholders only for the provider call so the workflow editor remains
-    // readable and saved profiles never duplicate the manifest catalog.
-    let expanded_template;
-    let template = if output_schema
-        .and_then(|schema| schema.get("x-pipeline-contract"))
-        .and_then(serde_json::Value::as_str)
-        == Some(crate::auto_review::AUTO_REVIEW_CONTRACT)
-    {
-        expanded_template = crate::auto_review::expand_orientation_prompt(template);
-        expanded_template.as_str()
-    } else {
-        template
-    };
-    let base_prompt = substitute_input_text(template, paper_text)?;
-    let mut base_prompt =
-        crate::auto_review::apply_agent_count_instruction(base_prompt, output_schema)?;
-    if let Some(index) = manuscript.as_deref() {
-        crate::safety::push_str_limited(
-            &mut base_prompt,
-            &index.prompt(),
-            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
-            "Orientation index",
-        )?;
-    }
+    let mut base_prompt = substitute_input_text(template, paper_text)?;
     append_quality_note_instruction(&mut base_prompt, &quality_notes, output_schema)?;
-    if let Some(expected) = expected_document {
-        let mut instruction = document_type::instruction(expected);
-        crate::safety::push_str_limited(
-            &mut instruction,
-            &base_prompt,
-            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
-            "Orientation prompt",
-        )?;
-        base_prompt = instruction;
-    }
 
     let mut prompt = base_prompt.clone();
     let mut last_error = String::new();
@@ -330,34 +225,14 @@ async fn build_indexed_orientation_map(
     let resolution = crate::model_catalog::resolve(&provider, &settings, selection.as_ref())
         .await
         .map_err(|error| format!("Could not resolve the orientation model: {error}"))?;
-    let effort = if manuscript.is_some() {
-        let effort = settings.paper_orientation_effort(&provider);
-        if resolution.supported_efforts.is_empty() || resolution.supported_efforts.contains(&effort)
-        {
-            effort
-        } else {
-            settings.orientation_effort(&provider)
-        }
-    } else {
-        settings.orientation_effort(&provider)
-    };
+    let effort = settings.orientation_effort(&provider);
     let effort = crate::pipeline::call::thinking_for(app, "Orientation", &resolution, effort);
     let timeout = settings.step_timeout_secs.max(60);
-    let mut initial = None;
-    let mut targeted_files = None;
-    for attempt in 0..=MAX_RETRIES + 1 {
-        let follow_up = initial.is_some();
-        if attempt > MAX_RETRIES && !follow_up {
-            break;
-        }
+    for attempt in 0..=MAX_RETRIES {
         let mut request = OwnedRequest::new(
             app,
             "orientation",
-            if follow_up {
-                "Document evidence lookup"
-            } else {
-                "Document bundle preparation"
-            },
+            "Document bundle preparation",
             prompt.clone(),
             timeout,
         );
@@ -368,26 +243,12 @@ async fn build_indexed_orientation_map(
         request.model_policy = Some(resolution.selection.label());
         request.effort = (!effort.trim().is_empty()).then(|| effort.clone());
         request.model_resolved = true;
-        request.output_schema = Some(if follow_up {
-            follow_up_schema
-                .as_ref()
-                .expect("indexed follow-up schema")
-                .clone()
-        } else {
-            response_schema.clone()
-        });
+        request.output_schema = Some(terminal_schema.clone());
         request.settings = std::sync::Arc::new(settings.clone());
-        if let Some(root) = source_read_root.filter(|_| !follow_up) {
+        if let Some(root) = source_read_root {
             request.tools = vec!["Read".to_string()];
             request.cwd = Some(root.to_string());
             request.read_dirs = vec![root.to_string()];
-        }
-        if let Some(root) = targeted_files.as_ref().and_then(|dir: &tempfile::TempDir| {
-            super::claude::normalize_cli_root(&dir.path().to_string_lossy())
-        }) {
-            request.tools = vec!["Read".to_string()];
-            request.cwd = Some(root.clone());
-            request.read_dirs = vec![root];
         }
         let call = execute_owned(request).await;
         super::provenance::hold_stage_call("orientation", &provider, &resolution, &effort, &call);
@@ -402,10 +263,6 @@ async fn build_indexed_orientation_map(
                     || crate::cancellation::is_pass_cancelled("orientation")
                 {
                     return Err(error);
-                }
-                if follow_up {
-                    last_error = error;
-                    break;
                 }
                 if super::provider_error::is_usage_limit_error(&error)
                     || super::provider_error::is_non_retryable_error(&error)
@@ -436,82 +293,17 @@ async fn build_indexed_orientation_map(
         let cleaned = raw.trim();
 
         match serde_json::from_str::<serde_json::Value>(cleaned) {
-            Ok(value) if value.is_object() => {
-                let response = match (&initial, expected_document) {
-                    (Some(initial), _) => index::apply_follow_up(
-                        initial,
-                        value,
-                        follow_up_schema.as_ref().expect("indexed follow-up schema"),
-                        &quality_note_values(&quality_notes),
-                    )
-                    .map(|mut value| {
-                        manuscript
-                            .as_deref()
-                            .expect("indexed follow-up")
-                            .retain_valid_revisions(&mut value, initial);
-                        document_type::Response::Oriented(value)
-                    }),
-                    (None, Some(expected)) => document_type::decode(value, expected),
-                    (None, None) => Ok(document_type::Response::Oriented(value)),
-                };
-                let validation = response.and_then(|response| match response {
-                    document_type::Response::Rejected(_) => Ok(response),
-                    document_type::Response::Oriented(mut value) => {
-                        // Strict transports return null for absent optional fields.
-                        crate::pipeline::structured::strip_optional_nulls(
-                            &terminal_schema,
-                            &mut value,
-                        );
-                        if let Some(schema) = output_schema {
-                            crate::pipeline::structured::validate(&terminal_schema, &value)?;
-                            crate::auto_review::validate_contract_for_schema(schema, &value)?;
-                            validate_quality_notes(&value, &quality_notes, schema)?;
-                        }
-                        if let Some(index) = manuscript.as_deref() {
-                            index.validate(&value, !follow_up)?;
-                        }
-                        Ok(document_type::Response::Oriented(value))
-                    }
+            Ok(mut value) if value.is_object() => {
+                // Strict transports return null for absent optional fields.
+                crate::pipeline::structured::strip_optional_nulls(&terminal_schema, &mut value);
+                let validation = output_schema.map_or(Ok(()), |schema| {
+                    crate::pipeline::structured::validate(&terminal_schema, &value)?;
+                    validate_quality_notes(&value, &quality_notes, schema)
                 });
                 match validation {
-                    Ok(document_type::Response::Oriented(mut value)) => {
-                        if let Some(index) = manuscript.as_deref_mut() {
-                            if follow_up {
-                                index.follow_up_completed = true;
-                            } else if let Some((next_prompt, files)) =
-                                index.follow_up_prompt(&value)
-                            {
-                                prompt = next_prompt;
-                                targeted_files = files;
-                                if let Some(notes) = value.as_object_mut() {
-                                    notes.remove("follow_up");
-                                }
-                                initial = Some(value);
-                                continue;
-                            }
-                        }
-                        if manuscript.is_some() {
-                            value
-                                .as_object_mut()
-                                .expect("validated map")
-                                .remove("follow_up");
-                            value["orientation_indexed"] = serde_json::Value::Bool(true);
-                        }
-                        return Ok(value);
-                    }
-                    Ok(document_type::Response::Rejected(message)) => {
-                        if follow_up {
-                            last_error = message;
-                            break;
-                        }
-                        super::logging::emit(app, message.clone());
-                        return Err(message);
-                    }
+                    Ok(()) => return Ok(value),
                     Err(error) => {
                         last_error = format!("orientation did not satisfy its schema: {error}");
-                        if follow_up {
-                            break;
-                        }
                         if attempt < MAX_RETRIES {
                             prompt = format!(
                                 "Your previous structured response failed orientation validation: {error}\nCorrect the response so it satisfies the supplied schema and the task requirements.\n\n"
@@ -528,9 +320,6 @@ async fn build_indexed_orientation_map(
             }
             Ok(_) => {
                 last_error = "top-level JSON value is not an object".to_string();
-                if follow_up {
-                    break;
-                }
                 if attempt < MAX_RETRIES {
                     prompt = "Your previous structured response did not satisfy the supplied object-root schema. Correct it and complete the task again.\n\n".to_string();
                     crate::safety::push_str_limited(
@@ -543,9 +332,6 @@ async fn build_indexed_orientation_map(
             }
             Err(e) => {
                 last_error = format!("{e}");
-                if follow_up {
-                    break;
-                }
                 if attempt < MAX_RETRIES {
                     prompt = format!(
                         "Pipeline could not decode your previous structured response: {e}\nCorrect it so it satisfies the supplied schema and complete the task again.\n\n"
@@ -559,16 +345,6 @@ async fn build_indexed_orientation_map(
                 }
             }
         }
-    }
-
-    if let Some(mut initial) = initial {
-        if let Some(index) = manuscript {
-            index.follow_up_incomplete = true;
-        }
-        initial["orientation_indexed"] = serde_json::Value::Bool(true);
-        initial["orientation_follow_up_incomplete"] = serde_json::Value::Bool(true);
-        super::logging::emit(app, format!("Orientation kept its initial plan. The requested follow-up could not be completed: {last_error}"));
-        return Ok(initial);
     }
 
     Err(format!(

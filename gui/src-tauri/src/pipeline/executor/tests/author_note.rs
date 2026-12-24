@@ -74,13 +74,16 @@ async fn review(note: &str, cached: bool) -> Vec<String> {
             paper_hash: "fixture".into(),
             quality_notes: vec![],
         };
-        crate::pipeline::orient::build_orientation_map(
+        crate::pipeline::orient::build_paper_orientation(
             &app,
             &extraction,
+            None,
             Some("Orientation task {input_text}"),
             Some(&json!({"type":"object"})),
             None,
             Some(note),
+            None,
+            &[],
         )
         .await
         .unwrap();

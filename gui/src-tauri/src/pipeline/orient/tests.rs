@@ -272,18 +272,22 @@ async fn orientation_succeeds_first_time_when_extraction_has_more_notes_than_the
     let run = crate::run_scope::ActiveScope::begin("orientation-host-notes-test");
     let survey = crate::run_scope::scoped(run.scope().clone(), async {
         let _settings = crate::settings::freeze_for_run(settings);
-        build_orientation_map(
+        build_paper_orientation(
             &app,
             &extraction,
+            None,
             Some("Survey {input_text}"),
             Some(&schema),
             None,
             None,
+            None,
+            &[],
         )
         .await
     })
     .await
-    .unwrap();
+    .unwrap()
+    .orientation;
 
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     let notes = survey["extraction_quality_notes"].as_array().unwrap();
