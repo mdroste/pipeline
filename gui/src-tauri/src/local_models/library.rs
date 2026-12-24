@@ -573,8 +573,9 @@ mod tests {
         std::os::unix::fs::symlink(&blob, theirs.join("Toy.gguf")).unwrap();
         remove("pub/Toy-GGUF", "Q4_K_M").unwrap();
         assert!(!link.exists());
-        #[cfg(unix)]
-        assert!(theirs.join("Toy.gguf").exists() && blob.exists());
+        if cfg!(unix) {
+            assert!(theirs.join("Toy.gguf").exists() && blob.exists());
+        }
         assert!(remove("pub/Toy-GGUF", "Q4_K_M").is_err());
         assert!(list().is_empty());
         *lock(&ITEMS) = None;

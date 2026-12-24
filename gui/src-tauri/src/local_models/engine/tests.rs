@@ -103,6 +103,7 @@ echo "common_memory_breakdown_print: |   - GPU | 9 = 9 + ($((3815 + c)) = 3815 +
     std::fs::write(root.join(install::VERSION).join("complete"), "").unwrap();
 }
 
+#[cfg(unix)]
 const ANSWERS: &str = r#"#!/usr/bin/env python3
 import http.server, os, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
@@ -282,6 +283,7 @@ async fn the_real_engine_refuses_loads_answers_and_lets_go() {
     let reply = crate::workbench::api::side_call(&connection, "", ask, limit_).await;
     println!("loaded and answered in {:?}: {reply:?}", started.elapsed());
     assert!(!reply.unwrap().trim().is_empty());
+    #[cfg(unix)]
     let pid = process().expect("kept for the next message");
     set_memory(Memory {
         pressure: Pressure::Critical,
