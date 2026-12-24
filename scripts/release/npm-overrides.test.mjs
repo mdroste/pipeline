@@ -66,26 +66,55 @@ test("WebdriverIO CLI and project configuration remain loadable", async () => {
   assert.ok(config.services.flat(Infinity).includes("@wdio/tauri-service"));
 });
 
-test("patched transitive dependencies stay locked without vulnerable ZIP extraction", () => {
-  const lock = JSON.parse(fs.readFileSync(path.join(GUI, "package-lock.json"), "utf8"));
-  const versions = (name) => Object.entries(lock.packages)
-    .filter(([location]) => location.endsWith(`node_modules/${name}`))
-    .map(([, entry]) => entry.version);
-  for (const [name, version] of Object.entries({
+const lock = JSON.parse(fs.readFileSync(path.join(GUI, "package-lock.json"), "utf8"));
+const versions = (name) => Object.entries(lock.packages)
+  .filter(([location]) => location.endsWith(`node_modules/${name}`))
+  .map(([, entry]) => entry.version);
+const numbers = (version) => version.split(/[.-]/).slice(0, 3).map(Number);
+function atLeast(version, minimum) {
+  const [actual, needed] = [numbers(version), numbers(minimum)];
+  const differs = actual.findIndex((part, index) => part !== needed[index]);
+  return differs < 0 || actual[differs] > needed[differs];
+}
+
+// The first version of each with its published security fixes. Raise one when
+// an advisory names a later version; an ordinary update needs no change here.
+test("dependencies stay at or above their patched versions", () => {
+  assert.ok(atLeast("10.0.0", "9.32.1") && !atLeast("8.3.5", "8.3.7"));
+  for (const [name, minimum] of Object.entries({
+    vite: "8.3.7",
     vitest: "4.1.12",
     "@vitest/mocker": "4.1.12",
+    katex: "0.18.2",
     "@puppeteer/browsers": "3.2.6",
     "serialize-javascript": "7.1.4",
   })) {
     assert.ok(versions(name).length > 0, `${name} must be installed`);
-    assert.ok(versions(name).every((actual) => actual === version), `${name} must remain patched`);
+    for (const version of versions(name))
+      assert.ok(atLeast(version, minimum), `${name} ${version} is older than the patched ${minimum}`);
   }
-  assert.deepEqual(versions("extract-zip"), [], "browser downloads must not use extract-zip");
-  assert.deepEqual(versions("katex"), [lock.packages["node_modules/katex"].version]);
-  assert.match(versions("katex")[0], /^0\.18\.(?:[2-9]|[1-9]\d+)$/);
+  // Undici patches each major version on its own.
   const undici = { 6: "6.29.1", 7: "7.30.1", 8: "8.12.3" };
   assert.ok(versions("undici").length > 0);
-  for (const version of versions("undici")) {
-    assert.equal(version, undici[version.split(".")[0]], "every undici copy must be patched");
+  for (const version of versions("undici"))
+    assert.ok(atLeast(version, undici[numbers(version)[0]] ?? "9.0.0"), `undici ${version} is not patched`);
+  assert.deepEqual(versions("extract-zip"), [], "browser downloads must not use extract-zip");
+});
+
+test("one KaTeX draws the app and the printed report", () => {
+  assert.equal(versions("katex").length, 1);
+});
+
+// `tauri build` stops when these differ, and nothing else notices: the tests
+// and the interface build pass with any version.
+test("each Tauri package matches its Rust crate's minor version", () => {
+  const cargo = fs.readFileSync(path.join(GUI, "src-tauri/Cargo.lock"), "utf8");
+  const minor = (version) => version.split(".").slice(0, 2).join(".");
+  for (const name of ["api", "plugin-dialog", "plugin-notification", "plugin-shell"]) {
+    const crate = name === "api" ? "tauri" : `tauri-${name}`;
+    const [, version] = cargo.match(new RegExp(`name = "${crate}"\nversion = "([^"]+)"`)) ?? [];
+    assert.ok(version, `${crate} must be in Cargo.lock`);
+    const installed = lock.packages[`node_modules/@tauri-apps/${name}`].version;
+    assert.equal(minor(installed), minor(version), `@tauri-apps/${name} ${installed} and ${crate} ${version}`);
   }
 });
