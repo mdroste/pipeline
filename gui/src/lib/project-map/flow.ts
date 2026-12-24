@@ -41,7 +41,7 @@ export interface Flow {
 }
 
 /** The most nodes drawn in one lane before the rest are counted instead. */
-export const LANE_LIMIT = 18;
+const LANE_LIMIT = 18;
 const CODE = /\.(do|ado|r|py|jl|m|sas|sh|ipynb|qmd|rmd)$/i;
 
 const sectionName = (map: ProjectMap, id: string) => {
@@ -208,9 +208,6 @@ export function traceFlow(edges: FlowEdge[], ids: string[], reverse = false) {
 
 export function related(edges: FlowEdge[], id: string) {
   return new Set([...traceFlow(edges, [id], true), ...traceFlow(edges, [id])]);
-}
-export function flowOf(map: ProjectMap, limit = LANE_LIMIT): Flow {
-  return projectFlow(buildFlow(map), map, null, limit);
 }
 /** Only the drawing is clipped. Keep the chosen node and its path first. */
 export function projectFlow(

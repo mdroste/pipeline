@@ -49,7 +49,7 @@ const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(high, value));
 
 /** Nose up after a flap, nose down while falling. Drawing and collision share it. */
-export function tiltFor(velocity: number): number {
+function tiltFor(velocity: number): number {
   return clamp(velocity / 700, -0.35, 0.65);
 }
 

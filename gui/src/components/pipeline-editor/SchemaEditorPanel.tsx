@@ -61,7 +61,7 @@ const DIALECT_KEYWORDS: [string, string][] = [
 
 // UI rendering of crate::output::text_artifact_schema(). Runtime validation
 // remains host-owned; keep this preview in lockstep when that contract changes.
-export const TEXT_ARTIFACT_SCHEMA = {
+const TEXT_ARTIFACT_SCHEMA = {
   type: "object",
   required: ["content"],
   properties: {

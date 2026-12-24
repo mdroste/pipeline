@@ -27,7 +27,7 @@ export const SECTION_ORDER: readonly Section[] = [
   "pipeline",
 ];
 
-export function resolveSection(section: SettingsSection): Section {
+function resolveSection(section: SettingsSection): Section {
   if (section === "workspace" || section === "api-keys") return "providers";
   // "llm" opened the review models, which now live under Reviews.
   if (section === "extraction" || section === "llm") return "workflow";

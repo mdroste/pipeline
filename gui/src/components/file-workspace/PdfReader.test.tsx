@@ -122,7 +122,8 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
   };
 });
 import { reviewClient } from "../../lib/passageReview";
-import PdfReader, { decodePdf } from "./PdfReader";
+import PdfReader from "./PdfReader";
+import { decodePdf } from "./pdfDocument";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.open.mockResolvedValue(undefined);

@@ -90,7 +90,7 @@ export const claudeUsageLine = (
 };
 
 /** The model selector names the model and, when it has one, its thinking. */
-export const modelChipText = (
+const modelChipText = (
   runtime: ConversationProvider,
   modelName: string,
   effort: string,

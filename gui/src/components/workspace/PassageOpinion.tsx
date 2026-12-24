@@ -32,7 +32,7 @@ interface Selected {
 }
 
 /** The passage selected inside one answer in `container`, if there is one. */
-export function selectedPassage(
+function selectedPassage(
   container: HTMLElement,
   selection: Selection | null,
 ): Selected | null {

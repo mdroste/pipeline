@@ -147,7 +147,7 @@ const sequentialSteps = SAMPLE_CONFIG.steps.filter(
 );
 /** The model list commands/model_roster.rs builds for this workflow: steps on
  *  the same model share a row. */
-export const SAMPLE_ROSTER: RosterEntry[] = [
+const SAMPLE_ROSTER: RosterEntry[] = [
   rosterEntry({
     stage: "orientation",
     label: "Document bundle preparation",

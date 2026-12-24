@@ -115,7 +115,7 @@ export const exhibitFile = (exhibit: MapExhibit) =>
 export const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
 /** What the paper is written in; a reading kept from before was TeX. */
-export const paperFormat = (map: ProjectMap) => map.paper?.format || "tex";
+const paperFormat = (map: ProjectMap) => map.paper?.format || "tex";
 /** What a reference that names nothing is called in this paper's format. */
 const brokenNoun = (map: ProjectMap) =>
   paperFormat(map) === "word"
@@ -539,15 +539,6 @@ export function readmeTable(map: ProjectMap): string {
     "| --- | --- | --- | --- | --- |",
     ...rows,
   ].join("\n");
-}
-
-/** A draft question about the exhibits that are behind. Never sent unasked. */
-export function behindPrompt(map: ProjectMap): string {
-  const lines = map.exhibits.filter(isBehind).map((exhibit) => {
-    const producer = producerOf(exhibit);
-    return `- ${exhibitName(exhibit)} (${exhibitFile(exhibit)?.path ?? exhibit.path})${producer ? `, written by ${producer.script}:${producer.line}` : ""}${exhibit.state.because ? `; ${exhibit.state.because} changed after it was written` : ""}`;
-  });
-  return `These tables and figures are older than the code or data behind them:\n${lines.join("\n")}\n\nWork out which scripts need to run again and in what order, and tell me before running anything.`;
 }
 
 const LANGUAGE: Record<string, [string, string]> = {

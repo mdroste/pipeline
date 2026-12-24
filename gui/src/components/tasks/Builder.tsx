@@ -49,7 +49,7 @@ const LIMITS = { maxActions: 64, deadlineHours: 168, actionTimeoutSecs: 7200 };
 
 export type TemplateKind = "review" | "prompt" | "input" | "blank";
 /** The chooser's names for each starting point. */
-export const TEMPLATE_TITLES: Record<TemplateKind, string> = {
+const TEMPLATE_TITLES: Record<TemplateKind, string> = {
   review: "Review and revise",
   prompt: "Follow up",
   input: "Wait for input",

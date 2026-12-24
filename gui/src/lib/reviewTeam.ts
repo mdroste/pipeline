@@ -6,7 +6,7 @@ import type {
 } from "./reviewModelTypes";
 import { settingsModels } from "./modelGrid";
 
-export function defaultReviewModel(settings: Settings): ReviewModelChoice {
+function defaultReviewModel(settings: Settings): ReviewModelChoice {
   const provider = settings.preferred_provider || "claude";
   return {
     provider,

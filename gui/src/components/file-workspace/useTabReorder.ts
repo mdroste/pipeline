@@ -20,16 +20,6 @@ export interface TabDock {
   end: (path: string, drop: boolean) => void;
 }
 
-/** `items` with `item` moved to `index`. */
-export function movedTo<T>(items: T[], item: T, index: number) {
-  const from = items.indexOf(item);
-  const to = Math.max(0, Math.min(index, items.length - 1));
-  if (from < 0 || from === to) return items;
-  const rest = items.filter((_, i) => i !== from);
-  rest.splice(to, 0, item);
-  return rest;
-}
-
 export default function useTabReorder(
   strip: RefObject<HTMLElement | null>,
   tabs: readonly string[],

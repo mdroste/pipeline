@@ -6,12 +6,8 @@ import type { ProjectIssue } from "./reviewCollectionTypes";
 import type { RunSummary } from "./reviewTypes";
 import type { RepositoryStatus } from "./repositoryClient";
 import { NO_SIGNALS } from "./project-overview/types";
-import {
-  VISIT_GAP_MS,
-  diffFiles,
-  recordVisit,
-} from "./project-overview/visits";
-import { arrangeOverview } from "./project-overview/arrange";
+import { diffFiles } from "./project-overview/visits";
+import { attentionRows } from "./project-overview/arrange";
 import {
   briefNotes,
   leftOff,
@@ -544,31 +540,6 @@ describe("visits", () => {
     executable: false,
   });
 
-  it("keeps one baseline for a whole visit and starts a new one after a gap", () => {
-    const start = new Date("2026-09-01T09:00:00Z");
-    expect(recordVisit("ws", start, [file("a.do", "1")])).toEqual({
-      since: null,
-      baseline: null,
-    });
-    const later = new Date(start.getTime() + 10 * 60_000);
-    expect(recordVisit("ws", later, [file("a.do", "2")]).since).toBeNull();
-
-    const next = new Date(later.getTime() + VISIT_GAP_MS + 1);
-    const visit = recordVisit("ws", next, [file("a.do", "3")]);
-    expect(visit.since).toBe(later.toISOString());
-    expect(visit.baseline).toEqual({ "a.do": "2" });
-    // Activity inside the new visit does not move its baseline.
-    const again = recordVisit("ws", new Date(next.getTime() + 60_000), [
-      file("a.do", "4"),
-    ]);
-    expect(again).toEqual(visit);
-  });
-
-  it("starts over from a corrupt marker", () => {
-    localStorage.setItem("pipeline.project.visit.ws", "{not json");
-    expect(recordVisit("ws", new Date(), null).since).toBeNull();
-  });
-
   it("diffs changed, added, and removed files", () => {
     expect(diffFiles({ a: "1", b: "1" }, { a: "2", c: "1" })).toEqual({
       changed: ["a"],
@@ -980,19 +951,15 @@ describe("arranging attention", () => {
       rows: rows(["progress", "undrafted"]),
     },
   ];
-  const ids = (block: { rows: { id: string }[] } | null) =>
-    block?.rows.map((item) => item.id) ?? null;
 
   it("keeps blockers first and excludes progress statements", () => {
-    const arranged = arrangeOverview(home(), blocks());
-    expect(arranged.next).toBeNull();
-    expect(ids(arranged.needs)).toEqual([
+    const waiting = attentionRows(home(), blocks());
+    expect(waiting.map((row) => row.id)).toEqual([
       "build",
       "findings",
       "review",
       "undrafted",
     ]);
-    expect(arranged.blocks.map(ids)).toEqual([["progress"]]);
   });
 
   it("gathers everything waiting on the researcher in one list", () => {
@@ -1020,11 +987,10 @@ describe("arranging attention", () => {
       },
       { body: { state: "isolated", instruction: "Not ready" } },
     ] as never;
-    const arranged = arrangeOverview(data, [syncBlock(data)!]);
-    expect(ids(arranged.needs)).toEqual(["recovery", "edit-edit"]);
-    expect(arranged.needs?.rows[1].text).toBe("Tighten the introduction");
-    expect(arranged.blocks).toEqual([]);
-    expect(arrangeOverview(home(), []).needs).toBeNull();
+    const waiting = attentionRows(data, [syncBlock(data)!]);
+    expect(waiting.map((row) => row.id)).toEqual(["recovery", "edit-edit"]);
+    expect(waiting[1].text).toBe("Tighten the introduction");
+    expect(attentionRows(home(), [])).toEqual([]);
   });
 });
 

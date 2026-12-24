@@ -10,8 +10,6 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import useModalDialog from "../hooks/useModalDialog";
 import { projectDate } from "../lib/projectIndex";
 import type { WorkbenchSession } from "../lib/workbench/sessionTypes";
 import {
@@ -25,48 +23,11 @@ import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
 import Button from "../ui/Button";
-import IconButton from "../ui/IconButton";
-import { Icon } from "../ui/icons";
 import "./WorkspaceChatList.css";
 
 export const ProjectChatsContext = createContext<ReactNode>(null);
 export function ProjectChatsOutlet({ fallback }: { fallback: ReactNode }) {
   return useContext(ProjectChatsContext) ?? fallback;
-}
-export function UnfiledChatsDialog({
-  children,
-  onClose,
-}: {
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  const ref = useModalDialog<HTMLDivElement>(onClose, true, true);
-  return createPortal(
-    <div
-      className="workspace-picker-backdrop"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Unfiled conversations"
-        tabIndex={-1}
-        className="workspace-tool-picker"
-      >
-        <div className="workspace-picker-heading">
-          <h2>Unfiled conversations</h2>
-          <IconButton label="Close conversations" onClick={onClose}>
-            <Icon name="close" />
-          </IconButton>
-        </div>
-        {children}
-      </div>
-    </div>,
-    document.body,
-  );
 }
 type Actions = Omit<
   ComponentProps<typeof ConversationMenu>,

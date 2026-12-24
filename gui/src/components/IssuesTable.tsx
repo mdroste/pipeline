@@ -48,7 +48,7 @@ import ReportIssueLink from "./ReportIssueLink";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
 /** The width from which the list sits beside the selected finding. */
-export const FINDINGS_SPLIT_MIN_WIDTH = 640;
+const FINDINGS_SPLIT_MIN_WIDTH = 640;
 
 interface Props {
   issues: Issue[];

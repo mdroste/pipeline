@@ -25,7 +25,7 @@ import { OverviewLine, OverviewSection, SECTION_ROWS } from "./OverviewSection";
 import type { NextStep } from "./nextStep";
 import type { LayoutProps } from "./useOverviewData";
 
-export const tileIcons: Record<PickUpTile["id"], IconName> = {
+const tileIcons: Record<PickUpTile["id"], IconName> = {
   file: "file",
   code: "code",
   paper: "manuscript",
@@ -173,7 +173,7 @@ export function PickUp({
 
 /** The paper's outline: sections with open items first. "See all" lists
  * every section in the paper's order. */
-export function PaperOutline({ model, act }: LayoutProps) {
+function PaperOutline({ model, act }: LayoutProps) {
   const [all, setAll] = useState(false);
   const map = model.reading.map;
   const paper = map?.paper;
@@ -241,7 +241,7 @@ export function PaperOutline({ model, act }: LayoutProps) {
 
 /** Results and proofs to reread; the full theory view opens in a panel,
  * since the project has no Theory view of its own. */
-export function Theory({ model, act, open }: LayoutProps) {
+function Theory({ model, act, open }: LayoutProps) {
   const rows = model.theory;
   if (!rows.length) return null;
   const reread = rows.filter((row) => row.reread.length);
@@ -275,7 +275,7 @@ export function Theory({ model, act, open }: LayoutProps) {
 }
 
 /** For a folder without a paper: where the code, data and outputs are. */
-export function FolderSummary({ model, project, act }: LayoutProps) {
+function FolderSummary({ model, project, act }: LayoutProps) {
   const map = model.reading.map;
   if (!map || map.paper || map.state === "empty") return null;
   const rows = folderRows(map);
@@ -404,17 +404,5 @@ export function PaperParts(props: LayoutProps) {
       <Theory {...props} />
       <FolderSummary {...props} />
     </>
-  );
-}
-
-/** The add actions also live in the menu; this keeps an empty project from
- * opening on a blank page. */
-export function EmptyOverview({ project }: LayoutProps) {
-  return (
-    <p className="overview-meta ov-empty-line">
-      {project.workspace?.root
-        ? "Nothing to show yet. Add a document or start a conversation."
-        : "Nothing to show yet. Attach the project folder, add a document, or start a conversation."}
-    </p>
   );
 }

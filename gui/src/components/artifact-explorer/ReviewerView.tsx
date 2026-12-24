@@ -34,7 +34,7 @@ interface Evidence {
 }
 
 /** A saved response without the lines Pipeline writes above it. */
-export function responseBody(text: string): string {
+function responseBody(text: string): string {
   const header = /^(?:> |# )[\s\S]{0,2000}?\n---\s*\n/.exec(text);
   return (header ? text.slice(header[0].length) : text).trim();
 }

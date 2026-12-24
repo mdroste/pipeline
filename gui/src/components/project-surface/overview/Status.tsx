@@ -9,7 +9,7 @@ import type { RepositoryStatus } from "../../../lib/repositoryClient";
 import { displayPath } from "../../../lib/displayPath";
 import WorkspaceMenu from "../../WorkspaceMenu";
 import DocumentMenuItems from "../DocumentMenuItems";
-import { useDocumentCommands } from "../OverviewWorkingSet";
+import { useDocumentCommands } from "../useDocumentCommands";
 import { OverviewStatus } from "../map/OverviewPaper";
 import type { LayoutProps } from "./useOverviewData";
 

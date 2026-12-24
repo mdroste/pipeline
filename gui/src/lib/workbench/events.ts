@@ -1,6 +1,5 @@
 /** Conversation event transport. Raw extension payloads remain available; known
- * variants are projected only after their identity and required fields match.
- * Subscription disposal also covers a native registration that resolves late. */
+ * variants are projected only after their identity and required fields match. */
 import { listen, type EventCallback } from "@tauri-apps/api/event";
 import type { WorkbenchEvent } from "./runtimeTypes";
 
@@ -68,30 +67,3 @@ export function decodeConversationEvent(
 export const listenConversationEvents = (
   handler: EventCallback<WorkbenchEvent>,
 ) => listen<WorkbenchEvent>("workbench:event", handler);
-
-/** The caller owns setup-error presentation; disposal never delivers late events. */
-export function subscribeConversationEvents(
-  handler: (event: DecodedConversationEvent) => void,
-  onError: (error: unknown) => void,
-  register = listenConversationEvents,
-) {
-  let disposed = false;
-  let release: (() => void) | undefined;
-  void register(({ payload }) => {
-    if (!disposed) handler(decodeConversationEvent(payload));
-  }).then(
-    (stop) => {
-      if (disposed) stop();
-      else release = stop;
-    },
-    (error: unknown) => {
-      if (!disposed) onError(error);
-    },
-  );
-  return () => {
-    if (disposed) return;
-    disposed = true;
-    release?.();
-    release = undefined;
-  };
-}

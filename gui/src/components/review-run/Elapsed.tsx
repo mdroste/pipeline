@@ -38,7 +38,7 @@ function listen(listener: (now: number) => void) {
  * The current time, refreshed once a second while `running` and the window is
  * visible. A hidden window stops ticking and catches up as soon as it shows.
  */
-export function useNow(running: boolean): number {
+function useNow(running: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => (running ? listen(setNow) : undefined), [running]);
   return now;

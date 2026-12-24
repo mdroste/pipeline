@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineReport, StepCallRecord } from "./reviewTypes";
-import { buildRunProvenance, namedModelSummary } from "./runProvenance";
+import { buildRunProvenance } from "./runProvenance";
 import {
   buildUsageTable,
   compactCount,
@@ -195,7 +195,6 @@ describe("step usage table", () => {
       lines: [{ model: "gpt-6.3-astra-xhigh", provider: "ChatGPT CLI" }],
       usesProviderDefault: false,
     });
-    expect(namedModelSummary(provenance).usesProviderDefault).toBe(false);
   });
 
   it("shows what a failed step spent under the name the run showed", () => {

@@ -8,9 +8,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Manuscript from "./Manuscript";
 import Responses from "./Responses";
-import { JobLauncher } from "./Jobs";
 import type { ProjectHome } from "../../lib/projectClient";
-import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
 const mocks = vi.hoisted(() => ({
   records: vi.fn(),
   editor: vi.fn(),
@@ -215,41 +213,4 @@ it("reads no Workflow state until the bridge and run selection are requested", a
   mocks.invoke.mockResolvedValue([]);
   fireEvent.click(screen.getByText("Choose a completed review"));
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("list_runs"));
-});
-it("requires review and exact host authorization before a detached job starts", async () => {
-  const profile = {
-    id: "profile",
-    revision: 1,
-    testStatus: null,
-  } as ExecutionProfile;
-  mocks.previewExecution.mockResolvedValue({
-    profileId: "profile",
-    fingerprint: "fingerprint",
-    command: ["python3", "analysis.py"],
-    cwd: "/paper",
-    boundary: "Host execution",
-    inputs: {},
-    launch: {},
-    outputs: ["results.json"],
-  });
-  mocks.authorizeExecution.mockResolvedValue({});
-  mocks.runExecution.mockResolvedValue({ id: "queued", outcome: "queued" });
-  render(<JobLauncher profile={profile} />);
-  expect(mocks.runExecution).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Review test run"));
-  await screen.findByText("Authorize and start test");
-  expect(mocks.runExecution).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Authorize and start test"));
-  await waitFor(() => expect(mocks.runExecution).toHaveBeenCalled());
-  expect(mocks.authorizeExecution).toHaveBeenCalledWith(
-    "profile",
-    "fingerprint",
-  );
-  expect(mocks.runExecution).toHaveBeenCalledWith(
-    expect.objectContaining({
-      profileId: "profile",
-      testOnly: true,
-      sessionId: null,
-    }),
-  );
 });

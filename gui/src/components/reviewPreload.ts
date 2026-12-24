@@ -1,5 +1,4 @@
 import { preloadable } from "../lib/preloadable";
-export { preloadable } from "../lib/preloadable";
 
 export const reviewSetup = preloadable(() => import("./RunSetupPanel"));
 export const reviewConsole = preloadable(() => import("./Console"));

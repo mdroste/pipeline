@@ -7,7 +7,7 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
-export const DEFAULT_FILE_PATTERN = "output/**";
+const DEFAULT_FILE_PATTERN = "output/**";
 
 /** The event schedule a new choice of "After an event" starts from. */
 export const startingEvent: EventTrigger = {

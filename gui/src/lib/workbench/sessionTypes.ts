@@ -1,12 +1,5 @@
 /** App-owned Workspace records. */
 
-export interface WorkbenchError {
-  code: string;
-  message: string;
-  retryable: boolean;
-  recovery: string | null;
-}
-
 export interface Workspace {
   id: string;
   name: string;

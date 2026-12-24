@@ -63,7 +63,7 @@ export function modelWithThinking(model: string, efforts: string[]): string {
   return `${model}-${levels[0]}`;
 }
 
-export function providerLabel(
+function providerLabel(
   row: Pick<ProviderModelUsage, "provider" | "transports">,
 ): string {
   return [row.provider, row.transports.join(" + ")].filter(Boolean).join(" ");

@@ -10,7 +10,7 @@ export interface SourceSummary {
 }
 
 /** Up to three prompts that fit what the conversation has. */
-export function starterPrompts(
+function starterPrompts(
   roles: ReadonlySet<string>,
   inProject: boolean,
 ): string[] {

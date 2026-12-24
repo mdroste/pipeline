@@ -4,8 +4,8 @@ import { remoteLabel } from "../repositoryClient";
 import { plural } from "../format";
 
 /** A remote that has not been checked for this long is reported as unchecked. */
-export const REMOTE_STALE_MS = 24 * 60 * 60_000;
-export const refPath = (name: string) =>
+const REMOTE_STALE_MS = 24 * 60 * 60_000;
+const refPath = (name: string) =>
   name.split("/").map(encodeURIComponent).join("/");
 export const authors = (commits: { author: string }[]) => {
   const names = [...new Set(commits.map((commit) => commit.author))];

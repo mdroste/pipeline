@@ -49,7 +49,7 @@ const TYPE_LABELS = Object.fromEntries(
 ) as Record<AutomationType, string>;
 
 /** A step automation without a recognized starting point reads as custom. */
-export function automationType(
+function automationType(
   run: Pick<AutomationSummary, "kind" | "template">,
 ): AutomationType {
   return run.kind === "task" ? (run.template ?? "custom") : run.kind;

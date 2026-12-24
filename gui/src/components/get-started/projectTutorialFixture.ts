@@ -149,7 +149,7 @@ export function createProjectTutorialData() {
   return { workspace, session, home };
 }
 
-export const PROJECT_SIGNALS: ProjectSignals = {
+const PROJECT_SIGNALS: ProjectSignals = {
   runs: [
     {
       ...EXAMPLE_SUMMARY,

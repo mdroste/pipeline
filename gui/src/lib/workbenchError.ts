@@ -37,7 +37,7 @@ export function withPlainReason<T extends { reason?: string | null }>(
 }
 
 /** The same event with its detail in plain language (unchanged when plain). */
-export function withPlainDetail<T extends { detail: string }>(value: T): T {
+function withPlainDetail<T extends { detail: string }>(value: T): T {
   if (typeof value?.detail !== "string") return value;
   const plain = plainErrorText(value.detail);
   return plain === value.detail ? value : { ...value, detail: plain };

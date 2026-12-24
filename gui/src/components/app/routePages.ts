@@ -14,6 +14,6 @@ export const HelpPage = lazy(() => import("../HelpPage"));
 export const HistoryPage = lazy(() => import("../HistoryPage"));
 export const ProjectsPage = lazy(() => import("../ProjectsPage"));
 export const WorkflowGalleryPage = lazy(() => import("../WorkflowGalleryPage"));
-export const loadBatchPanel = () => import("../BatchPanel");
+const loadBatchPanel = () => import("../BatchPanel");
 export const BatchPanel = lazy(loadBatchPanel);
 export const ReportWorkspace = lazy(() => import("../ReportWorkspace"));

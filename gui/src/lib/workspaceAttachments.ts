@@ -23,8 +23,7 @@ export const RESEARCH_FILE_EXTENSIONS = [
   "tsv",
 ];
 
-export const fileName = (path: string) =>
-  path.split(/[\\/]/).pop() || "Document";
+const fileName = (path: string) => path.split(/[\\/]/).pop() || "Document";
 
 /** Import each path as a project document; one failure does not stop the rest. */
 export async function importResearchFiles(

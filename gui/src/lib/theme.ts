@@ -52,7 +52,7 @@ export function themeOption(preference: ThemePreference): ThemeOption {
   );
 }
 
-export function parseColorTheme(value: unknown): ColorTheme {
+function parseColorTheme(value: unknown): ColorTheme {
   return COLOR_THEMES.find((theme) => theme.id === value)?.id ?? "default";
 }
 

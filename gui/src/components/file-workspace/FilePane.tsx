@@ -90,7 +90,7 @@ function byteOffset(text: string, index: number) {
   return new TextEncoder().encode(text.slice(0, index)).length;
 }
 /** How long typing pauses before the preview beside the editor catches up. */
-export const SPLIT_PREVIEW_DELAY_MS = 200;
+const SPLIT_PREVIEW_DELAY_MS = 200;
 /**
  * The text a preview shows. Beside the editor it follows a pause in typing,
  * because rendering a report on every keystroke makes typing lag. It starts
