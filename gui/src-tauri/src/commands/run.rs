@@ -1,8 +1,12 @@
+//! The first half of a new Review: capture and read the input, then plan.
+//! [`execute`] runs the plan and saves the report, for re-runs as well.
+
 use super::*;
 
 mod document;
+pub(super) mod execute;
 mod inputs;
-mod orientation;
+pub(super) mod orientation;
 pub(super) mod preparation;
 pub(super) mod report;
 mod visuals;
@@ -352,7 +356,7 @@ async fn run_new_review(
         input_path: paper_path.to_string(),
         input_mode: input_mode.to_string(),
         input_interpretation: input_interpretation.to_string(),
-        input_identity: input_identity.clone(),
+        input_identity,
         profile_name,
         workflow_source,
         workflow_fingerprint,
@@ -419,7 +423,8 @@ async fn run_new_review(
     let inputs::NamedInputs {
         resolved_inputs,
         persisted_inputs,
-        extra_tmps,
+        // Held until the steps have read them.
+        extra_tmps: _extra_tmps,
         runtime_extra_sources,
         extra_sources,
         planning_inputs,
@@ -468,14 +473,12 @@ async fn run_new_review(
         &extraction.quality_notes,
         &planning_inputs,
     )?;
-    let usage_before_orientation = crate::pipeline::logging::run_usage();
+    let usage_before_planning = crate::pipeline::logging::run_usage();
     let planning_start = std::time::Instant::now();
     let orientation::OrientedDocument {
         orientation,
-        orientation_path,
         orientation_sampling,
         usage: orientation_usage,
-        _orient_tmp,
     } = match orientation::prepare_orientation(
         app,
         &recipe,
@@ -484,7 +487,6 @@ async fn run_new_review(
         &extraction,
         document_bundle.as_ref(),
         &scoped_source_read_root,
-        &run_input_dir,
         &mut writer,
         author_note.as_deref(),
         &planning_inputs,
@@ -513,284 +515,40 @@ async fn run_new_review(
         }
         Err(error) => return Err(error),
     };
-    // Review limits count document preparation and orientation too.
-    let budget_start = executor::budget::BudgetStart::after_orientation(
-        pipeline_start,
-        &usage_before_orientation,
-        &settings,
-    )
-    .await;
-
-    // Adaptive reviews store only their stable core skeleton. Once the
-    // validated router has selected allowlisted IDs, assemble this run's
-    // small concrete workflow before any step scheduling or budget checks.
-    let mut execution_config = crate::auto_review::materialize_config(&config, &orientation)?;
-    crate::auto_review::apply_specialist_models(&mut execution_config, &config, &settings);
-    pipeline_config::apply_agent_defaults(&mut execution_config, &settings);
-    crate::pipeline::style_examples::apply(&mut execution_config, style_examples.as_deref());
-    crate::pipeline_config::validate_runtime_config(&execution_config)?;
-    crate::safety::validate_run_budget(&execution_config, &settings)?;
-
-    // New steps receive the readable bundle projection. Runs where bundle
-    // construction was unavailable receive the exact canonical document.
-    let paper_document_text = bundle_markdown.as_deref().unwrap_or(&extraction.text);
-    let (_paper_tmp, paper_text_path) = write_run_input_file(
-        run_input_dir.path(),
-        "pipeline_document_",
-        ".md",
-        paper_document_text,
-        "document-view",
-    )?;
-    let mut _bundle_tmp = None;
-    let document_bundle_path = if let Some(json) = bundle_json.as_deref() {
-        let (file, path) = write_run_input_file(
-            run_input_dir.path(),
-            "pipeline_document_bundle_",
-            ".json",
-            json,
-            "document-bundle",
-        )?;
-        _bundle_tmp = Some(file);
-        path
-    } else {
-        String::new()
-    };
-
-    // {paper_type} resolves only for paper-shaped surveys; empty otherwise.
-    let paper_type = crate::models::paper_view(&orientation)
-        .map(|v| v.metadata.paper_type.to_string())
-        .unwrap_or_default();
-    let survey_hint = crate::models::survey_hint(&orientation);
-
-    if is_cancelled() {
-        return Err("Pipeline cancelled".into());
-    }
-
-    let mut contract = super::run_contract::ExecutionContract::build(
-        &execution_config,
-        &settings,
-        &recipe,
-        &orientation,
-        extraction.quality_notes.clone(),
-        author_note.as_deref(),
-        &variables,
-        &persisted_inputs,
-        writer.artifacts(),
-    )?;
-    contract.save(&mut writer, std::iter::empty())?;
-    let result = executor::budget::counted_from(
-        budget_start,
-        executor::execute_steps(crate::pipeline::executor::ExecutionRequest {
-            app,
-            config: &execution_config,
-            variables: &variables,
-            extra_inputs: &resolved_inputs,
-            extra_input_sources: &runtime_extra_sources,
-            preloaded: &std::collections::HashMap::new(),
-            write_dir: Some(&artifact_write_dir),
-            settings: &settings,
-            author_note: author_note.as_deref(),
-            sources: crate::pipeline::executor::ExecutionSources {
-                orientation_path: &orientation_path,
-                orientation_value: &orientation,
-                paper_text_path: &paper_text_path,
-                document_bundle_path: &document_bundle_path,
-                source_path: &scoped_source_path,
-                paper_type: &paper_type,
-                survey_hint: &survey_hint,
-            },
-        }),
-    )
-    .await?;
-    drop(extra_tmps); // keep temp files alive until steps have run
-
-    // Steps are done — close the write window before rendering/reconciling.
-
-    if is_cancelled() {
-        return Err("Pipeline cancelled".into());
-    }
-
-    let mut report = report::assemble_report(
-        app,
-        &mut writer,
-        &execution_config,
-        result,
-        &extraction,
-        &document_bundle,
-        &orientation_sampling,
-        orientation,
-        &scoped_source_path,
-        &runtime_extra_sources,
-    );
-    report.stage_usage = extraction_usage
-        .into_iter()
-        .chain(orientation_usage)
-        .collect();
-
-    // Comparing with the previous review calls a model, so a workflow of
-    // Pipeline checks does it only when asked.
-    let diff_text =
-        if diff || (settings.auto_revision_reconciliation && execution_config.calls_model()) {
-            let workflow = crate::runs::WorkflowIdentity {
-                profile_id: &settings.active_profile,
-                source: &completion.workflow_source,
-            };
-            revision_diff(app, &input_identity, &workflow, &mut report).await
-        } else {
-            None
-        };
-    let elapsed = pipeline_start.elapsed();
-    let markdown = output::render_markdown(
-        &report,
-        &completion.profile_name,
-        diff_text.as_deref(),
-        elapsed,
-        &settings,
-    );
-
     completion.extra_inputs = persisted_inputs;
     completion.extra_input_sources = extra_sources;
-    complete_run(
+    let text = bundle_markdown.unwrap_or_else(|| extraction.text.clone());
+    execute::execute_review(execute::PlannedReview {
         app,
+        started: pipeline_start,
+        usage_before_planning,
+        settings: &settings,
+        config: &config,
+        recipe: &recipe,
+        author_note: author_note.as_deref(),
+        style_examples: style_examples.as_deref(),
         writer,
-        &report,
-        &markdown,
-        &extraction.text,
-        elapsed,
-        &settings,
+        artifact_write_dir,
+        run_input_dir: run_input_dir.path(),
+        orientation_notes: extraction.quality_notes.clone(),
+        extraction,
+        document: execute::PlannedDocument {
+            bundle: document_bundle,
+            bundle_json,
+            text,
+        },
+        orientation,
+        orientation_sampling,
+        source_path: scoped_source_path,
+        variables: &variables,
+        named_texts: resolved_inputs,
+        named_sources: runtime_extra_sources,
+        stage_usage: extraction_usage
+            .into_iter()
+            .chain(orientation_usage)
+            .collect(),
         completion,
-    )
-}
-
-/// The comparison with this paper's previous Review. When one was asked for
-/// and cannot be made, the report says so: a missing section must not read as
-/// a paper with nothing to compare.
-async fn revision_diff(
-    app: &crate::emit::EventBus,
-    identity: &crate::runs::InputIdentity,
-    workflow: &crate::runs::WorkflowIdentity<'_>,
-    report: &mut crate::models::PipelineReport,
-) -> Option<String> {
-    let handoffs = match identity.review_handoff_id.clone() {
-        Some(id) => crate::workbench::runtime::run_store(move |store| {
-            crate::workbench::release::paper_handoffs(&store, &id)
-        })
-        .await
-        .map_err(|error| error.message),
-        None => Ok(Vec::new()),
-    };
-    let prior =
-        handoffs.and_then(|handoffs| crate::runs::load_prior_report(identity, &handoffs, workflow));
-    let compared = match prior {
-        Ok(crate::runs::PriorReport::None) => return None,
-        Ok(crate::runs::PriorReport::OtherWorkflow) => {
-            report.quality.limitations.push("Only other workflows have reviewed this document before, so this report has no comparison with an earlier one.".into());
-            return None;
-        }
-        Ok(crate::runs::PriorReport::Same(prior)) => {
-            match crate::pipeline::review_budget::check() {
-                Ok(()) => reconcile::reconcile(app, &prior, report).await,
-                Err(error) => Err(format!("Revision comparison skipped: {error}")),
-            }
-        }
-        Err(error) => Err(error),
-    };
-    match compared {
-        Ok(diff) => Some(diff),
-        Err(error) => {
-            record_failed_revision_diff(app, report, &error);
-            None
-        }
-    }
-}
-
-fn record_failed_revision_diff(
-    app: &crate::emit::EventBus,
-    report: &mut crate::models::PipelineReport,
-    error: &str,
-) {
-    crate::pipeline::logging::emit(app, format!("WARNING: revision diff failed: {error}"));
-    report.quality.limitations.push(if crate::pipeline::review_budget::stopped(error) {
-        format!("Revision comparison stopped because the review limit was reached; this report has no revision diff. {error}")
-    } else {
-        "The comparison with the previous Review of this paper could not be completed, so this report has no revision diff.".to_string()
-    });
-}
-
-#[cfg(test)]
-mod revision_diff_tests {
-    use super::*;
-
-    #[derive(Default)]
-    struct Lines(std::sync::Mutex<Vec<String>>);
-
-    impl crate::emit::Events for Lines {
-        fn emit_event(
-            &self,
-            event: &str,
-            payload: serde_json::Value,
-        ) -> Result<(), crate::emit::EmitError> {
-            if event == "pipeline:log" {
-                self.0.lock().unwrap().push(payload.to_string());
-            }
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_failed_revision_diff_is_named_in_the_report_and_the_log() {
-        let lines = std::sync::Arc::new(Lines::default());
-        let app: crate::emit::EventBus = lines.clone();
-        let mut report = crate::models::PipelineReport {
-            orientation: serde_json::Value::Null,
-            step_outputs: Vec::new(),
-            stage_usage: Vec::new(),
-            failed_steps: Vec::new(),
-            products: Default::default(),
-            quality: crate::models::ReportQuality {
-                schema_version: 2,
-                status: "done".into(),
-                ..Default::default()
-            },
-            referee_reports: Vec::new(),
-            editor: None,
-            report_date: chrono::Local::now().date_naive(),
-            paper_hash: "test".into(),
-        };
-
-        record_failed_revision_diff(&app, &mut report, "You've hit your limit");
-
-        let markdown = crate::output::render_markdown(
-            &report,
-            "Paper Review",
-            None,
-            std::time::Duration::from_secs(1),
-            &crate::settings::Settings::default(),
-        );
-        assert!(markdown.contains("no revision diff"), "{markdown}");
-        assert!(lines
-            .0
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|line| line.contains("revision diff failed: You've hit your limit")));
-
-        record_failed_revision_diff(
-            &app,
-            &mut report,
-            "Not started: this Review reached its limit of 2 model calls (2 made or reserved)",
-        );
-        assert!(report
-            .quality
-            .limitations
-            .last()
-            .unwrap()
-            .contains("review limit was reached"));
-        assert!(report
-            .quality
-            .limitations
-            .last()
-            .unwrap()
-            .contains("2 model calls"));
-    }
+        origin: execute::Origin::New { compare: diff },
+    })
+    .await
 }

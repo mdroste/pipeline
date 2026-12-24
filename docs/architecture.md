@@ -160,6 +160,7 @@ Each module's header comment has the details.
 | Path | Owns |
 | --- | --- |
 | `commands/` | Review commands for launch, rerun, queue, and export |
+| `commands/run/execute.rs` | Running a planned review and saving its report, for new reviews and reruns |
 | `commands/run_context/`, `commands/review_setup.rs` | Immutable launch snapshots, input checks, and execution previews |
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |

@@ -1,33 +1,30 @@
 //! Review planning over an already persisted document bundle.
 
-use super::super::{is_cancelled, write_run_input_file};
+use super::super::is_cancelled;
 use crate::pipeline::orient;
 
 pub(super) struct OrientedDocument {
     pub(super) orientation: serde_json::Value,
-    pub(super) orientation_path: String,
     pub(super) orientation_sampling: orient::OrientationSample,
     /// The planning stage's duration and model calls.
     pub(super) usage: Option<crate::models::StageUsage>,
-    /// Absent when the run makes no overview.
-    pub(super) _orient_tmp: Option<tempfile::NamedTempFile>,
 }
 
 impl OrientedDocument {
-    /// No step reads an overview, so there is an empty one and no path to it.
+    /// No step reads an overview, so there is an empty one.
     fn not_made(text: &str) -> Self {
         Self {
             orientation: serde_json::json!({}),
-            orientation_path: String::new(),
             orientation_sampling: orient::OrientationSample::not_made(text),
             usage: None,
-            _orient_tmp: None,
         }
     }
 }
 
 /// The planning stage's name in progress and usage summaries.
-pub(super) fn stage_label(config: &crate::pipeline_config::PipelineConfig) -> &'static str {
+pub(in crate::commands) fn stage_label(
+    config: &crate::pipeline_config::PipelineConfig,
+) -> &'static str {
     if crate::auto_review::uses_auto_review_contract(config) {
         "Choosing reviewers"
     } else {
@@ -44,7 +41,6 @@ pub(super) async fn prepare_orientation(
     extraction: &crate::models::ExtractionResult,
     bundle: Option<&crate::document_bundle::DocumentBundle>,
     scoped_source_read_root: &Option<String>,
-    run_input_dir: &tempfile::TempDir,
     writer: &mut crate::runs::RunWriter,
     author_note: Option<&str>,
     supporting_inputs: &[orient::SupportingInput],
@@ -105,13 +101,6 @@ pub(super) async fn prepare_orientation(
 
     let orientation_json = serde_json::to_string(&orientation)
         .map_err(|e| format!("Failed to serialize document overview: {e}"))?;
-    let (orient_file, orientation_path) = write_run_input_file(
-        run_input_dir.path(),
-        "pipeline_orient_",
-        ".json",
-        &orientation_json,
-        "orientation",
-    )?;
     writer
         .add_text(
             "context/orientation.json",
@@ -131,18 +120,10 @@ pub(super) async fn prepare_orientation(
             &sampling_json,
         )
         .map_err(|error| format!("Could not save orientation sampling coverage: {error}"))?;
-    let orient_bytes = orientation_json.len();
-    crate::pipeline::logging::emit(
-        app,
-        format!("Document overview written to temp file ({orient_bytes} bytes)"),
-    );
-    let _orient_tmp = Some(orient_file); // hold tempfile alive through step execution
 
     Ok(OrientedDocument {
         orientation,
-        orientation_path,
         orientation_sampling,
         usage,
-        _orient_tmp,
     })
 }
