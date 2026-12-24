@@ -6,7 +6,7 @@ use crate::output;
 /// The model calls held since the previous stage, as this stage's usage.
 /// A stage that called no model, such as local extraction, keeps only its
 /// duration; one that took under a second and called nothing returns `None`.
-pub(super) fn take_stage_usage(
+pub(in crate::commands) fn take_stage_usage(
     stage: &str,
     label: &str,
     elapsed: std::time::Duration,

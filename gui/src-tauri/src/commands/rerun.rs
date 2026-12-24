@@ -492,6 +492,7 @@ async fn rerun_review(
     };
 
     let orientation_rebuilt = orientation_error.is_some();
+    let mut orientation_usage = None;
     let usage_before_orientation = crate::pipeline::logging::run_usage();
     if let Some(contract_error) = orientation_error {
         let orientation_label = if crate::auto_review::uses_auto_review_contract(&config) {
@@ -556,6 +557,11 @@ async fn rerun_review(
             }
             Err(error) => return Err(error),
         };
+        orientation_usage = super::run::report::take_stage_usage(
+            "orienting",
+            orientation_label,
+            planning_start.elapsed(),
+        );
         prepared.persist_preparation(writer)?;
         prepared.persist(writer)?;
         orientation_value = prepared.orientation;
@@ -768,6 +774,7 @@ async fn rerun_review(
         &runtime_extra_sources,
     );
     report.paper_hash = resumed_extraction.paper_hash.clone();
+    report.stage_usage = orientation_usage.into_iter().collect();
     let elapsed = start.elapsed();
     let markdown =
         output::render_markdown(&report, &completion.profile_name, None, elapsed, &settings);
@@ -900,6 +907,112 @@ mod plan_tests {
             std::fs::read(parent_dir.join("manifest.json")).unwrap(),
             before
         );
+        std::fs::write(home.join("verified"), "").unwrap();
+    }
+
+    // Rebuilding the plan calls a model, so the report's usage lists it, as a
+    // new review's does.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_rebuilt_plan_is_counted_in_the_reports_usage() {
+        use std::sync::{atomic::AtomicUsize, Arc};
+        const CHILD: &str = "PIPELINE_REPLAN_USAGE_TEST_HOME";
+        let Some(home) = std::env::var_os(CHILD) else {
+            let home = tempfile::tempdir().unwrap();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "commands::rerun::plan_tests::a_rebuilt_plan_is_counted_in_the_reports_usage",
+                    "--nocapture",
+                ])
+                .env(CHILD, home.path())
+                .env("HOME", home.path())
+                .env("RUST_MIN_STACK", "16777216")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(home.path().join("verified").exists());
+            return;
+        };
+        let home = std::path::PathBuf::from(home);
+        let mut parent = crate::runs::RunWriter::create("parent").unwrap();
+        for (path, text) in [
+            (
+                crate::runs::DOCUMENT_TEXT_PATH,
+                "<!-- PAGE 1 -->\nLabor supply.",
+            ),
+            ("report.json", r#"{"paper_hash":"1234567890abcdef"}"#),
+        ] {
+            parent.add_text(path, "Saved", "document", text).unwrap();
+        }
+        parent
+            .finish(crate::runs::RunFinishMeta {
+                status: "done".into(),
+                input_mode: "document".into(),
+                input_path: "paper.pdf".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let local_base_url = orient::serve_survey(calls.clone(), |call, _| {
+            if call == 0 {
+                serde_json::json!({"summary": "Labor supply."})
+            } else {
+                serde_json::json!({"content": "The labor supply result holds as stated."})
+            }
+        });
+        let mut plan = RerunPlan::fixture();
+        plan.settings = crate::settings::Settings {
+            preferred_provider: "local".into(),
+            default_orientation_agent: "local".into(),
+            local_base_url,
+            local_model: "fixture".into(),
+            max_saved_runs: 0,
+            max_saved_run_bytes: 0,
+            ..Default::default()
+        };
+        let config = &mut plan.workflow.document.config;
+        config.outputs = Default::default();
+        config.orientation_schema = Some(serde_json::json!({"type": "object"}));
+        config.orientation_prompt = "Describe {input_text}".into();
+        config.steps = vec![crate::pipeline_config::StepConfig {
+            id: "report".into(),
+            label: "Report".into(),
+            phase: crate::pipeline_config::Phase::Sequential,
+            prompt: "Review the paper.".into(),
+            agents: vec!["local".into()],
+            ..Default::default()
+        }];
+
+        let bus: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let run = crate::run_scope::ActiveScope::begin("replan-usage");
+        let result = crate::run_scope::scoped(
+            run.scope().clone(),
+            Box::pin(rerun_run_inner(
+                &bus,
+                "parent",
+                None,
+                false,
+                Default::default(),
+                plan,
+            )),
+        )
+        .await
+        .unwrap();
+        let report = load_run_report(result["run_id"].as_str().unwrap()).unwrap();
+        assert_eq!(report.step_outputs.len(), 1);
+        let [planning] = &report.stage_usage[..] else {
+            panic!("expected the planning stage: {:?}", report.stage_usage);
+        };
+        assert_eq!(planning.stage, "orienting");
+        assert_eq!(planning.label, "Identifying content");
+        assert_eq!(planning.calls.len(), 1);
+        assert_eq!(planning.calls[0].input_tokens, 100_000);
         std::fs::write(home.join("verified"), "").unwrap();
     }
 
