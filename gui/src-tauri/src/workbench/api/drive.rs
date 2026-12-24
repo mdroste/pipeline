@@ -3,6 +3,8 @@
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::*;
 use crate::agent_runtime::api::context_budget::Overflow;
+use crate::agent_runtime::api::repair;
+use crate::agent_runtime::api::repeats::{Repeats, Seen};
 use std::{collections::HashSet, time::Duration};
 
 /// Model time allowed for one turn. Tools don't count: they have the turn's
@@ -40,16 +42,24 @@ pub(super) async fn run(
         )
         .await?;
         let connection = &ready(connection).await?;
+        let prompt = &condense::prompt(connection, &turn.thread, prompt).await?;
         let mut messages = wire::initial(connection.provider, instructions, prompt);
+        let mut repeats = Repeats::default();
+        // Set when the model goes in circles, so that it has to answer.
+        let mut stuck = false;
         let mut calls = 0;
         let mut seen = HashSet::new();
         let mut ceiling = 0;
         for round in 0..32 {
+            add_waiting(connection.provider, &mut messages, turn.inbox.take());
             let item_id = format!("{}-assistant-{round}", turn.id);
             let mut attempts = fit::ATTEMPTS;
             let response = loop {
                 wire::make_room(connection, instructions, &mut messages, specs);
                 let mut body = wire::body(connection, instructions, &messages, specs);
+                if stuck {
+                    wire::without_calls(connection.provider, &mut body);
+                }
                 let response = clock
                     .model(model_call(
                         client,
@@ -102,7 +112,12 @@ pub(super) async fn run(
             }
             turn.unsaved.saved(&item_id);
             if !has_tool_calls(&reply)? {
-                return Ok(());
+                // A message sent meanwhile gets its answer in this turn too.
+                if turn.inbox.close_if_empty() {
+                    return Ok(());
+                }
+                messages.extend(reply.history);
+                continue;
             }
             calls += reply.calls.len();
             if calls > 128 {
@@ -120,9 +135,24 @@ pub(super) async fn run(
                 }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
                 let result = clock
-                    .host(execute(app, turn, connection, &id, call, specs))
+                    .host(execute(
+                        app,
+                        turn,
+                        connection,
+                        &id,
+                        call,
+                        if stuck { &[] } else { specs },
+                    ))
                     .await
                     .ok_or(HOST_TIMEOUT)??;
+                let result = scaled(result, connection);
+                let again =
+                    repeats.add(&call.name, &call.arguments.to_string(), &result.to_string());
+                stuck |= again == Seen::Stuck;
+                let result = match again {
+                    Seen::New => result,
+                    Seen::Again | Seen::Stuck => said(Repeats::note()),
+                };
                 results.push((call, result));
             }
             messages.extend(wire::tool_results(connection.provider, results));
@@ -257,6 +287,67 @@ pub(super) fn bounded_result(response: Value) -> Value {
     json!({"success":false,"contentItems":[{"type":"inputText","text":"This tool ran, but its result is over the 4 MB limit and was left out. Do not repeat the same call. Ask for a smaller part, or use the extracted text of a page too large to view as an image."}]})
 }
 
+/// Adds the messages the researcher sent meanwhile, as one. Some local models'
+/// chat formats refuse two user messages with no reply between them.
+fn add_waiting(provider: Provider, messages: &mut Vec<Value>, waiting: Vec<String>) {
+    if waiting.is_empty() {
+        return;
+    }
+    if provider == Provider::Local && messages.last().is_some_and(|m| m["role"] != "assistant") {
+        messages.push(json!({"role":"assistant","content":"I have a new message to read."}));
+    }
+    messages.extend(
+        wire::initial(provider, "", &waiting.join("\n\n"))
+            .into_iter()
+            .filter(|message| message["role"] == "user"),
+    );
+}
+
+fn said(text: &str) -> Value {
+    json!({"success":false,"contentItems":[{"type":"inputText","text":text}]})
+}
+
+/// The share of a local model's window that one result may take, in bytes for
+/// each token of it.
+const RESULT_SHARE: f64 = 0.8;
+const PART: &str = "\n[Only the first part, because the rest wouldn't fit what you can read at once. Ask for a smaller part, such as a range of lines or pages, to see more.]";
+
+/// A result cut to what a local model can take in. One web page can be larger
+/// than all a small model reads.
+fn scaled(mut result: Value, connection: &Connection) -> Value {
+    let window = connection.local.window;
+    let Some(window) = window.filter(|_| connection.provider == Provider::Local) else {
+        return result;
+    };
+    let mut left = ((window as f64 * RESULT_SHARE) as usize).max(2_000);
+    for item in result["contentItems"].as_array_mut().into_iter().flatten() {
+        let Some(text) = item["text"].as_str() else {
+            continue;
+        };
+        if text.len() > left {
+            let kept = super::super::search::prefix(text, left);
+            item["text"] = json!(format!("{kept}{PART}"));
+        }
+        left = left
+            .saturating_sub(item["text"].as_str().map_or(0, str::len))
+            .max(500);
+    }
+    result
+}
+
+/// The call a small slip in the tool's name was meant to be, for a tool that
+/// only reads.
+fn meant(call: &wire::Call, specs: &[Value]) -> Option<wire::Call> {
+    let names = specs.iter().filter_map(|spec| spec["name"].as_str());
+    let name = repair::name(&call.name, names).filter(|name| !repair::changes(name))?;
+    Some(wire::Call {
+        id: call.id.clone(),
+        name: name.to_owned(),
+        arguments: call.arguments.clone(),
+        response_id: call.response_id.clone(),
+    })
+}
+
 /// Why this call can't run, in terms the model can correct. Only a broken tool
 /// schema is the host's fault and ends the turn.
 fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String> {
@@ -285,6 +376,8 @@ async fn execute(
     call: &wire::Call,
     specs: &[Value],
 ) -> Result<Value, String> {
+    let meant = meant(call, specs);
+    let call = meant.as_ref().unwrap_or(call);
     let refused = refusal(call, specs)?;
     let name = super::super::search::prefix(&call.name, 256);
     let item = json!({"id":id,"type":"toolCall","runtime":turn.runtime,"tool":name,"input":super::super::search::prefix(&call.arguments.to_string(),32*1024),"status":"inProgress"});
@@ -303,6 +396,8 @@ async fn execute(
     let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":id,"tool":call.name,"arguments":call.arguments});
     let response = if let Some(message) = refused {
         Err(WorkbenchError::invalid(message))
+    } else if !approval::allowed(app, turn, call).await? {
+        Err(WorkbenchError::invalid(approval::DECLINED))
     } else if super::super::conversation_tools::owns(&call.name) {
         // Boxed because this future is too large for a thread's stack unoptimized.
         Box::pin(super::super::conversation_tools::handle_on(

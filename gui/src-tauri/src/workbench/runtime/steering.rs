@@ -53,9 +53,16 @@ pub(crate) async fn steer_turn(
 ) -> Result<String, RuntimeCommandError> {
     let (thread, turn) = target(session_id)?;
     if thread.starts_with("api-") {
-        return Err(not_sent(
-            "This connection can't take a message until the response finishes.",
-        ));
+        crate::workbench::api::add_message(app, &thread, &turn, text)
+            .await
+            .map_err(|error| {
+                if error.retryable {
+                    error
+                } else {
+                    not_sent(error.message)
+                }
+            })?;
+        return Ok(turn);
     }
     if thread.starts_with("claude-") {
         let added = crate::workbench::claude::add_message(&thread, &turn, text)

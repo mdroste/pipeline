@@ -7,7 +7,10 @@ use super::finalize::{
 };
 use super::retry::{context_overflow, refused_evidence};
 use super::*;
-use crate::agent_runtime::api::{authorize, context_budget, ollama};
+use crate::agent_runtime::api::{
+    authorize, context_budget, ollama, repair,
+    repeats::{Repeats, Seen},
+};
 use crate::connections::{local_server::LocalServer, ApiProvider};
 use crate::pipeline::provider_error::{API_CAPABILITY_MARKER, API_REFUSAL_MARKER};
 
@@ -348,13 +351,28 @@ pub(super) async fn run_function(
     tool_budget: &mut ToolBudget,
     web_budget: &mut web::Budget,
 ) -> Result<ToolResult, String> {
+    // A local model's near miss is understood, unless it would change a file.
+    let declared = scope
+        .tools
+        .iter()
+        .filter_map(|tool| tool["function"]["name"].as_str());
+    let name = repair::name(name, declared)
+        .filter(|meant| !repair::changes(meant))
+        .unwrap_or(name);
     let input = match serde_json::from_str::<serde_json::Value>(arguments) {
-        Ok(input) => input,
-        Err(error) => {
-            return Ok(ToolResult::Error(format!(
-                "Tool arguments were not valid JSON: {error}"
-            )))
-        }
+        Ok(input) if input.is_object() => input,
+        read => match repair::arguments(arguments).filter(|_| !repair::changes(name)) {
+            Some(input) => input,
+            None => {
+                let why = read.err().map_or_else(
+                    || "they are not a JSON object".to_owned(),
+                    |error| error.to_string(),
+                );
+                return Ok(ToolResult::Error(format!(
+                    "Tool arguments were not valid JSON: {why}"
+                )));
+            }
+        },
     };
     if !web::declared(scope.tools, name) {
         return Ok(ToolResult::Error(format!(
@@ -420,6 +438,7 @@ pub async fn openai_tool_loop(
     };
     let mut tool_budget = ToolBudget::for_access(access);
     let mut web_budget = web::Budget::default();
+    let mut repeats = Repeats::default();
     let provider = super::retry::provider_label(identity);
     let url = server.chat_url(base_url);
     let mut held = HeldFormat::hold(&mut request, schema);
@@ -613,6 +632,7 @@ pub async fn openai_tool_loop(
                 request.messages.push(choice.message.clone());
 
                 // Execute each tool and append results
+                let mut stuck = false;
                 let mut pending_images = Vec::new();
                 for tc in tool_calls {
                     let result = if budget_left {
@@ -636,6 +656,19 @@ pub async fn openai_tool_loop(
                         ToolResult::Error(TOOL_BUDGET_EXHAUSTED.into())
                     };
                     let result = super::given::leave_out(result, access.given.as_deref());
+                    let result = match &result {
+                        ToolResult::Text(text) | ToolResult::Error(text) => {
+                            let (name, given) = (&tc.function.name, &tc.function.arguments);
+                            match repeats.add(name, given, text) {
+                                Seen::New => result,
+                                seen => {
+                                    stuck |= seen == Seen::Stuck;
+                                    ToolResult::Error(Repeats::note().into())
+                                }
+                            }
+                        }
+                        _ => result,
+                    };
                     append_openai_tool_result(
                         &mut request.messages,
                         &tc.id,
@@ -647,7 +680,13 @@ pub async fn openai_tool_loop(
                 // the assistant tool-call message before any new user content.
                 append_openai_image_message(&mut request.messages, pending_images);
                 tool_rounds += 1;
-                if must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
+                if stuck {
+                    log(
+                        app,
+                        format!("{label}: the model kept repeating one tool call"),
+                    );
+                }
+                if stuck || must_finalize(tool_rounds, !budget_left || tool_budget.reader_spent()) {
                     finalizing = true;
                     held.restore(&mut request);
                     openai_append_final_note(&mut request.messages);

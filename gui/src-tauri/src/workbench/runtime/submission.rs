@@ -321,6 +321,7 @@ pub(crate) async fn submit_turn(
                 binding,
                 prepared,
                 automated,
+                approval_mode == Some(Mode::Ask),
                 provider,
                 control,
             )

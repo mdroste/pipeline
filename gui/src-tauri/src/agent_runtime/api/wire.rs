@@ -125,6 +125,21 @@ pub(crate) fn body(
     body
 }
 
+/// Asks for an answer without tools. The tools stay in the request, because
+/// Anthropic refuses one whose earlier tool calls have no tools beside them.
+pub(crate) fn without_calls(provider: Provider, body: &mut Value) {
+    if body["tools"].is_null() {
+        return;
+    }
+    match provider {
+        Provider::Anthropic => body["tool_choice"] = json!({"type":"none"}),
+        Provider::Google => {
+            body["toolConfig"] = json!({"functionCallingConfig":{"mode":"NONE"}});
+        }
+        Provider::OpenAi | Provider::Local => body["tool_choice"] = json!("none"),
+    }
+}
+
 pub(crate) fn encoded(value: &Value) -> usize {
     #[derive(Default)]
     struct Size(usize);
@@ -679,11 +694,21 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
             if !call["type"].is_null() && call["type"] != "function" {
                 return Err("Unsupported tool call type".into());
             }
+            let name = call["function"]["name"].as_str().unwrap_or_default();
+            let said = arguments_as_text(&call["function"]["arguments"]);
+            // What can't be read stays as text, which the tool's schema refuses
+            // in words the model can act on.
+            let arguments = arguments(&said)
+                .ok()
+                .or_else(|| {
+                    super::repair::arguments(&said).filter(|_| !super::repair::changes(name))
+                })
+                .unwrap_or_else(|| Value::String(said.clone()));
             calls.push(Call {
                 response_id: None,
                 id: call["id"].as_str().unwrap_or_default().into(),
-                name: call["function"]["name"].as_str().unwrap_or_default().into(),
-                arguments: arguments(&arguments_as_text(&call["function"]["arguments"]))?,
+                name: name.into(),
+                arguments,
             });
         }
     } else {

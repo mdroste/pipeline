@@ -2,9 +2,13 @@
 //! Device credentials are resolved once per turn. Review run settings and its
 //! supervised calls never enter this runtime. Submissions are saved before HTTP;
 //! interrupted or ambiguous requests are never automatically replayed.
+pub(crate) mod approval;
+mod condense;
 pub(crate) mod config;
 mod drive;
 mod fit;
+mod guidance;
+mod inbox;
 #[cfg(test)]
 use crate::agent_runtime::api::streaming;
 #[cfg(test)]
@@ -43,10 +47,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::watch;
 
 pub(crate) const NAMESPACE: &str = "api-local-v1";
+/// Tool results of earlier answers that a turn may carry.
+const RESULTS_BYTES: usize = 32 * 1024;
 struct Running {
     thread: String,
     turn: String,
     cancel: watch::Sender<bool>,
+    owner: Turn,
 }
 /// The running API turns: at most one for each conversation.
 static RUNNING: OnceLock<Mutex<Vec<Running>>> = OnceLock::new();
@@ -68,6 +75,10 @@ pub(super) struct Turn {
     pub runtime: String,
     pub usage: Arc<Mutex<Vec<Value>>>,
     pub unsaved: UnsavedText,
+    /// Messages sent while this turn runs.
+    pub inbox: inbox::Inbox,
+    /// Where commands run, when the conversation asks before changes.
+    pub asks: Option<String>,
 }
 
 impl Turn {
@@ -147,6 +158,7 @@ pub(crate) async fn submit(
     binding: Option<SessionBinding>,
     prepared: PreparedHarness,
     automated: bool,
+    asks_first: bool,
     provider: Provider,
     control: super::submission::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
@@ -160,10 +172,18 @@ pub(crate) async fn submit(
     let text = request.text.clone();
     let keeps_draft = request.keeps_draft();
     let second = request.second.clone();
-    let prompt = run_store(move |store| {
-        Ok(format!(
-            "{}\n\nCurrent user message:\n{text}",
-            super::history::turn_context(&store, &session, second.as_ref())?
+    let asks_first = asks_first && prepared.effective.capabilities.shell_write;
+    let (history, results, asks) = run_store(move |store| {
+        let asks = if asks_first {
+            Some(store.runtime_root(&session)?.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        Ok((
+            super::history::long_turn_context(&store, &session, second.as_ref())?,
+            // Room for this is decided once the model's window is known.
+            super::history::recent_results(&store, &session, RESULTS_BYTES)?,
+            asks,
         ))
     })
     .await?;
@@ -178,9 +198,19 @@ pub(crate) async fn submit(
             .map_err(error)
         })
         .await?;
+    let results = if results.len() * 4 > condense::room(&connection) {
+        "" // They would crowd out the conversation itself.
+    } else {
+        &results
+    };
+    let prompt = format!("{history}{results}\n\nCurrent user message:\n{text}");
     let client = wire::client_for(&connection).map_err(error)?;
-    let tool_specs = prepared.effective.dynamic_tools.clone();
-    let instructions = format!("{}\n{}\nUse only the supplied Pipeline tools. Run commands with the sandboxed shell tool when supplied, or with authorized research execution profiles. Never claim to have run unavailable tools. Web access uses web_search and web_fetch when enabled.",prepared.effective.preset.base_instructions.as_deref().unwrap_or("You are a research assistant."),prepared.effective.developer_instructions);
+    let tool_specs = guidance::tools(&connection, &prepared.effective.dynamic_tools);
+    let instructions = guidance::instructions(
+        &connection,
+        prepared.effective.preset.base_instructions.as_deref(),
+        &prepared.effective.developer_instructions,
+    );
     let epoch = next_epoch();
     let session = request.session_id.clone();
     let fingerprint = prepared.effective.fingerprint.clone();
@@ -201,6 +231,8 @@ pub(crate) async fn submit(
         runtime: provider.runtime().into(),
         usage: Arc::new(Mutex::new(Vec::new())),
         unsaved: UnsavedText::default(),
+        inbox: inbox::Inbox::default(),
+        asks,
     };
     // The draft may be cleared immediately after acknowledgement, so the
     // message is saved with the turn's bookkeeping, before the worker starts.
@@ -234,6 +266,7 @@ pub(crate) async fn submit(
             thread: thread.clone(),
             turn: id.clone(),
             cancel,
+            owner: turn.clone(),
         });
     let task_turn = turn.clone();
     let meter = crate::usage_allowance::current();
@@ -318,6 +351,30 @@ pub(crate) async fn submit(
         turn_id: turn.id,
         draft_cleared,
     })
+}
+
+/// Adds a message to a running reply. The model reads it before its next
+/// request.
+pub(crate) async fn add_message(
+    app: &tauri::AppHandle,
+    thread: &str,
+    turn: &str,
+    text: &str,
+) -> Result<(), RuntimeCommandError> {
+    let owner = running()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|one| one.thread == thread && one.turn == turn)
+        .map(|one| one.owner.clone())
+        .ok_or_else(|| error("The response has already finished."))?;
+    owner.inbox.add(text).map_err(error)?;
+    let suffix = format!("added-{}", identity()?);
+    // Taken in already, so a failure to save it is uncertain and not resent.
+    owner
+        .item(app, &suffix, "userMessage", text)
+        .await
+        .map_err(|message| WorkbenchError::worker(message, false).into())
 }
 
 pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {

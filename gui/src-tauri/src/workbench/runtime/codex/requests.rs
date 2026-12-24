@@ -59,6 +59,13 @@ pub(crate) async fn codex_resolve_server_request(
     mut request: ResolveServerRequest,
 ) -> Result<(), crate::workbench::codex::RequestError> {
     chat_approval::remember_pending(&mut request).await?;
+    if crate::workbench::api::approval::owns(request.epoch) {
+        return crate::workbench::api::approval::resolve(
+            request.epoch,
+            &request.request_id,
+            request.result.as_ref(),
+        );
+    }
     if request.method == crate::workbench::claude::approval::METHOD {
         return crate::workbench::claude::approval::resolve(
             request.epoch,
@@ -125,6 +132,7 @@ pub(crate) fn codex_pending_requests() -> Vec<PendingRequest> {
         .cloned()
         .collect::<Vec<_>>();
     pending.extend(crate::workbench::claude::approval::pending());
+    pending.extend(crate::workbench::api::approval::pending());
     pending.sort_by_key(|event| match event {
         crate::agent_runtime::events::NormalizedEvent::ServerRequest {
             epoch, request_id, ..

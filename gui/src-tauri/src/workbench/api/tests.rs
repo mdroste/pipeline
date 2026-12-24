@@ -1,5 +1,21 @@
 use super::*;
 
+/// A turn with no saved conversation behind it.
+pub(super) fn turn(thread: &str) -> Turn {
+    Turn {
+        epoch: next_epoch(),
+        thread: thread.into(),
+        id: format!("{thread}-turn"),
+        binding: String::new(),
+        model: None,
+        runtime: Provider::Local.runtime().into(),
+        usage: Default::default(),
+        unsaved: Default::default(),
+        inbox: Default::default(),
+        asks: None,
+    }
+}
+
 #[test]
 fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
     let answer = r#"{"summary":"The calibrated result"}"#;
@@ -35,6 +51,8 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
             runtime: provider.runtime().into(),
             usage: Arc::new(Mutex::new(Vec::new())),
             unsaved: Default::default(),
+            inbox: Default::default(),
+            asks: None,
         };
         let (progress, final_reply) = match provider {
             Provider::Anthropic => (
@@ -361,6 +379,8 @@ async fn a_length_stop_saves_the_partial_reply_and_never_runs_its_tool_calls() {
             runtime: provider.runtime().into(),
             usage: Arc::new(Mutex::new(Vec::new())),
             unsaved: Default::default(),
+            inbox: Default::default(),
+            asks: None,
         };
         store
             .project_codex_event(&bound.id, &turn.reply_event(0, &reply))
@@ -762,6 +782,8 @@ pub(super) fn scripted_turn(label: &str) -> (Store, String, Turn) {
         runtime: Provider::Local.runtime().into(),
         usage: Arc::new(Mutex::new(Vec::new())),
         unsaved: Default::default(),
+        inbox: Default::default(),
+        asks: None,
     };
     (store, session, turn)
 }

@@ -31,6 +31,8 @@ pub struct LocalServer {
     pub requested_window: Option<u64>,
     /// Whether the model can think. Ollama refuses the setting on one that can't.
     pub thinks: Option<bool>,
+    /// Whether the model can use tools, where the server says.
+    pub tools: Option<bool>,
     /// A model LM Studio should load with a chosen window before the first
     /// request. `None` for every other server.
     pub wanted: Option<Box<lm_studio::Wanted>>,
@@ -90,6 +92,9 @@ impl LocalServer {
                 thinks: about["capabilities"]
                     .as_array()
                     .map(|all| all.iter().any(|one| one == "thinking")),
+                tools: about["capabilities"]
+                    .as_array()
+                    .map(|all| all.iter().any(|one| one == "tools")),
                 ..Self::default()
             };
         }
@@ -112,6 +117,14 @@ impl LocalServer {
                     window,
                 })
             });
+        let tools = studio
+            .as_ref()
+            .and_then(|list| studio_model(list, model))
+            .and_then(|entry| entry["capabilities"]["trained_for_tool_use"].as_bool())
+            .or_else(|| {
+                let template = &props.as_ref()?["chat_template_caps"];
+                template["supports_tools"].as_bool()
+            });
         let window = listed_window(&listed.unwrap_or_default(), model)
             .or_else(|| {
                 props?["default_generation_settings"]["n_ctx"]
@@ -123,6 +136,7 @@ impl LocalServer {
         Self {
             window,
             wanted,
+            tools,
             ..Self::default()
         }
     }

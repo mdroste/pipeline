@@ -4,6 +4,8 @@ pub(crate) mod hosted_search;
 pub mod http;
 pub(crate) mod ollama;
 pub mod records;
+pub(crate) mod repair;
+pub(crate) mod repeats;
 pub(crate) mod responses;
 pub(crate) mod streaming;
 pub(crate) mod wire;

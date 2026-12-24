@@ -14,6 +14,7 @@ fn two_conversations_run_api_turns_at_once_and_each_stops_alone() {
             thread: thread.into(),
             turn: turn.into(),
             cancel,
+            owner: super::tests::turn(thread),
         });
     }
     // A turn is stopped by its own thread and turn, never another's.

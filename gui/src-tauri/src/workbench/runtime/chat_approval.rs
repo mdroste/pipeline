@@ -75,6 +75,7 @@ pub(crate) async fn remember_pending(
         let event = if request.method == crate::workbench::claude::approval::METHOD {
             crate::workbench::claude::approval::pending()
                 .into_iter()
+                .chain(crate::workbench::api::approval::pending())
                 .find(|event| {
                     matches!(event, NormalizedEvent::ServerRequest { epoch, .. } if *epoch == request.epoch)
                 })
