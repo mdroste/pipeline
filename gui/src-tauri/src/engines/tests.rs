@@ -1085,9 +1085,14 @@ fn extraction_waits_for_the_optional_graphics_card_step_to_yield() {
     let step = GpuStep::begin();
     let guard = acquire_install_guard().unwrap();
     assert!(!engine_gate_busy_without_install());
+    let announced = std::sync::Arc::new(Mutex::new(None));
+    let waiting = announced.clone();
     let holder = std::thread::spawn(move || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !step.yield_requested() && std::time::Instant::now() < deadline {
+        // The demand is recorded before the first attempt, which has to find
+        // the gate held.
+        let wait = || !step.yield_requested() || waiting.lock().unwrap().is_none();
+        while wait() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let yielded = step.yield_requested();
@@ -1096,11 +1101,10 @@ fn extraction_waits_for_the_optional_graphics_card_step_to_yield() {
         yielded
     });
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let announced = Mutex::new(None);
     let lease = runtime
         .block_on(acquire_waiting_on_engine_gate(
             || acquire_engine_guard(false),
-            |message| *announced.lock().unwrap() = Some(message),
+            |message: &'static str| *announced.lock().unwrap() = Some(message),
         ))
         .unwrap();
     assert!(
