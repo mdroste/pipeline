@@ -518,9 +518,8 @@ the folder holds only what the conversation made. Commands can't reach your
 other folders.
 
 API and **Local / custom** models need general commands for this, which run on
-macOS, or Linux with `bubblewrap` and `socat`. **Local / custom** models also
-need **Allow edits** or an enabled tool. See
-[API conversations](connections.md#api-conversations).
+macOS, or Linux with `bubblewrap` and `socat`. A local model also has to be one that
+can use tools. See [API conversations](connections.md#api-conversations).
 
 **Artifacts** lists the files in the conversation's working folder. Deleting
 the conversation deletes its folder. **Move to project…** leaves the files in
@@ -571,10 +570,10 @@ for sign-in, keys, local servers, and command setup.
 | **Automatic review** | Edits files without asking. ChatGPT or Claude reviews requests to run commands and allows the ones it judges safe. |
 | **Work freely** | Edits files and runs allowed commands without asking. |
 
-API and local connections never ask, so they offer **Read only** and **Work
-freely**. The conversation saves your choice for future messages. Until you
-choose, it follows the project's access; **Use the project’s access** in the
-same menu goes back to it.
+API and local connections have no reviewer, so they leave out **Automatic review**.
+Under **Read only** they don't ask, because their commands can't change your project.
+The conversation saves your choice for future messages. Until you choose, it follows
+the project's access; **Use the project’s access** in the same menu goes back to it.
 
 Under **Ask before changes**, what happens to an edit depends on where it
 goes, which [File changes](connections.md#conversation-access) sets:
@@ -730,8 +729,9 @@ proposal there is marked **Use as style example**.
 
 An assistant's instructions start from a base prompt. ChatGPT conversations
 use Codex's built-in prompt, and Claude Code conversations use Claude Code's.
-API and local connections have no built-in prompt, so Pipeline starts them
-with one line. Every built-in profile keeps the base prompt and adds its own
+API and local models have none, so Pipeline supplies its own. It asks them to look
+before they answer, change only what you asked for, and check their work. Every
+built-in profile keeps the base prompt and adds its own
 instructions. Pipeline also adds its project instructions, which tell the
 assistant to cite what it has read and never to invent sources, data, or
 checks.
@@ -792,8 +792,7 @@ To correct or add to work already under way, choose **Send now** while the
 response runs. The message joins that response, and the assistant reads it at
 its next step, such as when a command finishes. If you stop the response first,
 the message stays in the conversation and the assistant reads it with your
-next one. **Send now** is available during a response from ChatGPT or Claude
-Code. API and local connections can take a message only when the response ends.
+next one.
 
 **Activity and queued messages** in the conversation menu lists the same queue under
 **Follow-up messages**. You can also write a message there and choose

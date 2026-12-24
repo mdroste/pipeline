@@ -254,14 +254,17 @@ pub async fn get_execution_plan(
         snapshot.author_note.as_deref(),
     )
     .await;
-    let input_notices = super::reuse_artifacts::folder_capture_notices(
+    let local_notices =
+        crate::local_models::advice::notices(&snapshot.settings, &planning_config, &usage_estimate);
+    let folder_notices = super::reuse_artifacts::folder_capture_notices(
         &planning_config,
         &snapshot.settings,
         paper_path.as_deref(),
         input_mode == "folder",
         &extra_inputs,
-    )
-    .await;
+    );
+    let (mut input_notices, local_notices) = tokio::join!(folder_notices, local_notices);
+    input_notices.extend(local_notices);
     if let Some(stage) = stages.iter_mut().find(|stage| stage.kind == "extracting") {
         stage.label = executor::input_processing_label(&resolved_interpretation).to_string();
     }

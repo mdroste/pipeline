@@ -2,6 +2,7 @@
 import { useId, useRef, useState } from "react";
 import { Icon } from "../ui/icons";
 import { moveFocusInList } from "../ui/listKeys";
+import { localModelLabel } from "../lib/localModels";
 import type { WorkspaceModel } from "../lib/workbench/runtimeTypes";
 import "./WorkspaceModelPicker.css";
 
@@ -37,7 +38,7 @@ export default function WorkspaceModelList({
       ? [
           {
             value: model,
-            label: savedModelLabel || model,
+            label: savedModelLabel || localModelLabel(model),
             description: savedModelLabel
               ? "This saved role is preserved. Choose an exact model to replace it."
               : "No longer offered. Choose another model.",
@@ -144,7 +145,7 @@ export default function WorkspaceModelList({
       )}
       {unknownModel && !savedModelLabel && (
         <p className="px-3 pb-2 text-ui-meta text-warning">
-          {model} is no longer offered. Choose another model.
+          {localModelLabel(model)} is no longer offered. Choose another model.
         </p>
       )}
       <p id={descriptionId} className="workspace-model-description">

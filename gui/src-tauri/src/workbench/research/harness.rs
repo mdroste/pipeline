@@ -650,10 +650,9 @@ fn resolve(
             .extend(crate::workbench::conversation_tools::writing_catalog());
     }
     let provider = crate::workbench::api::selected(&snapshot.session.overrides)?;
-    // A local server may reject function calling, so a local conversation
-    // with nothing else enabled stays plain chat.
-    let folder_commands =
-        private_folder && !matches!(provider, Some(crate::connections::ApiProvider::Local));
+    // A local model not known to use tools is shown none when its turn starts
+    // (`api/guidance.rs`).
+    let folder_commands = private_folder;
     if provider.is_some()
         && crate::workbench::shell::available()
         && (has_workspace

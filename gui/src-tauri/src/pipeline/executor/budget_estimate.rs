@@ -8,6 +8,7 @@
 use super::RunBudget;
 use crate::auto_review::{adaptive_agent_count_range, specialist_policy};
 use crate::findings::review;
+use crate::local_models::speed;
 use crate::pipeline_config::{ArtifactSelector, Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
 use serde::Serialize;
@@ -21,6 +22,70 @@ pub struct ProviderPricing {
     pub price: Option<(f64, f64)>,
     /// US dollars per million cached input tokens. None uses the input price.
     pub cached_input_price: Option<f64>,
+    /// How fast a model on a local server works, once it has been used.
+    pub local: Option<LocalPace>,
+}
+
+/// A local model's measured speed, and its usual small and large steps.
+#[derive(Debug, Clone, Copy)]
+pub struct LocalPace {
+    pub speed: speed::Speed,
+    pub usual: Option<(speed::Work, speed::Work)>,
+}
+
+/// What a review has a local model read and write. A server keeps the document
+/// between steps, so it is counted once for the review and not for each call.
+#[derive(Default)]
+struct LocalTime {
+    low: f64,
+    high: f64,
+    /// Local calls whose model hasn't been timed yet.
+    unknown: bool,
+    /// The slowest reading speed among the models used.
+    read: Option<f64>,
+}
+
+impl LocalTime {
+    fn add(&mut self, pace: Option<LocalPace>, calls: &Calls, document_tokens: u64) {
+        let Some(pace) = pace else {
+            self.unknown = true;
+            return;
+        };
+        let slowest = self
+            .read
+            .map_or(pace.speed.read, |read| read.min(pace.speed.read));
+        self.read = Some(slowest);
+        let anew = |total: u64, repeated: u64, calls: u64| {
+            total
+                .saturating_sub(repeated)
+                .saturating_sub(calls * document_tokens)
+        };
+        let times = |work: speed::Work, calls: u64| pace.speed.seconds(work) * calls as f64;
+        if let Some((small, large)) = pace.usual {
+            self.low += times(small, calls.low);
+            self.high += times(large, calls.high);
+            return;
+        }
+        self.low += pace.speed.seconds(speed::Work {
+            read: anew(calls.input_low, calls.cached_low, calls.low),
+            written: calls.output_low,
+        });
+        self.high += pace.speed.seconds(speed::Work {
+            read: anew(calls.input_high, calls.cached_high, calls.high),
+            written: calls.output_high,
+        });
+    }
+
+    /// Seconds, fewest and most. `None` until every model has been timed.
+    fn total(&self, document_tokens: u64) -> Option<(u64, u64)> {
+        let read = self.read.filter(|_| !self.unknown)?;
+        // Read once, or again for steps with other tools or other passages.
+        let document = document_tokens as f64 / read.max(0.1);
+        Some((
+            (self.low + document) as u64,
+            (self.high + 3.0 * document) as u64,
+        ))
+    }
 }
 
 /// A deliberately rough preflight range. Actual use depends on the document,
@@ -51,6 +116,10 @@ pub struct UsageEstimate {
     /// Calls through subscriptions, which are not billed per token.
     pub subscription_calls_high: u64,
     pub local_calls_high: u64,
+    /// Seconds a model on a local server needs, one call at a time. None until
+    /// Pipeline has timed it.
+    pub local_seconds_low: Option<u64>,
+    pub local_seconds_high: Option<u64>,
     pub max_cost_usd: Option<f64>,
     pub max_calls: Option<u32>,
     pub max_minutes: Option<u32>,
@@ -83,7 +152,16 @@ fn provider_pricing(provider: &str, settings: &Settings, model: String) -> Provi
         crate::output::model_price(&model)
     };
     let cached_input_price = price.and_then(|_| crate::output::cached_input_price(&model));
+    let local = (provider == "local")
+        .then(|| crate::connections::local_apps::measured_as(settings, &model))
+        .and_then(|model| {
+            Some(LocalPace {
+                speed: speed::of(&model)?,
+                usual: speed::usual_steps(&model),
+            })
+        });
     ProviderPricing {
+        local,
         provider: provider.into(),
         model,
         api: connection.is_some_and(ConnectionId::is_api_billed),
@@ -273,6 +351,7 @@ pub fn estimate_usage(
     };
     let mut cost = (0f64, 0f64);
     let mut any_api = false;
+    let mut local_time = LocalTime::default();
     let note_tokens = crate::pipeline::author_note::prefix(author_note)
         .len()
         .div_ceil(4) as u64;
@@ -302,6 +381,7 @@ pub fn estimate_usage(
             }
         } else if resolved.provider == "local" {
             estimate.local_calls_high += calls.high;
+            local_time.add(resolved.local, &calls, document_tokens);
         } else {
             estimate.subscription_calls_high += calls.high;
         }
@@ -471,6 +551,10 @@ pub fn estimate_usage(
             account(&provider, selection, calls(None), &mut estimate);
         }
     }
+    if let Some((low, high)) = local_time.total(document_tokens) {
+        estimate.local_seconds_low = Some(low);
+        estimate.local_seconds_high = Some(high.max(low));
+    }
     if any_api {
         estimate.api_cost_low = Some(cost.0);
         estimate.api_cost_high = Some(cost.1);
@@ -555,7 +639,12 @@ pub async fn preview_estimate(
     for (provider, selection) in selections {
         // Subscription and local estimates count calls only. Resolving a
         // model for them can start a catalog refresh with no effect on cost.
-        let unpriced = provider_pricing(&provider, settings, String::new());
+        let named = match &selection {
+            Some(ModelSelection::Pinned { model }) if provider == "local" => model.clone(),
+            _ if provider == "local" => settings.local_model.trim().to_owned(),
+            _ => String::new(),
+        };
+        let unpriced = provider_pricing(&provider, settings, named);
         if !unpriced.api
             || crate::connections::ConnectionId::for_review(&provider, settings).ok()
                 == Some(crate::connections::ConnectionId::ClaudeCodeApi)

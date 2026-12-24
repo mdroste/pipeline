@@ -1,8 +1,8 @@
 //! Command arguments and the existing handwritten CLI parser.
 
 use super::help::{
-    BATCH_HELP, CHECK_HELP, ENGINES_HELP, MAIN_HELP, PROFILES_HELP, PROJECT_HELP, RUN_HELP,
-    WORKFLOW_HELP,
+    BATCH_HELP, CHECK_HELP, ENGINES_HELP, MAIN_HELP, MODELS_HELP, PROFILES_HELP, PROJECT_HELP,
+    RUN_HELP, WORKFLOW_HELP,
 };
 use std::collections::HashMap;
 
@@ -22,6 +22,7 @@ pub(super) enum Command {
     Workflow(WorkflowArgs),
     Profiles(ProfilesArgs),
     Engines(EnginesArgs),
+    Models(ModelsArgs),
     Project(ProjectArgs),
 }
 
@@ -263,6 +264,25 @@ pub(super) enum EnginesArgs {
     Uninstall { id: String },
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ModelsArgs {
+    List {
+        json: bool,
+    },
+    Setup,
+    Install {
+        model: String,
+        version: Option<String>,
+    },
+    Remove {
+        model: String,
+        version: String,
+    },
+    Check {
+        model: String,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ProjectAction {
     Status,
@@ -304,6 +324,7 @@ pub(super) fn parse_cli(args: &[String]) -> Result<ParseAction, String> {
         "workflow" => parse_workflow(&args[1..]),
         "profiles" => parse_profiles(&args[1..]),
         "engines" => parse_engines(&args[1..]),
+        "models" => parse_models(&args[1..]),
         "project" => parse_project(&split_inline_values(&args[1..])),
         "help" => parse_help(&args[1..]),
         "--help" | "-h" => {
@@ -327,6 +348,7 @@ fn parse_help(args: &[String]) -> Result<ParseAction, String> {
         [command] if command == "workflow" => Ok(ParseAction::Help(WORKFLOW_HELP)),
         [command] if command == "profiles" => Ok(ParseAction::Help(PROFILES_HELP)),
         [command] if command == "engines" => Ok(ParseAction::Help(ENGINES_HELP)),
+        [command] if command == "models" => Ok(ParseAction::Help(MODELS_HELP)),
         [command] if command == "project" => Ok(ParseAction::Help(PROJECT_HELP)),
         [command] => Err(format!("unknown command '{command}'")),
         _ => Err("help accepts at most one command name".to_string()),
@@ -577,6 +599,45 @@ fn parse_profiles(args: &[String]) -> Result<ParseAction, String> {
     Ok(ParseAction::Execute(Command::Profiles(
         ProfilesArgs::List { json },
     )))
+}
+
+fn parse_models(args: &[String]) -> Result<ParseAction, String> {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
+    {
+        return Ok(ParseAction::Help(MODELS_HELP));
+    }
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let parsed = match words.as_slice() {
+        [] | ["list"] => ModelsArgs::List { json: false },
+        ["--json"] | ["list", "--json"] => ModelsArgs::List { json: true },
+        ["setup"] => ModelsArgs::Setup,
+        ["install", model] => ModelsArgs::Install {
+            model: (*model).to_string(),
+            version: None,
+        },
+        ["install", model, version] => ModelsArgs::Install {
+            model: (*model).to_string(),
+            version: Some((*version).to_string()),
+        },
+        ["remove", model, version, "--yes"] => ModelsArgs::Remove {
+            model: (*model).to_string(),
+            version: (*version).to_string(),
+        },
+        ["remove", _, _] => {
+            return Err("models remove: pass --yes to confirm deleting the model".to_string())
+        }
+        ["check", model] => ModelsArgs::Check {
+            model: (*model).to_string(),
+        },
+        [action, ..] => {
+            return Err(format!(
+                "models: '{action}' isn't a command, or is missing something; see `pipeline-cli help models`"
+            ))
+        }
+    };
+    Ok(ParseAction::Execute(Command::Models(parsed)))
 }
 
 fn parse_engines(args: &[String]) -> Result<ParseAction, String> {

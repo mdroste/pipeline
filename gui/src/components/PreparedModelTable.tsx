@@ -1,4 +1,5 @@
 import type { RosterEntry } from "../lib/reviewModelTypes";
+import { localModelLabel } from "../lib/localModels";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 import { rosterSourceLabel, rosterStepLabel } from "../lib/modelChoice";
 import { preparationNote } from "../lib/stageLabels";
@@ -54,7 +55,7 @@ export default function PreparedModelTable({
                         : "Account connection"}
                     <br />
                     {entry.model.mode === "pinned"
-                      ? entry.model.model
+                      ? localModelLabel(entry.model.model)
                       : "Automatic — chosen at launch"}
                   </td>
                   <td className="px-3 py-2">

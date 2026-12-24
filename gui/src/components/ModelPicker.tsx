@@ -3,6 +3,7 @@ import Popover from "../ui/Popover";
 import { Icon } from "../ui/icons";
 import WorkspaceModelList from "./WorkspaceModelList";
 import type { ModelCatalog } from "../lib/reviewModelTypes";
+import { localModelLabel } from "../lib/localModels";
 import { PROVIDER_LABELS, type Provider } from "../lib/providers";
 
 /** The compact catalog presenter shared by settings, reviews and comparisons. */
@@ -58,7 +59,10 @@ export default function ModelPicker({
         className="ui-select-trigger flex min-w-0 w-full items-center justify-between gap-2"
       >
         <span className="truncate">
-          {selected?.display_name || savedLabel || model || automaticLabel}
+          {selected?.display_name ||
+            savedLabel ||
+            localModelLabel(model) ||
+            automaticLabel}
           {unknown && !savedLabel ? " · Unavailable" : ""}
         </span>
         <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />

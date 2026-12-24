@@ -20,6 +20,7 @@ pub(super) const DEVICE_SETTINGS: &[&str] = &[
     "codex_backend",
     "codex_backend_preference_version",
     "local_context_tokens",
+    "local_keep_awake",
 ];
 
 /// Settings left out of a saved file while empty. A backup that records

@@ -25,18 +25,18 @@ impl Mode {
         }
     }
 
-    /// The mode a conversation's saved settings give its turns, or none for a
-    /// connection with no approvals. Claude Code runs without questions until
-    /// the researcher chooses otherwise; ChatGPT asks.
-    pub(crate) fn chosen(overrides: &Value) -> WorkbenchResult<Option<Self>> {
-        if super::api::selected(overrides)?.is_some() {
-            return Ok(None);
-        }
-        Ok(Some(match Self::parse(&overrides["approvalMode"]) {
+    /// The mode a conversation's saved settings give its turns. ChatGPT asks
+    /// until the researcher chooses otherwise; every other connection runs
+    /// without questions. API and local connections have no reviewer, so a
+    /// conversation that had one asks the researcher instead.
+    pub(crate) fn chosen(overrides: &Value) -> WorkbenchResult<Self> {
+        let api = super::api::selected(overrides)?.is_some();
+        Ok(match Self::parse(&overrides["approvalMode"]) {
+            Some(Self::Auto) if api => Self::Ask,
             Some(mode) => mode,
-            None if super::claude::selected(overrides)? => Self::Sandbox,
+            None if api || super::claude::selected(overrides)? => Self::Sandbox,
             None => Self::default(),
-        }))
+        })
     }
 
     pub(crate) fn codex_fingerprint(self, harness: &str) -> String {

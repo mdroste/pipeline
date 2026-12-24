@@ -1,5 +1,6 @@
 import type { Mock } from "vitest";
 import type { Settings } from "../lib/settingsTypes";
+import { localOverview } from "./localModelsFixture";
 import type { EngineStatus } from "../lib/engineTypes";
 
 export function mockSettingsLoad(
@@ -10,6 +11,8 @@ export function mockSettingsLoad(
 ) {
   invoke.mockImplementation((cmd: string) => {
     if (cmd === "get_settings") return Promise.resolve({ settings, warnings });
+    if (cmd === "local_models_overview")
+      return Promise.resolve(localOverview());
     if (cmd === "dashboard_connections" || cmd === "workbench_project_index")
       return Promise.resolve([]);
     if (cmd === "pangram_account")

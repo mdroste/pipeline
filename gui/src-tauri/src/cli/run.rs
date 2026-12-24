@@ -79,7 +79,16 @@ fn usage_line(estimate: &crate::pipeline::executor::budget::UsageEstimate) -> St
         (Some(low), Some(high)) => format!("; API list price ${low:.2}-${high:.2}"),
         _ => String::new(),
     };
-    format!("Estimated use (rough): {calls} model calls{cost}")
+    let minutes = |seconds: u64| seconds.div_ceil(60);
+    let time = match (estimate.local_seconds_low, estimate.local_seconds_high) {
+        (Some(low), Some(high)) => format!(
+            "; {}-{} minutes on your local model",
+            minutes(low),
+            minutes(high)
+        ),
+        _ => String::new(),
+    };
+    format!("Estimated use (rough): {calls} model calls{cost}{time}")
 }
 
 pub(super) async fn cmd_check(args: CheckArgs) -> i32 {

@@ -20,13 +20,23 @@ async fn fixture() -> Fixture {
 
 fn open(temp: &tempfile::TempDir, service: &test_service::Service) -> Arc<ChatgptAccount> {
     let root = temp.path().join("chatgpt");
-    ChatgptAccount::open(
-        root.clone(),
-        temp.path().to_path_buf(),
-        Service::at(&service.address, &format!("{}/v1", service.address)).unwrap(),
-        Store::with_key(&root, || Ok([3; 32])).unwrap(),
-    )
-    .unwrap()
+    // A program that another test is starting holds a copy of the account's lock
+    // for a moment, so one that was just let go may need another try.
+    for _ in 0..200 {
+        let opened = ChatgptAccount::open(
+            root.clone(),
+            temp.path().to_path_buf(),
+            Service::at(&service.address, &format!("{}/v1", service.address)).unwrap(),
+            Store::with_key(&root, || Ok([3; 32])).unwrap(),
+        );
+        match opened {
+            Err(error) if error == ACCOUNT_IN_USE => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            opened => return opened.unwrap(),
+        }
+    }
+    panic!("the account stayed in use")
 }
 
 /// The page's own query, as a browser would receive it.

@@ -302,6 +302,10 @@ pub async fn call_llm(
             system_prompt_chars,
             shared_context_chars,
         );
+        let local_endpoint = match provider {
+            "local" => Some(crate::connections::local_apps::endpoint(&settings, &model).await),
+            _ => None,
+        };
         crate::pipeline::logging::emit_request(
             app,
             summary,
@@ -338,7 +342,7 @@ pub async fn call_llm(
                 "working_directory": cwd,
                 "read_directories": extra_read_dirs,
                 "write_directory": overrides.write_dir,
-                "local_endpoint": (provider == "local").then_some(settings.local_base_url.as_str()),
+                "local_endpoint": local_endpoint,
             }),
         );
 

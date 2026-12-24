@@ -163,7 +163,7 @@ fn only_conversations_without_a_project_folder_get_a_private_folder() {
 }
 
 #[test]
-fn api_conversations_get_commands_except_local_chat_without_tools() {
+fn api_conversations_get_commands_outside_a_project() {
     if !crate::workbench::shell::available() {
         return;
     }
@@ -191,7 +191,8 @@ fn api_conversations_get_commands_except_local_chat_without_tools() {
     };
     assert!(shell("anthropic-api"));
     assert!(shell("openai-api"));
-    assert!(!shell("local"));
+    // `api/guidance.rs` leaves them out for a model not known to use tools.
+    assert!(shell("local"));
 }
 
 #[test]

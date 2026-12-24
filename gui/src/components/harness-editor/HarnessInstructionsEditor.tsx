@@ -162,9 +162,11 @@ function HarnessInstructionsEditor({
           <div className="border-t border-line p-3">
             {isApiProvider(runtime) ? (
               <p>
-                API connections have no built-in base prompt. Unless a profile
-                replaces it, Pipeline starts with one line: “You are a research
-                assistant.”
+                API and local models have no base prompt of their own. Unless a
+                profile replaces it, Pipeline’s asks them to look before they
+                answer, change only what you asked for, check their work, and
+                never invent a source or a result. A local model that reads
+                little at once gets a shorter version.
               </p>
             ) : runtime === "claude" || runtime === "claude-code-api" ? (
               <p>

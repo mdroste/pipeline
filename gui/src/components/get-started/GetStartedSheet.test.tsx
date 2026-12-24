@@ -267,7 +267,7 @@ describe("Get started sheet", () => {
     expect(
       within(row("API key")).getByText(/^Saved: Anthropic\./),
     ).toBeVisible();
-    expect(within(row("Local server")).queryByRole("status")).toBeNull();
+    expect(within(row("Local models")).queryByRole("status")).toBeNull();
     expect(within(dialog).getByRole("status")).toHaveTextContent(
       /A model is connected/,
     );

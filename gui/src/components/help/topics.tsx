@@ -117,10 +117,10 @@ function SetupBody() {
               "Paste a key from OpenAI, Anthropic, or Google. The provider bills you for each call.",
           },
           {
-            name: "Local server",
-            label: connection("Local server", "local-provider"),
+            name: "Local models",
+            label: connection("Local models", "local-provider"),
             description:
-              "Enter the address of a server such as Ollama or LM Studio.",
+              "Choose a model you downloaded with Ollama or LM Studio, get one from Hugging Face, or enter a server’s address.",
           },
         ]}
       />

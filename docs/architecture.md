@@ -107,6 +107,28 @@ only as copies.
 supply the settings captured at run start. Conversations supply current device
 settings at the start of a turn. The shared code does not read run state.
 
+A model that Ollama or LM Studio runs on this computer is saved as `ollama::name`
+or `lmstudio::name`, and a plain name belongs to the typed-in server.
+`connections/local_apps.rs` turns the name into an address for both runtimes, and
+the saved key goes only to the typed-in server. `local_models/` reads other apps'
+folders without changing them. The model Pipeline has LM Studio load is held by the
+calls using it, from either runtime, and unloaded when none are.
+
+On macOS with Apple silicon and Linux, `local_models/engine.rs` can also run a model
+itself, saved as `pipeline::publisher/model/file`. Loading is the riskiest thing
+Pipeline does to a computer, so every load goes through its memory check, and nothing
+else may start that engine. Reviews and Conversations hold separate claims on the one
+loaded model. The PDF parser asks for room first (`engine::make_room`). Downloads
+(`library.rs`) go in the shared Hugging Face folder, and only files in Pipeline's own
+record are ever removed.
+
+A model on this computer answers one review call at a time, in a line of its own
+that uses none of the app's model-call slots (`model_calls.rs`). Its requests start
+with a fixed instruction and the shared document, and everything that differs
+between steps follows (`pipeline/api_local.rs`), because a local server reuses only
+an identical beginning. Keep it that way: one changed word before the document
+makes every reviewer read it again.
+
 `model_catalog/` discovers models through shared API clients, independent CLI
 probes, or the app's ChatGPT account. Catalogs remain tied to their connection.
 Model information distinguishes supported, unsupported, and unknown options;
@@ -146,6 +168,7 @@ Each module's header comment has the details.
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
+| `local_models/`, `connections/local_apps.rs` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
 | `agent_runtime/api/` | API request and response formats, streaming, HTTP clients, and tool-result encoding |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |
@@ -439,7 +462,12 @@ OpenAI not to store it. Local and custom servers use Chat Completions, except
 Ollama. Its compatible route cuts a long prompt without saying so, so requests
 go to its own route (`agent_runtime/api/ollama.rs`). When a local server refuses
 a request as too long, the conversation is shortened and sent again, because the
-server did no work (`workbench/api/fit.rs`); a review step stops.
+server did no work (`workbench/api/fit.rs`); a review step stops. Before that, history
+over the model's share is condensed by the model itself, with file names and links
+carried over by Pipeline (`workbench/api/condense.rs`). Reviews and conversations
+repair small slips in a local model's calls only for tools that read, and both turn
+tools off when one call keeps giving one result (`agent_runtime/api/repair.rs`,
+`repeats.rs`).
 Redirects and other automatic retries are disabled. Accepted submissions
 interrupted by a restart are marked interrupted and never resent. API turns
 use the same turn registry and store gate as subscription turns.
@@ -616,8 +644,8 @@ reads the app-owned record built in `workbench/codex/requests.rs`, not App Serve
 params. Each conversation's requests wait on their own, so approvals in several
 conversations can be open at once.
 
-Pipeline raises requests of its own, for a Claude Code command and for a write
-by one of its file tools, and keeps them in `workbench/host_requests.rs`. They
+Pipeline raises requests of its own, for a command from Claude Code, an API, or a
+local model and for a write by one of its file tools, and keeps them in `workbench/host_requests.rs`. They
 use the same card and answer command. A request lives as long as the call that
 waits for it, so the end of the turn, or a provider that gives up on the call,
 withdraws it. A file change is asked about only under Ask before changes, when

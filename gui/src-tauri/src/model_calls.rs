@@ -9,9 +9,14 @@
 //! Waiting is first come, first served. Work that already holds a slot must
 //! never wait for another one, or every holder could end up waiting: take all
 //! the slots a piece of work needs together.
+//!
+//! A model on this computer has a line of its own instead ([`line`]). It does
+//! one thing at a time, so its waiting calls must not use up the slots that
+//! calls elsewhere could run in.
 
-use std::sync::{Arc, LazyLock};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 
 /// The most model calls at once, across the whole app.
 pub(crate) const LIMIT: u32 = 8;
@@ -55,6 +60,109 @@ pub(crate) async fn take(count: u32) -> Slots {
 /// One slot, if there is one free and nothing is already waiting for it.
 pub(crate) fn try_take() -> Option<Slots> {
     POOL.try_take()
+}
+
+/// Calls of one kind served before the line lets another kind go first.
+const IN_A_ROW: u32 = 12;
+
+/// Held for as long as a call uses a model on this computer. Dropping it lets
+/// the next one start.
+#[derive(Debug)]
+pub(crate) struct Turn(Option<Arc<Line>>);
+
+#[derive(Debug, Default)]
+struct Line(Mutex<Queue>);
+
+#[derive(Debug, Default)]
+struct Queue {
+    running: u32,
+    /// The kind served last, and how many of them in a row.
+    last: String,
+    in_a_row: u32,
+    waiting: VecDeque<(String, oneshot::Sender<Turn>)>,
+}
+
+impl Queue {
+    fn served(&mut self, kind: &str) {
+        if self.last == kind {
+            self.in_a_row += 1;
+        } else {
+            self.last = kind.to_owned();
+            self.in_a_row = 1;
+        }
+    }
+}
+
+impl Line {
+    fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Hands a finished turn to the next call in line: one of the same kind if
+    /// there is one, because the server still has its beginning in memory.
+    fn pass_on(line: Arc<Self>) {
+        loop {
+            let next = {
+                let mut queue = line.queue();
+                let same = queue
+                    .waiting
+                    .iter()
+                    .position(|(kind, _)| *kind == queue.last)
+                    .filter(|_| queue.in_a_row < IN_A_ROW);
+                match queue.waiting.remove(same.unwrap_or(0)) {
+                    Some((kind, next)) => {
+                        queue.served(&kind);
+                        next
+                    }
+                    None => {
+                        queue.running -= 1;
+                        return;
+                    }
+                }
+            };
+            match next.send(Turn(Some(line.clone()))) {
+                Ok(()) => return,
+                // That call gave up while it waited.
+                Err(mut unused) => unused.0 = None,
+            }
+        }
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(line) = self.0.take() {
+            Line::pass_on(line);
+        }
+    }
+}
+
+/// A place in the line for the server called `name`, which runs `at_once` calls
+/// together. `kind` says what a call shares with others, so that calls that can
+/// reuse each other's reading follow one another.
+pub(crate) enum Place {
+    Now(Turn),
+    Waiting(oneshot::Receiver<Turn>),
+}
+
+pub(crate) fn line(name: &str, at_once: u32, kind: &str) -> Place {
+    static LINES: LazyLock<Mutex<HashMap<String, Arc<Line>>>> = LazyLock::new(Default::default);
+    let line = LINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(name.to_owned())
+        .or_default()
+        .clone();
+    let mut queue = line.queue();
+    if queue.running < at_once.max(1) {
+        queue.running += 1;
+        queue.served(kind);
+        drop(queue);
+        return Place::Now(Turn(Some(line)));
+    }
+    let (tell, told) = oneshot::channel();
+    queue.waiting.push_back((kind.to_owned(), tell));
+    Place::Waiting(told)
 }
 
 #[cfg(test)]
@@ -113,5 +221,77 @@ mod tests {
         assert!(pool.try_take().is_none());
         drop(all);
         assert!(pool.try_take().is_some());
+    }
+
+    fn now(place: Place) -> Turn {
+        match place {
+            Place::Now(turn) => turn,
+            Place::Waiting(_) => panic!("expected a free turn"),
+        }
+    }
+
+    fn later(place: Place) -> oneshot::Receiver<Turn> {
+        match place {
+            Place::Now(_) => panic!("expected to wait"),
+            Place::Waiting(told) => told,
+        }
+    }
+
+    #[tokio::test]
+    async fn calls_that_share_a_document_follow_one_another() {
+        let first = now(line("kinds", 1, "paper"));
+        let other = later(line("kinds", 1, "web"));
+        let same = later(line("kinds", 1, "paper"));
+        drop(first);
+        let second = same.await.unwrap();
+        let mut other = other;
+        assert!(other.try_recv().is_err());
+        drop(second);
+        drop(other.await.unwrap());
+        // The line is free again, and another server never waits for it.
+        let held = now(line("kinds", 1, "paper"));
+        drop(now(line("another server", 1, "paper")));
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn a_call_that_gives_up_never_blocks_the_line() {
+        let first = now(line("gives up", 1, "a"));
+        let gone = later(line("gives up", 1, "a"));
+        let next = later(line("gives up", 1, "b"));
+        drop(gone);
+        drop(first);
+        let next = next.await.unwrap();
+        // One that was handed its turn but never looked gives it back too.
+        let handed = later(line("gives up", 1, "a"));
+        let last = later(line("gives up", 1, "a"));
+        drop(next);
+        drop(handed);
+        drop(last.await.unwrap());
+        now(line("gives up", 1, "a"));
+    }
+
+    #[tokio::test]
+    async fn no_kind_of_call_keeps_another_waiting_for_ever() {
+        let mut turn = now(line("fair", 1, "many"));
+        let few = later(line("fair", 1, "few"));
+        let many: Vec<_> = (0..20).map(|_| later(line("fair", 1, "many"))).collect();
+        let mut few = few;
+        for (served, next) in (1..).zip(many) {
+            drop(turn);
+            if let Ok(turn) = few.try_recv() {
+                assert_eq!(served, IN_A_ROW);
+                drop(turn);
+                return;
+            }
+            turn = next.await.unwrap();
+        }
+        panic!("the other kind never got a turn");
+    }
+
+    #[test]
+    fn a_server_built_for_several_calls_gets_several() {
+        let _held: Vec<_> = (0..4).map(|_| now(line("several", 4, "a"))).collect();
+        later(line("several", 4, "a"));
     }
 }

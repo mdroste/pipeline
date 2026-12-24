@@ -378,19 +378,123 @@ data retention rules still apply.
 
 ## Use a local or custom server
 
-Connect a server that supports OpenAI-compatible chat completions, such as
-Ollama, LM Studio, llama.cpp, or vLLM. On the **Local server** card:
+Pipeline can use models you already have, download one from Hugging Face and run it
+itself, or connect to any server that supports OpenAI-compatible chat completions.
+All three are on the **Local models** card in **Settings → Models**.
 
-1. Enter the **Server URL**, such as `http://localhost:11434/v1` for Ollama.
-2. Add a key under **Local API key** if the server needs one.
+### Models on this computer
+
+**On this computer** lists the models you have downloaded with
+[Ollama](https://ollama.com) and [LM Studio](https://lmstudio.ai), whether each can
+use tools and read images, how much text it can read, and its size. Choose one to
+use it. The model lists for conversations and reviews then include every model of
+an app that is running, with the app's name when there is more than one.
+
+- **Start Ollama** or **Start LM Studio** opens an app that isn't running.
+  Pipeline never opens one on its own, and opening it loads no model. On Linux,
+  start Ollama yourself. If you have LM Studio's Bionic app instead, its models
+  are listed under LM Studio, and the button opens Bionic.
+- **Hugging Face folder** lists GGUF models that other tools have downloaded. To use
+  one, set up Pipeline's own engine, described next, or import it into LM Studio.
+- **Context size** sets how much text the model reads at once. Without it, the app
+  decides, and its own setting can be as low as 4,096 tokens, about seven pages. A
+  larger size needs more memory, so go up one step at a time.
+
+Pipeline reads the description at the start of each model file and never changes,
+moves, or deletes another app's files. Looking for models sends nothing over the
+internet.
+
+With a **Context size**, Pipeline asks LM Studio to load the model with that much
+room. It unloads that model after ten unused minutes, when you quit, or before it
+loads another. It never unloads a model you loaded in LM Studio, and uses it with
+the size you gave it there.
+
+### Run a model in Pipeline
+
+On a Mac with Apple silicon and on Linux, Pipeline can run models without another
+app. On Windows and Intel Macs, use LM Studio or Ollama.
+
+1. Beside **Run models in Pipeline, without another app**, choose **Set up**. This
+   downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), the engine LM Studio
+   and Ollama also build on.
+2. The models you already have in LM Studio's folder and the Hugging Face folder
+   appear under **Pipeline**. Choose one, or choose **Get a model…**.
+
+**Get a model…** searches Hugging Face. You can also paste a model's link or its name,
+such as `Qwen/Qwen3-8B`. Well-known publishers come first. Copies that other people
+retrained or altered are left out unless you choose **Show all results**.
+
+A model comes in several versions. A smaller version needs less memory and is less
+accurate. Pipeline suggests one for your computer, and says which are too large for it
+or need other apps closed first. Some models ask you to accept terms on Hugging Face.
+Accept them there, then save a read token from your account under **Read token**.
+
+- Downloads run one at a time and go on where they stopped after a lost connection,
+  **Pause**, or a restart. Pipeline checks each finished file against the one Hugging
+  Face lists.
+- Files go in the folder that Hugging Face tools share, so other programs can use
+  them. **Remove…** deletes only what Pipeline downloaded.
+- **Check for updates** compares your downloads with Hugging Face. **Update** downloads
+  the newer files.
+- **Check this model** tries a model on what Pipeline needs: finding a fact in a long
+  text, using a tool, and answering in a set format. It takes a minute or so. It says
+  nothing about how good the model's judgment is.
+
+Without a **Context size**, Pipeline gives the model up to 32,768 tokens, about 55
+pages, and less when memory is short.
+
+### Protect your computer's memory
+
+A model that is too large can slow a computer until it stops responding. For models it
+runs itself, Pipeline measures what a model needs before loading it and compares that
+with the memory free at that moment. If there isn't room, the step stops and says how
+much is missing.
+
+While a model is loaded, Pipeline watches the memory and unloads the model if other
+apps need it. It keeps one model loaded at a time. It also unloads the model after ten
+unused minutes, before it reads a PDF with the **Full Parser**, and when you quit.
+**Unload** does it at once.
+
+If your computer restarts unexpectedly while a model is loaded, Pipeline won't load one
+again until you choose **Allow local models**. Choose a smaller model or **Context
+size** first.
+
+LM Studio and Ollama decide for themselves when to load a model, and Pipeline can't
+check the memory for them.
+
+### How long a local review takes
+
+A model on your computer works on one review step at a time, and the others wait
+their turn. Waiting doesn't count toward a step's time limit. Steps that read the
+same document follow one another, so the model reads it once instead of once for
+each reviewer. vLLM and SGLang are built for several calls and get up to four at
+once.
+
+After you have used a model, **New review** shows about how long the review will
+take, based on the model's own speed on your computer. It also tells you beforehand
+if the document is too long for the model, or if the review may take more than two
+hours. A step gets more time than your limit when its model is known to need it, up
+to four hours.
+
+Turn on **Keep this computer awake during local reviews** if a review should go on
+while you're away. The screen can still turn off. Closing a laptop's lid still puts
+it to sleep.
+
+### Connect a server
+
+For llama.cpp, vLLM, or a server on another computer, use **Connect a server** on
+the same card:
+
+1. Enter the **Server URL**, such as `http://localhost:8080/v1` for llama.cpp.
+2. Add a key under **Local API key** if the server needs one. If you turned on
+   authentication in LM Studio, enter its URL and key here too.
 3. Choose a **Model** from the list the server reports.
-4. For Ollama, choose a **Context size** if your documents are long. It sets how
-   much text the model reads at once. Ollama's own setting can be as low as 4,096
-   tokens, about seven pages. A larger size needs more memory, so go up one step
-   at a time.
 
-A saved key belongs to its server. Changing the **Server URL** removes the key,
-so Pipeline asks first, and you can then add a key for the new server.
+A saved key belongs to its server and is never sent to another one, including the
+apps on your computer. Changing the **Server URL** removes the key, so Pipeline
+asks first, and you can then add a key for the new server.
+
+### What a model can do
 
 For a conversation, choose **Local / custom** in the model picker. Choose a
 listed model or enter its name under **Model ID**. A name such as `qwen3.6` finds
@@ -408,13 +512,13 @@ didn't, the report is marked **Completed with limitations** and names the step.
 
 A review step also stops when its text is longer than the model can read at
 once. A conversation leaves out older tool results and messages instead, and
-keeps your question and instructions whole. Other servers have a context size of
-their own to raise. If a server reads clearly less than Pipeline sent, Pipeline
-doesn't use its answer.
+keeps your question and instructions whole. Raise **Context size** for Ollama and
+LM Studio. Other servers have a setting of their own. If a server reads clearly
+less than Pipeline sent, Pipeline doesn't use its answer.
 
-Calls go to the address you enter. They stay on your computer only if that
-address is on your computer. Use HTTP for a server on this computer and HTTPS
-for a remote server. Model requirements are described below.
+Calls go to the app you chose or the address you entered. They stay on your
+computer only if that server runs the model on your computer. Use HTTP for a server
+on this computer and HTTPS for a remote server. Model requirements are described below.
 
 ## API conversations
 
@@ -422,10 +526,10 @@ API conversations use your assistant instructions and recent history. They can
 use enabled project, research, web search, and page-reading tools when the model
 supports function calling. Paper images require a model that accepts images.
 
-In a conversation with no project, OpenAI, Anthropic, and Gemini models can run
-commands in the conversation's [private working folder](projects.md#work-with-files-outside-a-project).
-**Local / custom** models get commands there once you choose **Allow edits** or
-enable a tool. Until then they can chat without function calling.
+In a conversation with no project, these models can run commands in the
+conversation's [private working folder](projects.md#work-with-files-outside-a-project).
+A local model gets commands there if its server says it can use tools, and can chat
+either way.
 
 Commands are included with Pipeline and work offline. They run in Bash on macOS
 and Linux, and PowerShell on Windows. Pipeline restricts access to the selected
@@ -446,6 +550,19 @@ Direct connections outside those sites are blocked.
 With **Access mode → Allow edits** and **File changes → Review copy**, commands can change
 files in the automatically prepared copy. **Direct edits** uses Pipeline's
 file tools for changes to the main project and lets you undo those changes.
+
+Under **Ask before changes**, each command waits for you, and so does each change to
+your project's own files. **Always allow in this conversation** approves the same
+command for later.
+
+A long conversation can outgrow what the model reads at once. Pipeline then sends the
+newest messages whole and has the same model summarize the older ones. It copies the
+file names, links, and DOIs in them exactly. Your saved conversation doesn't change.
+
+Local models make more mistakes with tools. Pipeline corrects small slips in a call
+that only reads, such as a misspelled tool name. If a model makes the same call over
+and over with the same result, Pipeline turns its tools off and asks for its answer. A
+model that reads little at once is offered fewer tools and shorter instructions.
 
 Replies stream as they arrive; a custom server that returns a complete reply
 shows it when the call finishes. Available **Thinking** choices depend on the

@@ -83,7 +83,9 @@ async fn ollama_is_recognized_with_the_window_it_is_running() {
             ollama: true,
             window: Some(32_768),
             requested_window: None,
-            thinks: Some(true)
+            thinks: Some(true),
+            tools: Some(true),
+            ..Default::default()
         }
     );
     assert!(server.chat_url(&url).ends_with("/api/chat"));
@@ -122,6 +124,14 @@ async fn other_servers_report_their_own_limit_and_keep_the_common_route() {
     });
     let server = LocalServer::inspect(&settings(&url, 0), "m").await;
     assert_eq!((server.ollama, server.window), (false, Some(4_096)));
+    assert_eq!(server.wanted, None);
+    // A chosen size is for LM Studio to load, and only for a model it lists.
+    let server = LocalServer::inspect(&settings(&url, 32_768), "m").await;
+    let wanted = server.wanted.unwrap();
+    assert_eq!((wanted.model.as_str(), wanted.window), ("m", 32_768));
+    assert!(!wanted.root.ends_with("/v1"));
+    let server = LocalServer::inspect(&settings(&url, 32_768), "other").await;
+    assert_eq!(server.wanted, None);
 }
 
 #[tokio::test]

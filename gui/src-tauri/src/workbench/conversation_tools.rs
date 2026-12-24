@@ -330,19 +330,23 @@ fn active(store: &Store, context: &Context) -> WorkbenchResult<EffectiveHarness>
 /// A call from ChatGPT or Claude Code. `events` shows the researcher a change
 /// that waits for them.
 pub(crate) async fn handle(input: Value, events: &dyn TurnEvents) -> WorkbenchResult<Value> {
-    run(input, None, Some(events)).await
+    run(input, None, events).await
 }
 
 /// `connection` is the API connection that runs the turn, whose provider and
-/// key a search uses. These connections never ask.
-pub(crate) async fn handle_on(input: Value, connection: &ApiConnection) -> WorkbenchResult<Value> {
-    run(input, Some(connection), None).await
+/// key a search uses.
+pub(crate) async fn handle_on(
+    input: Value,
+    connection: &ApiConnection,
+    events: &dyn TurnEvents,
+) -> WorkbenchResult<Value> {
+    run(input, Some(connection), events).await
 }
 
 async fn run(
     input: Value,
     connection: Option<&ApiConnection>,
-    events: Option<&dyn TurnEvents>,
+    events: &dyn TurnEvents,
 ) -> WorkbenchResult<Value> {
     let thread = input["threadId"].as_str().unwrap_or_default().to_owned();
     let turn = input["turnId"].as_str().unwrap_or_default().to_owned();
@@ -395,7 +399,7 @@ async fn execute(
     call: &calls::Call,
     input: Value,
     connection: Option<&ApiConnection>,
-    events: Option<&dyn TurnEvents>,
+    events: &dyn TurnEvents,
 ) -> WorkbenchResult<Value> {
     let tool = input["tool"].as_str().unwrap_or_default();
     let args = input["arguments"].clone();

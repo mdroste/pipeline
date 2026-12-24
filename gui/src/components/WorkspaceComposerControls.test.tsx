@@ -41,7 +41,7 @@ const access = (
   > = {},
 ) => ({
   assistant: "ChatGPT",
-  approvals: true,
+  reviews: true,
   approvalMode: "ask" as const,
   savedMode: null,
   inheritedMode: "edit" as const,
@@ -79,15 +79,15 @@ it.each(["codex", "claude"] as const)(
         disabled={false}
         onChange={vi.fn()}
         runtime="openai-api"
-        access={access({ approvals: false, onAccessChange })}
+        access={access({ reviews: false, onAccessChange })}
       />,
     );
-    // API connections never prompt, so they only choose reading or editing.
+    // API connections have no reviewer of their own.
     expect(
       within(screen.getByRole("listbox", { name: "Access" }))
         .getAllByRole("option")
         .map((option) => option.getAttribute("data-label")),
-    ).toEqual(["Read only", "Work freely"]);
+    ).toEqual(["Read only", "Ask before changes", "Work freely"]);
   },
 );
 
@@ -766,11 +766,11 @@ describe("separate selectors", () => {
         disabled={false}
         onChange={vi.fn()}
         runtime="anthropic-api"
-        access={access({ assistant: "Claude", approvals: false })}
+        access={access({ assistant: "Claude", reviews: false })}
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Access: Work freely" }),
+      screen.getByRole("button", { name: "Access: Ask before changes" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Model: Anthropic API · Auto" }),

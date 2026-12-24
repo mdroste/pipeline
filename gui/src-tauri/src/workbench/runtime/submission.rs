@@ -316,6 +316,8 @@ pub(crate) async fn submit_turn(
                 binding,
                 prepared,
                 automated,
+                !locked
+                    && kept_approval_mode(origin, Some(Mode::chosen(&runtime)?)) == Some(Mode::Ask),
                 provider,
                 control,
             )

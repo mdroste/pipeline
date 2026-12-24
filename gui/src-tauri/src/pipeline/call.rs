@@ -6,6 +6,8 @@
 //! deeper Tauri/orchestration stack, while boxed futures keep task-local
 //! logging scopes from embedding (and duplicating) the full dispatcher state.
 
+mod local_turn;
+
 use super::cli_process::{mark_call_deadline, with_call_deadline};
 use super::providers::call_llm;
 use super::providers::LlmOverrides;
@@ -588,20 +590,6 @@ async fn execute_inner(request: OwnedRequest) -> Result {
 
     let pass_key = request.pass_key.clone();
     super::logging::with_pass(pass_key, async {
-        // Held through a backup provider's call too: only one runs at a time.
-        let _slot = match wait_for_slot(&request).await {
-            Ok(slot) => slot,
-            Err(error) => {
-                return Result {
-                    output: Err(error),
-                    usage: Default::default(),
-                    duration_secs: 0,
-                    reported_model: None,
-                    usage_limit_fallback: None,
-                }
-            }
-        };
-        let total_started = Instant::now();
         let primary_provider = request
             .agent
             .as_deref()
@@ -611,14 +599,38 @@ async fn execute_inner(request: OwnedRequest) -> Result {
         } else {
             primary_provider
         };
+        let stopped = |error| Result {
+            output: Err(error),
+            usage: Default::default(),
+            duration_secs: 0,
+            reported_model: None,
+            usage_limit_fallback: None,
+        };
+        let model = request.command_model.as_deref();
+        let local = match local_turn::wait(&request, primary_provider, model).await {
+            Ok(local) => local,
+            Err(error) => return stopped(error),
+        };
+        // Held through a backup provider's call too: only one runs at a time. A
+        // model on this computer needs no slot, so its line can't use them up.
+        let _slot = match &local {
+            Some(_) => None,
+            None => match wait_for_slot(&request).await {
+                Ok(slot) => slot,
+                Err(error) => return stopped(error),
+            },
+        };
+        let total_started = Instant::now();
+        let timeout_secs = local.as_ref().map_or(request.timeout_secs, |turn| turn.timeout_secs);
         let primary = execute_provider_once(
             &request,
             &primary_overrides,
             request.agent.as_deref(),
             &request.log_label,
-            request.timeout_secs,
+            timeout_secs,
         )
         .await;
+        drop(local);
         let primary_error = match &primary.output {
             Err(error) => error.clone(),
             Ok(_) => {
@@ -745,8 +757,25 @@ async fn execute_inner(request: OwnedRequest) -> Result {
         fallback_overrides.correction = None;
         fallback_overrides.effort = (!effort.trim().is_empty()).then_some(effort.as_str());
 
+        // A model on this computer may be busy with another step of the review.
+        let model = resolution.command_model.as_deref();
+        let backup_turn = match local_turn::wait(&request, fallback_provider, model).await {
+            Ok(turn) => turn,
+            Err(error) => {
+                return Result {
+                    output: Err(error),
+                    usage: primary.usage,
+                    duration_secs: total_started.elapsed().as_secs(),
+                    reported_model: primary.reported_model,
+                    usage_limit_fallback: None,
+                }
+            }
+        };
         let elapsed = total_started.elapsed().as_secs();
-        let remaining = request.timeout_secs.saturating_sub(elapsed).max(1);
+        let remaining = backup_turn.as_ref().map_or_else(
+            || request.timeout_secs.saturating_sub(elapsed).max(1),
+            |turn| turn.timeout_secs,
+        );
         // The primary attempt failed, so its files are not the fallback's.
         let set_aside = match request.write_dir.as_deref() {
             Some(root) => super::unit_files::set_aside_files(root).await,
@@ -787,6 +816,7 @@ async fn execute_inner(request: OwnedRequest) -> Result {
             remaining,
         )
         .await;
+        drop(backup_turn);
         let mut total_usage = primary.usage;
         total_usage.add_usage(fallback.usage);
         let status = if fallback.output.is_ok() {

@@ -285,7 +285,7 @@ pub async fn check_headless_plan(
         &options.input_path,
         options.input_interpretation.as_deref(),
     );
-    let input_notices = super::reuse_artifacts::folder_capture_notices(
+    let mut input_notices = super::reuse_artifacts::folder_capture_notices(
         &config,
         &snapshot.settings,
         Some(options.input_path.as_str()),
@@ -293,6 +293,9 @@ pub async fn check_headless_plan(
         &options.extra_inputs,
     )
     .await;
+    input_notices.extend(
+        crate::local_models::advice::notices(&snapshot.settings, &config, &usage_estimate).await,
+    );
     let mut stages = executor::execution_plan(&config)?;
     if let Some(stage) = stages.iter_mut().find(|stage| stage.kind == "extracting") {
         stage.label = executor::input_processing_label(resolved_interpretation).to_string();

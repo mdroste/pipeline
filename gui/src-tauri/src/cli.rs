@@ -19,6 +19,8 @@ mod help;
 mod interrupt;
 #[path = "cli_io.rs"]
 mod io;
+#[path = "cli/models.rs"]
+mod models;
 #[path = "cli/profiles.rs"]
 mod profiles;
 #[path = "cli/project.rs"]
@@ -31,6 +33,7 @@ mod workflow;
 use args::{parse_cli, Command, ParseAction};
 use engines::cmd_engines;
 use io::{emit_stdout, output_exit_code};
+use models::cmd_models;
 use profiles::cmd_profiles;
 use project::cmd_project;
 use run::{cmd_batch, cmd_check, cmd_run};
@@ -73,6 +76,8 @@ pub fn run(args: Vec<String>) -> ! {
     let code = rt.block_on(async {
         let code = dispatch(command).await;
         crate::pipeline::codex_server::shutdown().await;
+        crate::local_models::lm_studio::shutdown().await;
+        crate::local_models::engine::stop();
         // After the runtimes that read its token.
         crate::agent_runtime::codex::chatgpt::shutdown().await;
         code
@@ -88,6 +93,7 @@ async fn dispatch(command: Command) -> i32 {
         Command::Workflow(args) => cmd_workflow(args),
         Command::Profiles(args) => cmd_profiles(args),
         Command::Engines(args) => cmd_engines(args).await,
+        Command::Models(args) => cmd_models(args).await,
         Command::Project(args) => cmd_project(args),
     }
 }

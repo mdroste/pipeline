@@ -1,0 +1,115 @@
+/* Models on this computer: a dense table, one group per app. */
+.local-models {
+  container-type: inline-size;
+}
+.local-models table {
+  @apply mt-1 w-full text-left text-ui-label;
+  border-collapse: collapse;
+}
+.local-models td {
+  @apply border-t border-line text-ink-muted;
+  padding: var(--ui-space-1) var(--ui-space-2);
+  vertical-align: middle;
+}
+.local-models td:first-child {
+  @apply w-full text-ink;
+  padding-left: 0;
+  overflow-wrap: anywhere;
+}
+.local-models td:not(:first-child) {
+  white-space: nowrap;
+}
+.local-models td:nth-child(4) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.local-models td:last-child {
+  width: 0;
+  padding: 0;
+}
+.local-models-remark {
+  @apply block text-ui-meta text-ink-muted;
+}
+.local-models th {
+  @apply font-medium;
+  padding: var(--ui-space-2) 0 var(--ui-space-1);
+}
+.local-models-source {
+  @apply flex flex-wrap items-center gap-x-3 gap-y-1;
+}
+.local-models-source > span + span {
+  @apply flex-1 text-ui-meta font-normal text-ink-muted;
+}
+.local-models label {
+  @apply inline-flex items-center gap-2;
+}
+.local-models label:has(input:disabled) {
+  @apply text-ink-muted;
+}
+.local-models label:has(input:enabled) {
+  cursor: pointer;
+}
+.local-models input:disabled {
+  opacity: 0.4;
+}
+/* A narrow window keeps the name, what it can do, and its size. */
+@container (max-width: 30rem) {
+  .local-models td:nth-child(3) {
+    display: none;
+  }
+}
+.local-downloads {
+  @apply my-2 space-y-2;
+}
+.local-downloads li {
+  @apply flex items-center gap-2;
+}
+.local-downloads-copy {
+  @apply min-w-0 flex-1 text-ui-label;
+}
+.local-downloads-copy > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.local-downloads [role="progressbar"] {
+  @apply mt-1 h-1.5 overflow-hidden rounded-full;
+  background: var(--ui-border-strong);
+}
+.local-downloads [role="progressbar"] > div {
+  @apply h-full rounded-full bg-running;
+}
+.local-hub-search,
+.local-hub-token {
+  @apply flex items-end gap-2;
+}
+.local-hub-search > :first-child,
+.local-hub-token > :first-child {
+  flex: 1;
+}
+.local-hub-heading {
+  @apply flex flex-wrap items-baseline gap-x-4 gap-y-1;
+}
+.local-hub-heading > p {
+  @apply m-0 flex-1;
+}
+.local-hub-results li {
+  @apply border-t border-line first:border-t-0;
+}
+.local-hub-results button {
+  @apply block w-full rounded-ui-sm px-2 py-2 text-left hover:bg-raised;
+}
+.local-hub-results button > span {
+  display: block;
+}
+.local-hub-versions {
+  @apply w-full text-left text-ui-label;
+}
+.local-hub-versions td {
+  @apply border-t border-line px-2 py-1 text-ink-muted;
+}
+.local-hub-versions td:first-child {
+  @apply pl-0 text-ink;
+}
+.local-hub-versions td:last-child {
+  @apply pr-0 text-right;
+}

@@ -541,7 +541,7 @@ it("adds a queued message to the running response, where the connection can take
     disabled: true,
     canEditDraft: true,
   };
-  // A direct API request is already sent, so its queue only waits.
+  // While the second model answers, the queue only waits.
   const page = render(view({ ...running, queue: options }));
   const list = await screen.findByRole("list", { name: "Queued messages" });
   expect(within(list).queryByRole("button", { name: "Send now" })).toBeNull();

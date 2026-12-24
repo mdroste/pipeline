@@ -356,6 +356,10 @@ pub struct Settings {
     #[serde(default)]
     pub local_context_tokens: u32,
 
+    /// Keep this computer awake while a review uses a model on it.
+    #[serde(default)]
+    pub local_keep_awake: bool,
+
     /// Model name on the local server (e.g. "llama3.3", "qwen2.5:14b").
     /// Required for the local provider — there is no meaningful default.
     #[serde(default)]
@@ -563,6 +567,7 @@ impl Default for Settings {
             google_api_key: String::new(),
             local_base_url: default_local_base_url(),
             local_context_tokens: 0,
+            local_keep_awake: false,
             local_model: String::new(),
             local_api_key: String::new(),
         }

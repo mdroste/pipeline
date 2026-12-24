@@ -6,10 +6,11 @@
 //! route doesn't. This module sends no prompts and decides no retries.
 
 use crate::agent_runtime::api::http::custom_endpoint_client;
+use crate::local_models::{engine, lm_studio};
 use crate::settings::Settings;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// A question to a server that is there answers in milliseconds. One that
@@ -30,6 +31,22 @@ pub struct LocalServer {
     pub requested_window: Option<u64>,
     /// Whether the model can think. Ollama refuses the setting on one that can't.
     pub thinks: Option<bool>,
+    /// Whether the model can use tools. No only where the server would refuse
+    /// them, as Ollama does; the others make do for a model not trained to.
+    pub tools: Option<bool>,
+    /// A model LM Studio should load with a chosen window before the first
+    /// request. `None` for every other server.
+    pub wanted: Option<Box<lm_studio::Wanted>>,
+    /// A model Pipeline's own engine should load before the first request.
+    pub engine: Option<engine::Wanted>,
+    /// Where the engine answers once the model is loaded, and its key.
+    pub address: Option<(String, String)>,
+    /// Keeps the engine's model in memory while this is held.
+    pub held: Option<Arc<engine::Claim>>,
+    /// The name this model's measured speed is kept under.
+    pub measured_as: String,
+    /// Keeps a model Pipeline had loaded in memory while this is held.
+    pub claim: Option<Arc<lm_studio::Claim>>,
 }
 
 /// The server's address without the `/v1` of its OpenAI-compatible routes.
@@ -50,6 +67,21 @@ impl LocalServer {
 
     pub async fn inspect(settings: &Settings, model: &str) -> Self {
         let chosen = Some(u64::from(settings.local_context_tokens)).filter(|tokens| *tokens > 0);
+        if settings.local_base_url == engine::ADDRESS {
+            let stored = crate::local_models::store::listed().await;
+            let stored = stored.into_iter().find(|one| one.id == model);
+            return Self {
+                window: engine::window(model, chosen),
+                tools: stored
+                    .and_then(|one| one.facts.tools)
+                    .filter(|tools| *tools),
+                engine: Some(engine::Wanted {
+                    model: model.to_owned(),
+                    window: chosen,
+                }),
+                ..Self::default()
+            };
+        }
         let server = Server::of(settings);
         if server.is_ollama().await {
             let (about, running) = tokio::join!(
@@ -66,6 +98,10 @@ impl LocalServer {
                 thinks: about["capabilities"]
                     .as_array()
                     .map(|all| all.iter().any(|one| one == "thinking")),
+                tools: about["capabilities"]
+                    .as_array()
+                    .map(|all| all.iter().any(|one| one == "tools")),
+                ..Self::default()
             };
         }
         let list = format!("{}/models", server.base);
@@ -74,6 +110,28 @@ impl LocalServer {
             server.ask("/props", None),
             server.ask("/api/v1/models", None)
         );
+        let wanted = chosen
+            .filter(|_| {
+                studio
+                    .as_ref()
+                    .is_some_and(|list| studio_model(list, model).is_some())
+            })
+            .map(|window| {
+                Box::new(lm_studio::Wanted {
+                    root: server.root.to_owned(),
+                    model: model.to_owned(),
+                    window,
+                })
+            });
+        let tools = studio
+            .as_ref()
+            .and_then(|list| studio_model(list, model))
+            .and_then(|entry| entry["capabilities"]["trained_for_tool_use"].as_bool())
+            .or_else(|| {
+                let template = &props.as_ref()?["chat_template_caps"];
+                template["supports_tools"].as_bool()
+            })
+            .filter(|tools| *tools);
         let window = listed_window(&listed.unwrap_or_default(), model)
             .or_else(|| {
                 props?["default_generation_settings"]["n_ctx"]
@@ -84,9 +142,77 @@ impl LocalServer {
             .or(chosen);
         Self {
             window,
+            wanted,
+            tools,
             ..Self::default()
         }
     }
+
+    /// Has the model loaded with the chosen window, on a server that takes one.
+    /// Call it once, just before the first request, and keep `self` until the
+    /// last one is answered.
+    pub async fn make_ready(&mut self, key: &str) -> Result<(), String> {
+        if let Some(wanted) = &self.engine {
+            let ready = engine::ready(wanted).await?;
+            self.window = Some(ready.window);
+            self.address = Some((ready.address, ready.key));
+            self.held = Some(ready.claim);
+        }
+        if let Some(wanted) = &self.wanted {
+            let ready = lm_studio::ready(wanted, key.trim()).await?;
+            self.window = ready.window.or(self.window);
+            self.claim = ready.claim;
+        }
+        Ok(())
+    }
+}
+
+/// Calls to send together to a server built to combine them.
+const TOGETHER: u32 = 4;
+
+/// How many calls a server on this computer should get at once, or `None` for
+/// one elsewhere, whose limits are its own. Ollama, LM Studio and llama.cpp
+/// answer one long request at a time best: several at once each read the
+/// document again and share one memory. vLLM and SGLang are built for many.
+pub async fn at_once(settings: &Settings) -> Option<u32> {
+    if settings.local_base_url == engine::ADDRESS {
+        return Some(1);
+    }
+    let server = Server::of(settings);
+    let url = reqwest::Url::parse(server.root).ok()?;
+    let host = url.host_str()?.trim_matches(['[', ']']);
+    let here = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+    here.then_some(())?;
+    static KNOWN: LazyLock<Mutex<HashMap<String, (Instant, u32)>>> =
+        LazyLock::new(Default::default);
+    let known = |root: &str| {
+        let all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let (at, count) = all.get(root)?;
+        (at.elapsed() < REMEMBER).then_some(*count)
+    };
+    if let Some(count) = known(server.root) {
+        return Some(count);
+    }
+    let list = server
+        .answer(&format!("{}/models", server.base), None)
+        .await;
+    let Some(list) = list else {
+        return Some(1); // The call itself will say what is wrong.
+    };
+    let combines = list["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|entry| matches!(entry["owned_by"].as_str(), Some("vllm" | "sglang")));
+    let count = if combines { TOGETHER } else { 1 };
+    KNOWN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(server.root.to_owned(), (Instant::now(), count));
+    Some(count)
 }
 
 /// A model an OpenAI-compatible list describes: vLLM names its limit
@@ -105,14 +231,15 @@ fn listed_window(list: &Value, model: &str) -> Option<u64> {
     .find_map(|tokens| tokens.as_u64().filter(|tokens| *tokens > 0))
 }
 
+fn studio_model<'a>(list: &'a Value, model: &str) -> Option<&'a Value> {
+    let models = list["models"].as_array()?;
+    models.iter().find(|entry| entry["key"] == model)
+}
+
 /// LM Studio reports the window of each loaded copy. The smallest is the only
 /// one every request is sure to have.
 fn studio_window(list: &Value, model: &str) -> Option<u64> {
-    let entry = list["models"]
-        .as_array()?
-        .iter()
-        .find(|entry| entry["key"] == model)?;
-    entry["loaded_instances"]
+    studio_model(list, model)?["loaded_instances"]
         .as_array()?
         .iter()
         .filter_map(|copy| copy["config"]["context_length"].as_u64())
@@ -151,6 +278,16 @@ pub(super) struct Server<'a> {
 }
 
 impl<'a> Server<'a> {
+    /// A server found on this computer. Its key is empty unless it is also the
+    /// typed-in one.
+    pub(super) fn at(base: &'a str, key: &'a str) -> Self {
+        Self {
+            base,
+            root: root(base),
+            key,
+        }
+    }
+
     pub(super) fn of(settings: &'a Settings) -> Self {
         Self {
             base: settings.local_base_url.trim().trim_end_matches('/'),
@@ -194,6 +331,13 @@ impl<'a> Server<'a> {
 
     pub(super) async fn ask(&self, path: &str, body: Option<Value>) -> Option<Value> {
         self.answer(&format!("{}{path}", self.root), body).await
+    }
+
+    /// The status and any JSON at a path, for telling a refusal from silence.
+    pub(super) async fn status(&self, path: &str) -> Option<(u16, Option<Value>)> {
+        let request = self.request(&format!("{}{path}", self.root), None);
+        let response = request.send().await.ok()?;
+        Some((response.status().as_u16(), json_within(response).await))
     }
 
     /// The answer to each question, in order, asked together.
@@ -240,7 +384,7 @@ async fn answer(request: reqwest::RequestBuilder) -> Option<Value> {
     json_within(response).await
 }
 
-async fn json_within(mut response: reqwest::Response) -> Option<Value> {
+pub(crate) async fn json_within(mut response: reqwest::Response) -> Option<Value> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
         if bytes.len() + chunk.len() > MAX_ANSWER {

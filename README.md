@@ -74,7 +74,7 @@ Open **Settings → Models** to connect a model provider:
 | ChatGPT subscription | Install [Codex](https://github.com/openai/codex), then choose **Continue with ChatGPT** |
 | Claude subscription | Install [Claude Code](https://code.claude.com/docs/en/setup), then run `claude auth login` |
 | OpenAI, Anthropic, or Google API | Enter an API key |
-| Local or custom model | Enter an OpenAI-compatible server URL and model |
+| Local or custom model | Choose a model you have in LM Studio or Ollama, get one from Hugging Face, or enter a server’s URL |
 
 Choose a model with the selector below the conversation’s message box. Subscription
 use counts against your plan. Tool and command support depends on the connection

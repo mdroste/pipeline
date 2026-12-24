@@ -29,8 +29,7 @@ pub async fn workbench_api_model_catalog(
         .map_err(|e| e.message)?
         .ok_or("Choose an API connection")?;
     let settings = crate::settings::load_persisted_required()?;
-    let catalog =
-        crate::model_catalog::discover_connection(provider.connection(), &settings, false).await?;
+    let catalog = crate::model_catalog::choices(provider.connection(), &settings, false).await?;
     Ok(crate::connections::models::ModelCatalog {
         models: catalog
             .models

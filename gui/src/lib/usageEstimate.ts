@@ -18,6 +18,9 @@ export interface UsageEstimate {
   unpricedCalls: number;
   subscriptionCallsHigh: number;
   localCallsHigh?: number;
+  /** Seconds on a local model, once Pipeline has timed it. */
+  localSecondsLow?: number | null;
+  localSecondsHigh?: number | null;
   maxCostUsd?: number | null;
   maxCalls?: number | null;
   maxMinutes?: number | null;
@@ -35,6 +38,21 @@ export function formatTokens(value: number): string {
  * cents, where whole cents would hide the difference. */
 export function formatUsd(value: number): string {
   return `$${value.toFixed(value > 0 && value < 0.0995 ? 3 : 2)}`;
+}
+
+/** "20–50 minutes" or "2–5 hours", rounded to what an estimate can support. */
+export function formatDuration(low: number, high: number): string {
+  if (high < 90) return "a minute or two";
+  const hours = high >= 2 * 3600;
+  const unit = hours ? 3600 : 60;
+  const round = (seconds: number) => {
+    const value = seconds / unit;
+    if (hours || value < 10) return Math.max(1, Math.round(value));
+    return Math.round(value / 5) * 5;
+  };
+  const [from, to] = [round(low), round(high)];
+  const name = hours ? "hours" : "minutes";
+  return from === to ? `${to} ${name}` : `${from}–${to} ${name}`;
 }
 
 export function limitSummary(estimate: UsageEstimate): string | null {

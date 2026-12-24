@@ -471,6 +471,29 @@ pipeline-cli engines uninstall paddle --yes
 This deletes the parser from `~/.pipeline/native/`. Your saved runs and any
 Python on your system stay as they are.
 
+## Manage local models
+
+These commands share their models with **Settings → Models → Local models**:
+
+```bash
+pipeline-cli models
+pipeline-cli models setup
+pipeline-cli models install Qwen/Qwen3-8B-GGUF
+pipeline-cli models check pipeline::Qwen/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+```
+
+`models` lists what is on this computer, with the name to give `--model-id`. Add
+`--json` for a script. `setup` downloads the engine that runs models without another
+app, on a Mac with Apple silicon or on Linux. `install` downloads the version Pipeline
+suggests for your computer, or the one you name after the model, such as `Q8_0`.
+`check` tries a model on finding a fact, using a tool, and keeping a format.
+
+To delete a model Pipeline downloaded, name the model and its version:
+
+```bash
+pipeline-cli models remove Qwen/Qwen3-8B-GGUF Q4_K_M --yes
+```
+
 ## Exit codes
 
 | Code | Meaning |

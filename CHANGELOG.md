@@ -3,6 +3,42 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## Unreleased
+
+- Find the models you already have. **Settings → Models** now lists what you
+  downloaded with Ollama and LM Studio, with each model's size and whether it uses
+  tools and reads images. Choose one without typing an address, start the app from
+  the same place, and use models from both apps in one review.
+- Run a model without another app, on a Mac with Apple silicon or on Linux.
+  **Set up** downloads the engine once. It also runs the models already in LM
+  Studio's folder.
+- Get a model from Hugging Face. **Get a model…** searches it or takes a link,
+  suggests a version that fits your computer, and can pause and resume the
+  download. **Check this model** tries whether it can find a fact, use a tool,
+  and keep a format.
+- Keep a local model from freezing your computer. Pipeline measures a model it runs
+  itself before loading it, refuses one there is no room for, and unloads it when
+  other apps need the memory.
+- Load an LM Studio model with room for a whole paper. **Context size** now applies
+  to LM Studio too.
+- Wait less for a review on a local model. Reviewers now share one reading of your
+  document instead of each reading it again. In a test with ten reviewers, 85% of
+  the text was reused. Steps take turns, and waiting no longer uses up their time.
+- See about how long a local review will take before you start it, and whether the
+  document is too long for the model. Pipeline learns the model's speed as you use
+  it, and can keep your computer awake during the review.
+- Choose **Ask before changes** with an API or local model. It asks before each
+  command and before each change to your project's own files.
+- Add to a reply while an API or local model works. **Send now** used to wait for
+  the reply to end.
+- Continue a long conversation with an API or local model without losing its start.
+  The model summarizes the older messages when they no longer fit, and the file
+  names, links, and DOIs in them are kept exactly.
+- Get more from local models in conversations. They can run commands in a
+  conversation with no project, small slips in a tool call are corrected, and a
+  model that repeats one call is asked for its answer.
+- Manage local models from the command line with `pipeline-cli models`.
+
 ## 1.8.5 — 2026-12-24
 
 - Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares

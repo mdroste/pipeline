@@ -481,6 +481,8 @@ mod tests {
             // `reveal` shows a file in its folder. `launch_with` passes a copy
             // to the application chosen in a native picker, never the default.
             ("file_viewer.rs", 7),
+            // Ollama in one of the two Applications folders, never passed in.
+            ("local_models/apps.rs", 1),
             // The About you folder, resolved here and never passed in.
             ("researcher/commands.rs", 1),
             // `external_target`, `snapshot_conversation_file`, and

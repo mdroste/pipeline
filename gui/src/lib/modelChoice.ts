@@ -22,6 +22,7 @@ import type {
   RosterEntry,
 } from "./reviewModelTypes";
 import type { Settings } from "./settingsTypes";
+import { localModelLabel } from "./localModels";
 
 /** What older builds store in place of a model when the CLI chose it. */
 const UNRECORDED_MODEL = "Provider default";
@@ -33,7 +34,10 @@ export function modelDisplayName(
   catalog: ModelCatalog | undefined,
   id: string,
 ): string {
-  return catalog?.models.find((model) => model.id === id)?.display_name || id;
+  return (
+    catalog?.models.find((model) => model.id === id)?.display_name ||
+    localModelLabel(id)
+  );
 }
 
 function connectionFor(settings: Settings, provider: string) {
@@ -68,7 +72,8 @@ export function unsetModel(
 ): UnsetModel {
   if (provider === "local") {
     const id = settings.local_model?.trim() || null;
-    return { id, name: id, chooser: "Local server", source: "local" };
+    const name = id && modelDisplayName(catalog, id);
+    return { id, name, chooser: "Local server", source: "local" };
   }
   if (provider === settings.preferred_provider && settings.default_model) {
     const id = settings.default_model;
@@ -220,7 +225,7 @@ export function stageModelDetails(
   let model: string;
   if (selected?.mode === "pinned") {
     const entry = catalog?.models.find((item) => item.id === selected.model);
-    model = `${entry?.display_name || selected.model}${catalog && !entry ? " (unavailable)" : ""}`;
+    model = `${entry?.display_name || localModelLabel(selected.model)}${catalog && !entry ? " (unavailable)" : ""}`;
   } else if (selected?.mode === "role") {
     const role = catalog?.roles.find((item) => item.id === selected.role);
     model = role

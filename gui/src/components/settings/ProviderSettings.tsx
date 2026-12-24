@@ -1,11 +1,10 @@
 import ModelPicker from "../ModelPicker";
 import { useState } from "react";
 
-import { open as openUrl } from "@tauri-apps/plugin-shell";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 
-import Notice from "../../ui/Notice";
+import LocalModelList from "../local-models/LocalModelList";
 import CredentialField from "./CredentialField";
 import LocalServerUrl from "./LocalServerUrl";
 import ConnectionStatus from "./ConnectionStatus";
@@ -24,8 +23,8 @@ import {
   CatalogStatus,
   Field,
   SettingSelect,
+  Toggle,
 } from "./controls";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const CONTEXT_SIZES = [16, 32, 64, 128, 256].map((thousands) => ({
   value: thousands * 1024,
@@ -64,74 +63,29 @@ export function LocalProviderSection({
   ) => Promise<void>;
 }) {
   const localCatalog = catalogBlocked.local ? undefined : catalogs.local;
-  const [externalLinkError, setExternalLinkError] = useState<string | null>(
-    null,
-  );
-
-  const openOllamaSite = async () => {
-    setExternalLinkError(null);
-    try {
-      await openUrl("https://ollama.com");
-    } catch (error) {
-      setExternalLinkError(workbenchErrorMessage(error));
-    }
-  };
+  // The typed-in server is an app the list already shows, so its models need
+  // no second picker.
+  const [listed, setListed] = useState(false);
+  const refresh = () => void loadCatalog("local", settings, true);
 
   return (
     <section className="mt-3 space-y-3">
-      {/* Steps needed to finish setup stay in view, not in a popover. */}
-      <div>
-        <h3 className="text-sm font-semibold text-ink">Server setup</h3>
-        <p className="settings-row-description mt-1">
-          Connect to an OpenAI-compatible server. With{" "}
-          <a
-            href="https://ollama.com"
-            onClick={(e) => {
-              e.preventDefault();
-              void openOllamaSite();
-            }}
-            className="cursor-pointer underline hover:text-ink"
-          >
-            Ollama
-          </a>{" "}
-          installed, download a model with <code>ollama pull</code> and its
-          name, then select it below. For LM Studio, llama.cpp, or vLLM, enter
-          that server’s URL. Choose a model that uses tools, so it can open
-          files and search.
-        </p>
-      </div>
-      {externalLinkError && (
-        <Notice tone="error" role="alert">
-          <p>Couldn’t open ollama.com. {externalLinkError}</p>
-        </Notice>
-      )}
-      <LocalServerUrl settings={settings} setSettings={setSettings} />
-      <CredentialField
-        label="Local API key"
-        settingKey="local_api_key"
-        value={settings.local_api_key}
-        optional
-        onSave={(value) => setSettings({ ...settings, local_api_key: value })}
+      <LocalModelList
+        serverUrl={settings.local_base_url}
+        value={settings.local_model}
+        onChange={(local_model) => setSettings({ ...settings, local_model })}
+        onSources={(sources) =>
+          setListed(
+            sources.some((source) =>
+              source.models.some(({ id }) => id && !id.includes("::")),
+            ),
+          )
+        }
+        onRefresh={refresh}
       />
-      <Field label="Model">
-        <ModelPicker
-          label="Local Model"
-          value={settings.local_model}
-          catalog={localCatalog}
-          disabled={catalogBlocked.local}
-          automaticLabel="Select a model…"
-          onChange={(local_model) => setSettings({ ...settings, local_model })}
-        />
-        <CatalogStatus
-          blocked={catalogBlocked.local}
-          catalog={localCatalog}
-          loading={catalogLoading.local}
-          onRefresh={() => loadCatalog("local", settings, true)}
-        />
-      </Field>
       <Field
         label="Context size"
-        help="How much text the model reads at once. Pipeline sets this for Ollama; a larger size needs more memory."
+        help="How much text the model reads at once. Pipeline sets this for models it runs itself, Ollama, and LM Studio. A larger size needs more memory."
       >
         <SettingSelect
           label="Context size"
@@ -142,6 +96,49 @@ export function LocalProviderSection({
           }
         />
       </Field>
+      <Toggle
+        label="Keep this computer awake during local reviews"
+        checked={settings.local_keep_awake ?? false}
+        onChange={(local_keep_awake) =>
+          setSettings({ ...settings, local_keep_awake })
+        }
+      />
+      <section className="settings-provider-scope space-y-3">
+        <h3>Connect a server</h3>
+        <p className="settings-row-description">
+          For llama.cpp, vLLM, or a server on another computer, enter its
+          OpenAI-compatible URL. Choose a model that uses tools, so it can open
+          files and search.
+        </p>
+        <LocalServerUrl settings={settings} setSettings={setSettings} />
+        <CredentialField
+          label="Local API key"
+          settingKey="local_api_key"
+          value={settings.local_api_key}
+          optional
+          onSave={(value) => setSettings({ ...settings, local_api_key: value })}
+        />
+        {!listed && (
+          <Field label="Model">
+            <ModelPicker
+              label="Local Model"
+              value={settings.local_model}
+              catalog={localCatalog}
+              disabled={catalogBlocked.local}
+              automaticLabel="Select a model…"
+              onChange={(local_model) =>
+                setSettings({ ...settings, local_model })
+              }
+            />
+            <CatalogStatus
+              blocked={catalogBlocked.local}
+              catalog={localCatalog}
+              loading={catalogLoading.local}
+              onRefresh={refresh}
+            />
+          </Field>
+        )}
+      </section>
     </section>
   );
 }

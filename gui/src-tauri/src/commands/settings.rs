@@ -131,7 +131,8 @@ pub async fn get_model_catalog(
         .map(|candidate| materialize_settings(candidate, &persisted))
         .unwrap_or(persisted)
         .normalized();
-    crate::model_catalog::discover(&provider, &settings, refresh.unwrap_or(false)).await
+    let connection = crate::connections::ConnectionId::for_review(&provider, &settings)?;
+    crate::model_catalog::choices(connection, &settings, refresh.unwrap_or(false)).await
 }
 
 #[cfg(test)]

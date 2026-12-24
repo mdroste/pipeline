@@ -173,7 +173,7 @@ fn asking(context: &Context) -> WorkbenchResult<Option<u64>> {
 /// access counts at once, for the next write as for one that waits.
 fn asks_now(store: &Store, context: &Context) -> WorkbenchResult<bool> {
     let overrides = store.session_snapshot(&context.session)?.session.overrides;
-    Ok(Mode::chosen(&overrides)? == Some(Mode::Ask))
+    Ok(Mode::chosen(&overrides)? == Mode::Ask)
 }
 
 /// Returns once the turn may no longer make the change it is asking about.
@@ -193,18 +193,16 @@ async fn access_changed(context: &Context, mut saved: watch::Receiver<()>) {
 }
 
 /// Makes one change, asking first where the conversation asks. `events` shows
-/// the request; a connection that never asks has none.
+/// the request.
 pub(super) async fn write(
     context: &Context,
     call: &Call,
     change: Change,
-    events: Option<&dyn TurnEvents>,
+    events: &dyn TurnEvents,
 ) -> WorkbenchResult<Value> {
     let mut asked = false;
-    if let Some(events) = events {
-        if let Some(epoch) = asking(context)? {
-            asked = ask(context, call, &change, events, epoch).await?;
-        }
+    if let Some(epoch) = asking(context)? {
+        asked = ask(context, call, &change, events, epoch).await?;
     }
     let mut attempts = if asked { BUSY_ATTEMPTS } else { 0 };
     loop {

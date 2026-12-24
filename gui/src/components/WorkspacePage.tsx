@@ -1,4 +1,4 @@
-import { connectionDescription } from "../lib/connections";
+import { localModelLabel } from "../lib/localModels";
 import { startTiming } from "../lib/performanceTrace";
 import { assistantLabel } from "../lib/secondModel";
 import useSecondModel from "../hooks/workspace/useSecondModel";
@@ -276,7 +276,8 @@ function WorkspacePage({
     items: SourceSummary[];
   } | null>(null);
   const modelLabel = (id: string) =>
-    models.find((choice) => choice.model === id)?.displayName ?? id;
+    models.find((choice) => choice.model === id)?.displayName ??
+    localModelLabel(id);
 
   const [entryTiming] = useState(() => startTiming("workspace-entry"));
   useEffect(() => {
@@ -960,10 +961,7 @@ function WorkspacePage({
               queue={
                 snapshot
                   ? {
-                      // A direct API request can't take a message once sent.
-                      joinable:
-                        Boolean(active) &&
-                        connectionDescription(runtime)?.access !== "api",
+                      joinable: Boolean(active),
                       model,
                       effort,
                       revision: queueRevision,

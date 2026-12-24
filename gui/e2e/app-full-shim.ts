@@ -10,6 +10,7 @@ import { dropboxSyncFixture } from "./dropboxSyncFixture";
 import { projectFoldersFixture } from "./projectFoldersFixture";
 import { dashboardFixture } from "./dashboardFixture";
 import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
+import { localModelsFixture } from "./localModelsFixture";
 
 const now = "2026-09-29T17:20:00Z";
 const params = new URLSearchParams(window.location.search);
@@ -408,6 +409,7 @@ const commandData: Record<string, unknown> = {
   list_profiles: profiles,
   get_active_profile: "auto-paper-review",
   get_model_catalog: modelCatalog,
+  ...localModelsFixture(params),
   get_model_roster: [],
   review_pdf_options: { method: "pdftotext" },
   list_runs: reviewRuns,

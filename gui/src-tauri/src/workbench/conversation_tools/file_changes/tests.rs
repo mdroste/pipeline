@@ -9,7 +9,7 @@ use std::time::Duration;
 /// A project conversation whose turn is running, as submission leaves it.
 pub(crate) struct Conversation {
     _dir: tempfile::TempDir,
-    root: std::path::PathBuf,
+    pub(crate) root: std::path::PathBuf,
     pub(crate) store: Store,
     pub(crate) session: String,
     pub(crate) thread: String,
@@ -544,7 +544,7 @@ async fn a_download_shows_its_source_and_is_saved_only_when_accepted() {
         let events = f.events.clone();
         let call = tokio::spawn(async move {
             let call = Call::begin(&context.thread, &context.receipt);
-            write(&context, &call, change, Some(events.as_ref())).await
+            write(&context, &call, change, events.as_ref()).await
         });
         let (id, card) = f.asked(1).await.remove(0);
         let shown_change = &card["details"]["changes"][0];
@@ -572,16 +572,21 @@ async fn a_download_shows_its_source_and_is_saved_only_when_accepted() {
 
 #[test]
 fn who_is_asked_follows_the_saved_access_and_the_connection() {
-    let asks = |overrides: Value| Mode::chosen(&overrides).unwrap() == Some(Mode::Ask);
-    // ChatGPT asks until told otherwise, and Claude Code only when told to.
+    let asks = |overrides: Value| Mode::chosen(&overrides).unwrap() == Mode::Ask;
+    // ChatGPT asks until told otherwise, and the others only when told to.
     assert!(asks(json!({})));
     assert!(asks(json!({"runtime":"codex"})));
     assert!(!asks(json!({"runtime":"claude"})));
     assert!(!asks(json!({"runtime":"claude-code-api"})));
     assert!(asks(json!({"runtime":"claude","approvalMode":"ask"})));
     assert!(!asks(json!({"runtime":"codex","approvalMode":"auto"})));
-    // An API connection keeps a choice made on another one, and never asks.
-    assert!(!asks(json!({"runtime":"openai-api","approvalMode":"ask"})));
+    assert!(!asks(json!({"runtime":"local"})));
+    assert!(!asks(
+        json!({"runtime":"openai-api","approvalMode":"sandbox"})
+    ));
+    assert!(asks(json!({"runtime":"openai-api","approvalMode":"ask"})));
+    // It has no reviewer, so a choice of one made on another connection asks.
+    assert!(asks(json!({"runtime":"local","approvalMode":"auto"})));
 }
 
 #[tokio::test]
@@ -712,7 +717,7 @@ async fn a_call_its_provider_gave_up_on_can_no_longer_be_allowed() {
         args: json!({"path":"late.md","content":"Late"}),
     };
     let shown = f.events.events.lock().unwrap().len();
-    let refused = write(&context, &call, change, Some(f.events.as_ref()))
+    let refused = write(&context, &call, change, f.events.as_ref())
         .await
         .unwrap_err();
     assert!(refused.message.contains("Nothing was written"));

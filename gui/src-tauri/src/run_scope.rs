@@ -513,7 +513,8 @@ pub(crate) mod fixtures {
                     }
                 }
                 if request.starts_with("GET") {
-                    let reply = r#"{"data":[{"id":"fixture"}]}"#;
+                    // vLLM is given several calls at once, as other providers are.
+                    let reply = r#"{"data":[{"id":"fixture","owned_by":"vllm"}]}"#;
                     let _ = write!(
                         reader.into_inner(),
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",

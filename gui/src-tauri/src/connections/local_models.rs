@@ -2,6 +2,7 @@
 //! words. A fact it doesn't give stays unknown and is left out of the
 //! description, never guessed from the model's name.
 
+use super::local_apps::LocalApp;
 use super::local_server::Server;
 use crate::model_catalog::ModelCatalogEntry;
 use crate::settings::Settings;
@@ -15,54 +16,141 @@ const MOST_ASKED: usize = 40;
 const OLLAMA_LEVELS: [&str; 4] = ["none", "low", "medium", "high"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Facts {
-    tools: Option<bool>,
-    images: Option<bool>,
-    thinks: Option<bool>,
-    levels: Vec<String>,
+pub struct Facts {
+    /// `Some(false)` for a model that only makes embeddings or helps another.
+    pub chats: Option<bool>,
+    pub tools: Option<bool>,
+    pub images: Option<bool>,
+    pub thinks: Option<bool>,
+    pub levels: Vec<String>,
     /// Tokens the running copy reads at once.
-    window: Option<u64>,
+    pub window: Option<u64>,
     /// The most it could read, given the memory.
-    longest: Option<u64>,
-    parameters: Option<String>,
-    bytes: Option<u64>,
+    pub longest: Option<u64>,
+    pub parameters: Option<String>,
+    pub bytes: Option<u64>,
     /// Another computer this server passes the text to.
-    elsewhere: Option<String>,
+    pub elsewhere: Option<String>,
 }
 
-/// Adds what the server knows to the models it listed.
-pub async fn describe(settings: &Settings, models: &mut [ModelCatalogEntry]) {
+/// Adds what the server knows to the models it listed, and leaves out any that
+/// can't chat.
+pub async fn describe(settings: &Settings, models: &mut Vec<ModelCatalogEntry>) {
     let server = Server::of(settings);
+    let mut described = Vec::with_capacity(models.len());
     if server.is_ollama().await {
         let tags = server.ask("/api/tags", None).await.unwrap_or_default();
         let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
-        let questions = ids.iter().take(MOST_ASKED);
-        let questions = questions.map(|id| json!({ "model": id })).collect();
-        let mut details = server.ask_each("/api/show", questions).await.into_iter();
-        for model in models {
-            let details = details.next().flatten();
-            let entry = named(&tags["models"], "name", &model.id);
-            apply(
-                model,
-                ollama(entry.unwrap_or(&Value::Null), details.as_ref()),
-            );
+        for (model, facts) in models.iter().zip(ollama_facts(&server, &tags, &ids).await) {
+            described.push((model.clone(), None, facts));
         }
-        return;
-    }
-    let (studio, props) = tokio::join!(
-        server.ask("/api/v1/models", None),
-        server.ask("/props", None)
-    );
-    let (studio, props) = (studio.unwrap_or_default(), props.unwrap_or_default());
-    // llama.cpp describes the one model it runs.
-    let only = models.len() == 1 && props["default_generation_settings"].is_object();
-    for model in models {
-        if let Some(entry) = named(&studio["models"], "key", &model.id) {
-            apply(model, lm_studio(entry));
-        } else if only {
-            apply(model, llama_cpp(&props));
+    } else {
+        let (studio, props) = tokio::join!(
+            server.ask("/api/v1/models", None),
+            server.ask("/props", None)
+        );
+        let (studio, props) = (studio.unwrap_or_default(), props.unwrap_or_default());
+        // llama.cpp describes the one model it runs.
+        let only = models.len() == 1 && props["default_generation_settings"].is_object();
+        for model in models.iter() {
+            let (shown, facts) = match named(&studio["models"], "key", &model.id) {
+                Some(entry) => (text(&entry["display_name"]), lm_studio(entry)),
+                None if only => (None, llama_cpp(&props)),
+                None => (None, Facts::default()),
+            };
+            described.push((model.clone(), shown, facts));
+        }
+        // LM Studio's common list can leave out what isn't loaded.
+        let downloaded = studio["models"].as_array().into_iter().flatten();
+        for entry in downloaded {
+            let id = entry["key"].as_str().unwrap_or_default();
+            if id.is_empty() || models.iter().any(|model| model.id == id) {
+                continue;
+            }
+            let shown = text(&entry["display_name"]);
+            let model = ModelCatalogEntry {
+                id: id.to_owned(),
+                display_name: id.to_owned(),
+                ..Default::default()
+            };
+            described.push((model, shown, lm_studio(entry)));
         }
     }
+    *models = described
+        .into_iter()
+        .filter(|(_, _, facts)| facts.chats != Some(false))
+        .map(|(mut model, shown, facts)| {
+            if let Some(shown) = shown.filter(|_| model.display_name == model.id) {
+                model.display_name = shown;
+            }
+            apply(&mut model, facts);
+            model
+        })
+        .collect();
+}
+
+/// The chat models of an app on this computer: the name its server knows, the
+/// name to show, and what each can do.
+pub async fn installed(app: LocalApp, address: &str, key: &str) -> Vec<(String, String, Facts)> {
+    if app == LocalApp::Pipeline {
+        let models = crate::local_models::store::listed().await;
+        let named = models
+            .into_iter()
+            .map(|model| (model.id, model.name, model.facts));
+        return named.collect();
+    }
+    let server = Server::at(address, key);
+    let listed: Vec<(String, String, Facts)> = match app {
+        LocalApp::Ollama => {
+            let tags = server.ask("/api/tags", None).await.unwrap_or_default();
+            let entries = tags["models"].as_array().into_iter().flatten();
+            let ids: Vec<&str> = entries.filter_map(|entry| entry["name"].as_str()).collect();
+            let facts = ollama_facts(&server, &tags, &ids).await;
+            let named = ids.iter().zip(facts);
+            named
+                .map(|(id, facts)| (id.to_string(), id.to_string(), facts))
+                .collect()
+        }
+        LocalApp::LmStudio => {
+            let list = server.ask("/api/v1/models", None).await.unwrap_or_default();
+            let entries = list["models"].as_array().into_iter().flatten();
+            entries
+                .filter_map(|entry| {
+                    let id = entry["key"].as_str()?.to_owned();
+                    let shown = text(&entry["display_name"]).unwrap_or_else(|| id.clone());
+                    Some((id, shown, lm_studio(entry)))
+                })
+                .collect()
+        }
+        LocalApp::Pipeline => Vec::new(),
+    };
+    let chats = |(_, _, facts): &(String, String, Facts)| facts.chats != Some(false);
+    listed.into_iter().filter(chats).collect()
+}
+
+/// An entry for a model list, described in one line.
+pub fn entry(id: String, shown: String, facts: Facts) -> ModelCatalogEntry {
+    let mut model = ModelCatalogEntry {
+        id,
+        display_name: shown,
+        ..Default::default()
+    };
+    apply(&mut model, facts);
+    model
+}
+
+/// What Ollama says about each of `ids`, given its list.
+async fn ollama_facts(server: &Server<'_>, tags: &Value, ids: &[&str]) -> Vec<Facts> {
+    let questions = ids.iter().take(MOST_ASKED);
+    let questions = questions.map(|id| json!({ "model": id })).collect();
+    let mut pages = server.ask_each("/api/show", questions).await.into_iter();
+    ids.iter()
+        .map(|id| {
+            let page = pages.next().flatten();
+            let entry = named(&tags["models"], "name", id).unwrap_or(&Value::Null);
+            ollama(entry, page.as_ref())
+        })
+        .collect()
 }
 
 fn named<'a>(list: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
@@ -97,6 +185,10 @@ fn ollama(entry: &Value, about: Option<&Value>) -> Facts {
         _ => &[],
     };
     Facts {
+        chats: full
+            .as_ref()
+            .filter(|all| !all.is_empty())
+            .map(|all| all.contains(&"completion")),
         tools: able("tools"),
         images: able("vision"),
         thinks: able("thinking"),
@@ -122,6 +214,7 @@ fn lm_studio(entry: &Value) -> Facts {
         .map(str::to_owned)
         .collect();
     Facts {
+        chats: entry["type"].as_str().map(|kind| kind == "llm"),
         tools: can["trained_for_tool_use"].as_bool(),
         images: can["vision"].as_bool(),
         thinks: can["reasoning"].is_object().then_some(true),
@@ -345,6 +438,41 @@ mod tests {
             models[0].supported_efforts,
             ["low", "medium", "high", "xhigh"]
         );
+    }
+
+    #[tokio::test]
+    async fn lm_studio_models_are_listed_before_they_are_loaded() {
+        let models = described(&["loaded"], |path, _| {
+            (path == "/api/v1/models").then(|| {
+                json!({"models":[
+                    {"type":"llm","key":"loaded","display_name":"Loaded"},
+                    {"type":"llm","key":"on-disk","display_name":"On Disk"},
+                    {"type":"embedding","key":"embed"}
+                ]})
+            })
+        })
+        .await;
+        let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
+        assert_eq!(ids, ["loaded", "on-disk"]);
+        assert_eq!(models[1].display_name, "On Disk");
+    }
+
+    #[tokio::test]
+    async fn a_model_that_cannot_chat_is_left_out() {
+        let models = described(
+            &["nomic-embed-text:latest", "gemma:2b"],
+            |path, body| match path {
+                "/api/version" => Some(json!({"version":"0.31.1"})),
+                "/api/show" if body["model"] == "gemma:2b" => {
+                    Some(json!({"capabilities":["completion"]}))
+                }
+                "/api/show" => Some(json!({"capabilities":["embedding"]})),
+                _ => None,
+            },
+        )
+        .await;
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "gemma:2b");
     }
 
     #[tokio::test]

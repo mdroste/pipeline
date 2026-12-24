@@ -293,7 +293,8 @@ fn routed_provider(replies: Vec<(&'static str, Value)>, hang: &'static str) -> S
                 }
             }
             let reply = if first.starts_with("GET") {
-                json!({"data": [{"id": "fixture"}]})
+                // vLLM is given several calls at once, as other providers are.
+                json!({"data": [{"id": "fixture", "owned_by": "vllm"}]})
             } else {
                 let mut body = vec![0; length];
                 if reader.read_exact(&mut body).is_err() {

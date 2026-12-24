@@ -62,7 +62,8 @@ pub(in crate::pipeline) async fn server_with_barrier(
                 }
             }
             let (status, body) = if discovery {
-                (200, json!({"data":[{"id":"fixture"}]}))
+                // vLLM is given several calls at once, as other providers are.
+                (200, json!({"data":[{"id":"fixture","owned_by":"vllm"}]}))
             } else {
                 responses.next().unwrap()
             };
@@ -489,6 +490,12 @@ async fn review_web_live_paper_search_and_fetch_round_trip() {
     assert!(page["authority"].as_str().unwrap().contains("Untrusted"));
 }
 
+/// A search refused without leaving the computer. Each round's differs, because
+/// a local model that repeats one call is stopped sooner.
+fn empty_search(provider: ApiProvider, round: usize) -> Value {
+    call(provider, "WebSearch", json!({"query":" ".repeat(round)}))
+}
+
 #[tokio::test]
 async fn a_loop_at_its_request_cap_asks_for_a_final_answer_without_tools() {
     for (provider, note_role) in [
@@ -496,7 +503,7 @@ async fn a_loop_at_its_request_cap_asks_for_a_final_answer_without_tools() {
         (ApiProvider::Local, "user"),
     ] {
         let mut responses: Vec<_> = (0..MAX_TOOL_ITERATIONS - 1)
-            .map(|_| (200, call(provider, "WebSearch", json!({"query":""}))))
+            .map(|round| (200, empty_search(provider, round)))
             .collect();
         responses.push((200, answer(provider)));
         let (url, task) = server(responses).await;
@@ -552,7 +559,7 @@ async fn a_used_up_tool_call_budget_answers_the_turn_and_asks_for_a_final_answer
 async fn a_model_that_ignores_the_final_request_fails_instead_of_looping() {
     for provider in BOTH {
         let responses: Vec<_> = (0..MAX_TOOL_ITERATIONS)
-            .map(|_| (200, call(provider, "WebSearch", json!({"query":""}))))
+            .map(|round| (200, empty_search(provider, round)))
             .collect();
         let (url, task) = server(responses).await;
         let error = run(&url, provider, web::tools(provider)).await.unwrap_err();

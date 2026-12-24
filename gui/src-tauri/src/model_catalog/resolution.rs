@@ -348,6 +348,14 @@ pub async fn resolve(
         });
     }
 
+    // A model of an app found on this computer is looked up there.
+    let saved = match &selection {
+        ModelSelection::Pinned { model } if provider == "local" => model.as_str(),
+        _ => "",
+    };
+    let (app, _) = crate::connections::local_apps::split(saved);
+    let (settings, _) = crate::connections::local_apps::route(settings, saved).await?;
+    let settings = settings.as_ref();
     let catalog = discover(provider, settings, false).await?;
     let command_model = match &selection {
         ModelSelection::Automatic => catalog
@@ -369,18 +377,22 @@ pub async fn resolve(
                 .map(|r| r.model.clone())
         }
         ModelSelection::Pinned { model } => {
+            let model = match provider {
+                "local" => crate::connections::local_apps::split(model).1,
+                _ => model,
+            };
             // Ollama lists `qwen3.6` as `qwen3.6:latest` and takes either.
             let tagged = format!("{model}:latest");
             let listed = |name: &str| catalog.models.iter().any(|m| m.id == name);
             let model = if provider == "local" && !listed(model) && listed(&tagged) {
-                &tagged
+                tagged.as_str()
             } else {
                 model
             };
             if !catalog.stale && !catalog.models.is_empty() && !listed(model) {
                 return Err(format!("Pinned model '{model}' is not available for {provider} {}. Choose another model or Automatic.", catalog.transport));
             }
-            Some(model.clone())
+            Some(model.to_owned())
         }
     };
     let command_model = command_model.ok_or_else(|| {
@@ -396,6 +408,7 @@ pub async fn resolve(
         .find(|m| m.id == command_model)
         .map(|m| m.supported_efforts.clone())
         .unwrap_or_default();
+    let command_model = app.map_or(command_model.clone(), |app| app.qualified(&command_model));
     Ok(ResolvedModel {
         connection: crate::connections::ConnectionId::for_review(provider, settings).ok(),
         selection,

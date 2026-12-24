@@ -73,6 +73,8 @@ pub(in crate::pipeline::extract) async fn start_paddle_server(
 ) -> Result<PaddleServer, String> {
     use std::process::Stdio;
 
+    // The parser needs memory too, so an idle language model gives way.
+    crate::local_models::engine::make_room();
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))
         .map_err(|error| format!("Failed to reserve a PaddleOCR-VL port: {error}"))?;
     let port = listener

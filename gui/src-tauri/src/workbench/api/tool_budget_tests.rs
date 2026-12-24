@@ -300,7 +300,7 @@ fn calls(ids: &[String]) -> String {
     let calls: Vec<Value> = ids
         .iter()
         .enumerate()
-        .map(|(index, id)| json!({"index":index,"id":id,"type":"function","function":{"name":"missing","arguments":"{}"}}))
+        .map(|(index, id)| json!({"index":index,"id":id,"type":"function","function":{"name":"missing","arguments":json!({"page":id}).to_string()}}))
         .collect();
     format!(
         "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",

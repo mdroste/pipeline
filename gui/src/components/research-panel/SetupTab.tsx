@@ -31,21 +31,21 @@ type Panel = ReturnType<typeof useResearchPanelController>;
 /**
  * The conversation's access in the words of the Access control under the
  * message box, which is where it changes. It reads the same saved settings:
- * the access mode and, for connections that ask, how requests are approved.
+ * the access mode and how requests are approved.
  */
 export function accessWords(
   overrides: Record<string, unknown>,
   mode: "inspect" | "edit",
 ): string {
   const runtime = conversationProvider(overrides.runtime);
-  const approvals = !isApiProvider(runtime);
+  const reviews = !isApiProvider(runtime);
   const level = accessLevel(
     savedAccessMode(overrides) ?? mode,
     savedApprovalMode(overrides.approvalMode, runtime),
-    approvals,
+    reviews,
   );
   // The assistant's name appears only in a description, never in a label.
-  return accessOptions("", approvals).find((option) => option.level === level)!
+  return accessOptions("", reviews).find((option) => option.level === level)!
     .label;
 }
 type Props = Pick<

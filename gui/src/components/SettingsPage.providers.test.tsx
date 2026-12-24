@@ -394,12 +394,11 @@ describe("SettingsPage providers", () => {
         await screen.findByRole("navigation", { name: "Settings categories" }),
       ).getByRole("button", { name: "Models" }),
     );
-    // The setup steps are in view, not behind an info button.
-    expect(screen.getByText("ollama pull")).toBeVisible();
+    // With no app here yet, the card says where models come from.
     await user.click(await screen.findByRole("link", { name: "Ollama" }));
 
     expect(
-      await screen.findByText("Couldn’t open ollama.com. no browser"),
+      await screen.findByText("Couldn’t open https://ollama.com. no browser"),
     ).toBeVisible();
   });
 

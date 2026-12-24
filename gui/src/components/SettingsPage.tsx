@@ -525,8 +525,8 @@ export default function SettingsPage({
                     />
                     <SettingsCard id="local-provider">
                       <ProviderHeader
-                        name="Local server"
-                        description="Ollama, LM Studio, llama.cpp, or another OpenAI-compatible server."
+                        name="Local models"
+                        description="Models on this computer or a server you run."
                       >
                         <ConnectionStatus
                           provider="local"

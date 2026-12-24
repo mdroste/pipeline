@@ -3,6 +3,8 @@
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::*;
 use crate::agent_runtime::api::context_budget::Overflow;
+use crate::agent_runtime::api::repair;
+use crate::agent_runtime::api::repeats::{Repeats, Seen};
 use std::{collections::HashSet, time::Duration};
 
 /// Model time allowed for one turn. Tools don't count: they have the turn's
@@ -20,6 +22,8 @@ pub(super) const MODEL_CALLS: usize = if cfg!(test) { 12 } else { 100 };
 pub(super) const TOOL_CALLS: usize = if cfg!(test) { 140 } else { 400 };
 /// Sent with the last model call, never shown or saved.
 const FINAL_ANSWER: &str = "This message has used all the steps it may take, so tools are now turned off. Do not call any more tools. Say what you did, what you found and what remains to be done, so the researcher can ask you to continue.";
+/// Sent instead when the same calls kept giving the same results.
+const CIRCLE_ANSWER: &str = "The same tool calls kept giving the same results, so tools are now turned off. Do not call any more tools. Answer from what you have, and say what you could not find out.";
 const TOOL_LIMIT: &str =
     "This tool did not run: this message has used all the tool calls it may make.";
 
@@ -50,14 +54,28 @@ pub(super) async fn run(
             },
         )
         .await?;
+        let connection = &ready(connection).await?;
+        let prompt = &condense::prompt(connection, &turn.thread, prompt).await?;
         let mut messages = wire::initial(connection.provider, instructions, prompt);
+        let mut repeats = Repeats::default();
+        // Set when the model goes in circles, so that it has to answer.
+        let mut stuck = false;
         let mut calls = 0;
         let mut seen = HashSet::new();
         let mut ceiling = 0;
         for round in 0..MODEL_CALLS {
-            let last = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
+            let waiting = turn.inbox.take();
+            if !waiting.is_empty() {
+                // Something new to go on.
+                stuck = false;
+                repeats = Repeats::default();
+            }
+            add_waiting(connection.provider, &mut messages, waiting);
+            let spent = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
+            let last = spent || stuck;
             if last {
-                wire::append_note(connection.provider, &mut messages, FINAL_ANSWER);
+                let note = if spent { FINAL_ANSWER } else { CIRCLE_ANSWER };
+                wire::append_note(connection.provider, &mut messages, note);
             }
             let item_id = format!("{}-assistant-{round}", turn.id);
             let mut attempts = fit::ATTEMPTS;
@@ -120,9 +138,17 @@ pub(super) async fn run(
             }
             turn.unsaved.saved(&item_id);
             if !has_tool_calls(&reply)? {
-                return Ok(());
+                // A message sent meanwhile gets its answer in this turn too,
+                // while the turn has steps left. After that it is part of the
+                // conversation that the next message carries.
+                if turn.inbox.close_if_empty() || spent {
+                    return Ok(());
+                }
+                messages.extend(reply.history);
+                continue;
             }
             if last {
+                turn.inbox.close();
                 return if reply.text.trim().is_empty() {
                     Err("The model used all the steps one message may take and gave no answer. Send another message to continue.".into())
                 } else {
@@ -150,6 +176,14 @@ pub(super) async fn run(
                     .host(execute(app, turn, connection, &id, call, specs))
                     .await
                     .ok_or(HOST_TIMEOUT)??;
+                let result = scaled(result, connection);
+                let again =
+                    repeats.add(&call.name, &call.arguments.to_string(), &result.to_string());
+                stuck |= again == Seen::Stuck;
+                let result = match again {
+                    Seen::New => result,
+                    Seen::Again | Seen::Stuck => said(Repeats::note()),
+                };
                 results.push((call, result));
             }
             messages.extend(wire::tool_results(connection.provider, results));
@@ -284,6 +318,67 @@ pub(super) fn bounded_result(response: Value) -> Value {
     json!({"success":false,"contentItems":[{"type":"inputText","text":"This tool ran, but its result is over the 4 MB limit and was left out. Do not repeat the same call. Ask for a smaller part, or use the extracted text of a page too large to view as an image."}]})
 }
 
+/// Adds the messages the researcher sent meanwhile, as one. Some local models'
+/// chat formats refuse two user messages with no reply between them.
+fn add_waiting(provider: Provider, messages: &mut Vec<Value>, waiting: Vec<String>) {
+    if waiting.is_empty() {
+        return;
+    }
+    if provider == Provider::Local && messages.last().is_some_and(|m| m["role"] != "assistant") {
+        messages.push(json!({"role":"assistant","content":"I have a new message to read."}));
+    }
+    messages.extend(
+        wire::initial(provider, "", &waiting.join("\n\n"))
+            .into_iter()
+            .filter(|message| message["role"] == "user"),
+    );
+}
+
+fn said(text: &str) -> Value {
+    json!({"success":false,"contentItems":[{"type":"inputText","text":text}]})
+}
+
+/// The share of a local model's window that one result may take, in bytes for
+/// each token of it.
+const RESULT_SHARE: f64 = 0.8;
+const PART: &str = "\n[Only the first part, because the rest wouldn't fit what you can read at once. Ask for a smaller part, such as a range of lines or pages, to see more.]";
+
+/// A result cut to what a local model can take in. One web page can be larger
+/// than all a small model reads.
+fn scaled(mut result: Value, connection: &Connection) -> Value {
+    let window = connection.local.window;
+    let Some(window) = window.filter(|_| connection.provider == Provider::Local) else {
+        return result;
+    };
+    let mut left = ((window as f64 * RESULT_SHARE) as usize).max(2_000);
+    for item in result["contentItems"].as_array_mut().into_iter().flatten() {
+        let Some(text) = item["text"].as_str() else {
+            continue;
+        };
+        if text.len() > left {
+            let kept = super::super::search::prefix(text, left);
+            item["text"] = json!(format!("{kept}{PART}"));
+        }
+        left = left
+            .saturating_sub(item["text"].as_str().map_or(0, str::len))
+            .max(500);
+    }
+    result
+}
+
+/// The call a small slip in the tool's name was meant to be, for a tool that
+/// only reads.
+fn meant(call: &wire::Call, specs: &[Value]) -> Option<wire::Call> {
+    let names = specs.iter().filter_map(|spec| spec["name"].as_str());
+    let name = repair::name(&call.name, names).filter(|name| !repair::changes(name))?;
+    Some(wire::Call {
+        id: call.id.clone(),
+        name: name.to_owned(),
+        arguments: call.arguments.clone(),
+        response_id: call.response_id.clone(),
+    })
+}
+
 /// Why this call can't run, in terms the model can correct. Only a broken tool
 /// schema is the host's fault and ends the turn.
 fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String> {
@@ -293,6 +388,11 @@ fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String>
                 .into(),
         ));
     };
+    if call.arguments.is_string() {
+        return Ok(Some(
+            "The tool arguments were not a complete JSON object, so nothing ran. Send the call again with valid JSON.".into(),
+        ));
+    }
     let validator = jsonschema::validator_for(&spec["inputSchema"])
         .map_err(|_| "Invalid conversation tool schema")?;
     Ok(validator.validate(&call.arguments).err().map(|error| {
@@ -312,6 +412,8 @@ async fn execute(
     call: &wire::Call,
     specs: &[Value],
 ) -> Result<Value, String> {
+    let meant = meant(call, specs);
+    let call = meant.as_ref().unwrap_or(call);
     let refused = refusal(call, specs)?;
     let name = super::super::search::prefix(&call.name, 256);
     let item = json!({"id":id,"type":"toolCall","runtime":turn.runtime,"tool":name,"input":super::super::search::prefix(&call.arguments.to_string(),32*1024),"status":"inProgress"});
@@ -330,10 +432,12 @@ async fn execute(
     let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":id,"tool":call.name,"arguments":call.arguments});
     let response = if let Some(message) = refused {
         Err(WorkbenchError::invalid(message))
+    } else if !approval::allowed(app, turn, call).await? {
+        Err(WorkbenchError::invalid(approval::DECLINED))
     } else if super::super::conversation_tools::owns(&call.name) {
         // Boxed because this future is too large for a thread's stack unoptimized.
         Box::pin(super::super::conversation_tools::handle_on(
-            params, connection,
+            params, connection, app,
         ))
         .await
     } else {
@@ -384,7 +488,7 @@ async fn execute(
 }
 
 pub(crate) async fn title(connection: &Connection, prompt: &str) -> Result<String, String> {
-    side_call(
+    quick_call(
         connection,
         "Return only a short, descriptive conversation title.",
         prompt,
@@ -393,21 +497,70 @@ pub(crate) async fn title(connection: &Connection, prompt: &str) -> Result<Strin
     .await
 }
 
-/// One tool-free request outside any conversation, such as a title or a draft
-/// of the researcher's style notes. Returns the reply's text.
+/// The connection with its model loaded. LM Studio may take a minute over a
+/// large one, which counts against neither the model's time nor the tools'.
+async fn ready(connection: &Connection) -> Result<Connection, String> {
+    let mut connection = connection.clone();
+    connection.local.make_ready(&connection.key).await?;
+    // Pipeline's own engine has an address once the model is loaded.
+    if let Some((address, key)) = connection.local.address.clone() {
+        connection.endpoint = connection.local.chat_url(&address);
+        connection.key = key;
+    }
+    Ok(connection)
+}
+
+/// One tool-free request outside any conversation, such as a draft of the
+/// researcher's style notes. Returns the reply's text.
 pub(crate) async fn side_call(
     connection: &Connection,
     instructions: &str,
     prompt: &str,
     limit: Duration,
 ) -> Result<String, String> {
+    single_call(connection, instructions, prompt, limit, false).await
+}
+
+/// What a quick request may write, thinking included.
+const QUICK_TOKENS: u32 = 3_000;
+
+/// A side call that needs a short answer and no thought, such as a title or a
+/// summary. A local model that thinks can spend everything it may write on
+/// that and never answer, so it is asked not to.
+pub(super) async fn quick_call(
+    connection: &Connection,
+    instructions: &str,
+    prompt: &str,
+    limit: Duration,
+) -> Result<String, String> {
+    single_call(connection, instructions, prompt, limit, true).await
+}
+
+async fn single_call(
+    connection: &Connection,
+    instructions: &str,
+    prompt: &str,
+    limit: Duration,
+    quick: bool,
+) -> Result<String, String> {
     let client = wire::client_for(connection)?;
+    let connection = &ready(connection).await?;
     let messages = wire::initial(connection.provider, instructions, prompt);
     let mut body = wire::body(connection, instructions, &messages, &[]);
-    let response = tokio::time::timeout(
-        limit,
-        model_call(&client, connection, &mut body, &mut 0, None),
-    )
+    let response = tokio::time::timeout(limit, async {
+        if quick && connection.provider == Provider::Local {
+            let mut quiet = body.clone();
+            quiet["reasoning_effort"] = json!("none");
+            quiet["max_completion_tokens"] = json!(QUICK_TOKENS);
+            let reply = model_call(&client, connection, &mut quiet, &mut 0, None).await;
+            // Not every server knows these settings. One that refuses them has
+            // done no work.
+            if reply.is_ok() {
+                return reply;
+            }
+        }
+        model_call(&client, connection, &mut body, &mut 0, None).await
+    })
     .await
     .map_err(|_| "The model did not reply in time")??;
     let reply = wire::parse(connection.provider, response)?;

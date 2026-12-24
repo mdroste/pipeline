@@ -80,7 +80,7 @@ pub(crate) fn body(
         Provider::OpenAi => {
             json!({"model":connection.model,"input":messages,"store":false})
         }
-        Provider::Local => json!({"model":connection.model,"messages":messages}),
+        Provider::Local => json!({"model":connection.sent_model(),"messages":messages}),
     };
     if let Some(effort) = &connection.effort {
         match connection.provider {
@@ -148,7 +148,16 @@ pub(crate) fn append_note(provider: Provider, messages: &mut Vec<Value>, note: &
         // The developer's message, not the user's: that would start a new
         // turn, which ends the model's use of its earlier thinking.
         Provider::OpenAi => return messages.push(responses::message("developer", note)),
-        Provider::Local => return messages.push(json!({"role":"user","content":note})),
+        Provider::Local => {
+            // Some models' chat formats refuse a user message here.
+            if let Some(result) = messages.last_mut().filter(|last| last["role"] == "tool") {
+                if let Some(said) = result["content"].as_str() {
+                    result["content"] = json!(format!("{said}\n\n{note}"));
+                    return;
+                }
+            }
+            return messages.push(json!({"role":"user","content":note}));
+        }
         Provider::Anthropic => (json!({"type":"text","text":note}), "content"),
         Provider::Google => (json!({"text":note}), "parts"),
     };
@@ -472,6 +481,8 @@ pub(crate) async fn exchange(
     if emit.is_none() {
         request = request.timeout(MODEL_SILENCE);
     }
+    let sent = std::time::Instant::now();
+    let mut first_words = None;
     let mut response = request.send().await.map_err(|error| {
         if error.is_timeout() {
             return MODEL_TIMED_OUT.to_string();
@@ -503,6 +514,7 @@ pub(crate) async fn exchange(
     })? {
         if streamed && status.is_success() {
             let mut show = |text: &str| {
+                first_words.get_or_insert_with(std::time::Instant::now);
                 if let Some(emit) = emit.as_mut() {
                     emit(text);
                 }
@@ -542,6 +554,19 @@ pub(crate) async fn exchange(
     if local {
         if let Some(error) = context_budget::dropped_text(&body["messages"], &reply["usage"]) {
             return Err(error);
+        }
+        use crate::local_models::speed;
+        let name = &connection.local.measured_as;
+        match first_words {
+            Some(first) if !reply["timings"].is_object() => speed::learn_from_stream(
+                name,
+                &reply["usage"],
+                (first - sent).as_secs_f64(),
+                first.elapsed().as_secs_f64(),
+            ),
+            _ => {
+                speed::learn(name, &reply);
+            }
         }
     }
     Ok(reply)
@@ -583,7 +608,7 @@ pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {
         Provider::OpenAi => parse_responses(value),
         _ => parse_message(provider, value),
     }?;
-    validate(reply)
+    validate(provider, reply)
 }
 
 fn parse_responses(value: Value) -> Result<Reply, String> {
@@ -703,12 +728,29 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
             if !call["type"].is_null() && call["type"] != "function" {
                 return Err("Unsupported tool call type".into());
             }
+            let name = call["function"]["name"].as_str().unwrap_or_default();
+            let said = arguments_as_text(&call["function"]["arguments"]);
+            // What can't be read stays as text, which the tool's schema refuses
+            // in words the model can act on.
+            let arguments = arguments(&said)
+                .ok()
+                .or_else(|| {
+                    super::repair::arguments(&said).filter(|_| !super::repair::changes(name))
+                })
+                .unwrap_or_else(|| Value::String(said.clone()));
             calls.push(Call {
                 response_id: None,
                 id: call["id"].as_str().unwrap_or_default().into(),
-                name: call["function"]["name"].as_str().unwrap_or_default().into(),
-                arguments: arguments(&arguments_as_text(&call["function"]["arguments"]))?,
+                name: name.into(),
+                arguments,
             });
+        }
+        for call in message["tool_calls"].as_array_mut().into_iter().flatten() {
+            let function = &mut call["function"];
+            function["arguments"] = json!(super::repair::repeated(
+                function["name"].as_str().unwrap_or_default(),
+                function["arguments"].as_str().unwrap_or_default(),
+            ));
         }
     } else {
         // A Gemini reply that spent its whole limit on thinking has no parts.
@@ -757,7 +799,9 @@ fn parse_message(provider: Provider, value: Value) -> Result<Reply, String> {
 }
 
 /// What every reply must satisfy before its text or calls are used.
-fn validate(reply: Reply) -> Result<Reply, String> {
+/// Only a local model's arguments may still be text, which its tool refuses.
+fn validate(provider: Provider, reply: Reply) -> Result<Reply, String> {
+    let local = provider == Provider::Local;
     let calls = &reply.calls;
     if calls.len() > 128
         || calls.iter().any(|c| {
@@ -765,7 +809,7 @@ fn validate(reply: Reply) -> Result<Reply, String> {
                 || c.id.len() > 512
                 || c.name.is_empty()
                 || c.name.len() > 200
-                || !c.arguments.is_object()
+                || !(c.arguments.is_object() || c.arguments.is_string() && local)
                 || encoded(&c.arguments) > 256 * 1024
         })
     {
