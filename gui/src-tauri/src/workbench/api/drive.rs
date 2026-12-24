@@ -14,9 +14,10 @@ const HOST_TIMEOUT: &str =
 
 /// Model calls and tool calls one turn may make. Its model time, and an
 /// automation's allowance, end a runaway turn sooner. The last model call can't
-/// use tools, so a turn that reaches a limit still answers.
-pub(super) const MODEL_CALLS: usize = 100;
-pub(super) const TOOL_CALLS: usize = 400;
+/// use tools, so a turn that reaches a limit still answers. Tests reach them
+/// sooner: many share one database, and a long turn would keep it busy.
+pub(super) const MODEL_CALLS: usize = if cfg!(test) { 12 } else { 100 };
+pub(super) const TOOL_CALLS: usize = if cfg!(test) { 140 } else { 400 };
 /// Sent with the last model call, never shown or saved.
 const FINAL_ANSWER: &str = "This message has used all the steps it may take, so tools are now turned off. Do not call any more tools. Say what you did, what you found and what remains to be done, so the researcher can ask you to continue.";
 const TOOL_LIMIT: &str =

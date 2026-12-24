@@ -366,7 +366,7 @@ async fn a_turn_that_uses_every_model_call_ends_with_an_answer() {
     let mut replies: Vec<String> = (1..drive::MODEL_CALLS)
         .map(|round| calls(&[format!("call-{round}")]))
         .collect();
-    replies.push(answer("Checked 99 tables. Two remain."));
+    replies.push(answer("Checked every table but two."));
     let requests = run_replies("model-calls", replies).await;
     let (last, earlier) = requests.split_last().unwrap();
     assert_final(last);
